@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.env
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / assets
+node_modules/
+
+# Tests that are only meaningful on a host
+tests/containers.py
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -197,6 +197,53 @@ class VoiceSession(UUIDModel, TimestampedModel):
         )
 
 
+class IdentityVerificationAttempt(UUIDModel, TimestampedModel):
+    """Audit and rate-limit record for a caller identity-verification attempt.
+
+    Verification factors (an OTP, a date of birth, a PIN) are never persisted;
+    only the outcome and a coarse failure reason are stored. This is what makes
+    the voicebot's verification workflow auditable and bounded.
+    """
+
+    class Status(models.TextChoices):
+        VERIFIED = "verified", "Verified"
+        FAILED = "failed", "Failed"
+        LOCKED_OUT = "locked_out", "Locked out"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.PROTECT,
+        related_name="identity_verification_attempts",
+    )
+    voice_session = models.ForeignKey(
+        VoiceSession,
+        on_delete=models.CASCADE,
+        related_name="verification_attempts",
+    )
+    method = models.CharField(max_length=40, default="factor")
+    status = models.CharField(max_length=20, choices=Status.choices)
+    attempt_number = models.PositiveSmallIntegerField(default=1)
+    failure_reason = models.CharField(max_length=80, blank=True)
+    customer = models.ForeignKey(
+        "customers.Customer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="verification_attempts",
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["voice_session", "created_at"],
+                name="identity_attempt_session_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"verify:{self.voice_session_id}:{self.status}"
+
+
 class VoiceToolInvocation(UUIDModel, TimestampedModel):
     """Lifecycle record of a voicebot tool call.
 

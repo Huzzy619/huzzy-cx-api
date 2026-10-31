@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from voice_worker.graph.nodes.summarize import messages_safe_for_llm
 from voice_worker.graph.providers import create_chat_model
 from voice_worker.graph.state import (
     MessageIntent,
@@ -30,7 +31,7 @@ Output the intent.
 
 
 def classify_intent(state: ParentGraphState) -> dict:
-    messages = state.get("messages") or []
+    messages = messages_safe_for_llm(state.get("messages") or [])
     current_user_message = messages[-1].content if messages else ""
 
     classification = _llm.with_structured_output(SituationClassification).invoke(

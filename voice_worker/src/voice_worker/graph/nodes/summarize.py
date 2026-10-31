@@ -22,11 +22,21 @@ def messages_safe_for_llm(messages: list[AnyMessage]) -> list[AnyMessage]:
     """Strip AI messages that contain tool_calls with no paired ToolMessages.
 
     Passing such messages to the LLM causes a 400 error because OpenAI requires
-    every ``tool_call_id`` to be answered by a ToolMessage.
+    every ``tool_call_id`` to be answered by a ToolMessage. Their orphaned
+    ToolMessages are dropped with them.
     """
+    paired = {
+        str(call["id"])
+        for message in messages
+        for call in (getattr(message, "tool_calls", None) or [])
+        if call.get("id")
+    }
     out: list[AnyMessage] = []
     for message in messages:
         if getattr(message, "tool_calls", None):
             continue
+        if getattr(message, "type", "") == "tool":
+            if getattr(message, "tool_call_id", None) in paired:
+                continue
         out.append(message)
     return out

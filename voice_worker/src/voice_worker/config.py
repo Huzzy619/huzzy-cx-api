@@ -49,6 +49,11 @@ class WorkerSettings(BaseSettings):
 
     tool_timeout_seconds: float = 8.0
 
+    # Route every voice turn through the LangGraph supervisor LLM adapter.
+    use_langgraph_llm: bool = True
+    # DSN for a durable (PostgreSQL) LangGraph checkpointer; empty = in-memory.
+    langgraph_db_url: str = ""
+
     # Optional OpenAI-compatible LLM endpoint for a single model id
     # (for example a self-hosted model). When unset, LiveKit Inference is used.
     custom_llm_model: str = ""

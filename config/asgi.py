@@ -1,7 +1,7 @@
 """ASGI entrypoint.
 
-Serves the Django Ninja HTTP application. A WebSocket routing layer can be
-added here once agent real-time updates are implemented.
+Serves HTTP through Django and real-time agent operations over WebSocket.
+The Django app is initialised first so consumer imports can safely load models.
 """
 
 import os
@@ -10,4 +10,20 @@ from django.core.asgi import get_asgi_application
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.development")
 
-application = get_asgi_application()
+django_application = get_asgi_application()
+
+from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
+from django.urls import path  # noqa: E402
+
+from apps.agents.consumers import AgentOpsConsumer  # noqa: E402
+
+websocket_urlpatterns = [
+    path("ws/agents/", AgentOpsConsumer.as_asgi()),
+]
+
+application = ProtocolTypeRouter(
+    {
+        "http": django_application,
+        "websocket": URLRouter(websocket_urlpatterns),
+    }
+)

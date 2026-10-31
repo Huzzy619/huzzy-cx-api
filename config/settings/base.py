@@ -34,6 +34,9 @@ INSTALLED_APPS = [
     # Domain applications
     "apps.common",
     "apps.organisations",
+    "apps.identity",
+    "apps.workforce",
+    "apps.developer",
     "apps.contact_centres",
     "apps.agents",
     "apps.customers",
@@ -43,6 +46,7 @@ INSTALLED_APPS = [
     "apps.voice_agents",
     "apps.integrations",
     "apps.audit",
+    "apps.campaigns",
 ]
 
 MIDDLEWARE = [
@@ -91,6 +95,8 @@ DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
 # ---------------------------------------------------------------------------
 # Authentication
 # ---------------------------------------------------------------------------
+AUTH_USER_MODEL = "identity.User"
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",  # noqa: E501
@@ -99,6 +105,32 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+
+# ---------------------------------------------------------------------------
+# API authentication (bearer access JWT + HttpOnly refresh cookie)
+# ---------------------------------------------------------------------------
+AUTH_JWT_ALGORITHM = env("AUTH_JWT_ALGORITHM", default="HS256")
+AUTH_JWT_SECRET = env(
+    "AUTH_JWT_SECRET",
+    default=env("AUTH_TOKEN_SECRET", default="dev-auth-jwt-secret-change-me"),
+)
+AUTH_JWT_PRIVATE_KEY = env("AUTH_JWT_PRIVATE_KEY", default="")
+AUTH_JWT_PUBLIC_KEY = env("AUTH_JWT_PUBLIC_KEY", default="")
+AUTH_ACCESS_TOKEN_TTL_SECONDS = env.int("AUTH_ACCESS_TOKEN_TTL_SECONDS", default=900)
+AUTH_REFRESH_TOKEN_TTL_SECONDS = env.int(
+    "AUTH_REFRESH_TOKEN_TTL_SECONDS", default=60 * 60 * 24 * 7
+)
+AUTH_MFA_TEMP_TOKEN_TTL_SECONDS = env.int(
+    "AUTH_MFA_TEMP_TOKEN_TTL_SECONDS", default=300
+)
+AUTH_REFRESH_COOKIE_NAME = env("AUTH_REFRESH_COOKIE_NAME", default="kora_refresh")
+AUTH_TOKEN_LEEWAY_SECONDS = env.int("AUTH_TOKEN_LEEWAY_SECONDS", default=10)
+# Backward-compatible aliases used by older worker credential helpers/tests.
+AUTH_TOKEN_SECRET = AUTH_JWT_SECRET
+AUTH_TOKEN_ALGORITHM = AUTH_JWT_ALGORITHM
+AUTH_TOKEN_MAX_LIFETIME_SECONDS = AUTH_ACCESS_TOKEN_TTL_SECONDS
+AUTH_TOKEN_ISSUER = env("AUTH_TOKEN_ISSUER", default="")
+AUTH_TOKEN_AUDIENCE = env("AUTH_TOKEN_AUDIENCE", default="")
 
 # ---------------------------------------------------------------------------
 # Internationalisation
@@ -154,8 +186,9 @@ CELERY_TASK_DEFAULT_QUEUE = "default"
 CELERY_TASK_ROUTES = {
     "workers.interaction_tasks.*": {"queue": "voice-events"},
     "workers.ai_tasks.*": {"queue": "ai-enrichment"},
-    "workers.integration_tasks.*": {"queue": "integrations"},
     "workers.outbox_tasks.*": {"queue": "outbox"},
+    "workers.campaign_tasks.*": {"queue": "voice-events"},
+    "workers.retention_tasks.*": {"queue": "default"},
 }
 CELERY_TASK_TIME_LIMIT = env.int("CELERY_TASK_TIME_LIMIT", default=300)
 CELERY_TASK_SOFT_TIME_LIMIT = env.int("CELERY_TASK_SOFT_TIME_LIMIT", default=270)
@@ -176,14 +209,102 @@ TELEPHONY_PROVIDER = env("TELEPHONY_PROVIDER", default="mock")
 TELEPHONY_WEBHOOK_SECRET = env(
     "TELEPHONY_WEBHOOK_SECRET", default="mock-webhook-secret"
 )
+# Maximum accepted age of a signed webhook, to bound replay.
+TELEPHONY_WEBHOOK_TOLERANCE_SECONDS = env.int(
+    "TELEPHONY_WEBHOOK_TOLERANCE_SECONDS", default=300
+)
+
+# LiveKit SIP/room path. The worker dispatches into rooms created by inbound
+# SIP calls; these are also used to verify LiveKit webhooks.
+LIVEKIT_API_KEY = env("LIVEKIT_API_KEY", default="")
+LIVEKIT_API_SECRET = env("LIVEKIT_API_SECRET", default="")
+LIVEKIT_HOST = env("LIVEKIT_HOST", default="")
+VOICE_AGENT_NAME = env("VOICE_AGENT_NAME", default="kora-voice-agent")
+
+# ---------------------------------------------------------------------------
+# Outbound dialling (campaigns and callbacks)
+# ---------------------------------------------------------------------------
+# The drive tick is idempotent and row-locked; these knobs bound how much one
+# tick may place and how long an unanswered dial stays "dialing" before it is
+# reconciled to "unknown".
+CAMPAIGN_DRIVE_BATCH_SIZE = env.int(
+    "CAMPAIGN_DRIVE_BATCH_SIZE", default=100
+)
+CAMPAIGN_DIAL_TIMEOUT_SECONDS = env.int(
+    "CAMPAIGN_DIAL_TIMEOUT_SECONDS", default=120
+)
+CALLBACK_MAX_CONCURRENT_CALLS = env.int(
+    "CALLBACK_MAX_CONCURRENT_CALLS", default=25
+)
+CALLBACK_MAX_ATTEMPTS = env.int("CALLBACK_MAX_ATTEMPTS", default=3)
+CALLBACK_RETRY_AFTER_SECONDS = env.int(
+    "CALLBACK_RETRY_AFTER_SECONDS", default=60
+)
+
+# ---------------------------------------------------------------------------
+# Fintech / knowledge integrations
+# ---------------------------------------------------------------------------
+# When unset, the transaction adapter reports "unknown" and the knowledge
+# provider returns no documents, so the voicebot never invents an answer.
+FINTECH_TRANSACTION_BASE_URL = env("FINTECH_TRANSACTION_BASE_URL", default="")
+FINTECH_TRANSACTION_API_KEY = env("FINTECH_TRANSACTION_API_KEY", default="")
+FINTECH_TRANSACTION_TIMEOUT = env.float("FINTECH_TRANSACTION_TIMEOUT", default=5.0)
+
+MILVUS_URI = env("MILVUS_URI", default="")
+MILVUS_TOKEN = env("MILVUS_TOKEN", default="")
+MILVUS_KNOWLEDGE_COLLECTION = env(
+    "MILVUS_KNOWLEDGE_COLLECTION", default="kora_knowledge"
+)
+EMBEDDING_BASE_URL = env("EMBEDDING_BASE_URL", default="")
+EMBEDDING_API_KEY = env("EMBEDDING_API_KEY", default="")
+EMBEDDING_MODEL = env("EMBEDDING_MODEL", default="text-embedding-3-small")
+EMBEDDING_TIMEOUT = env.float("EMBEDDING_TIMEOUT", default=5.0)
+
+# Identity verification. The demo factor lets a caller be verified in
+# development/tests; empty in production, where a real fintech verification
+# provider must be configured.
+IDENTITY_VERIFICATION_DEMO_CODE = env(
+    "IDENTITY_VERIFICATION_DEMO_CODE", default=""
+)
+IDENTITY_VERIFICATION_MAX_ATTEMPTS = env.int(
+    "IDENTITY_VERIFICATION_MAX_ATTEMPTS", default=3
+)
 
 AI_PROVIDER = env("AI_PROVIDER", default="")
 AI_MODEL = env("AI_MODEL", default="")
+# OpenAI-compatible chat endpoint and key used for post-call AI enrichment.
+# When unset, summaries fall back to a deterministic rule-based result.
+AI_BASE_URL = env("AI_BASE_URL", default="")
+AI_API_KEY = env("AI_API_KEY", default="")
+AI_SUMMARY_PROMPT_VERSION = env("AI_SUMMARY_PROMPT_VERSION", default="v1")
+
+CELERY_BEAT_SCHEDULE = {
+    "publish-outbox-events": {
+        "task": "workers.outbox_tasks.publish_outbox_events",
+        "schedule": 5.0,
+    },
+    "re-drive-failed-outbox-events": {
+        "task": "workers.outbox_tasks.redrive_failed_outbox_events",
+        "schedule": 60.0,
+    },
+    "enforce-recording-retention": {
+        "task": "workers.retention_tasks.enforce_recording_retention",
+        "schedule": 3600.0,
+    },
+    "drive-outbound-dialling": {
+        "task": "workers.campaign_tasks.drive_outbound_dialling",
+        "schedule": 15.0,
+    },
+}
 
 # Service-to-service credential for the LiveKit voice worker. In production
 # this is replaced by workload identity / short-lived credentials rather than a
 # single long-lived shared secret.
 VOICE_WORKER_TOKEN = env("VOICE_WORKER_TOKEN", default="dev-voice-worker-token")
+# Lifetime of session-bound worker credentials minted for the LiveKit worker.
+VOICE_WORKER_TOKEN_TTL_SECONDS = int(
+    env("VOICE_WORKER_TOKEN_TTL_SECONDS", default="900")
+)
 VOICE_ENGINE_PROVIDER = env("VOICE_ENGINE_PROVIDER", default="livekit")
 
 OBJECT_STORAGE_BUCKET = env("OBJECT_STORAGE_BUCKET", default="")

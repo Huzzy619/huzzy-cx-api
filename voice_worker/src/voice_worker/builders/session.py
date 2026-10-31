@@ -31,7 +31,7 @@ class SessionBuilder:
         loaded_vad = silero.VAD.load()
         session_kwargs: dict[str, Any] = {
             "stt": STTBuilder(config, vad_instance=loaded_vad).build(),
-            "llm": LLMBuilder(config).build(),
+            "llm": LLMBuilder(self._ctx).build(),
             "tts": TTSBuilder(config).build(),
             "vad": loaded_vad,
             "turn_handling": TurnHandlingBuilder(config).build(),

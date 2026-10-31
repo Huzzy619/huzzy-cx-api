@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from apps.audit.models import record_audit_event
 from apps.common.exceptions import KoraError, ValidationError
-from apps.integrations.services import create_support_case, get_support_case
+from apps.integrations.services import get_support_case
 from apps.routing.services import request_human_handoff
 from apps.voice_agents.models import VoiceSession, VoiceToolInvocation
 from apps.voice_agents.providers import (
@@ -32,6 +32,7 @@ from apps.voice_agents.schemas import (
 from apps.voice_agents.services import (
     allowed_tools_for_session,
     end_voice_session,
+    verify_caller_identity,
 )
 
 
@@ -222,6 +223,26 @@ def _handle_knowledge(*, session: VoiceSession, payload: dict) -> dict:
     }
 
 
+def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> dict:
+    result = verify_caller_identity(
+        session=session,
+        factor=str(payload.get("factor", "")),
+        method=str(payload.get("method", "factor")),
+    )
+    messages = {
+        "verified": "Identity verified.",
+        "failed": "I couldn't verify those details.",
+        "locked_out": (
+            "I can't verify that here. Let me pass you to a colleague."
+        ),
+    }
+    return {
+        "status": result.status,
+        "attempts_remaining": result.attempts_remaining,
+        "message": messages.get(result.status, ""),
+    }
+
+
 def _handle_transaction_status(*, session: VoiceSession, payload: dict) -> dict:
     reference = str(payload.get("transaction_reference", ""))
     if not reference:
@@ -258,22 +279,6 @@ def _handle_get_support_case(*, session: VoiceSession, payload: dict) -> dict:
     }
 
 
-def _handle_create_support_case(*, session: VoiceSession, payload: dict) -> dict:
-    subject = str(payload.get("subject") or "Customer request from voice call")
-    case = create_support_case(
-        organisation=session.organisation,
-        customer=session.verified_customer,
-        subject=subject,
-        reference=payload.get("reference") or None,
-    )
-    return {
-        "reference": case.reference,
-        "subject": case.subject,
-        "status": case.status,
-        "created_via": case.created_via,
-    }
-
-
 def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
     config = VoiceAgentConfig.model_validate(
         session.voice_agent_version.config
@@ -288,6 +293,12 @@ def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
         "status": outcome.status,
         "queue_id": str(outcome.queue_id) if outcome.queue_id else None,
         "fallback_message": outcome.fallback_message,
+        "assignment_id": (
+            str(outcome.assignment_id) if outcome.assignment_id else None
+        ),
+        "reserved_agent_id": (
+            str(outcome.reserved_agent_id) if outcome.reserved_agent_id else None
+        ),
     }
 
 
@@ -300,9 +311,9 @@ def _handle_end_interaction(*, session: VoiceSession, payload: dict) -> dict:
 
 _HANDLERS = {
     "search_approved_knowledge": _handle_knowledge,
+    "verify_caller_identity": _handle_verify_identity,
     "get_transaction_status": _handle_transaction_status,
     "get_support_case": _handle_get_support_case,
-    "create_support_case": _handle_create_support_case,
     "request_human_handoff": _handle_handoff,
     "end_interaction": _handle_end_interaction,
 }

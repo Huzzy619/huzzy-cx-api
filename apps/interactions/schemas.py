@@ -54,6 +54,27 @@ class TransferInput(Schema):
     queue_id: UUID
 
 
+class RejectAssignmentInput(Schema):
+    reason: str = Field(default="", max_length=255)
+
+
+class RecordingRead(Schema):
+    id: UUID
+    status: str
+    storage_kind: str
+    duration_seconds: int | None = None
+    started_at: datetime | None = None
+    retention_due_at: datetime | None = None
+
+
+class TranscriptRead(Schema):
+    id: UUID
+    format: str
+    status: str
+    word_count: int
+    retention_due_at: datetime | None = None
+
+
 class ErrorResponse(Schema):
     code: str
     message: str

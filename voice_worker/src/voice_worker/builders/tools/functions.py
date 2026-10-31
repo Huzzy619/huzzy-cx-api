@@ -19,12 +19,12 @@ from livekit.agents.beta.tools import EndCallTool
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.tools.knowledge_base import build_knowledge_tool
 from voice_worker.constants import (
-    TOOL_CREATE_SUPPORT_CASE,
     TOOL_END_INTERACTION,
     TOOL_GET_SUPPORT_CASE,
     TOOL_HANDOFF,
     TOOL_KNOWLEDGE,
     TOOL_TRANSACTION_STATUS,
+    TOOL_VERIFY_IDENTITY,
 )
 
 logger = logging.getLogger(__name__)
@@ -43,17 +43,42 @@ class FunctionToolsBuilder:
         tools: list[Any] = []
         if TOOL_KNOWLEDGE in self._allowed:
             tools.append(build_knowledge_tool())
+        if TOOL_VERIFY_IDENTITY in self._allowed:
+            tools.append(self._build_verify_identity_tool())
         if TOOL_TRANSACTION_STATUS in self._allowed:
             tools.append(self._build_transaction_status_tool())
         if TOOL_GET_SUPPORT_CASE in self._allowed:
             tools.append(self._build_get_support_case_tool())
-        if TOOL_CREATE_SUPPORT_CASE in self._allowed:
-            tools.append(self._build_create_support_case_tool())
         if TOOL_HANDOFF in self._allowed:
             tools.append(self._build_handoff_tool())
         if TOOL_END_INTERACTION in self._allowed:
             tools.extend(EndCallTool(delete_room=False).tools)
         return tools
+
+    def _build_verify_identity_tool(self) -> Any:
+        ctx = self._ctx
+
+        @function_tool(name="verify_caller_identity")
+        async def verify_caller_identity(
+            run_context: RunContext, factor: str
+        ) -> dict[str, Any]:
+            """Verify the caller's identity before accessing account data.
+
+            Call this before any tool that reads account or transaction data.
+            The platform decides whether the factor is correct; never assume
+            verification succeeded.
+
+            Args:
+                factor: The verification factor the caller provided, such as
+                    the last four digits of their account or a one-time code.
+            """
+            return await ctx.client.verify_identity(
+                voice_session_id=ctx.voice_session_id,
+                factor=factor,
+                idempotency_key=_key("verify"),
+            )
+
+        return verify_caller_identity
 
     def _build_transaction_status_tool(self) -> Any:
         ctx = self._ctx
@@ -97,33 +122,17 @@ class FunctionToolsBuilder:
 
         return get_support_case
 
-    def _build_create_support_case_tool(self) -> Any:
-        ctx = self._ctx
-
-        @function_tool(name="create_support_case")
-        async def create_support_case(
-            run_context: RunContext, subject: str
-        ) -> dict[str, Any]:
-            """Create a support case for the caller to follow up.
-
-            Args:
-                subject: A short summary of the caller's issue.
-            """
-            return await ctx.client.support_case(
-                voice_session_id=ctx.voice_session_id,
-                subject=subject,
-                idempotency_key=_key("case-create"),
-            )
-
-        return create_support_case
-
     def _build_handoff_tool(self) -> Any:
         ctx = self._ctx
         escalation = ctx.config.escalation_config
         handoff_message = (
             escalation.handoff_message
             if escalation and escalation.handoff_message
-            else "Please hold while I connect you with a teammate."
+            else "Please hold while I connect you with a colleague."
+        )
+        busy_message = (
+            "I'm sorry, all our specialists are busy right now. "
+            "Please try again shortly."
         )
         transfer_number = escalation.call_transfer_number if escalation else None
 
@@ -136,16 +145,36 @@ class FunctionToolsBuilder:
             Args:
                 reason: A short summary of why the caller needs a human.
             """
-            await ctx.client.request_handoff(
+            result = await ctx.client.request_handoff(
                 voice_session_id=ctx.voice_session_id, reason=reason
             )
-            await run_context.session.say(handoff_message, allow_interruptions=False)
+            status = str(result.get("status", ""))
+
+            # Never tell the caller they are being connected unless a human has
+            # actually been reserved (requested) or a transfer was confirmed.
+            if status != "requested":
+                fallback = str(result.get("fallback_message") or busy_message)
+                await run_context.session.say(
+                    fallback, allow_interruptions=False
+                )
+                return (
+                    "No human agent was available. The caller was informed and "
+                    "offered a follow-up."
+                )
 
             if transfer_number:
                 transferred = await _sip_transfer(run_context, transfer_number)
                 if transferred:
+                    if handoff_message:
+                        await run_context.session.say(
+                            handoff_message, allow_interruptions=False
+                        )
                     return f"Transferred the caller to {transfer_number}."
-            return "Handoff requested. The caller is queued for a human colleague."
+
+            await run_context.session.say(
+                handoff_message, allow_interruptions=False
+            )
+            return "A human agent has been offered the call; the caller is queued."
 
         return request_human_handoff
 

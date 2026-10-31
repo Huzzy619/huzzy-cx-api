@@ -27,6 +27,8 @@ class OutboxEvent(UUIDModel):
         PENDING = "pending", "Pending"
         PUBLISHED = "published", "Published"
         FAILED = "failed", "Failed"
+        DELIVERED = "delivered", "Delivered"
+        DEAD = "dead", "Dead"
 
     organisation = models.ForeignKey(
         "organisations.Organisation",
@@ -46,6 +48,7 @@ class OutboxEvent(UUIDModel):
     )
     attempts = models.PositiveIntegerField(default=0)
     last_error = models.TextField(blank=True)
+    next_retry_at = models.DateTimeField(null=True, blank=True)
     occurred_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     published_at = models.DateTimeField(null=True, blank=True)
@@ -120,3 +123,18 @@ def write_outbox_event(
         kwargs["correlation_id"] = correlation_id
 
     return OutboxEvent.objects.create(**kwargs)
+
+
+def outbox_backoff_seconds(attempts: int, *, cap: int = 300) -> int:
+    """Exponential backoff (2^attempts, capped) for retryable outbox rows."""
+
+    return min(2 ** max(attempts - 1, 0), cap)
+
+
+def outbox_max_attempts() -> int:
+    try:  # keep this module free of a hard django settings import
+        from django.conf import settings
+
+        return int(getattr(settings, "OUTBOX_MAX_ATTEMPTS", 20))
+    except Exception:  # noqa: BLE001
+        return 20

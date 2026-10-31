@@ -14,9 +14,9 @@ DEFAULT_TTS_VOICE = "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc"
 
 # Tool ids shared with the platform allow-list.
 TOOL_KNOWLEDGE = "search_approved_knowledge"
+TOOL_VERIFY_IDENTITY = "verify_caller_identity"
 TOOL_TRANSACTION_STATUS = "get_transaction_status"
 TOOL_GET_SUPPORT_CASE = "get_support_case"
-TOOL_CREATE_SUPPORT_CASE = "create_support_case"
 TOOL_HANDOFF = "request_human_handoff"
 TOOL_END_INTERACTION = "end_interaction"
 

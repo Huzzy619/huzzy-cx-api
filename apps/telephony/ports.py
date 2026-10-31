@@ -38,6 +38,26 @@ class InboundCallInstructions:
 
 
 @dataclass(frozen=True)
+class OutboundCallResult:
+    """Outcome of requesting a provider to place an outbound call.
+
+    ``status`` is ``accepted`` when the provider accepted the dial, ``rejected``
+    when it explicitly refused it, and ``unknown`` when the outcome is
+    ambiguous (timeout, transport failure, unverifiable response). The platform
+    never guesses: anything other than ``accepted`` is surfaced to the dial
+    engine so it can reconcile rather than invent success.
+    """
+
+    status: str
+    provider_call_id: str = ""
+    provider_connection_id: str = ""
+    target_number: str = ""
+    error_code: str = ""
+    error_message: str = ""
+    raw: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class ProviderCapabilities:
     inbound_voice: bool
     bidirectional_audio_stream: bool
@@ -46,6 +66,7 @@ class ProviderCapabilities:
     transfer: bool
     recording_access: bool
     recording_webhook: bool
+    outbound_calls: bool = False
 
 
 @runtime_checkable
@@ -62,5 +83,21 @@ class TelephonyAdapter(Protocol):
         call: CanonicalVoiceEvent,
         public_stream_url: str,
     ) -> InboundCallInstructions: ...
+
+    def place_call(
+        self,
+        *,
+        connection,
+        target_number: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> OutboundCallResult: ...
+
+    def cancel_call(
+        self,
+        *,
+        connection,
+        provider_call_id: str,
+        reason: str = "",
+    ) -> OutboundCallResult: ...
 
     def capabilities(self) -> ProviderCapabilities: ...

@@ -49,6 +49,11 @@ async def generate_final_answer(state: ParentGraphState) -> dict:
     response_model = create_chat_model(
         model_name=agent_config.get("model"),
     )
+    tool_definitions = state.get("tool_definitions") or []
+    if tool_definitions:
+        response_model = response_model.bind_tools(
+            tool_definitions, tool_choice="auto"
+        )
     response = await response_model.ainvoke(
         [{"role": "system", "content": base_prompt}] + _build_history(state)
     )

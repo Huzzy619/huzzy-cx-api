@@ -11,14 +11,19 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
+import uuid
 
 from django.conf import settings
 
 from apps.telephony.ports import (
     CanonicalVoiceEvent,
     InboundCallInstructions,
+    OutboundCallResult,
     ProviderCapabilities,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class MockTelephonyAdapter:
@@ -71,6 +76,51 @@ class MockTelephonyAdapter:
             action="stream", parameters={"url": public_stream_url}
         )
 
+    def place_call(
+        self,
+        *,
+        connection,
+        target_number: str,
+        metadata: dict | None = None,
+    ) -> OutboundCallResult:
+        """Accept every outbound dial and issue a provider call id.
+
+        The mock provider never guesses an external outcome: the call is
+        ``accepted`` for the platform to track, and the eventual outcome is
+        driven only by provider events delivered through the webhook.
+        """
+        call_id = f"outbound-{uuid.uuid4().hex}"
+        logger.info(
+            "mock outbound dial accepted",
+            provider_call_id=call_id,
+            target_number=target_number,
+        )
+        return OutboundCallResult(
+            status="accepted",
+            provider_call_id=call_id,
+            provider_connection_id=getattr(
+                connection, "provider_account_id", ""
+            ),
+            target_number=target_number,
+            raw={"metadata": metadata or {}},
+        )
+
+    def cancel_call(
+        self,
+        *,
+        connection,
+        provider_call_id: str,
+        reason: str = "",
+    ) -> OutboundCallResult:
+        return OutboundCallResult(
+            status="accepted",
+            provider_call_id=provider_call_id,
+            provider_connection_id=getattr(
+                connection, "provider_account_id", ""
+            ),
+            raw={"reason": reason},
+        )
+
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(
             inbound_voice=True,
@@ -80,6 +130,7 @@ class MockTelephonyAdapter:
             transfer=True,
             recording_access=False,
             recording_webhook=False,
+            outbound_calls=True,
         )
 
 

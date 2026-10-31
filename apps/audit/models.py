@@ -10,7 +10,7 @@ import uuid
 
 from django.db import models
 
-from apps.common.models import UUIDModel
+from apps.common.models import TimestampedModel, UUIDModel
 
 
 class AuditEvent(UUIDModel):
@@ -77,3 +77,42 @@ def record_audit_event(
     if correlation_id is not None:
         kwargs["correlation_id"] = correlation_id
     return AuditEvent.objects.create(**kwargs)
+
+
+class SecurityAuditEvent(UUIDModel, TimestampedModel):
+    """Immutable security and IAM audit trail."""
+
+    class Action(models.TextChoices):
+        LOGIN_SUCCESS = "auth.login.success", "Login Succeeded"
+        LOGIN_FAILURE = "auth.login.failed", "Login Failed"
+        MFA_CHALLENGE_FAILED = "auth.mfa.failed", "MFA Verification Failed"
+        SESSION_REVOKED = "auth.session.revoked", "Session Explicitly Revoked"
+        USER_INVITED = "user.invited", "New User Invited"
+        USER_ROLE_CHANGED = "user.role_changed", "User Role Modified"
+        USER_SUSPENDED = "user.suspended", "User Suspended"
+        API_KEY_CREATED = "api_key.created", "Developer Key Provisioned"
+        API_KEY_REVOKED = "api_key.revoked", "Developer Key Revoked"
+        TENANT_ISOLATION_VIOLATION = (
+            "security.isolation.breach_attempt",
+            "Cross-Tenant Access Attempt",
+        )
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="security_audit_events",
+        db_index=True,
+    )
+    actor_id = models.CharField(max_length=64, db_index=True)
+    action = models.CharField(
+        max_length=64, choices=Action.choices, db_index=True
+    )
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.TextField(blank=True)
+    resource_type = models.CharField(max_length=64, blank=True)
+    resource_id = models.CharField(max_length=64, blank=True)
+    payload = models.JSONField(default=dict)
+
+    def __str__(self) -> str:
+        return f"{self.action}:{self.resource_type}:{self.resource_id}"
+

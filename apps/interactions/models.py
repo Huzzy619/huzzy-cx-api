@@ -76,7 +76,7 @@ class Interaction(UUIDModel, TimestampedModel):
         related_name="interactions",
     )
     assigned_agent = models.ForeignKey(
-        "agents.AgentProfile",
+        "workforce.AgentProfile",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -246,7 +246,7 @@ class InteractionAssignment(UUIDModel, TimestampedModel):
         related_name="assignments",
     )
     agent = models.ForeignKey(
-        "agents.AgentProfile",
+        "workforce.AgentProfile",
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -324,3 +324,92 @@ class InteractionSummary(UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return f"summary:{self.interaction_id}:v{self.version}"
+
+
+class CallRecording(UUIDModel, TimestampedModel):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        AVAILABLE = "available", "Available"
+        FAILED = "failed", "Failed"
+        PURGED = "purged", "Purged"
+
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.PROTECT,
+        related_name="call_recordings",
+    )
+    interaction = models.ForeignKey(
+        Interaction,
+        on_delete=models.CASCADE,
+        related_name="recordings",
+    )
+    object_key = models.CharField(max_length=1024, blank=True)
+    storage_kind = models.CharField(max_length=40, default="object_storage")
+    duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    retention_due_at = models.DateTimeField(null=True, blank=True)
+    purged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["organisation", "status", "retention_due_at"],
+                name="recording_org_retention_idx",
+            ),
+            models.Index(
+                fields=["interaction"],
+                name="recording_interaction_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"recording:{self.interaction_id}:{self.object_key or self.storage_kind}"
+
+
+class CallTranscript(UUIDModel, TimestampedModel):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        AVAILABLE = "available", "Available"
+        FAILED = "failed", "Failed"
+        PURGED = "purged", "Purged"
+
+    class Format(models.TextChoices):
+        JSON = "json", "JSON"
+        TEXT = "text", "Text"
+
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.PROTECT,
+        related_name="call_transcripts",
+    )
+    interaction = models.ForeignKey(
+        Interaction,
+        on_delete=models.CASCADE,
+        related_name="transcripts",
+    )
+    format = models.CharField(max_length=20, choices=Format.choices)
+    storage_key = models.CharField(max_length=1024, blank=True)
+    word_count = models.PositiveIntegerField(default=0)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    retention_due_at = models.DateTimeField(null=True, blank=True)
+    purged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["organisation", "status", "retention_due_at"],
+                name="transcript_org_retention_idx",
+            ),
+            models.Index(
+                fields=["interaction"],
+                name="transcript_interaction_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"transcript:{self.interaction_id}:{self.format}"

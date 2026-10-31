@@ -83,6 +83,24 @@ class KoraClient:
             },
         )
 
+    async def verify_identity(
+        self,
+        *,
+        voice_session_id: str,
+        factor: str,
+        idempotency_key: str,
+        method: str = "factor",
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/internal/voice/tools/verify-identity",
+            {
+                "voice_session_id": voice_session_id,
+                "factor": factor,
+                "method": method,
+                "idempotency_key": idempotency_key,
+            },
+        )
+
     async def transaction_status(
         self,
         *,

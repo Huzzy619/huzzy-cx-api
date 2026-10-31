@@ -28,6 +28,7 @@ class ParentGraphState(TypedDict):
     rag_response: NotRequired[dict | None]
     context: NotRequired[dict[str, Any]]
     agent_config: NotRequired[dict | None]
+    tool_definitions: NotRequired[list[dict] | None]
     summarized_messages: NotRequired[list[AnyMessage]]
 
 

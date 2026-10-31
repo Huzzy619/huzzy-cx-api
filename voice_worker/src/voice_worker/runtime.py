@@ -19,6 +19,7 @@ from livekit.agents import (
 from voice_worker.builders import VoiceAgentContext, VoiceAgentFactory
 from voice_worker.builders.utils import max_call_seconds, resolve_ambient_sound
 from voice_worker.config import get_settings
+from voice_worker.graph.nodes.retriever import set_knowledge_search
 from voice_worker.kora_client import KoraClient
 from voice_worker.observability import attach_session_observability
 from voice_worker.schemas import AgentConfig, parse_agent_config
@@ -45,12 +46,30 @@ def _as_str(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
+def _wired_knowledge_search(client: KoraClient) -> Any:
+    async def _search(
+        organisation_id: str,
+        voice_session_id: str | None,
+        query: str,
+    ) -> list[dict[str, Any]]:
+        result = await client.search_knowledge(
+            voice_session_id=voice_session_id or "",
+            query=query,
+            idempotency_key=f"graph:{voice_session_id or ''}:{query}",
+        )
+        documents = result.get("documents")
+        return documents if isinstance(documents, list) else []
+
+    return _search
+
+
 async def prepare_context(
     ctx: JobContext, metadata: dict[str, Any]
 ) -> CallRuntimeState:
     settings = get_settings()
     client = KoraClient(settings)
     ctx.proc.userdata["kora_client"] = client
+    set_knowledge_search(_wired_knowledge_search(client))
 
     room_name = _as_str(metadata.get("room_name")) or ctx.room.name
     initialised = await client.initialize_session(

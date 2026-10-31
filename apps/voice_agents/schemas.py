@@ -14,9 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field
 APPROVED_TOOL_NAMES: frozenset[str] = frozenset(
     {
         "search_approved_knowledge",
+        "verify_caller_identity",
         "get_transaction_status",
         "get_support_case",
-        "create_support_case",
         "request_human_handoff",
         "end_interaction",
     }
@@ -27,9 +27,22 @@ VERIFICATION_REQUIRED_TOOLS: frozenset[str] = frozenset(
     {
         "get_transaction_status",
         "get_support_case",
-        "create_support_case",
     }
 )
+
+
+class CredentialInput(Schema):
+    voice_session_id: UUID
+    room_name: str = Field(default="", max_length=255)
+
+
+class CredentialOutput(Schema):
+    token: str
+    expires_at: datetime
+    organisation_id: UUID
+    voice_agent_id: UUID
+    session_id: UUID
+    room_name: str
 
 
 class WelcomeConfig(BaseModel):
@@ -185,6 +198,21 @@ class SessionInitializeOutput(Schema):
     language: str
 
 
+class VerifyIdentityInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    voice_session_id: UUID
+    factor: str = Field(min_length=1, max_length=120)
+    method: str = Field(default="factor", max_length=40)
+    idempotency_key: str = Field(min_length=1, max_length=255)
+
+
+class VerifyIdentityOutput(Schema):
+    status: Literal["verified", "failed", "locked_out"]
+    attempts_remaining: int
+    message: str = ""
+
+
 class TransactionStatusInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -254,6 +282,8 @@ class HandoffOutput(Schema):
     status: Literal["requested", "no_agent_available", "rejected"]
     queue_id: UUID | None = None
     fallback_message: str = ""
+    assignment_id: UUID | None = None
+    reserved_agent_id: UUID | None = None
 
 
 class SessionEventInput(BaseModel):

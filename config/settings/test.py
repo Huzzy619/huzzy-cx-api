@@ -17,6 +17,13 @@ CHANNEL_LAYERS = {
     "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"},
 }
 
+# Use an in-memory cache so presence leases do not require a running Redis.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    },
+}
+
 # Celery runs eagerly in tests: tasks execute inline and results are returned
 # directly, which keeps the outbox/task boundary testable without a broker.
 CELERY_TASK_ALWAYS_EAGER = True

@@ -1,135 +1,204 @@
-"""Permission primitives.
-
-Permissions are defined by action and resource rather than a handful of broad
-roles. Roles are templates that grant a set of permission strings; access to a
-specific resource is still checked at the resource level.
-"""
+"""Permission catalog and role matrix (research auth spec)."""
 
 from __future__ import annotations
-
-from dataclasses import dataclass, field
 
 from apps.common.exceptions import PermissionDeniedError
 
 
 class Permission:
-    """String constants for the actions the platform understands."""
+    """Colon-style permission strings from the identity research spec."""
 
-    INTERACTIONS_READ_ASSIGNED = "interactions.read_assigned"
-    INTERACTIONS_READ_QUEUE = "interactions.read_queue"
-    INTERACTIONS_TRANSFER = "interactions.transfer"
-    INTERACTIONS_END = "interactions.end"
-    INTERACTIONS_DISPOSITION = "interactions.disposition"
+    ORGANISATIONS_READ = "organisations:read"
+    ORGANISATIONS_MANAGE = "organisations:manage"
+    WORKFORCE_READ = "workforce:read"
+    WORKFORCE_MANAGE = "workforce:manage"
+    PRESENCE_OVERRIDE = "presence:override"
+    ROUTING_READ = "routing:read"
+    ROUTING_MANAGE = "routing:manage"
+    INTERACTIONS_READ = "interactions:read"
+    INTERACTIONS_ACTION = "interactions:action"
+    INTERACTIONS_RECORD = "interactions:record"
+    WORKFLOWS_READ = "workflows:read"
+    WORKFLOWS_PUBLISH = "workflows:publish"
+    WORKFLOWS_ARCHIVE = "workflows:archive"
+    TOOLS_EXECUTE_READONLY = "tools:execute_readonly"
+    TOOLS_EXECUTE_MUTATION = "tools:execute_mutation"
+    APPROVALS_CREATE = "approvals:create"
+    APPROVALS_DECIDE = "approvals:decide"
+    AUDIT_READ = "audit:read"
+    DEVELOPER_KEYS_MANAGE = "developer:keys:manage"
 
-    RECORDINGS_READ = "recordings.read"
-    TRANSCRIPTS_READ = "transcripts.read"
-    SUMMARIES_REVIEW = "summaries.review"
+    # Domain extensions for existing control-plane surfaces
+    CAMPAIGNS_READ = "campaigns:read"
+    CAMPAIGNS_EDIT = "campaigns:edit"
+    CAMPAIGNS_APPROVE = "campaigns:approve"
+    CAMPAIGNS_RUN = "campaigns:run"
+    SUPPRESSION_MAINTAIN = "suppression:maintain"
+    CALLBACKS_READ = "callbacks:read"
+    CALLBACKS_CREATE = "callbacks:create"
+    VOICE_AGENTS_READ = "voice_agents:read"
+    VOICE_AGENTS_EDIT = "voice_agents:edit"
+    VOICE_AGENTS_PUBLISH = "voice_agents:publish"
+    INTERACTIONS_DISPOSITION = "interactions:disposition"
+    INTERACTIONS_TRANSFER = "interactions:transfer"
+    SUMMARIES_REVIEW = "summaries:review"
 
-    QUEUES_CONFIGURE = "queues.configure"
-    WORKFLOWS_EDIT = "workflows.edit"
-    WORKFLOWS_PUBLISH = "workflows.publish"
-
-    TOOLS_EXECUTE_READ = "tools.execute_read"
-    TOOLS_EXECUTE_WRITE = "tools.execute_write"
-    TOOLS_APPROVE_SENSITIVE = "tools.approve_sensitive"
-
-    VOICE_AGENTS_READ = "voice_agents.read"
-    VOICE_AGENTS_EDIT = "voice_agents.edit"
-    VOICE_AGENTS_PUBLISH = "voice_agents.publish"
-
-    AUDIT_READ = "audit.read"
-    REPORTS_EXPORT = "reports.export"
+    # Compatibility aliases used by older call sites during cutover
+    INTERACTIONS_READ_ASSIGNED = INTERACTIONS_ACTION
+    INTERACTIONS_READ_QUEUE = INTERACTIONS_READ
+    INTERACTIONS_END = INTERACTIONS_ACTION
+    RECORDINGS_READ = INTERACTIONS_RECORD
+    TRANSCRIPTS_READ = INTERACTIONS_RECORD
+    QUEUES_CONFIGURE = ROUTING_MANAGE
+    WORKFLOWS_EDIT = WORKFLOWS_READ
+    TOOLS_EXECUTE_READ = TOOLS_EXECUTE_READONLY
+    TOOLS_EXECUTE_WRITE = TOOLS_EXECUTE_MUTATION
+    TOOLS_APPROVE_SENSITIVE = APPROVALS_DECIDE
+    REPORTS_EXPORT = AUDIT_READ
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "owner": frozenset(
         {
-            Permission.INTERACTIONS_READ_QUEUE,
-            Permission.QUEUES_CONFIGURE,
-            Permission.WORKFLOWS_EDIT,
+            Permission.ORGANISATIONS_READ,
+            Permission.ORGANISATIONS_MANAGE,
+            Permission.WORKFORCE_READ,
+            Permission.WORKFORCE_MANAGE,
+            Permission.PRESENCE_OVERRIDE,
+            Permission.ROUTING_READ,
+            Permission.ROUTING_MANAGE,
+            Permission.INTERACTIONS_READ,
+            Permission.INTERACTIONS_ACTION,
+            Permission.INTERACTIONS_RECORD,
+            Permission.INTERACTIONS_DISPOSITION,
+            Permission.INTERACTIONS_TRANSFER,
+            Permission.WORKFLOWS_READ,
             Permission.WORKFLOWS_PUBLISH,
+            Permission.WORKFLOWS_ARCHIVE,
+            Permission.TOOLS_EXECUTE_READONLY,
+            Permission.TOOLS_EXECUTE_MUTATION,
+            Permission.APPROVALS_CREATE,
+            Permission.APPROVALS_DECIDE,
+            Permission.AUDIT_READ,
+            Permission.DEVELOPER_KEYS_MANAGE,
+            Permission.CAMPAIGNS_READ,
+            Permission.CAMPAIGNS_EDIT,
+            Permission.CAMPAIGNS_APPROVE,
+            Permission.CAMPAIGNS_RUN,
+            Permission.SUPPRESSION_MAINTAIN,
+            Permission.CALLBACKS_READ,
+            Permission.CALLBACKS_CREATE,
             Permission.VOICE_AGENTS_READ,
             Permission.VOICE_AGENTS_EDIT,
             Permission.VOICE_AGENTS_PUBLISH,
-            Permission.AUDIT_READ,
-            Permission.REPORTS_EXPORT,
+            Permission.SUMMARIES_REVIEW,
         }
     ),
     "admin": frozenset(
         {
-            Permission.INTERACTIONS_READ_QUEUE,
-            Permission.QUEUES_CONFIGURE,
-            Permission.WORKFLOWS_EDIT,
+            Permission.ORGANISATIONS_READ,
+            Permission.WORKFORCE_READ,
+            Permission.WORKFORCE_MANAGE,
+            Permission.PRESENCE_OVERRIDE,
+            Permission.ROUTING_READ,
+            Permission.ROUTING_MANAGE,
+            Permission.INTERACTIONS_READ,
+            Permission.INTERACTIONS_ACTION,
+            Permission.INTERACTIONS_RECORD,
+            Permission.INTERACTIONS_DISPOSITION,
+            Permission.INTERACTIONS_TRANSFER,
+            Permission.WORKFLOWS_READ,
             Permission.WORKFLOWS_PUBLISH,
+            Permission.WORKFLOWS_ARCHIVE,
+            Permission.TOOLS_EXECUTE_READONLY,
+            Permission.TOOLS_EXECUTE_MUTATION,
+            Permission.APPROVALS_CREATE,
+            Permission.AUDIT_READ,
+            Permission.DEVELOPER_KEYS_MANAGE,
+            Permission.CAMPAIGNS_READ,
+            Permission.CAMPAIGNS_EDIT,
+            Permission.CAMPAIGNS_APPROVE,
+            Permission.CAMPAIGNS_RUN,
+            Permission.SUPPRESSION_MAINTAIN,
+            Permission.CALLBACKS_READ,
+            Permission.CALLBACKS_CREATE,
             Permission.VOICE_AGENTS_READ,
             Permission.VOICE_AGENTS_EDIT,
             Permission.VOICE_AGENTS_PUBLISH,
-            Permission.REPORTS_EXPORT,
+            Permission.SUMMARIES_REVIEW,
         }
     ),
     "supervisor": frozenset(
         {
-            Permission.INTERACTIONS_READ_QUEUE,
+            Permission.ORGANISATIONS_READ,
+            Permission.WORKFORCE_READ,
+            Permission.PRESENCE_OVERRIDE,
+            Permission.ROUTING_READ,
+            Permission.INTERACTIONS_READ,
+            Permission.INTERACTIONS_ACTION,
+            Permission.INTERACTIONS_RECORD,
+            Permission.INTERACTIONS_DISPOSITION,
             Permission.INTERACTIONS_TRANSFER,
-            Permission.INTERACTIONS_END,
-            Permission.RECORDINGS_READ,
-            Permission.TRANSCRIPTS_READ,
-            Permission.SUMMARIES_REVIEW,
+            Permission.WORKFLOWS_READ,
+            Permission.TOOLS_EXECUTE_READONLY,
+            Permission.TOOLS_EXECUTE_MUTATION,
+            Permission.APPROVALS_CREATE,
+            Permission.APPROVALS_DECIDE,
+            Permission.AUDIT_READ,
+            Permission.CAMPAIGNS_READ,
+            Permission.CAMPAIGNS_RUN,
+            Permission.CALLBACKS_READ,
+            Permission.CALLBACKS_CREATE,
             Permission.VOICE_AGENTS_READ,
-            Permission.REPORTS_EXPORT,
+            Permission.SUMMARIES_REVIEW,
         }
     ),
     "agent": frozenset(
         {
-            Permission.INTERACTIONS_READ_ASSIGNED,
-            Permission.INTERACTIONS_TRANSFER,
-            Permission.INTERACTIONS_END,
+            Permission.ORGANISATIONS_READ,
+            Permission.WORKFORCE_READ,
+            Permission.ROUTING_READ,
+            Permission.INTERACTIONS_READ,
+            Permission.INTERACTIONS_ACTION,
             Permission.INTERACTIONS_DISPOSITION,
+            Permission.INTERACTIONS_TRANSFER,
+            Permission.TOOLS_EXECUTE_READONLY,
+            Permission.CALLBACKS_READ,
+            Permission.CALLBACKS_CREATE,
         }
     ),
-    "compliance": frozenset(
+    "qa": frozenset(
         {
-            Permission.RECORDINGS_READ,
-            Permission.TRANSCRIPTS_READ,
-            Permission.SUMMARIES_REVIEW,
+            Permission.ORGANISATIONS_READ,
+            Permission.WORKFORCE_READ,
+            Permission.INTERACTIONS_READ,
+            Permission.INTERACTIONS_RECORD,
             Permission.AUDIT_READ,
-            Permission.REPORTS_EXPORT,
+            Permission.CAMPAIGNS_READ,
+            Permission.SUPPRESSION_MAINTAIN,
+            Permission.CALLBACKS_READ,
+            Permission.SUMMARIES_REVIEW,
+        }
+    ),
+    "finance": frozenset(
+        {
+            Permission.ORGANISATIONS_READ,
+            Permission.APPROVALS_DECIDE,
+            Permission.AUDIT_READ,
         }
     ),
 }
 
 
-@dataclass(frozen=True)
-class Principal:
-    """The authenticated actor for a request.
+def permissions_for_role(role: str | None) -> frozenset[str]:
+    if not role:
+        return frozenset()
+    return ROLE_PERMISSIONS.get(str(role), frozenset())
 
-    ``organisation_id`` is the active tenant resolved from the membership and
-    must never be taken from client-supplied input.
-    """
 
-    user_id: object
-    organisation_id: object
-    role: str
-    permissions: frozenset[str] = field(default_factory=frozenset)
-
-    @classmethod
-    def from_role(
-        cls, *, user_id, organisation_id, role: str
-    ) -> Principal:
-        return cls(
-            user_id=user_id,
-            organisation_id=organisation_id,
-            role=role,
-            permissions=ROLE_PERMISSIONS.get(role, frozenset()),
+def require_permission(scopes: list[str] | frozenset[str], permission: str) -> None:
+    if permission not in scopes:
+        raise PermissionDeniedError(
+            f"Missing permission: {permission}",
+            required_permission=permission,
         )
-
-    def has_permission(self, permission: str) -> bool:
-        return permission in self.permissions
-
-    def require(self, permission: str) -> None:
-        if not self.has_permission(permission):
-            raise PermissionDeniedError(
-                f"Missing permission: {permission}",
-                required_permission=permission,
-                role=self.role,
-            )
