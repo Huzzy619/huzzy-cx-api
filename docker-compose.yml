@@ -1,10 +1,14 @@
+# Local platform (S02). Temporal `start-dev` and these credentials are not for production.
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-kora}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kora}
       POSTGRES_DB: ${POSTGRES_DB:-kora}
+    ports:
+      - "${POSTGRES_PUBLISH_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -15,6 +19,11 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PUBLISH_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -23,33 +32,181 @@ services:
 
   rabbitmq:
     image: rabbitmq:3-management-alpine
+    restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-kora}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-kora}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  control-plane:
+  minio:
+    # Upstream minio/minio and quay.io/minio/minio no longer pull. Silo is a
+    # MinIO-compatible server that still accepts MINIO_ROOT_* and `mc ready`.
+    image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./deploy/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50020:50000-50020/udp"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  temporal:
+    image: temporalio/temporal:latest
+    restart: unless-stopped
+    command:
+      - server
+      - start-dev
+      - --ip
+      - 0.0.0.0
+      - --ui-port
+      - "8233"
+      - --db-filename
+      - /home/temporal/temporal.db
+    ports:
+      - "7233:7233"
+      - "8233:8233"
+    volumes:
+      - temporal_data:/home/temporal
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  temporal-worker:
+    build:
+      context: ./temporal_worker
+    restart: unless-stopped
+    command: python -m temporal_worker.worker
+    volumes:
+      - ./temporal_worker/temporal_worker:/app/temporal_worker
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+      TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-kora.health}
+      TEMPORAL_POSTCALL: ${TEMPORAL_POSTCALL:-off}
+    depends_on:
+      temporal:
+        condition: service_healthy
+
+  mockoon:
+    image: mockoon/cli:latest
+    restart: unless-stopped
+    command:
+      - --data
+      - /home/mockoon/data/core-banking.json
+      - --port
+      - "3001"
+      - --hostname
+      - 0.0.0.0
+      - --disable-admin-api
+      - --repair
+    volumes:
+      - ./mocks/environments/core-banking.json:/home/mockoon/data/core-banking.json:ro
+    ports:
+      - "3001:3001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:3001/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  api:
     build:
       context: .
-    command: daphne -b 0.0.0.0 -p 8000 config.asgi:application
-    environment: &control_env
-      DJANGO_SETTINGS_MODULE: config.settings.production
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY}
+    restart: unless-stopped
+    command:
+      - uvicorn
+      - config.asgi:application
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+    env_file:
+      - path: .env
+        required: false
+    environment: &api_env
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-insecure-development-key}
+      DJANGO_DEBUG: "true"
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-*}
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}"
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-kora}:${RABBITMQ_PASSWORD:-kora}@rabbitmq:5672//"
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/2}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-kora}:${RABBITMQ_PASSWORD:-kora}@rabbitmq:5672//
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-dev-auth-jwt-secret-change-me-32b}
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-dev-auth-jwt-secret-change-me-32b}
       VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
-      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?set AUTH_TOKEN_SECRET}
-      AUTH_TOKEN_ALGORITHM: ${AUTH_TOKEN_ALGORITHM:-HS256}
-      SECURE_SSL_REDIRECT: "false"
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
+      AWS_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+      USE_ENTERPRISE_MOCK: ${USE_ENTERPRISE_MOCK:-true}
+      ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+      TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-kora.health}
+      TEMPORAL_POSTCALL: ${TEMPORAL_POSTCALL:-off}
+      SVIX_AUTH_TOKEN: ${SVIX_AUTH_TOKEN:-}
+      SVIX_OPERATIONAL_WEBHOOK_SECRET: ${SVIX_OPERATIONAL_WEBHOOK_SECRET:-}
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
     ports:
       - "8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/admin/login/')"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    volumes:
+      - .:/app
+      - api_venv:/app/.venv
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,47 +214,98 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      minio:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+      mockoon:
+        condition: service_started
 
-  worker:
+  celery-worker:
     build:
       context: .
-    command: celery -A config worker -l info
+    restart: unless-stopped
+    # Queues match CELERY_TASK_ROUTES so beat can drain the outbox.
+    command:
+      - celery
+      - -A
+      - config
+      - worker
+      - -l
+      - info
+      - -Q
+      - default,outbox,voice-events,ai-enrichment
+    env_file:
+      - path: .env
+        required: false
     environment:
-      <<: *control_env
+      <<: *api_env
+      RUN_MIGRATIONS: "false"
+    volumes:
+      - .:/app
+      - api_venv:/app/.venv
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      api:
         condition: service_healthy
 
-  beat:
+  celery-beat:
     build:
       context: .
-    command: celery -A config beat -l info
+    restart: unless-stopped
+    command:
+      - celery
+      - -A
+      - config
+      - beat
+      - -l
+      - info
+    env_file:
+      - path: .env
+        required: false
     environment:
-      <<: *control_env
+      <<: *api_env
+      RUN_MIGRATIONS: "false"
+    volumes:
+      - .:/app
+      - api_venv:/app/.venv
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      api:
         condition: service_healthy
 
   voice-worker:
+    profiles: ["voice"]
     build:
       context: voice_worker
+    restart: unless-stopped
     environment:
-      KORA_API_BASE_URL: ${KORA_API_BASE_URL:-http://control-plane:8000/api/v1}
+      KORA_API_BASE_URL: http://api:8000/api/v1
       VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
-      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
-      LANGGRAPH_DB_URL: "postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}"
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
+      LANGGRAPH_DB_URL: postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}
     depends_on:
-      - control-plane
+      livekit:
+        condition: service_healthy
+      api:
+        condition: service_started
 
 volumes:
   postgres_data:
+  redis_data:
+  rabbitmq_data:
+  minio_data:
+  temporal_data:
+  api_venv:

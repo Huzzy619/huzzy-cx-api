@@ -152,6 +152,7 @@ activemq-data/
 # Environments
 .env
 .envrc
+staticfiles/
 .venv
 env/
 venv/

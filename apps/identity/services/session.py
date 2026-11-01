@@ -45,6 +45,9 @@ MFA_REQUIRED_ROLES = frozenset(
 
 
 def _correlation(request) -> str:
+    existing = getattr(request, "correlation_id", None)
+    if existing:
+        return str(existing)
     headers = getattr(request, "headers", None)
     header = ""
     if headers is not None:

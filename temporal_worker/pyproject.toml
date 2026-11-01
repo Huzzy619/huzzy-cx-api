@@ -1,0 +1,25 @@
+[project]
+name = "kora-temporal-worker"
+version = "0.1.0"
+description = "Kora CX Temporal worker. T0 registers HealthPingWorkflow only."
+requires-python = ">=3.14"
+dependencies = [
+    "temporalio>=1.35",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.17.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 88
+target-version = "py314"

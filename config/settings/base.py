@@ -51,6 +51,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.common.middleware.CorrelationIdMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -309,6 +310,27 @@ VOICE_ENGINE_PROVIDER = env("VOICE_ENGINE_PROVIDER", default="livekit")
 
 OBJECT_STORAGE_BUCKET = env("OBJECT_STORAGE_BUCKET", default="")
 OBJECT_STORAGE_REGION = env("OBJECT_STORAGE_REGION", default="")
+
+# Local platform (S02). Mockoon and Temporal are wired here; the tool proxy
+# and workflow starter land in later sprints. Empty Svix values stay off the
+# voice worker.
+USE_ENTERPRISE_MOCK = env.bool("USE_ENTERPRISE_MOCK", default=False)
+ENTERPRISE_MOCK_BASE_URL = env("ENTERPRISE_MOCK_BASE_URL", default="")
+TEMPORAL_ADDRESS = env("TEMPORAL_ADDRESS", default="localhost:7233")
+TEMPORAL_NAMESPACE = env("TEMPORAL_NAMESPACE", default="default")
+TEMPORAL_TASK_QUEUE = env("TEMPORAL_TASK_QUEUE", default="kora.health")
+TEMPORAL_POSTCALL = env("TEMPORAL_POSTCALL", default="off")
+SVIX_AUTH_TOKEN = env("SVIX_AUTH_TOKEN", default="")
+SVIX_OPERATIONAL_WEBHOOK_SECRET = env(
+    "SVIX_OPERATIONAL_WEBHOOK_SECRET", default=""
+)
+LIVEKIT_URL = env("LIVEKIT_URL", default="")
+AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL", default="")
+AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", default="")
+AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", default="")
+MINIO_ROOT_USER = env("MINIO_ROOT_USER", default="")
+MINIO_ROOT_PASSWORD = env("MINIO_ROOT_PASSWORD", default="")
+LOGFIRE_TOKEN = env("LOGFIRE_TOKEN", default="")
 
 # Presence leases expire so an abandoned browser cannot leave an agent
 # available forever.

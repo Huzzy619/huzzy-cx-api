@@ -1,0 +1,71 @@
+openapi: 3.1.0
+info:
+  title: Kora CX Demo Core Banking
+  version: "1.0.0"
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+              example:
+                ok: true
+  /v1/transactions/{transaction_id}:
+    get:
+      operationId: getTransaction
+      parameters:
+        - name: transaction_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Found
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [transaction_id, status, currency]
+                properties:
+                  transaction_id:
+                    type: string
+                  amount:
+                    type: number
+                  currency:
+                    type: string
+                  status:
+                    type: string
+                  status_reason:
+                    type: string
+                  updated_at:
+                    type: string
+                    format: date-time
+              examples:
+                reversed:
+                  value:
+                    transaction_id: txn_demo_001
+                    amount: 20000
+                    currency: NGN
+                    status: REVERSED
+                    status_reason: Duplicate debit reversed
+                    updated_at: "2026-10-31T12:00:00Z"
+                pending:
+                  value:
+                    transaction_id: txn_demo_pending
+                    amount: 5000
+                    currency: NGN
+                    status: PENDING
+                    status_reason: Awaiting settlement
+                    updated_at: "2026-10-31T12:05:00Z"
+        "404":
+          description: Not found

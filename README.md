@@ -80,6 +80,53 @@ Data plane: `voice_worker/` — separate deployable (Python 3.12 / LiveKit). Pen
 
 ## Local development
 
+The local platform is Docker Compose: API, Postgres, Redis, RabbitMQ, MinIO, LiveKit, Temporal (`start-dev`, not for production), a Temporal worker that registers `HealthPingWorkflow`, Mockoon, and Celery. Celery beat publishes the transactional outbox. Temporal does not start workflows from the outbox yet. Stack choices live in [`../research/00-stack-lock.md`](../research/00-stack-lock.md); this slice is [`../research/sprints/S02-local-platform-compose.md`](../research/sprints/S02-local-platform-compose.md).
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Postgres is published on 5432 and Redis on 6379. If another process already has one of those ports, set `POSTGRES_PUBLISH_PORT` or `REDIS_PUBLISH_PORT`.
+
+The API container runs migrations on startup. Create an admin user when you need one:
+
+```bash
+docker compose exec api python manage.py createsuperuser
+```
+
+| Surface | URL | Local credentials |
+| --- | --- | --- |
+| API | http://localhost:8000 | |
+| Temporal UI | http://localhost:8233 | namespace `default` |
+| Mockoon | http://localhost:3001 | `GET /health`, `GET /v1/transactions/txn_demo_001` |
+| RabbitMQ | http://localhost:15672 | `kora` / `kora` |
+| MinIO console | http://localhost:9001 | `minioadmin` / `minioadmin_secret` (`pgsty/silo`; upstream community images no longer pull) |
+| LiveKit | http://localhost:7880 | key `devkey`, secret `secret_dev_key_koracx_32chars_min` |
+
+`SVIX_AUTH_TOKEN` is empty in `.env.example` and is not passed to the voice worker. The voice worker is behind the Compose profile `voice` (`docker compose --profile voice up`).
+
+Run one health ping (prints `pong:local`):
+
+```bash
+docker compose exec temporal-worker python -m temporal_worker.ping
+```
+
+To check that a killed worker recovers the same workflow, start a ping that sleeps in the activity, kill the worker, then start it again:
+
+```bash
+docker compose run --rm --no-deps temporal-worker \
+  python -m temporal_worker.ping --delay-seconds 15 --workflow-id health-ping-chaos
+# other shell, while that command is waiting. Kill only the worker
+# container. `docker compose kill temporal-worker` also kills the client.
+docker kill "$(docker ps -qf name=temporal-worker-1)"
+docker compose start temporal-worker
+```
+
+The waiting command should still print `pong:local`. `run` keeps the client out of the worker container.
+
+Without Compose, the API can still run against Postgres and Redis on the host:
+
 ```bash
 uv sync
 cp .env.example .env
@@ -103,7 +150,10 @@ uv run ruff check .
 ```text
 config/            Django project + Ninja mount
 apps/              Domain apps (Murya layering; per-app tests/)
-workers/           Celery tasks
+workers/           Celery tasks (outbox publisher runs from beat)
+temporal_worker/   Temporal worker (T0: HealthPingWorkflow)
+deploy/            LiveKit local config
+mocks/             Mockoon environment and OpenAPI stub
 testkit/           Shared factories, containers, AuthenticatedTestClient
 conftest.py        Root fixtures + testcontainers plugin
 docs/              Architecture map
