@@ -17,7 +17,7 @@ from apps.voice_agents.models import (
     VoiceSession,
     VoiceToolInvocation,
 )
-from apps.voice_agents.services import (
+from apps.voice_agents.services.sessions import (
     allowed_tools_for_session,
     end_voice_session,
     initialize_voice_session,

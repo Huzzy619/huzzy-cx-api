@@ -19,23 +19,28 @@ from apps.organisations.models import Organisation
 class Interaction(UUIDModel, TimestampedModel):
     class Channel(models.TextChoices):
         VOICE = "voice", "Voice"
+        WHATSAPP = "whatsapp", "WhatsApp"
 
     class Direction(models.TextChoices):
         INBOUND = "inbound", "Inbound"
         OUTBOUND = "outbound", "Outbound"
 
     class Status(models.TextChoices):
+        INITIATED = "initiated", "Initiated"
         CREATED = "created", "Created"
         QUEUED = "queued", "Queued"
         ROUTING = "routing", "Routing"
         RINGING = "ringing", "Ringing"
+        IN_PROGRESS = "in_progress", "In progress"
         ACTIVE = "active", "Active"
         ON_HOLD = "on_hold", "On hold"
         TRANSFERRING = "transferring", "Transferring"
         ENDED = "ended", "Ended"
+        WRAP_UP = "wrap_up", "Wrap up"
         PROCESSING = "processing", "Processing"
         COMPLETED = "completed", "Completed"
         FAILED = "failed", "Failed"
+        ABANDONED = "abandoned", "Abandoned"
 
     class AIEnrichmentStatus(models.TextChoices):
         NOT_APPLICABLE = "not_applicable", "Not applicable"
@@ -53,11 +58,15 @@ class Interaction(UUIDModel, TimestampedModel):
         "contact_centres.ContactCentre",
         on_delete=models.PROTECT,
         related_name="interactions",
+        null=True,
+        blank=True,
     )
     channel_connection = models.ForeignKey(
         "contact_centres.ChannelConnection",
         on_delete=models.PROTECT,
         related_name="interactions",
+        null=True,
+        blank=True,
     )
     channel = models.CharField(max_length=20, choices=Channel.choices)
     direction = models.CharField(max_length=20, choices=Direction.choices)
@@ -82,9 +91,19 @@ class Interaction(UUIDModel, TimestampedModel):
         blank=True,
         related_name="interactions",
     )
+    assigned_user = models.ForeignKey(
+        "identity.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_interactions",
+    )
 
     # Provider call identity, unique within its connection.
-    provider_call_id = models.CharField(max_length=255)
+    # Empty for interactions opened before a telephony leg exists.
+    provider_call_id = models.CharField(max_length=255, blank=True, default="")
+    customer_ref = models.CharField(max_length=255, blank=True, default="")
+    metadata = models.JSONField(default=dict, blank=True)
     from_number = models.CharField(max_length=32, blank=True)
     to_number = models.CharField(max_length=32, blank=True)
 
@@ -138,7 +157,15 @@ class Interaction(UUIDModel, TimestampedModel):
 
     @property
     def is_terminal(self) -> bool:
-        return self.status in {self.Status.COMPLETED, self.Status.FAILED}
+        return self.status in {
+            self.Status.COMPLETED,
+            self.Status.FAILED,
+            self.Status.ABANDONED,
+        }
+
+    @property
+    def correlation_ref(self) -> str:
+        return f"corr_{self.correlation_id.hex}"
 
 
 class InteractionParticipant(UUIDModel, TimestampedModel):

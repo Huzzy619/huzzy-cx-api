@@ -7,7 +7,6 @@ public API contracts.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
 from ninja import Schema
@@ -32,7 +31,7 @@ class InteractionCapabilities(Schema):
 
 class InteractionRead(Schema):
     id: UUID
-    channel: Literal["voice"]
+    channel: str
     direction: str
     status: str
     queue: QueueSummary | None = None

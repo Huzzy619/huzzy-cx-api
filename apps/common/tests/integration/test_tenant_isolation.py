@@ -7,7 +7,7 @@ import pytest
 from apps.common.exceptions import TenantIsolationError, ValidationError
 from apps.routing.services import request_transfer
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services import ingest_provider_event
+from apps.telephony.services.events import ingest_provider_event
 from testkit import factories
 
 pytestmark = pytest.mark.integration

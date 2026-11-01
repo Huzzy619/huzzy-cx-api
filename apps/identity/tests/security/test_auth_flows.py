@@ -9,9 +9,9 @@ from django.test import Client, override_settings
 from apps.audit.models import SecurityAuditEvent
 from apps.developer.models import APIKey
 from apps.identity.models import OrganisationMembership, UserSessionToken
-from apps.identity.services import ensure_mfa_secret
-from testkit.tokens import issue_hs256_token
+from apps.identity.services.session import ensure_mfa_secret
 from testkit import factories
+from testkit.tokens import issue_hs256_token
 
 pytestmark = pytest.mark.security
 

@@ -7,7 +7,7 @@ from typing import Any
 from asgiref.sync import sync_to_async
 
 from apps.common.base_service import BaseService
-from apps.voice_agents import services as voice_services
+from apps.voice_agents.services import sessions as voice_services
 
 
 class PublishVoiceAgentVersionService(BaseService):

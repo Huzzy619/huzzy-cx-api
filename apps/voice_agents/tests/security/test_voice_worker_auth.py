@@ -7,7 +7,7 @@ import json
 import pytest
 from django.test import Client, override_settings
 
-from apps.voice_agents.services import publish_voice_agent_version
+from apps.voice_agents.services.sessions import publish_voice_agent_version
 from testkit import factories
 
 pytestmark = pytest.mark.security

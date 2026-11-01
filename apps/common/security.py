@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Optional
+from datetime import UTC, datetime
 
 from django.utils import timezone
 from ninja.security import HttpBearer
@@ -15,10 +15,10 @@ from apps.identity.tokens import TokenError, decode_access_token
 
 @dataclass
 class SecurityContext:
-    user_id: Optional[str]
+    user_id: str | None
     organisation_id: str
-    membership_id: Optional[str]
-    role: Optional[str]
+    membership_id: str | None
+    role: str | None
     scopes: list[str] = field(default_factory=list)
     is_service: bool = False
     token_jti: str | None = None
@@ -42,7 +42,7 @@ class SecurityContext:
 class UniversalAuthBearer(HttpBearer):
     """Authenticate developer API keys or signed access JWTs."""
 
-    def authenticate(self, request, token: str) -> Optional[SecurityContext]:
+    def authenticate(self, request, token: str) -> SecurityContext | None:
         from django.core.exceptions import PermissionDenied
 
         try:
@@ -62,6 +62,9 @@ class UniversalAuthBearer(HttpBearer):
         from apps.identity.models import OrganisationMembership
 
         payload = decode_access_token(token)
+        jti = str(payload.get("jti") or "")
+        if jti and _access_token_revoked(jti):
+            raise PermissionDenied("Access token has been revoked.")
         if payload.get("token_kind") == "mfa_challenge":
             raise PermissionDenied("MFA challenge token cannot access API routes.")
         if payload.get("token_kind") == "voice_worker":
@@ -88,7 +91,8 @@ class UniversalAuthBearer(HttpBearer):
                 role="service_account",
                 scopes=list(payload.get("scopes") or account.scopes or []),
                 is_service=True,
-                token_jti=str(payload.get("jti")) if payload.get("jti") else None,
+                token_jti=jti or None,
+                expires_at=_expires_at(payload),
             )
             request.security_context = context
             return context
@@ -121,7 +125,8 @@ class UniversalAuthBearer(HttpBearer):
             role=membership.role,
             scopes=scopes,
             is_service=False,
-            token_jti=str(payload.get("jti")) if payload.get("jti") else None,
+            token_jti=jti or None,
+            expires_at=_expires_at(payload),
             mfa_verified=bool(payload.get("mfa_verified", True)),
         )
         request.security_context = context
@@ -156,6 +161,22 @@ class UniversalAuthBearer(HttpBearer):
             scopes=list(api_key.scopes or []),
             is_service=True,
         )
+
+
+def _expires_at(payload: dict):
+    raw = payload.get("exp")
+    if raw is None:
+        return None
+    return datetime.fromtimestamp(int(raw), tz=UTC)
+
+
+def _access_token_revoked(jti: str) -> bool:
+    from apps.identity.models import RevokedAccessToken
+
+    return RevokedAccessToken.objects.filter(
+        jti=jti,
+        expires_at__gt=timezone.now(),
+    ).exists()
 
 
 def resolve_security_context_from_token(*, token: str) -> SecurityContext:

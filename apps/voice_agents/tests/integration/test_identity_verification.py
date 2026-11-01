@@ -15,7 +15,7 @@ from apps.voice_agents.models import (
     IdentityVerificationAttempt,
     VoiceSession,
 )
-from apps.voice_agents.services import (
+from apps.voice_agents.services.sessions import (
     initialize_voice_session,
     publish_voice_agent_version,
     verify_caller_identity,

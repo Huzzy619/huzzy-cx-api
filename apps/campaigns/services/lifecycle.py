@@ -6,7 +6,7 @@ from typing import Any
 
 from asgiref.sync import sync_to_async
 
-from apps.campaigns import services as campaign_services
+from apps.campaigns.services import dialler as campaign_services
 from apps.common.base_service import BaseService
 
 

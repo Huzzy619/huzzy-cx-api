@@ -9,8 +9,8 @@ from django.test import Client, override_settings
 
 from apps.identity.models import UserSessionToken
 from apps.identity.tokens import hash_token
-from testkit.tokens import issue_hs256_token
 from testkit import factories
+from testkit.tokens import issue_hs256_token
 
 pytestmark = pytest.mark.security
 

@@ -46,6 +46,18 @@ def _alert(**details: Any) -> None:
 def publish_outbox_events(batch_size: int = 100) -> int:
     published = 0
     now = timezone.now()
+    oldest_pending = (
+        OutboxEvent.objects.filter(
+            status=OutboxEvent.Status.PENDING,
+            published_at__isnull=True,
+        )
+        .order_by("created_at")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    if oldest_pending is not None:
+        lag_seconds = (now - oldest_pending).total_seconds()
+        logger.info("outbox lag unpublished_age_seconds=%.3f", lag_seconds)
     candidate_ids = list(
         OutboxEvent.objects.filter(
             status__in=[

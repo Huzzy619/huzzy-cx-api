@@ -124,6 +124,17 @@ class OrganisationMembership(UUIDModel, TimestampedModel):
         return self.status == self.Status.ACTIVE
 
 
+class RevokedAccessToken(models.Model):
+    """Access-token ids rejected until they would have expired anyway."""
+
+    jti = models.CharField(primary_key=True, max_length=64)
+    expires_at = models.DateTimeField(db_index=True)
+    revoked_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return self.jti
+
+
 class UserSessionToken(UUIDModel, TimestampedModel):
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="sessions"

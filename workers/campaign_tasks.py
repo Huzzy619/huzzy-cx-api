@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from celery import shared_task
 
-from apps.campaigns.services import (
+from apps.campaigns.services.dialler import (
     drive_dialling,
     reconcile_dial_for_interaction,
 )

@@ -7,6 +7,12 @@ from apps.developer.models import APIKey, ServiceAccount
 class ServiceAccountRepository(BaseRepository[ServiceAccount]):
     model = ServiceAccount
 
+    def authenticate(self, *, client_id: str, client_secret: str):
+        return ServiceAccount.authenticate(
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+
 
 class APIKeyRepository(BaseRepository[APIKey]):
     model = APIKey

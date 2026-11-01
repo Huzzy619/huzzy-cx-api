@@ -6,8 +6,8 @@ import pytest
 from django.test import Client, override_settings
 
 from apps.identity.models import OrganisationMembership
-from testkit.tokens import issue_hs256_token
 from testkit import factories
+from testkit.tokens import issue_hs256_token
 
 pytestmark = pytest.mark.security
 

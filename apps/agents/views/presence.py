@@ -1,0 +1,42 @@
+"""Escalation-agent presence routes."""
+
+from __future__ import annotations
+
+from ninja import Router
+
+from apps.agents.schemas import PresenceRead, PresenceStatusInput
+from apps.agents.services.presence import (
+    GetPresenceService,
+    HeartbeatPresenceService,
+    UpdatePresenceService,
+)
+from apps.common.security import UniversalAuthBearer
+
+router = Router(tags=["agents"], auth=UniversalAuthBearer())
+
+
+def _principal(request) -> dict:
+    return {
+        "organisation_id": request.auth.organisation_id,
+        "user_id": request.auth.user_id,
+        "role": request.auth.role,
+    }
+
+
+@router.get("/presence", response=PresenceRead)
+async def get_agent_presence(request):
+    return await GetPresenceService(**_principal(request)).process()
+
+
+@router.put("/presence", response=PresenceRead)
+async def put_agent_presence(request, payload: PresenceStatusInput):
+    return await UpdatePresenceService(
+        **_principal(request),
+        status=payload.status,
+        ttl_seconds=payload.ttl_seconds,
+    ).process()
+
+
+@router.post("/presence/heartbeat", response=PresenceRead)
+async def post_presence_heartbeat(request):
+    return await HeartbeatPresenceService(**_principal(request)).process()

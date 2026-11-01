@@ -21,7 +21,7 @@ from apps.campaigns.models import (
     OutboundCampaign,
     SuppressionEntry,
 )
-from apps.campaigns.services import (
+from apps.campaigns.services.dialler import (
     add_suppression,
     approve_campaign,
     create_callback_request,
@@ -40,7 +40,7 @@ from apps.common.exceptions import ValidationError
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services import ingest_provider_event
+from apps.telephony.services.events import ingest_provider_event
 
 pytestmark = pytest.mark.integration
 
@@ -362,7 +362,7 @@ def test_drive_dialling_reconciles_stale_dials_to_unknown(
 
     from unittest.mock import patch
 
-    with patch("apps.campaigns.services._setting") as mock_setting:
+    with patch("apps.campaigns.services.dialler._setting") as mock_setting:
 
         def _side(name, default):
             if name == "CAMPAIGN_DIAL_TIMEOUT_SECONDS":
@@ -400,7 +400,7 @@ def test_metrics_are_denormalised(
     )
     drive_dialling(batch_size=100)
 
-    from apps.campaigns.services import refresh_campaign_metrics
+    from apps.campaigns.services.dialler import refresh_campaign_metrics
 
     metric = refresh_campaign_metrics(campaign)
     assert metric.dialed_count >= 1

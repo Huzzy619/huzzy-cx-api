@@ -10,9 +10,9 @@ import pytest
 
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction, InteractionEvent
-from apps.interactions.services import ApplyOutcome
+from apps.interactions.services.events import ApplyOutcome
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services import ingest_provider_event
+from apps.telephony.services.events import ingest_provider_event
 from testkit import factories
 
 pytestmark = pytest.mark.integration

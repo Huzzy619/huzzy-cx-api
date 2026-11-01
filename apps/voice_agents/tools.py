@@ -29,7 +29,7 @@ from apps.voice_agents.schemas import (
     VERIFICATION_REQUIRED_TOOLS,
     VoiceAgentConfig,
 )
-from apps.voice_agents.services import (
+from apps.voice_agents.services.sessions import (
     allowed_tools_for_session,
     end_voice_session,
     verify_caller_identity,

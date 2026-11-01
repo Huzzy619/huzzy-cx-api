@@ -17,7 +17,7 @@ from celery import shared_task
 )
 def process_ended_interaction(interaction_id: str) -> None:
     from apps.interactions.models import Interaction
-    from apps.interactions.services import mark_completed
+    from apps.interactions.services.events import mark_completed
 
     interaction = Interaction.objects.filter(pk=interaction_id).first()
     if interaction is None or interaction.is_terminal:
