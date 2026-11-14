@@ -1,0 +1,11 @@
+Hi Ada,
+
+Queue General is overflowing
+
+12 callers are waiting longer than 60 seconds.
+
+Open Kora CX: http://localhost:3000/app
+
+--
+You are receiving this because you are offline and an alert rule in your workspace sends alerts by email. Change this in Settings.
+© 2026 Kora CX · https://app.kora.test

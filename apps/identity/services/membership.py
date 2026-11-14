@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import secrets
+from datetime import timedelta
 from typing import Any
 
-from asgiref.sync import sync_to_async
-from django.db import transaction
+from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
 from django.http import Http404
 from django.utils import timezone
 from ninja.errors import HttpError
@@ -14,15 +15,18 @@ from ninja.errors import HttpError
 from apps.audit.models import SecurityAuditEvent
 from apps.audit.repositories import security_audit_event_repository
 from apps.common.base_service import BaseService
+from apps.common.db import atomic_core
+from apps.common.outbox import write_outbox_event
 from apps.identity.models import OrganisationMembership, User
 from apps.identity.repositories import (
     membership_repository,
     session_token_repository,
     user_repository,
 )
-from apps.identity.services.registration import require_strong_password
+from apps.identity.services import throttle
+from apps.identity.services.registration import hash_password, require_strong_password
 from apps.identity.services.session import session_or_mfa
-from apps.organisations.repositories import organisation_repository
+from apps.organisations.models import Organisation
 
 
 def issue_invitation_token() -> str:
@@ -33,27 +37,102 @@ def _client_meta(request) -> tuple[str | None, str]:
     return request.META.get("REMOTE_ADDR"), request.META.get("HTTP_USER_AGENT", "")
 
 
-def list_user_organisations(*, user: User) -> list[OrganisationMembership]:
-    return membership_repository.list_active_for_user(user)
+async def _audit_membership(
+    request,
+    *,
+    organisation_id,
+    actor_id: str,
+    action: str,
+    membership: OrganisationMembership,
+    payload: dict | None = None,
+) -> None:
+    ip, ua = _client_meta(request)
+    await security_audit_event_repository.acreate(
+        organisation_id=organisation_id,
+        actor_id=actor_id or "",
+        action=action,
+        resource_type="OrganisationMembership",
+        resource_id=str(membership.id),
+        payload=payload or {},
+        ip_address=ip,
+        user_agent=ua,
+    )
 
 
-def switch_organisation(request, *, user: User, organisation_id: str) -> dict:
-    membership = membership_repository.active_for_user_and_org(
+async def list_user_organisations(*, user: User) -> list[OrganisationMembership]:
+    return await membership_repository.alist_active_for_user(user)
+
+
+async def switch_organisation(request, *, user: User, organisation_id: str) -> dict:
+    membership = await membership_repository.aactive_for_user_and_org(
         user=user, organisation_id=organisation_id
     )
     if membership is None or not membership.organisation.is_active:
         raise HttpError(404, "Organisation membership not found.")
-    return session_or_mfa(request, user, membership)
+    return await session_or_mfa(request, user, membership)
 
 
-def invitation_preview(*, token: str) -> OrganisationMembership:
-    membership = membership_repository.by_invitation_token(token)
+def invitation_expired(membership: OrganisationMembership) -> bool:
+    if membership.invited_at is None:
+        return False
+    ttl = timedelta(days=int(getattr(settings, "INVITATION_TTL_DAYS", 7)))
+    return membership.invited_at + ttl < timezone.now()
+
+
+async def invitation_preview(*, token: str) -> OrganisationMembership:
+    membership = await membership_repository.aby_invitation_token(token)
     if membership is None or membership.status != OrganisationMembership.Status.INVITED:
         raise HttpError(404, "Invitation not found.")
+    if invitation_expired(membership):
+        raise HttpError(410, "This invitation has expired. Ask for a new one.")
     return membership
 
 
-def accept_invitation(
+@atomic_core
+def _accept_invitation(
+    *, token: str, password_hash: str, full_name: str | None
+) -> OrganisationMembership:
+    membership = membership_repository.lock_invitation(token)
+    if membership is None or membership.status != OrganisationMembership.Status.INVITED:
+        raise HttpError(404, "Invitation not found.")
+    if invitation_expired(membership):
+        raise HttpError(410, "This invitation has expired. Ask for a new one.")
+    if not membership.organisation.is_active:
+        raise HttpError(401, "Organisation is not active.")
+    user = membership.user
+    user.password = password_hash
+    if full_name and full_name.strip():
+        user.full_name = full_name.strip()
+    if not user.is_active:
+        user.is_active = True
+    # The invite link was delivered to this inbox.
+    if user.email_verified_at is None:
+        user.email_verified_at = timezone.now()
+    user.save(update_fields=["password", "full_name", "is_active", "email_verified_at"])
+    membership.status = OrganisationMembership.Status.ACTIVE
+    membership.joined_at = timezone.now()
+    membership.invitation_token = None
+    membership.save(
+        update_fields=["status", "joined_at", "invitation_token", "updated_at"]
+    )
+    if membership.role == OrganisationMembership.Role.AGENT:
+        from apps.common.exceptions import ValidationError
+        from apps.workforce.services.workforce import create_agent_profile
+
+        try:
+            create_agent_profile.sync(
+                organisation=membership.organisation,
+                membership=membership,
+                team=None,
+                max_concurrent_voice=1,
+            )
+        except ValidationError:
+            # Profile may already exist from a prior invite cycle.
+            pass
+    return membership
+
+
+async def accept_invitation(
     request,
     *,
     token: str,
@@ -61,85 +140,74 @@ def accept_invitation(
     full_name: str | None = None,
 ) -> dict:
     require_strong_password(password)
-    with transaction.atomic():
-        membership = membership_repository.lock_invitation(token)
-        if (
-            membership is None
-            or membership.status != OrganisationMembership.Status.INVITED
-        ):
-            raise HttpError(404, "Invitation not found.")
-        if not membership.organisation.is_active:
-            raise HttpError(401, "Organisation is not active.")
-        user = membership.user
-        user.set_password(password)
-        if full_name and full_name.strip():
-            user.full_name = full_name.strip()
-        if not user.is_active:
-            user.is_active = True
-        user.save(update_fields=["password", "full_name", "is_active"])
-        membership.status = OrganisationMembership.Status.ACTIVE
-        membership.joined_at = timezone.now()
-        membership.invitation_token = None
-        membership.save(
-            update_fields=["status", "joined_at", "invitation_token", "updated_at"]
-        )
-    return session_or_mfa(request, user, membership)
+    membership = await _accept_invitation(
+        token=token,
+        password_hash=await hash_password(password),
+        full_name=full_name,
+    )
+    return await session_or_mfa(request, membership.user, membership)
 
 
-def load_user(user_id: str) -> User:
-    user = user_repository.filter_first(id=user_id)
+async def load_user(user_id: str) -> User:
+    user = await user_repository.aby_id(user_id)
     if user is None:
         raise Http404
     return user
 
 
-def load_organisation(organisation_id: str):
-    from django.core.exceptions import ObjectDoesNotExist
-
+async def load_organisation(organisation_id: str) -> Organisation:
     try:
-        return organisation_repository.get(pk=organisation_id)
+        return await Organisation.objects.aget(pk=organisation_id)
     except ObjectDoesNotExist as exc:
         raise Http404 from exc
 
 
-def invite_member(
-    request,
+def _write_invited_event(membership: OrganisationMembership, actor_id: str) -> None:
+    write_outbox_event(
+        organisation=membership.organisation_id,
+        aggregate_type="OrganisationMembership",
+        aggregate_id=membership.id,
+        event_type="membership.invited",
+        payload={
+            "membership_id": str(membership.id),
+            "inviter_id": actor_id or "",
+        },
+    )
+
+
+@atomic_core
+def _invite_member(
     *,
     organisation_id,
     actor_id: str,
     email: str,
     full_name: str,
-    role: str,
+    role: OrganisationMembership.Role,
 ) -> OrganisationMembership:
-    try:
-        parsed_role = OrganisationMembership.Role(role)
-    except ValueError as exc:
-        raise HttpError(422, "Invalid role.") from exc
-
-    user, _created = user_repository.get_or_create(
-        email=email.lower(),
-        defaults={"full_name": full_name},
+    user, _created = User.objects.get_or_create(
+        email=email, defaults={"full_name": full_name}
     )
     if not user.full_name and full_name:
         user.full_name = full_name
         user.save(update_fields=["full_name"])
 
     invitation_token = issue_invitation_token()
-    membership, created = membership_repository.get_or_create(
+    memberships = OrganisationMembership.objects.select_for_update()
+    membership, created = memberships.get_or_create(
         organisation_id=organisation_id,
         user=user,
         defaults={
-            "role": parsed_role,
+            "role": role,
             "status": OrganisationMembership.Status.INVITED,
             "invited_at": timezone.now(),
             "invitation_token": invitation_token,
         },
     )
+    membership.user = user
     if not created and membership.status == OrganisationMembership.Status.ACTIVE:
         raise HttpError(409, "User is already an active member.")
-
     if not created:
-        membership.role = parsed_role
+        membership.role = role
         membership.status = OrganisationMembership.Status.INVITED
         membership.invited_at = timezone.now()
         membership.invitation_token = invitation_token
@@ -152,46 +220,113 @@ def invite_member(
                 "updated_at",
             ]
         )
+    _write_invited_event(membership, actor_id)
+    return membership
 
-    ip, ua = _client_meta(request)
-    security_audit_event_repository.create(
+
+async def invite_member(
+    request,
+    *,
+    organisation_id,
+    actor_id: str,
+    email: str,
+    full_name: str,
+    role: str,
+) -> OrganisationMembership:
+    try:
+        parsed_role = OrganisationMembership.Role(role)
+    except ValueError as exc:
+        raise HttpError(422, "Invalid role.") from exc
+    membership = await _invite_member(
         organisation_id=organisation_id,
-        actor_id=actor_id or "",
+        actor_id=actor_id,
+        email=email.lower(),
+        full_name=full_name,
+        role=parsed_role,
+    )
+    await _audit_membership(
+        request,
+        organisation_id=organisation_id,
+        actor_id=actor_id,
         action=SecurityAuditEvent.Action.USER_INVITED,
-        resource_type="OrganisationMembership",
-        resource_id=str(membership.id),
+        membership=membership,
         payload={"email": email, "role": role},
-        ip_address=ip,
-        user_agent=ua,
     )
     return membership
 
 
-def list_members(*, organisation_id) -> list[OrganisationMembership]:
-    return membership_repository.list_for_organisation(organisation_id)
+@atomic_core
+def _resend_invitation(
+    *, organisation_id, actor_id: str, membership_id: str
+) -> OrganisationMembership:
+    membership = (
+        OrganisationMembership.objects.select_for_update()
+        .select_related("organisation", "user")
+        .filter(pk=membership_id, organisation_id=organisation_id)
+        .first()
+    )
+    if membership is None:
+        raise Http404
+    if membership.status != OrganisationMembership.Status.INVITED:
+        raise HttpError(409, "Only pending invitations can be resent.")
+    membership.invitation_token = issue_invitation_token()
+    membership.invited_at = timezone.now()
+    membership.save(update_fields=["invitation_token", "invited_at", "updated_at"])
+    _write_invited_event(membership, actor_id)
+    return membership
 
 
-def suspend_member(
+async def resend_invitation(
     request, *, organisation_id, actor_id: str, membership_id: str
-) -> None:
-    membership = membership_repository.in_organisation(
-        membership_id=membership_id,
+) -> OrganisationMembership:
+    await throttle.cooldown(f"invite-resend:{membership_id}", seconds=60)
+    membership = await _resend_invitation(
         organisation_id=organisation_id,
+        actor_id=actor_id,
+        membership_id=membership_id,
+    )
+    await _audit_membership(
+        request,
+        organisation_id=organisation_id,
+        actor_id=actor_id,
+        action=SecurityAuditEvent.Action.USER_INVITED,
+        membership=membership,
+        payload={"email": membership.user.email, "resent": True},
+    )
+    return membership
+
+
+async def list_members(*, organisation_id) -> list[OrganisationMembership]:
+    return await membership_repository.alist_for_organisation(organisation_id)
+
+
+@atomic_core
+def _suspend_member(*, organisation_id, membership_id: str) -> OrganisationMembership:
+    membership = (
+        OrganisationMembership.objects.select_for_update()
+        .filter(id=membership_id, organisation_id=organisation_id)
+        .first()
     )
     if membership is None:
         raise Http404
     membership.status = OrganisationMembership.Status.SUSPENDED
     membership.save(update_fields=["status", "updated_at"])
-    session_token_repository.revoke_for_user(membership.user)
-    ip, ua = _client_meta(request)
-    security_audit_event_repository.create(
+    session_token_repository.revoke_for_user_id(membership.user_id)
+    return membership
+
+
+async def suspend_member(
+    request, *, organisation_id, actor_id: str, membership_id: str
+) -> None:
+    membership = await _suspend_member(
+        organisation_id=organisation_id, membership_id=membership_id
+    )
+    await _audit_membership(
+        request,
         organisation_id=organisation_id,
-        actor_id=actor_id or "",
+        actor_id=actor_id,
         action=SecurityAuditEvent.Action.USER_SUSPENDED,
-        resource_type="OrganisationMembership",
-        resource_id=str(membership.id),
-        ip_address=ip,
-        user_agent=ua,
+        membership=membership,
     )
 
 
@@ -200,10 +335,7 @@ class ListOrganisationsService(BaseService):
         self.user_id = user_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[OrganisationMembership]:
-        def _run():
-            return list_user_organisations(user=load_user(self.user_id))
-
-        return await sync_to_async(_run)()
+        return await list_user_organisations(user=await load_user(self.user_id))
 
 
 class SwitchOrganisationService(BaseService):
@@ -213,14 +345,11 @@ class SwitchOrganisationService(BaseService):
         self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        def _run():
-            return switch_organisation(
-                self.request,
-                user=load_user(self.user_id),
-                organisation_id=self.organisation_id,
-            )
-
-        return await sync_to_async(_run)()
+        return await switch_organisation(
+            self.request,
+            user=await load_user(self.user_id),
+            organisation_id=self.organisation_id,
+        )
 
 
 class PreviewInvitationService(BaseService):
@@ -228,7 +357,7 @@ class PreviewInvitationService(BaseService):
         self.token = token
 
     async def process(self, *args: Any, **kwargs: Any) -> OrganisationMembership:
-        return await sync_to_async(invitation_preview)(token=self.token)
+        return await invitation_preview(token=self.token)
 
 
 class AcceptInvitationService(BaseService):
@@ -239,7 +368,7 @@ class AcceptInvitationService(BaseService):
         self.full_name = full_name
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await sync_to_async(accept_invitation)(
+        return await accept_invitation(
             self.request,
             token=self.token,
             password=self.password,
@@ -251,8 +380,8 @@ class CurrentOrganisationService(BaseService):
     def __init__(self, organisation_id: str):
         self.organisation_id = organisation_id
 
-    async def process(self, *args: Any, **kwargs: Any):
-        return await sync_to_async(load_organisation)(self.organisation_id)
+    async def process(self, *args: Any, **kwargs: Any) -> Organisation:
+        return await load_organisation(self.organisation_id)
 
 
 class InviteMemberService(BaseService):
@@ -261,7 +390,16 @@ class InviteMemberService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> OrganisationMembership:
-        return await sync_to_async(invite_member)(self.request, **self.fields)
+        return await invite_member(self.request, **self.fields)
+
+
+class ResendInvitationService(BaseService):
+    def __init__(self, request, **fields: Any):
+        self.request = request
+        self.fields = fields
+
+    async def process(self, *args: Any, **kwargs: Any) -> OrganisationMembership:
+        return await resend_invitation(self.request, **self.fields)
 
 
 class ListMembersService(BaseService):
@@ -269,7 +407,7 @@ class ListMembersService(BaseService):
         self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[OrganisationMembership]:
-        return await sync_to_async(list_members)(organisation_id=self.organisation_id)
+        return await list_members(organisation_id=self.organisation_id)
 
 
 class SuspendMemberService(BaseService):
@@ -278,4 +416,4 @@ class SuspendMemberService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> None:
-        await sync_to_async(suspend_member)(self.request, **self.fields)
+        await suspend_member(self.request, **self.fields)

@@ -46,13 +46,11 @@ class WorkerSettings(BaseSettings):
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
     voice_agent_name: str = "kora-voice-agent"
+    # Pre-warmed job processes. Unset keeps the LiveKit default, which in
+    # `start` mode is one per visible CPU (each loads the full model stack).
+    num_idle_processes: int | None = None
 
     tool_timeout_seconds: float = 8.0
-
-    # Route every voice turn through the LangGraph supervisor LLM adapter.
-    use_langgraph_llm: bool = True
-    # DSN for a durable (PostgreSQL) LangGraph checkpointer; empty = in-memory.
-    langgraph_db_url: str = ""
 
     # Optional OpenAI-compatible LLM endpoint for a single model id
     # (for example a self-hosted model). When unset, LiveKit Inference is used.

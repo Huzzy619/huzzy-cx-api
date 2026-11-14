@@ -27,7 +27,10 @@ class VoiceAgentFactory:
         return AgentClassBuilder(self._ctx).build()
 
     def build_room_options(self) -> room_io.RoomOptions:
-        return RoomOptionsBuilder(self._ctx.config).build()
+        return RoomOptionsBuilder(
+            self._ctx.config,
+            noise_cancellation_mode=self._ctx.noise_cancellation,
+        ).build()
 
     @classmethod
     def from_context(cls, ctx: VoiceAgentContext) -> VoiceAgentFactory:

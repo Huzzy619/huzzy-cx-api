@@ -138,10 +138,14 @@ class VoiceSession(UUIDModel, TimestampedModel):
         on_delete=models.PROTECT,
         related_name="voice_sessions",
     )
+    # Nullable until an agent version is published (S05). Ingress still records
+    # the LiveKit room so the call can be correlated.
     voice_agent_version = models.ForeignKey(
         VoiceAgentVersion,
         on_delete=models.PROTECT,
         related_name="sessions",
+        null=True,
+        blank=True,
     )
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.INITIALIZING
@@ -167,6 +171,11 @@ class VoiceSession(UUIDModel, TimestampedModel):
     started_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     termination_reason = models.CharField(max_length=120, blank=True)
+    # AgentSession option for SIP audio. Applied by the voice worker in S05.
+    noise_cancellation = models.CharField(max_length=40, default="BVCTelephony")
+    egress_id = models.CharField(max_length=128, blank=True)
+    hook_error = models.TextField(blank=True)
+    decision_trace = models.JSONField(default=list, blank=True)
 
     class Meta:
         constraints = [
@@ -305,3 +314,122 @@ class VoiceToolInvocation(UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.tool_name}:{self.status}"
+
+
+class VoiceAgentScenarioGroup(UUIDModel, TimestampedModel):
+    """Org-scoped scenario pack for Cloud graded simulations."""
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="voice_agent_scenario_groups",
+    )
+    voice_agent = models.ForeignKey(
+        VoiceAgent,
+        on_delete=models.CASCADE,
+        related_name="scenario_groups",
+    )
+    name = models.CharField(max_length=120)
+    # List of {id, instructions, agent_expectations, userdata?}
+    scenarios = models.JSONField(default=list, blank=True)
+    is_builtin = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["organisation", "voice_agent"],
+                name="va_scenario_org_agent_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class CloudSimulationRun(UUIDModel, TimestampedModel):
+    class Mode(models.TextChoices):
+        TEXT = "text", "Text"
+        AUDIO = "audio", "Audio"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="cloud_simulation_runs",
+    )
+    voice_agent = models.ForeignKey(
+        VoiceAgent,
+        on_delete=models.CASCADE,
+        related_name="cloud_simulation_runs",
+    )
+    voice_agent_version = models.ForeignKey(
+        VoiceAgentVersion,
+        on_delete=models.PROTECT,
+        related_name="cloud_simulation_runs",
+    )
+    scenario_group = models.ForeignKey(
+        VoiceAgentScenarioGroup,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="runs",
+    )
+    mode = models.CharField(max_length=20, choices=Mode.choices, default=Mode.TEXT)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    livekit_run_id = models.CharField(max_length=120, blank=True, default="")
+    credits_held = models.PositiveIntegerField(default=0)
+    credits_settled = models.BooleanField(default=False)
+    hold_ledger_id = models.UUIDField(null=True, blank=True)
+    summary = models.JSONField(default=dict, blank=True)
+    error = models.TextField(blank=True, default="")
+    created_by_id = models.UUIDField(null=True, blank=True)
+    idempotency_key = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["organisation", "-created_at"],
+                name="cloud_sim_org_created_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.voice_agent_id}:{self.status}"
+
+
+class ChatTestThread(UUIDModel, TimestampedModel):
+    """Included text Simulation thread (no LiveKit, no credits)."""
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="chat_test_threads",
+    )
+    voice_agent = models.ForeignKey(
+        VoiceAgent,
+        on_delete=models.CASCADE,
+        related_name="chat_test_threads",
+    )
+    voice_agent_version = models.ForeignKey(
+        VoiceAgentVersion,
+        on_delete=models.PROTECT,
+        related_name="chat_test_threads",
+    )
+    thread_key = models.CharField(max_length=120)
+    messages = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organisation", "voice_agent", "thread_key"],
+                name="uniq_chat_test_thread",
+            ),
+        ]

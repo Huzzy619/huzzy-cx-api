@@ -6,7 +6,9 @@ from a provider event through reconciliation. ``unknown`` holds ambiguous
 outcomes (a provider timeout, a dial that returned no call id) until a late
 provider event or an operator resolves it; an unresolved ``unknown`` blocks the
 number from being redialled. ``requested`` is a local staging state before the
-provider is asked; ``dialing`` means the provider accepted the dial.
+provider is asked; ``dialing`` means the provider accepted the dial. A
+``requested`` attempt whose provider outcome was never recorded goes to
+``unknown``, since the provider may have dialled.
 """
 
 from __future__ import annotations
@@ -24,8 +26,12 @@ OPEN_STATES = frozenset({S.REQUESTED, S.DIALING, S.CONNECTED, S.UNKNOWN})
 # Actual live lines held on the provider (affects concurrency budgeting).
 LIVE_STATES = frozenset({S.DIALING, S.CONNECTED})
 
+# Live lines plus dials staged locally while the provider is being asked;
+# counted against concurrency budgets so in-flight dials cannot overcommit.
+HELD_STATES = LIVE_STATES | {S.REQUESTED}
+
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
-    S.REQUESTED: frozenset({S.DIALING, S.CANCELLED, S.FAILED}),
+    S.REQUESTED: frozenset({S.DIALING, S.CANCELLED, S.FAILED, S.UNKNOWN}),
     S.DIALING: frozenset({S.CONNECTED, S.FAILED, S.ABANDONED, S.UNKNOWN, S.CANCELLED}),
     S.CONNECTED: frozenset({S.COMPLETED, S.FAILED}),
     S.UNKNOWN: frozenset(
@@ -50,8 +56,7 @@ def validate_transition(*, current_status: str, target_status: str) -> None:
 
     if not is_transition_allowed(current_status, target_status):
         raise InvalidTransitionError(
-            f"Cannot move dial attempt from {current_status!r} to "
-            f"{target_status!r}.",
+            f"Cannot move dial attempt from {current_status!r} to {target_status!r}.",
             current_status=current_status,
             target_status=target_status,
         )

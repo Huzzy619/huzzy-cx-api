@@ -1,0 +1,11 @@
+Hi Ada,
+
+Invoice KORA-2026-0112 for Northstar Financial has been open for 7 days.
+Amount due: NGN 480,000.00
+
+Pay invoice: https://checkout.paystack.com/preview
+Already paid? You can ignore this reminder.
+
+--
+You are receiving this because you manage billing for Northstar Financial on Kora CX.
+© 2026 Kora CX · https://app.kora.test

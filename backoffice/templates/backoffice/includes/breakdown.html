@@ -1,0 +1,9 @@
+{% load i18n unfold %}
+{# items: [{label, count, percent, variant}] — see metrics.helpers.breakdown #}
+<div class="flex flex-col gap-4">
+    {% for item in items %}
+        {% component "unfold/components/progress.html" with title=item.label description=item.count value=item.percent %}{% endcomponent %}
+    {% empty %}
+        <p class="text-subtle text-sm">{% trans "No data for this period." %}</p>
+    {% endfor %}
+</div>

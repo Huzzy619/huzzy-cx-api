@@ -8,11 +8,15 @@ configuration remain in PostgreSQL.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 
 from django.conf import settings
 from django.core.cache import cache
+from django.utils import timezone
+
+from apps.common.db import atomic_core
 
 
 class PresenceStatus(StrEnum):
@@ -31,13 +35,17 @@ def _active_calls_key(organisation_id, agent_id) -> str:
     return f"presence:calls:{organisation_id}:{agent_id}"
 
 
+def _active_calls_ttl() -> int:
+    return settings.AGENT_PRESENCE_TTL_SECONDS * 60
+
+
 @dataclass(frozen=True)
 class PresenceRecord:
     status: PresenceStatus
     active_interactions: int
 
 
-def set_presence(
+async def set_presence(
     *,
     organisation_id,
     agent_id,
@@ -49,13 +57,19 @@ def set_presence(
     ttl = ttl_seconds or settings.AGENT_PRESENCE_TTL_SECONDS
     key = _presence_key(organisation_id, agent_id)
     if status is PresenceStatus.OFFLINE:
-        cache.delete(key)
-        return
-    cache.set(key, status.value, timeout=ttl)
+        await cache.adelete(key)
+    else:
+        await cache.aset(key, status.value, timeout=ttl)
+    await _sync_routing_presence(agent_id=agent_id, status=status, ttl_seconds=ttl)
+    await _record_activity(
+        organisation_id=organisation_id,
+        agent_id=agent_id,
+        status=status,
+    )
 
 
-def get_presence(*, organisation_id, agent_id) -> PresenceStatus:
-    raw = cache.get(_presence_key(organisation_id, agent_id))
+async def get_presence(*, organisation_id, agent_id) -> PresenceStatus:
+    raw = await cache.aget(_presence_key(organisation_id, agent_id))
     if raw is None:
         return PresenceStatus.OFFLINE
     try:
@@ -64,36 +78,46 @@ def get_presence(*, organisation_id, agent_id) -> PresenceStatus:
         return PresenceStatus.OFFLINE
 
 
-def touch_presence(
+async def touch_presence(
     *, organisation_id, agent_id, ttl_seconds: int | None = None
 ) -> None:
     """Refresh the lease without changing the current status (heartbeat)."""
 
-    status = get_presence(organisation_id=organisation_id, agent_id=agent_id)
-    if status is not PresenceStatus.OFFLINE:
-        set_presence(
-            organisation_id=organisation_id,
-            agent_id=agent_id,
-            status=status,
-            ttl_seconds=ttl_seconds,
-        )
+    status = await get_presence(organisation_id=organisation_id, agent_id=agent_id)
+    if status is PresenceStatus.OFFLINE:
+        return
+    ttl = ttl_seconds or settings.AGENT_PRESENCE_TTL_SECONDS
+    await cache.aset(
+        _presence_key(organisation_id, agent_id),
+        status.value,
+        timeout=ttl,
+    )
+    from apps.routing.locks import renew_lease, safe
+
+    await safe(renew_lease(agent_id, ttl_seconds=min(ttl, 30)))
 
 
-def get_active_interactions(*, organisation_id, agent_id) -> int:
-    return int(cache.get(_active_calls_key(organisation_id, agent_id)) or 0)
+async def get_active_interactions(*, organisation_id, agent_id) -> int:
+    return int(await cache.aget(_active_calls_key(organisation_id, agent_id)) or 0)
 
 
-def increment_active_interactions(*, organisation_id, agent_id) -> int:
+async def increment_active_interactions(*, organisation_id, agent_id) -> int:
     key = _active_calls_key(organisation_id, agent_id)
-    value = int(cache.get(key) or 0) + 1
-    cache.set(key, value, timeout=settings.AGENT_PRESENCE_TTL_SECONDS * 60)
+    await cache.aadd(key, 0, timeout=_active_calls_ttl())
+    value = await cache.aincr(key)
+    await cache.atouch(key, timeout=_active_calls_ttl())
     return value
 
 
-def decrement_active_interactions(*, organisation_id, agent_id) -> int:
+async def decrement_active_interactions(*, organisation_id, agent_id) -> int:
     key = _active_calls_key(organisation_id, agent_id)
-    value = max(int(cache.get(key) or 0) - 1, 0)
-    cache.set(key, value, timeout=settings.AGENT_PRESENCE_TTL_SECONDS * 60)
+    await cache.aadd(key, 0, timeout=_active_calls_ttl())
+    value = await cache.adecr(key)
+    if value < 0:
+        value = 0
+        await cache.aset(key, value, timeout=_active_calls_ttl())
+    else:
+        await cache.atouch(key, timeout=_active_calls_ttl())
     return value
 
 
@@ -111,3 +135,55 @@ def effective_status(
     if not agent_enabled and requested is not PresenceStatus.OFFLINE:
         return PresenceStatus.OFFLINE
     return requested
+
+
+async def _queue_ids(agent_id) -> list:
+    from apps.agents.models import AgentQueueMembership
+
+    rows = AgentQueueMembership.objects.filter(agent_id=agent_id).values_list(
+        "queue_id", flat=True
+    )
+    return [queue_id async for queue_id in rows]
+
+
+async def _sync_routing_presence(*, agent_id, status, ttl_seconds) -> None:
+    from apps.routing.locks import safe, write_available, write_unavailable
+
+    queue_ids = await _queue_ids(agent_id)
+    if status is PresenceStatus.AVAILABLE:
+        await safe(
+            write_available(
+                agent_id=agent_id,
+                queue_ids=queue_ids,
+                idle_score=time.time(),
+                ttl_seconds=ttl_seconds,
+            )
+        )
+        return
+    await safe(
+        write_unavailable(
+            agent_id=agent_id,
+            queue_ids=queue_ids,
+            state=status.value,
+            ttl_seconds=ttl_seconds,
+        )
+    )
+
+
+@atomic_core
+def _record_activity(*, organisation_id, agent_id, status) -> None:
+    from apps.workforce.models import AgentActivity
+
+    now = timezone.now()
+    AgentActivity.objects.filter(agent_id=agent_id, ended_at__isnull=True).update(
+        ended_at=now
+    )
+    state = status.value
+    if state not in AgentActivity.State.values:
+        state = AgentActivity.State.AWAY
+    AgentActivity.objects.create(
+        organisation_id=organisation_id,
+        agent_id=agent_id,
+        state=state,
+        started_at=now,
+    )

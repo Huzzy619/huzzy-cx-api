@@ -143,6 +143,130 @@
       "responseMode": null,
       "streamingMode": null,
       "streamingInterval": 0
+    },
+    {
+      "uuid": "a77b8c90-7777-4aaa-8aaa-777777777777",
+      "type": "http",
+      "documentation": "Dev SMS sink",
+      "method": "post",
+      "endpoint": "notify/sms",
+      "responses": [
+        {
+          "uuid": "b88c9da0-8888-4bbb-8bbb-888888888888",
+          "body": "{\"id\":\"mock-sms\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "accepted",
+          "headers": [{"key": "Content-Type", "value": "application/json"}],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "c99dae10-9999-4ccc-8ccc-999999999999",
+      "type": "http",
+      "documentation": "Dev email sink",
+      "method": "post",
+      "endpoint": "notify/email",
+      "responses": [
+        {
+          "uuid": "daae0f20-aaaa-4ddd-8ddd-aaaaaaaaaaaa",
+          "body": "{\"id\":\"mock-email\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "accepted",
+          "headers": [{"key": "Content-Type", "value": "application/json"}],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "e11f2230-bbbb-4eee-8eee-bbbbbbbbbbbb",
+      "type": "http",
+      "documentation": "Dev ledger refund",
+      "method": "post",
+      "endpoint": "actions/refund",
+      "responses": [
+        {
+          "uuid": "f2203340-cccc-4fff-8fff-cccccccccccc",
+          "body": "{\"id\":\"mock-refund\",\"status\":\"COMMITTED\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "committed",
+          "headers": [{"key": "Content-Type", "value": "application/json"}],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "a3314450-dddd-4aaa-8aaa-dddddddddddd",
+      "type": "http",
+      "documentation": "Dev ledger status",
+      "method": "get",
+      "endpoint": "actions/status",
+      "responses": [
+        {
+          "uuid": "b4425560-eeee-4bbb-8bbb-eeeeeeeeeeee",
+          "body": "{\"status\":\"COMMITTED\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "committed",
+          "headers": [{"key": "Content-Type", "value": "application/json"}],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
     }
   ],
   "rootChildren": [
@@ -153,6 +277,22 @@
     {
       "type": "route",
       "uuid": "c33d4e50-3333-4ccc-8ccc-333333333333"
+    },
+    {
+      "type": "route",
+      "uuid": "a77b8c90-7777-4aaa-8aaa-777777777777"
+    },
+    {
+      "type": "route",
+      "uuid": "c99dae10-9999-4ccc-8ccc-999999999999"
+    },
+    {
+      "type": "route",
+      "uuid": "e11f2230-bbbb-4eee-8eee-bbbbbbbbbbbb"
+    },
+    {
+      "type": "route",
+      "uuid": "a3314450-dddd-4aaa-8aaa-dddddddddddd"
     }
   ],
   "proxyMode": false,

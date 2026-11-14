@@ -1,0 +1,16 @@
+{% load i18n unfold %}
+{# kpis: [{title, value, icon, footer, href, variant}] — see metrics.helpers.kpi #}
+<div class="grid grid-cols-1 gap-4 mb-6 md:grid-cols-2 xl:grid-cols-3">
+    {% for item in kpis %}
+        {% component "unfold/components/card.html" with class="bo-kpi" href=item.href footer=item.footer icon=item.icon size="md" %}
+            <div class="flex flex-row gap-2 items-center justify-between">
+                {% component "unfold/components/text.html" %}{{ item.title }}{% endcomponent %}
+                {% if item.variant %}
+                    {% trans "Needs attention" as attention %}
+                    {% include "unfold/helpers/label.html" with text=attention variant=item.variant size="md" %}
+                {% endif %}
+            </div>
+            {% component "unfold/components/title.html" with class="bo-kpi-value mt-1" %}{{ item.value }}{% endcomponent %}
+        {% endcomponent %}
+    {% endfor %}
+</div>

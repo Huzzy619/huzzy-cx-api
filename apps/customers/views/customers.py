@@ -6,8 +6,10 @@ from uuid import UUID
 
 from ninja import Router
 from ninja.errors import HttpError
+from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer
 from apps.customers.schemas import CustomerCreate, CustomerRead
@@ -25,6 +27,7 @@ def _http(exc: KoraError) -> HttpError:
 
 
 @router.get("", response=list[CustomerRead])
+@paginate(PageEnvelope)
 async def list_customers(request, q: str | None = None):
     request.auth.require(Permission.INTERACTIONS_READ)
     return await ListCustomersService(

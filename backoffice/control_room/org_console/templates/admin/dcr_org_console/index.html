@@ -1,0 +1,60 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{{ title }}{% endblock %}
+{% block panel_breadcrumbs %}{% include "unfold/helpers/breadcrumb_item.html" with name=title %}{% endblock %}
+{% block page_icon %}domain{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}{% trans "Look up a tenant by slug, name, or organisation id — or open an interaction investigation." %}{% endblock %}
+
+{% block panel_content %}
+{% if interaction_not_found %}
+    {% include "unfold/helpers/messages/warning.html" with message=_("No interaction matched that id.") %}
+{% endif %}
+
+{% component "unfold/components/card.html" with title=_("Interaction investigation") title_icon="troubleshoot" %}
+    <form method="get" class="flex flex-row flex-wrap gap-2 items-center">
+        <input type="text" id="interaction" name="interaction" value="{{ interaction_query }}" class="cr-input grow" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" aria-label="{% trans 'Interaction UUID' %}">
+        {% component "unfold/components/button.html" with submit=1 icon="search" %}{% trans "Investigate" %}{% endcomponent %}
+    </form>
+{% endcomponent %}
+
+<div class="flex flex-col gap-3">
+    <div class="flex flex-row flex-wrap gap-3 items-center">
+        <h2 class="font-semibold text-important">{% trans "Organisations" %}</h2>
+        {% include "unfold/helpers/label.html" with text=organisation_count variant="primary" size="md" %}
+        {% if search_query %}
+            <span class="text-sm text-subtle">{% blocktrans with shown=result_count total=organisation_count %}Showing {{ shown }} of {{ total }}{% endblocktrans %}</span>
+            {% url 'dcr_org_console:index' as clear_url %}
+            {% component "unfold/components/button.html" with href=clear_url variant="ghost" size="sm" icon="close" %}{% trans "Clear" %}{% endcomponent %}
+        {% endif %}
+        <form method="get" class="flex flex-row gap-2 md:ml-auto">
+            <input type="text" name="q" value="{{ search_query }}" class="cr-input" placeholder="{% trans 'slug, name, or uuid' %}" aria-label="{% trans 'Search' %}">
+            {% component "unfold/components/button.html" with submit=1 variant="default" icon="search" %}{% trans "Search" %}{% endcomponent %}
+        </form>
+    </div>
+
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead>
+                <tr><th>{% trans "Slug" %}</th><th>{% trans "Name" %}</th><th>{% trans "Status" %}</th><th>{% trans "Country" %}</th><th>{% trans "Created" %}</th></tr>
+            </thead>
+            <tbody>
+                {% for org in organisations %}
+                    <tr>
+                        <td><a class="text-primary-600 font-medium bo-mono dark:text-primary-500" href="{% url 'dcr_org_console:detail' org.id %}">{{ org.slug }}</a></td>
+                        <td>{{ org.name }}</td>
+                        <td>{% cr_badge org.status %}</td>
+                        <td>{{ org.country_code }}</td>
+                        <td class="text-subtle">{{ org.created_at|date:"Y-m-d H:i" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="cr-empty">
+                        {% if search_query %}{% trans "No organisations match your search." %}{% else %}{% trans "There are no organisations in this environment yet." %}{% endif %}
+                    </td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

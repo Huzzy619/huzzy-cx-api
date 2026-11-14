@@ -1,0 +1,198 @@
+# Postgres-backed Temporal via auto-setup (not Compose start-dev / SQLite).
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal
+  labels:
+    app.kubernetes.io/name: temporal
+    app.kubernetes.io/component: workflow
+spec:
+  ports:
+    - name: grpc
+      port: 7233
+      targetPort: 7233
+  selector:
+    app.kubernetes.io/name: temporal
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal-ui
+  labels:
+    app.kubernetes.io/name: temporal-ui
+    app.kubernetes.io/component: workflow
+spec:
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: temporal-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temporal-dynamicconfig
+  labels:
+    app.kubernetes.io/name: temporal
+data:
+  development-sql.yaml: |
+    system.forceSearchAttributesCacheRefreshOnRead:
+      - value: true
+        constraints: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal
+  labels:
+    app.kubernetes.io/name: temporal
+    app.kubernetes.io/component: workflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal
+        app.kubernetes.io/component: workflow
+    spec:
+      containers:
+        - name: temporal
+          image: temporalio/auto-setup:1.25.2
+          ports:
+            - containerPort: 7233
+              name: grpc
+          env:
+            - name: DB
+              value: postgres12
+            - name: DB_PORT
+              value: "5432"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: kora-infra
+                  key: POSTGRES_USER
+            - name: POSTGRES_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: kora-infra
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_SEEDS
+              value: postgres
+            - name: DYNAMIC_CONFIG_FILE_PATH
+              value: config/dynamicconfig/development-sql.yaml
+          volumeMounts:
+            - name: dynamicconfig
+              mountPath: /etc/temporal/config/dynamicconfig
+          readinessProbe:
+            tcpSocket:
+              port: 7233
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 7233
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: dynamicconfig
+          configMap:
+            name: temporal-dynamicconfig
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal-ui
+  labels:
+    app.kubernetes.io/name: temporal-ui
+    app.kubernetes.io/component: workflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal-ui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal-ui
+        app.kubernetes.io/component: workflow
+    spec:
+      containers:
+        - name: ui
+          image: temporalio/ui:2.31.2
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: TEMPORAL_ADDRESS
+              value: temporal:7233
+            - name: TEMPORAL_CORS_ORIGINS
+              value: http://localhost:3000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: temporal-search-attributes
+  labels:
+    app.kubernetes.io/name: temporal-search-attributes
+    app.kubernetes.io/component: workflow
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal-search-attributes
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: tctl
+          image: temporalio/admin-tools:1.25.2
+          env:
+            - name: TEMPORAL_ADDRESS
+              value: temporal:7233
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              until temporal operator cluster health --address "$TEMPORAL_ADDRESS"; do
+                echo "waiting for temporal..."
+                sleep 5
+              done
+              for attr in \
+                OrganisationId=Keyword \
+                InteractionId=Keyword \
+                CorrelationId=Keyword \
+                WorkflowKind=Keyword \
+                DagVersionId=Keyword \
+                CampaignId=Keyword
+              do
+                name="${attr%%=*}"
+                typ="${attr##*=}"
+                temporal operator search-attribute create \
+                  --address "$TEMPORAL_ADDRESS" \
+                  --name "$name" \
+                  --type "$typ" || true
+              done

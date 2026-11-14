@@ -13,6 +13,16 @@ DEBUG = False
 # exist in a fresh checkout.
 MIDDLEWARE = [m for m in MIDDLEWARE if "whitenoise" not in m]  # noqa: F405
 
+# Avoid ManifestStaticFilesStorage lookups (DCR CSS is not collected in CI).
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
+
 CHANNEL_LAYERS = {
     "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"},
 }
@@ -33,3 +43,6 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 # Keep logs quiet and deterministic.
 LOGGING_CONFIG = None
+
+# Do not initialise exporters or instrumentors under pytest.
+LOGFIRE_ENABLED = False

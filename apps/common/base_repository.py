@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
+import logging
+import time
 from functools import singledispatchmethod, wraps
 from typing import Any, TypeVar
 
@@ -10,47 +14,50 @@ from django.db.utils import OperationalError
 
 T = TypeVar("T", bound=Model)
 
+logger = logging.getLogger(__name__)
+
+
+_RETRY_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = (0.05, 0.2)
+
 
 def retry_on_connection_error():
     """Retry DB ops on transient connection failures.
 
-    Uses tenacity when installed; otherwise a small inline retry.
+    Works for both sync and ``async def`` methods; the async wrapper sleeps with
+    ``asyncio.sleep`` so the event loop is never blocked between attempts.
     """
-    try:
-        import logging
 
-        from tenacity import (
-            before_sleep_log,
-            retry,
-            retry_if_exception_type,
-            stop_after_attempt,
-            wait_exponential,
-        )
+    def decorator(fn):
+        if inspect.iscoroutinefunction(fn):
 
-        return retry(
-            stop=stop_after_attempt(3),
-            wait=wait_exponential(multiplier=5, min=5, max=30),
-            retry=retry_if_exception_type(OperationalError),
-            reraise=True,
-            before_sleep=before_sleep_log(logging.getLogger(__name__), logging.WARNING),
-        )
-    except ImportError:
-
-        def decorator(fn):
             @wraps(fn)
-            def wrapper(*args, **kwargs):
-                last: Exception | None = None
-                for _ in range(3):
+            async def async_wrapper(*args, **kwargs):
+                for attempt in range(_RETRY_ATTEMPTS):
                     try:
-                        return fn(*args, **kwargs)
-                    except OperationalError as exc:
-                        last = exc
-                assert last is not None
-                raise last
+                        return await fn(*args, **kwargs)
+                    except OperationalError:
+                        if attempt == _RETRY_ATTEMPTS - 1:
+                            raise
+                        logger.warning("db_retry attempt=%s fn=%s", attempt + 1, fn)
+                        await asyncio.sleep(_RETRY_BACKOFF_SECONDS[attempt])
 
-            return wrapper
+            return async_wrapper
 
-        return decorator
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            for attempt in range(_RETRY_ATTEMPTS):
+                try:
+                    return fn(*args, **kwargs)
+                except OperationalError:
+                    if attempt == _RETRY_ATTEMPTS - 1:
+                        raise
+                    logger.warning("db_retry attempt=%s fn=%s", attempt + 1, fn)
+                    time.sleep(_RETRY_BACKOFF_SECONDS[attempt])
+
+        return wrapper
+
+    return decorator
 
 
 class BaseRepository[T: Model]:
@@ -105,8 +112,16 @@ class BaseRepository[T: Model]:
         return queryset.get(*args, **kwargs)
 
     @retry_on_connection_error()
-    async def aget(self, **kwargs: Any) -> T:
-        return await self.model.objects.aget(**kwargs)
+    async def aget(
+        self,
+        *args: Any,
+        related_objects: list[str] | None = None,
+        **kwargs: Any,
+    ) -> T:
+        queryset = self.model.objects
+        if related_objects:
+            queryset = queryset.select_related(*related_objects)
+        return await queryset.aget(*args, **kwargs)
 
     @retry_on_connection_error()
     def find_by_id(self, id: Any) -> T:
@@ -141,20 +156,25 @@ class BaseRepository[T: Model]:
             qs = qs.prefetch_related(*prefetch_related_objects)
         return qs
 
-    @retry_on_connection_error()
-    async def afilter(
+    def afilter(
         self,
         q_objects: Q | None = None,
         related_objects: list[str] | None = None,
         prefetch_related_objects: list[str] | None = None,
         **kwargs: Any,
     ) -> QuerySet[T]:
+        """Lazy QuerySet for async iteration (``async for``); no I/O here."""
+
         return self.filter(
             q_objects=q_objects,
             related_objects=related_objects,
             prefetch_related_objects=prefetch_related_objects,
             **kwargs,
         )
+
+    @retry_on_connection_error()
+    async def alist(self, **kwargs: Any) -> list[T]:
+        return [obj async for obj in self.filter(**kwargs)]
 
     @retry_on_connection_error()
     def filter_first(

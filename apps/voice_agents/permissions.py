@@ -18,8 +18,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from django.conf import settings
-from ninja.security import HttpBearer
 
+from apps.common.org_path import require_path_organisation
+from apps.common.security import AsyncHttpBearer
 from apps.identity.tokens import TokenError, decode_access_token
 from apps.voice_agents.tokens import CLAIM_KIND, CLAIM_SCOPE
 
@@ -36,14 +37,16 @@ class VoiceWorkerPrincipal:
     raw: dict = field(default_factory=dict)
 
 
-class VoiceWorkerAuth(HttpBearer):
-    def authenticate(self, request, token):  # noqa: ARG002
+class VoiceWorkerAuth(AsyncHttpBearer):
+    async def authenticate(self, request, token):  # noqa: ARG002
         if not token:
             return None
         session_bound = self._authenticate_session_bound(token)
         if session_bound is not None:
+            require_path_organisation(request, session_bound.organisation_id)
             return session_bound
-        return self._authenticate_legacy_shared_secret(token)
+        legacy = self._authenticate_legacy_shared_secret(token)
+        return legacy
 
     def _authenticate_session_bound(self, token: str) -> VoiceWorkerPrincipal | None:
         try:
@@ -63,7 +66,7 @@ class VoiceWorkerAuth(HttpBearer):
         if exp is not None:
             try:
                 expires_at = datetime.fromtimestamp(float(exp), tz=UTC)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 expires_at = None
         return VoiceWorkerPrincipal(
             worker_id=str(payload.get("sub", "")),

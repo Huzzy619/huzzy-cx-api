@@ -1,0 +1,11 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+{{ credits_added }} credits were added to {{ organisation_name }}.
+{% if balance %}New balance: {{ balance }}{% endif %}
+
+View billing: {{ billing_url }}
+
+--
+You are receiving this because you manage billing for {{ organisation_name }} on Kora CX.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

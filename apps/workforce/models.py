@@ -135,6 +135,41 @@ class AgentSkill(UUIDModel, TimestampedModel):
         return self.name
 
 
+class AgentActivity(UUIDModel, TimestampedModel):
+    """Presence history. The live lease stays in Redis."""
+
+    class State(models.TextChoices):
+        OFFLINE = "offline", "Offline"
+        AVAILABLE = "available", "Available"
+        RINGING = "ringing", "Ringing"
+        BUSY = "busy", "Busy"
+        AFTER_CALL_WORK = "after_call_work", "After call work"
+        AWAY = "away", "Away"
+
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.CASCADE,
+        related_name="agent_activities",
+    )
+    agent = models.ForeignKey(
+        AgentProfile,
+        on_delete=models.CASCADE,
+        related_name="activities",
+    )
+    state = models.CharField(max_length=20, choices=State.choices)
+    reason = models.CharField(max_length=64, blank=True)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["agent", "started_at"],
+                name="agent_activity_started_idx",
+            ),
+        ]
+
+
 class AgentSkillAssignment(UUIDModel, TimestampedModel):
     profile = models.ForeignKey(
         AgentProfile,

@@ -6,6 +6,7 @@ wrote the domain event commits, never directly from the request path.
 
 from __future__ import annotations
 
+from asgiref.sync import async_to_sync
 from celery import shared_task
 
 
@@ -28,4 +29,36 @@ def process_ended_interaction(interaction_id: str) -> None:
     }:
         return
 
-    mark_completed(interaction_id=interaction.id)
+    mark_completed.sync(interaction_id=interaction.id)
+
+
+@shared_task(
+    autoretry_for=(TimeoutError, ConnectionError),
+    retry_backoff=True,
+    retry_jitter=True,
+    max_retries=6,
+)
+def verify_recording_object(interaction_id: str) -> None:
+    """Re-check MinIO after egress upload lag (end-session often races completion)."""
+
+    from apps.interactions.models import CallRecording, Interaction
+    from apps.interactions.services.artifacts import mark_recording_available
+
+    interaction = Interaction.objects.filter(pk=interaction_id).first()
+    if interaction is None:
+        return
+    recording = (
+        CallRecording.objects.filter(interaction=interaction)
+        .exclude(status=CallRecording.Status.PURGED)
+        .order_by("-created_at")
+        .first()
+    )
+    if recording is None:
+        return
+    if recording.status == CallRecording.Status.AVAILABLE:
+        return
+    updated = async_to_sync(mark_recording_available)(
+        interaction=interaction, verify_object=True
+    )
+    if updated is None or updated.status != CallRecording.Status.AVAILABLE:
+        raise TimeoutError("recording object not in MinIO yet")

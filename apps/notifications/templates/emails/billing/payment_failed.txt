@@ -1,0 +1,12 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+We could not take a payment of {{ amount }} for {{ organisation_name }}.
+{% if reason %}Reason: {{ reason }}{% endif %}
+{% if reference %}Reference: {{ reference }}{% endif %}
+
+Retry payment: {{ retry_url }}
+
+--
+You are receiving this because you manage billing for {{ organisation_name }} on Kora CX.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

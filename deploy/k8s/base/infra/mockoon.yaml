@@ -1,0 +1,6 @@
+# Reference stub. The local overlay applies `overlays/local/mockoon.yaml`
+# plus `core-banking.json` via configMapGenerator. Not included in base
+# kustomization.yaml (staging/prod omit mocks).
+apiVersion: v1
+kind: List
+items: []

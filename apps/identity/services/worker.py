@@ -4,17 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from asgiref.sync import sync_to_async
 from django.conf import settings
 from ninja.errors import HttpError
 
 from apps.common.base_service import BaseService
-from apps.developer.repositories import service_account_repository
+from apps.developer.models import ServiceAccount
 from apps.identity.tokens import issue_access_token
 
 
-def mint_worker_token(*, client_id: str, client_secret: str) -> dict:
-    account = service_account_repository.authenticate(
+async def mint_worker_token(*, client_id: str, client_secret: str) -> dict:
+    account = await ServiceAccount.aauthenticate(
         client_id=client_id,
         client_secret=client_secret,
     )
@@ -44,7 +43,7 @@ class MintWorkerTokenService(BaseService):
         self.client_secret = client_secret
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await sync_to_async(mint_worker_token)(
+        return await mint_worker_token(
             client_id=self.client_id,
             client_secret=self.client_secret,
         )

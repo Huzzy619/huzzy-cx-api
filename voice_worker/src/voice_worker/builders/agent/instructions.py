@@ -19,6 +19,12 @@ class InstructionsBuilder:
             instructions += (
                 f"\n\nSpeak with the caller in the appropriate language for {language}."
             )
+        if language.lower().startswith("en-ng"):
+            instructions += (
+                "\n\nThe caller may speak Nigerian English or Pidgin. "
+                "Understand both. Reply in clear English unless the caller "
+                "is speaking Pidgin."
+            )
 
         escalation_text = self._build_escalation_instructions()
         if escalation_text:

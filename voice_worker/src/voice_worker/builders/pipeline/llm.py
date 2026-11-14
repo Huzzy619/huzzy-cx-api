@@ -1,10 +1,7 @@
-"""LLM pipeline builder: LangGraph supervisor, or LiveKit Inference.
+"""LLM pipeline builder.
 
-The LangGraph supervisor is the live LLM for every voice turn: it classifies
-intent, delegates knowledge questions to RAG (retrieval goes through the
-platform knowledge API), may surface LiveKit tool calls, and produces the
-spoken answer. ``USE_LANGGRAPH_LLM=False`` restores the previous LiveKit
-Inference path for debugging.
+Every spoken turn uses LiveKit Inference, or one approved OpenAI-compatible
+endpoint from the published version.
 """
 
 from __future__ import annotations
@@ -12,9 +9,7 @@ from __future__ import annotations
 from livekit.agents import inference, llm
 
 from voice_worker.builders.context import VoiceAgentContext
-from voice_worker.config import get_settings
 from voice_worker.constants import DEFAULT_LLM, DEFAULT_LLM_FALLBACK
-from voice_worker.graph.llm_adapter import LangGraphLLMAdapter
 
 
 class LLMBuilder:
@@ -23,10 +18,9 @@ class LLMBuilder:
         self._config = ctx.config
 
     def build(self) -> llm.LLM:
-        settings = get_settings()
-        if settings.use_langgraph_llm:
-            return LangGraphLLMAdapter(self._ctx)
+        from voice_worker.config import get_settings
 
+        settings = get_settings()
         primary_model = self._config.model or DEFAULT_LLM
         if settings.custom_llm_model and primary_model == settings.custom_llm_model:
             from livekit.plugins import openai as openai_plugin
@@ -40,4 +34,6 @@ class LLMBuilder:
         else:
             primary = inference.LLM(model=primary_model)
 
-        return llm.FallbackAdapter([primary, inference.LLM(model=DEFAULT_LLM_FALLBACK)])
+        return llm.FallbackAdapter(
+            [primary, inference.LLM(model=DEFAULT_LLM_FALLBACK)]
+        )

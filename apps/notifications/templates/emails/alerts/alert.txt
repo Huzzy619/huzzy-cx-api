@@ -1,0 +1,12 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+{{ title }}
+
+{{ body }}
+
+Open Kora CX: {{ action_url }}
+
+--
+You are receiving this because you are offline and an alert rule in your workspace sends alerts by email. Change this in Settings.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

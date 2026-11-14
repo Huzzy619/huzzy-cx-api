@@ -28,6 +28,11 @@ class ValidationError(KoraError):
     code = "validation_error"
 
 
+class InsufficientCreditsError(ValidationError):
+    code = "insufficient_credits"
+    http_status = 402
+
+
 class NotFoundError(KoraError):
     code = "not_found"
     http_status = 404
@@ -52,8 +57,29 @@ class InvalidTransitionError(KoraError):
     http_status = 409
 
 
+class IdvRequiredError(KoraError):
+    """Raised when a protected tool is called before the customer is verified."""
+
+    code = "idv_required"
+    http_status = 403
+
+
 class DuplicateEventError(KoraError):
     """Raised when an event has already been applied for its provider scope."""
 
     code = "duplicate_event"
     http_status = 200
+
+
+class RateLimitedError(KoraError):
+    """Raised when a caller exceeds a throttle. Pass ``retry_after`` seconds."""
+
+    code = "rate_limited"
+    http_status = 429
+
+
+class ServiceUnavailableError(KoraError):
+    """Raised when a dependency (LLM, external API) is missing or down."""
+
+    code = "service_unavailable"
+    http_status = 503

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from asgiref.sync import sync_to_async
 from django.http import Http404
 from django.utils import timezone
 from ninja.errors import HttpError
@@ -24,8 +23,10 @@ from apps.interactions.services.events import submit_disposition
 from apps.workforce.repositories import agent_profile_repository
 
 
-def authorised_interaction(*, organisation_id, interaction_id: UUID) -> Interaction:
-    interaction = interaction_repository.in_organisation(
+async def authorised_interaction(
+    *, organisation_id, interaction_id: UUID
+) -> Interaction:
+    interaction = await interaction_repository.in_organisation(
         organisation_id=organisation_id,
         interaction_id=interaction_id,
     )
@@ -40,7 +41,7 @@ class ListInteractionsService(BaseService):
         self.status = status
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await sync_to_async(interaction_repository.for_organisation)(
+        return await interaction_repository.for_organisation(
             self.organisation_id, self.status
         )
 
@@ -51,7 +52,7 @@ class GetInteractionService(BaseService):
         self.interaction_id = interaction_id
 
     async def process(self, *args: Any, **kwargs: Any) -> Interaction:
-        return await sync_to_async(authorised_interaction)(
+        return await authorised_interaction(
             organisation_id=self.organisation_id,
             interaction_id=self.interaction_id,
         )
@@ -65,7 +66,7 @@ class SubmitDispositionService(BaseService):
         self.actor = actor
 
     async def process(self, *args: Any, **kwargs: Any) -> Interaction:
-        return await sync_to_async(submit_disposition)(
+        return await submit_disposition(
             interaction_id=self.interaction_id,
             code=self.code,
             notes=self.notes,
@@ -82,15 +83,15 @@ class TransferInteractionService(BaseService):
     async def process(self, *args: Any, **kwargs: Any):
         from apps.routing.services import request_transfer
 
-        return await sync_to_async(request_transfer)(
+        return await request_transfer(
             interaction=self.interaction,
             destination_queue_id=self.queue_id,
             actor=self.actor,
         )
 
 
-def _agent(*, organisation_id, user_id):
-    profile = agent_profile_repository.for_principal(
+async def _agent(*, organisation_id, user_id):
+    profile = await agent_profile_repository.afor_principal(
         organisation_id=organisation_id, user_id=user_id
     )
     if profile is None:
@@ -98,16 +99,16 @@ def _agent(*, organisation_id, user_id):
     return profile
 
 
-def _assignment(*, organisation_id, interaction_id, assignment_id, user_id):
-    interaction = authorised_interaction(
+async def _assignment(*, organisation_id, interaction_id, assignment_id, user_id):
+    interaction = await authorised_interaction(
         organisation_id=organisation_id, interaction_id=interaction_id
     )
-    assignment = interaction_assignment_repository.for_interaction(
+    assignment = await interaction_assignment_repository.for_interaction(
         interaction=interaction, assignment_id=assignment_id
     )
     if assignment is None:
         raise Http404
-    agent = _agent(organisation_id=organisation_id, user_id=user_id)
+    agent = await _agent(organisation_id=organisation_id, user_id=user_id)
     if assignment.agent_id != agent.id:
         raise HttpError(403, "This assignment was not offered to you.")
     return assignment, agent
@@ -122,17 +123,14 @@ class AcceptAssignmentService(BaseService):
     async def process(self, *args: Any, **kwargs: Any):
         from apps.routing.services import accept_assignment
 
-        def _run():
-            assignment, agent = _assignment(
-                organisation_id=self.principal.organisation_id,
-                interaction_id=self.interaction_id,
-                assignment_id=self.assignment_id,
-                user_id=self.principal.user_id,
-            )
-            self.principal.require(Permission.INTERACTIONS_READ_ASSIGNED)
-            return accept_assignment(assignment=assignment, agent=agent)
-
-        return await sync_to_async(_run)()
+        assignment, agent = await _assignment(
+            organisation_id=self.principal.organisation_id,
+            interaction_id=self.interaction_id,
+            assignment_id=self.assignment_id,
+            user_id=self.principal.user_id,
+        )
+        self.principal.require(Permission.INTERACTIONS_READ_ASSIGNED)
+        return await accept_assignment(assignment=assignment, agent=agent)
 
 
 class RejectAssignmentService(BaseService):
@@ -145,17 +143,14 @@ class RejectAssignmentService(BaseService):
     async def process(self, *args: Any, **kwargs: Any):
         from apps.routing.services import reject_assignment
 
-        def _run():
-            assignment, _agent_profile = _assignment(
-                organisation_id=self.principal.organisation_id,
-                interaction_id=self.interaction_id,
-                assignment_id=self.assignment_id,
-                user_id=self.principal.user_id,
-            )
-            self.principal.require(Permission.INTERACTIONS_READ_ASSIGNED)
-            return reject_assignment(assignment=assignment, reason=self.reason)
-
-        return await sync_to_async(_run)()
+        assignment, _agent_profile = await _assignment(
+            organisation_id=self.principal.organisation_id,
+            interaction_id=self.interaction_id,
+            assignment_id=self.assignment_id,
+            user_id=self.principal.user_id,
+        )
+        self.principal.require(Permission.INTERACTIONS_READ_ASSIGNED)
+        return await reject_assignment(assignment=assignment, reason=self.reason)
 
 
 class ListRecordingsService(BaseService):
@@ -164,14 +159,11 @@ class ListRecordingsService(BaseService):
         self.interaction_id = interaction_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        def _run():
-            interaction = authorised_interaction(
-                organisation_id=self.organisation_id,
-                interaction_id=self.interaction_id,
-            )
-            return call_recording_repository.for_interaction(interaction)
-
-        return await sync_to_async(_run)()
+        interaction = await authorised_interaction(
+            organisation_id=self.organisation_id,
+            interaction_id=self.interaction_id,
+        )
+        return await call_recording_repository.for_interaction(interaction)
 
 
 class ListTranscriptsService(BaseService):
@@ -180,23 +172,129 @@ class ListTranscriptsService(BaseService):
         self.interaction_id = interaction_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        def _run():
-            interaction = authorised_interaction(
-                organisation_id=self.organisation_id,
-                interaction_id=self.interaction_id,
-            )
-            return call_transcript_repository.for_interaction(interaction)
+        from apps.interactions.services.artifacts import get_transcript_text
 
-        return await sync_to_async(_run)()
+        interaction = await authorised_interaction(
+            organisation_id=self.organisation_id,
+            interaction_id=self.interaction_id,
+        )
+        rows = await call_transcript_repository.for_interaction(interaction)
+        for row in rows:
+            row.text = await get_transcript_text(transcript=row)  # type: ignore[attr-defined]
+        return rows
 
 
-def review_summary(*, organisation_id, interaction_id, version: int, user_id):
-    if version < 1:
-        raise HttpError(422, "Summary version must be positive.")
-    interaction = authorised_interaction(
+async def get_recording_playback(*, organisation_id, interaction_id, recording_id):
+    from apps.interactions.models import CallRecording
+    from apps.interactions.services.artifacts import (
+        mark_recording_available,
+        presign_recording_url,
+    )
+
+    interaction = await authorised_interaction(
         organisation_id=organisation_id, interaction_id=interaction_id
     )
-    summary = interaction_summary_repository.for_version(
+    recording = await CallRecording.objects.filter(
+        organisation_id=organisation_id,
+        interaction=interaction,
+        id=recording_id,
+    ).afirst()
+    if recording is None:
+        raise Http404
+    if recording.status == CallRecording.Status.PENDING:
+        await mark_recording_available(interaction=interaction, verify_object=True)
+        await recording.arefresh_from_db()
+    url = await presign_recording_url(recording=recording)
+    if not url:
+        raise HttpError(404, "Recording is not available for playback yet.")
+    return {
+        "recording_id": recording.id,
+        "url": url,
+        "expires_in": 900,
+        "content_type": "audio/ogg",
+    }
+
+
+async def get_interaction_summary(*, organisation_id, interaction_id):
+    interaction = await authorised_interaction(
+        organisation_id=organisation_id, interaction_id=interaction_id
+    )
+    summary = await (
+        InteractionSummary.objects.filter(interaction=interaction)
+        .order_by("-version")
+        .afirst()
+    )
+    usage = {}
+    if isinstance(interaction.metadata, dict):
+        raw = interaction.metadata.get("session_usage")
+        if isinstance(raw, dict):
+            usage = raw
+    if summary is None:
+        return {
+            "interaction_id": interaction.id,
+            "version": 0,
+            "status": "pending",
+            "review_status": "draft",
+            "summary": "",
+            "executive_summary": "",
+            "primary_intent": "",
+            "issue_category": "",
+            "disposition_draft": "",
+            "structured_outcome": {},
+            "model_name": "",
+            "ai_enrichment_status": interaction.ai_enrichment_status,
+            "session_usage": usage,
+        }
+    return {
+        "interaction_id": interaction.id,
+        "version": summary.version,
+        "status": summary.status,
+        "review_status": summary.review_status,
+        "summary": summary.summary or "",
+        "executive_summary": summary.executive_summary or summary.summary or "",
+        "primary_intent": summary.primary_intent or "",
+        "issue_category": summary.issue_category or "",
+        "disposition_draft": summary.disposition_draft or "",
+        "structured_outcome": summary.structured_outcome or {},
+        "model_name": summary.model_name or "",
+        "ai_enrichment_status": interaction.ai_enrichment_status,
+        "session_usage": usage,
+    }
+
+
+class GetRecordingPlaybackService(BaseService):
+    def __init__(self, *, organisation_id, interaction_id, recording_id):
+        self.organisation_id = organisation_id
+        self.interaction_id = interaction_id
+        self.recording_id = recording_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return await get_recording_playback(
+            organisation_id=self.organisation_id,
+            interaction_id=self.interaction_id,
+            recording_id=self.recording_id,
+        )
+
+
+class GetInteractionSummaryService(BaseService):
+    def __init__(self, *, organisation_id, interaction_id):
+        self.organisation_id = organisation_id
+        self.interaction_id = interaction_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return await get_interaction_summary(
+            organisation_id=self.organisation_id,
+            interaction_id=self.interaction_id,
+        )
+
+
+async def review_summary(*, organisation_id, interaction_id, version: int, user_id):
+    if version < 1:
+        raise HttpError(422, "Summary version must be positive.")
+    interaction = await authorised_interaction(
+        organisation_id=organisation_id, interaction_id=interaction_id
+    )
+    summary = await interaction_summary_repository.for_version(
         interaction=interaction, version=version
     )
     if summary is None:
@@ -204,7 +302,9 @@ def review_summary(*, organisation_id, interaction_id, version: int, user_id):
     summary.status = InteractionSummary.Status.REVIEWED
     summary.reviewed_by_id = user_id
     summary.reviewed_at = timezone.now()
-    summary.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    await summary.asave(
+        update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"]
+    )
     return summary
 
 
@@ -216,7 +316,7 @@ class ReviewSummaryService(BaseService):
         self.user_id = user_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await sync_to_async(review_summary)(
+        return await review_summary(
             organisation_id=self.organisation_id,
             interaction_id=self.interaction_id,
             version=self.version,

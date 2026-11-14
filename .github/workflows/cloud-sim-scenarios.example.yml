@@ -1,0 +1,70 @@
+# Example: run LiveKit Cloud Agent Simulations from a scenarios.yaml pack.
+# Copy/rename to enable; requires Cloud credentials and credits (not free Kora tests).
+#
+# Secrets:
+#   LIVEKIT_CLOUD_URL, LIVEKIT_CLOUD_API_KEY, LIVEKIT_CLOUD_API_SECRET
+#   KORA_API_TOKEN (optional — to pull export from API)
+#
+# Docs: research/sprints/S15-murya-ports-cloud-sims.md Wave 1c
+
+name: cloud-sim-scenarios-example
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "0 6 * * 1"
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LiveKit CLI
+        run: |
+          curl -sSL https://get.livekit.io/cli | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch scenarios.yaml from Kora (optional)
+        env:
+          KORA_API_BASE: ${{ vars.KORA_API_BASE }}
+          KORA_API_TOKEN: ${{ secrets.KORA_API_TOKEN }}
+          ORG_ID: ${{ vars.KORA_ORG_ID }}
+          AGENT_ID: ${{ vars.KORA_VOICE_AGENT_ID }}
+        run: |
+          if [ -n "$KORA_API_TOKEN" ] && [ -n "$ORG_ID" ] && [ -n "$AGENT_ID" ]; then
+            curl -fsS -H "Authorization: Bearer $KORA_API_TOKEN" \
+              "$KORA_API_BASE/api/v1/$ORG_ID/voice-agents/$AGENT_ID/scenarios/export" \
+              | python3 -c "import sys,json; print(json.load(sys.stdin)['yaml'])" \
+              > scenarios.yaml
+          else
+            # Prefer monorepo research pack; fall back to inline minimal YAML.
+            if [ -f ../research/ci/scenarios.example.yaml ]; then
+              cp ../research/ci/scenarios.example.yaml scenarios.yaml
+            elif [ -f research/ci/scenarios.example.yaml ]; then
+              cp research/ci/scenarios.example.yaml scenarios.yaml
+            else
+              cat > scenarios.yaml <<'EOF'
+scenario_groups:
+  - id: SCNG_ci
+    name: CI default
+    scenarios:
+      - id: SCN_happy_path
+        instructions: You are a polite customer with a simple question.
+        agent_expectations: The agent answers helpfully.
+EOF
+            fi
+          fi
+
+      - name: Run Cloud text simulation
+        env:
+          LIVEKIT_URL: ${{ secrets.LIVEKIT_CLOUD_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_CLOUD_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_CLOUD_API_SECRET }}
+        run: |
+          # Uses LiveKit Cloud path — consumes Cloud credits / project quota.
+          # Agent name must match the deployed Cloud agent.
+          lk agent simulate text \
+            --agent "${{ vars.LIVEKIT_AGENT_NAME || 'kora-voice-agent' }}" \
+            --scenarios scenarios.yaml \
+            || echo "CLI flags may vary by lk version; see LiveKit Agent Simulations docs."

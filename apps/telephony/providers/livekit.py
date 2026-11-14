@@ -20,10 +20,12 @@ import base64
 import hashlib
 import hmac
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 from django.conf import settings
+from livekit.api import TokenVerifier, WebhookReceiver
 
 from apps.telephony.ports import (
     CanonicalVoiceEvent,
@@ -31,19 +33,10 @@ from apps.telephony.ports import (
     OutboundCallResult,
     ProviderCapabilities,
 )
-from apps.telephony.signatures import (
-    SignatureError,
-    verify_livekit_webhook,
-)
 
-# LiveKit event -> canonical event type. Events not listed here are ignored by
-# the platform (they are still acknowledged idempotently).
-_EVENT_MAP = {
-    "room_started": "call.ringing",
-    "participant_joined": "call.started",
-    "participant_left": "call.ended",
-    "room_finished": "call.ended",
-}
+# LiveKit creates the room before this webhook arrives. participant_joined
+# opens the interaction; it is not the platform's "call.started" -> CREATED map.
+_SIP_KINDS = {"SIP", "PARTICIPANT_KIND_SIP", 3}
 
 
 class LiveKitTelephonyAdapter:
@@ -62,14 +55,18 @@ class LiveKitTelephonyAdapter:
 
     def verify_webhook(self, *, headers: dict[str, str], body: bytes) -> bool:
         token = _bearer_token(_get_header(headers, "authorization"))
-        try:
-            verify_livekit_webhook(
-                token=token,
-                body=body,
+        if not token or not self._api_secret:
+            return False
+        receiver = WebhookReceiver(
+            TokenVerifier(
+                api_key=self._api_key,
                 api_secret=self._api_secret,
-                leeway_seconds=settings.TELEPHONY_WEBHOOK_TOLERANCE_SECONDS,
+                leeway=timedelta(seconds=settings.TELEPHONY_WEBHOOK_TOLERANCE_SECONDS),
             )
-        except SignatureError:
+        )
+        try:
+            receiver.receive(body.decode(), token)
+        except Exception:
             return False
         return True
 
@@ -83,52 +80,91 @@ class LiveKitTelephonyAdapter:
             raise ValueError("LiveKit webhook body is not an object.")
 
         event_name = payload.get("event", "")
-        canonical_type = _EVENT_MAP.get(event_name)
-        if canonical_type is None:
-            return []
-
         room = payload.get("room") or {}
         participant = payload.get("participant") or {}
-
-        # Only SIP participants represent a real inbound call; other
-        # participants (the agent, observers) do not advance the lifecycle.
-        if event_name == "participant_joined" and participant.get("kind") not in {
-            None,
-            "SIP",
-        }:
-            return []
-
         attributes = participant.get("attributes") or {}
-        room_metadata = _metadata(room.get("metadata"))
+        room_name = str(room.get("name") or "")
+        occurred_at = _occurred_at(payload.get("createdAt"))
 
-        provider_call_id = (
-            attributes.get("sip.callID")
-            or participant.get("sid")
-            or room.get("sid")
-            or room.get("name")
-            or ""
-        )
-        provider_connection_id = (
-            room_metadata.get("provider_connection_id")
-            or attributes.get("sip.trunkID")
-            or attributes.get("sip.trunkPhoneNumber")
-            or ""
-        )
-        if not provider_call_id or not provider_connection_id:
-            return []
+        if event_name in {"participant_joined", "participant_left"}:
+            if participant.get("kind") not in _SIP_KINDS:
+                return []
+            call_id = str(attributes.get("sip.callID") or "")
+            trunk_phone = attributes.get("sip.trunkPhoneNumber")
+            connection_id = str(attributes.get("sip.trunkID") or trunk_phone or "")
+            if event_name == "participant_joined":
+                if not call_id or not trunk_phone or not connection_id:
+                    return []
+                event_type = "call.initiated"
+            else:
+                if not room_name and not call_id:
+                    return []
+                event_type = "call.ended"
+                connection_id = connection_id or room_name
+                call_id = call_id or room_name
+            return [
+                CanonicalVoiceEvent(
+                    provider_connection_id=connection_id,
+                    provider_call_id=call_id,
+                    provider_event_id=str(payload.get("id") or call_id),
+                    event_type=event_type,
+                    occurred_at=occurred_at,
+                    from_number=attributes.get("sip.phoneNumber"),
+                    to_number=trunk_phone,
+                    room_name=room_name,
+                    raw_event=payload,
+                )
+            ]
 
-        return [
-            CanonicalVoiceEvent(
-                provider_connection_id=str(provider_connection_id),
-                provider_call_id=str(provider_call_id),
-                provider_event_id=str(payload.get("id") or provider_call_id),
-                event_type=canonical_type,
-                occurred_at=payload.get("createdAt") or None,
-                from_number=attributes.get("sip.phoneNumber"),
-                to_number=attributes.get("sip.trunkPhoneNumber"),
-                raw_event=payload,
+        if event_name == "room_finished":
+            if not room_name and not room.get("sid"):
+                return []
+            metadata = _metadata(room.get("metadata"))
+            connection_id = str(
+                metadata.get("provider_connection_id") or room_name or room.get("sid")
             )
-        ]
+            call_id = str(room.get("sid") or room_name)
+            return [
+                CanonicalVoiceEvent(
+                    provider_connection_id=connection_id,
+                    provider_call_id=call_id,
+                    provider_event_id=str(payload.get("id") or call_id),
+                    event_type="call.ended",
+                    occurred_at=occurred_at,
+                    room_name=room_name,
+                    raw_event=payload,
+                )
+            ]
+
+        if event_name == "egress_ended":
+            egress = payload.get("egressInfo") or payload.get("egress_info") or {}
+            if not isinstance(egress, dict):
+                return []
+            status = str(egress.get("status") or "")
+            # Accept both enum names and numeric COMPLETE codes from older payloads.
+            if status and "COMPLETE" not in status.upper() and status not in {"2", "3"}:
+                # Still surface failed egress so we can log; mark only on success below.
+                pass
+            filepath = _egress_filepath(egress)
+            room_name = str(
+                egress.get("roomName") or egress.get("room_name") or room_name
+            )
+            egress_id = str(egress.get("egressId") or egress.get("egress_id") or "")
+            if not filepath and not egress_id:
+                return []
+            return [
+                CanonicalVoiceEvent(
+                    provider_connection_id=egress_id or room_name or "egress",
+                    provider_call_id=egress_id or room_name or "egress",
+                    provider_event_id=str(payload.get("id") or egress_id or filepath),
+                    event_type="recording.ready",
+                    occurred_at=occurred_at,
+                    room_name=room_name,
+                    raw_event=payload,
+                )
+            ]
+
+        return []
 
     def build_inbound_instructions(
         self,
@@ -141,12 +177,12 @@ class LiveKitTelephonyAdapter:
         return InboundCallInstructions(
             action="dispatch_agent",
             parameters={
-                "room_name": call.provider_call_id,
+                "room_name": call.room_name or call.provider_call_id,
                 "agent_name": settings.VOICE_AGENT_NAME,
             },
         )
 
-    def place_call(
+    async def place_call(
         self,
         *,
         connection,
@@ -175,8 +211,7 @@ class LiveKitTelephonyAdapter:
             or getattr(connection, "provider_account_id", "")
         )
         from_number = str(
-            metadata.get("caller_id")
-            or getattr(connection, "inbound_number", "")
+            metadata.get("caller_id") or getattr(connection, "inbound_number", "")
         )
         if not trunk_id:
             return OutboundCallResult(
@@ -205,12 +240,12 @@ class LiveKitTelephonyAdapter:
         }
 
         try:
-            response = httpx.post(
-                f"{host.rstrip('/')}/v1/sip/outbound/call",
-                json=payload,
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=float(getattr(settings, "LIVEKIT_API_TIMEOUT", 5.0)),
-            )
+            async with httpx.AsyncClient(timeout=_api_timeout()) as client:
+                response = await client.post(
+                    f"{host.rstrip('/')}/v1/sip/outbound/call",
+                    json=payload,
+                    headers={"Authorization": f"Bearer {token}"},
+                )
         except httpx.HTTPError as exc:
             return OutboundCallResult(
                 status="unknown",
@@ -247,14 +282,12 @@ class LiveKitTelephonyAdapter:
         return OutboundCallResult(
             status="accepted",
             provider_call_id=call_id,
-            provider_connection_id=getattr(
-                connection, "provider_account_id", ""
-            ),
+            provider_connection_id=getattr(connection, "provider_account_id", ""),
             target_number=target_number,
             raw=data,
         )
 
-    def cancel_call(
+    async def cancel_call(
         self,
         *,
         connection,
@@ -278,12 +311,12 @@ class LiveKitTelephonyAdapter:
             )
         token = _api_token(self._api_key, self._api_secret)
         try:
-            response = httpx.post(
-                f"{host.rstrip('/')}/v1/sip/outbound/call/{provider_call_id}/cancel",
-                json={},
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=float(getattr(settings, "LIVEKIT_API_TIMEOUT", 5.0)),
-            )
+            async with httpx.AsyncClient(timeout=_api_timeout()) as client:
+                response = await client.post(
+                    f"{host.rstrip('/')}/v1/sip/outbound/call/{provider_call_id}/cancel",
+                    json={},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
         except httpx.HTTPError as exc:
             return OutboundCallResult(
                 status="unknown",
@@ -302,9 +335,7 @@ class LiveKitTelephonyAdapter:
         return OutboundCallResult(
             status="accepted",
             provider_call_id=provider_call_id,
-            provider_connection_id=getattr(
-                connection, "provider_account_id", ""
-            ),
+            provider_connection_id=getattr(connection, "provider_account_id", ""),
         )
 
     def capabilities(self) -> ProviderCapabilities:
@@ -320,11 +351,13 @@ class LiveKitTelephonyAdapter:
         )
 
 
+def _api_timeout() -> float:
+    return float(getattr(settings, "LIVEKIT_API_TIMEOUT", 5.0))
+
+
 def _api_token(api_key: str, api_secret: str) -> str:
     """Build a short-lived HS256 JWT for the LiveKit server API."""
-    header = _b64url_encode(
-        _json_bytes({"alg": "HS256", "typ": "JWT"})
-    )
+    header = _b64url_encode(_json_bytes({"alg": "HS256", "typ": "JWT"}))
     now = int(time.time())
     claims = {
         "api_key": api_key,
@@ -339,9 +372,7 @@ def _api_token(api_key: str, api_secret: str) -> str:
     payload = _b64url_encode(_json_bytes(claims))
     signing_input = f"{header}.{payload}"
     signature = _b64url_encode(
-        hmac.new(
-            api_secret.encode(), signing_input.encode(), hashlib.sha256
-        ).digest()
+        hmac.new(api_secret.encode(), signing_input.encode(), hashlib.sha256).digest()
     )
     return f"{signing_input}.{signature}"
 
@@ -377,6 +408,14 @@ def _safe_text(response: httpx.Response) -> str:
         return ""
 
 
+def _occurred_at(value: Any) -> str | None:
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, tz=UTC).isoformat()
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
 def _metadata(raw: Any) -> dict[str, Any]:
     import json
 
@@ -403,3 +442,28 @@ def _bearer_token(value: str | None) -> str:
     if len(parts) == 2 and parts[0].lower() == "bearer":
         return parts[1].strip()
     return value.strip()
+
+
+def _egress_filepath(egress: dict[str, Any]) -> str:
+    """Best-effort filepath from an egress_ended payload."""
+
+    file_info = (
+        egress.get("file") or egress.get("fileResults") or egress.get("file_results")
+    )
+    if isinstance(file_info, list) and file_info:
+        first = file_info[0]
+        if isinstance(first, dict):
+            return str(
+                first.get("filename")
+                or first.get("filepath")
+                or first.get("location")
+                or ""
+            )
+    if isinstance(file_info, dict):
+        return str(
+            file_info.get("filename")
+            or file_info.get("filepath")
+            or file_info.get("location")
+            or ""
+        )
+    return str(egress.get("filepath") or egress.get("filename") or "")

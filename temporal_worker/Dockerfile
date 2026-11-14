@@ -11,9 +11,9 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
-COPY temporal_worker ./temporal_worker
-
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
+
+COPY temporal_worker ./temporal_worker
 
 CMD ["python", "-m", "temporal_worker.worker"]

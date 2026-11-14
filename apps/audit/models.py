@@ -62,6 +62,59 @@ def record_audit_event(
     correlation_id=None,
     metadata: dict | None = None,
 ) -> AuditEvent:
+    """Write an audit row. Use inside an ``atomic_core``; async code uses
+    ``arecord_audit_event``."""
+
+    return AuditEvent.objects.create(
+        **_audit_kwargs(
+            organisation=organisation,
+            actor_type=actor_type,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            actor_id=actor_id,
+            correlation_id=correlation_id,
+            metadata=metadata,
+        )
+    )
+
+
+async def arecord_audit_event(
+    *,
+    organisation,
+    actor_type: str,
+    action: str,
+    resource_type: str,
+    resource_id: str = "",
+    actor_id: str = "",
+    correlation_id=None,
+    metadata: dict | None = None,
+) -> AuditEvent:
+    return await AuditEvent.objects.acreate(
+        **_audit_kwargs(
+            organisation=organisation,
+            actor_type=actor_type,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            actor_id=actor_id,
+            correlation_id=correlation_id,
+            metadata=metadata,
+        )
+    )
+
+
+def _audit_kwargs(
+    *,
+    organisation,
+    actor_type: str,
+    action: str,
+    resource_type: str,
+    resource_id: str,
+    actor_id: str,
+    correlation_id,
+    metadata: dict | None,
+) -> dict:
     from django.utils import timezone
 
     kwargs = {
@@ -76,7 +129,7 @@ def record_audit_event(
     }
     if correlation_id is not None:
         kwargs["correlation_id"] = correlation_id
-    return AuditEvent.objects.create(**kwargs)
+    return kwargs
 
 
 class SecurityAuditEvent(UUIDModel, TimestampedModel):
@@ -87,6 +140,12 @@ class SecurityAuditEvent(UUIDModel, TimestampedModel):
         LOGIN_FAILURE = "auth.login.failed", "Login Failed"
         MFA_CHALLENGE_FAILED = "auth.mfa.failed", "MFA Verification Failed"
         SESSION_REVOKED = "auth.session.revoked", "Session Explicitly Revoked"
+        MFA_FACTOR_ADDED = "auth.mfa.factor_added", "MFA Method Added"
+        MFA_FACTOR_REMOVED = "auth.mfa.factor_removed", "MFA Method Removed"
+        MFA_PROMPT_SNOOZED = "auth.mfa.prompt_snoozed", "MFA Setup Prompt Snoozed"
+        PASSWORD_CHANGED = "auth.password.changed", "Password Changed"
+        PASSWORD_RESET = "auth.password.reset", "Password Reset"
+        EMAIL_VERIFIED = "auth.email.verified", "Email Verified"
         USER_INVITED = "user.invited", "New User Invited"
         USER_ROLE_CHANGED = "user.role_changed", "User Role Modified"
         USER_SUSPENDED = "user.suspended", "User Suspended"

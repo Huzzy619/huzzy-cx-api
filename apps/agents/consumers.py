@@ -10,13 +10,13 @@ from __future__ import annotations
 import logging
 from urllib.parse import parse_qs
 
-from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
 from apps.agents.presence import (
     PresenceStatus,
     effective_status,
     get_active_interactions,
+    get_presence,
     set_presence,
     touch_presence,
 )
@@ -42,9 +42,7 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4001)
             return
         try:
-            self._principal = await database_sync_to_async(
-                resolve_security_context_from_token
-            )(token=token)
+            self._principal = await resolve_security_context_from_token(token=token)
         except (TokenError, KoraError) as exc:
             logger.info("Rejected agent websocket: %s", exc)
             await self.close(code=4001)
@@ -67,11 +65,7 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
                 "type": "agent.hello",
                 "agent_id": str(self._agent.id),
                 "organisation_id": str(self._principal.organisation_id),
-                "status": (
-                    self._current_presence().value
-                    if self._current_presence()
-                    else PresenceStatus.OFFLINE.value
-                ),
+                "status": (await self._current_presence()).value,
             }
         )
 
@@ -85,19 +79,14 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
         values = query.get("token")
         return values[0] if values else None
 
-    @database_sync_to_async
-    def _load_agent(self) -> AgentProfile | None:
-        return (
-            AgentProfile.objects.filter(
-                organisation_id=self._principal.organisation_id,
-                membership__user_id=self._principal.user_id,
-            ).first()
-        )
+    async def _load_agent(self) -> AgentProfile | None:
+        return await AgentProfile.objects.filter(
+            organisation_id=self._principal.organisation_id,
+            membership__user_id=self._principal.user_id,
+        ).afirst()
 
-    def _current_presence(self) -> PresenceStatus:
-        from apps.agents.presence import get_presence
-
-        return get_presence(
+    async def _current_presence(self) -> PresenceStatus:
+        return await get_presence(
             organisation_id=self._principal.organisation_id,
             agent_id=self._agent.id,
         )
@@ -105,14 +94,14 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
     async def receive_json(self, content: dict, **kwargs) -> None:  # noqa: ARG002
         action = content.get("action")
         if action == "presence.heartbeat":
-            await database_sync_to_async(touch_presence)(
+            await touch_presence(
                 organisation_id=self._principal.organisation_id,
                 agent_id=self._agent.id,
             )
             await self.send_json(
                 {
                     "type": "agent.presence",
-                    "status": self._current_presence().value,
+                    "status": (await self._current_presence()).value,
                     "active_interactions": await self._active_interactions(),
                 }
             )
@@ -130,7 +119,7 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
                 requested=requested,
                 agent_enabled=self._agent.is_active,
             )
-            set_presence(
+            await set_presence(
                 organisation_id=self._principal.organisation_id,
                 agent_id=self._agent.id,
                 status=effective,
@@ -147,7 +136,7 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({"type": "agent.error", "message": "Unknown action."})
 
     async def _active_interactions(self) -> int:
-        return await database_sync_to_async(get_active_interactions)(
+        return await get_active_interactions(
             organisation_id=self._principal.organisation_id,
             agent_id=self._agent.id,
         )
@@ -155,7 +144,7 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
     async def _broadcast_presence(self, status: PresenceStatus) -> None:
         from apps.agents.broadcast import broadcast_agent_event
 
-        await database_sync_to_async(broadcast_agent_event)(
+        await broadcast_agent_event(
             organisation_id=self._principal.organisation_id,
             agent_id=self._agent.id,
             event_type="agent.presence_updated",

@@ -1,0 +1,41 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: kora
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: kora-cx
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  # Data plane
+  - infra/postgres.yaml
+  - infra/redis.yaml
+  - infra/rabbitmq.yaml
+  - infra/minio.yaml
+  - infra/minio-bucket-job.yaml
+  - infra/temporal.yaml
+  - infra/livekit.yaml
+  - infra/livekit-sip.yaml
+  - infra/livekit-egress.yaml
+  # Lago billing
+  - lago/postgres.yaml
+  - lago/redis.yaml
+  - lago/config.yaml
+  - lago/api.yaml
+  # Application
+  - apps/configmap-app.yaml
+  - apps/api.yaml
+  - apps/migrate-job.yaml
+  - apps/celery-worker.yaml
+  - apps/celery-beat.yaml
+  - apps/temporal-worker.yaml
+  - apps/voice-worker.yaml
+  - apps/web.yaml
+  - apps/ingress.yaml
+
+# Secrets: see apps/secret-app.example.yaml — overlays inject via secretGenerator.
+# Mockoon: overlays/local only.
+# NetworkPolicies: overlays/staging and overlays/prod.

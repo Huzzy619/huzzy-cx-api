@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit-sip
+  labels:
+    app.kubernetes.io/name: livekit-sip
+    app.kubernetes.io/component: telephony
+spec:
+  type: ClusterIP
+  ports:
+    - name: sip-udp
+      port: 5060
+      targetPort: 5060
+      protocol: UDP
+    - name: sip-tcp
+      port: 5060
+      targetPort: 5060
+      protocol: TCP
+    - name: health
+      port: 8080
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: livekit-sip
+---
+# hostNetwork exposes SIP 5060 and RTP 10000-10020 on the node.
+# Carrier RTP cannot rely on ClusterIP/NodePort alone — see README.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit-sip
+  labels:
+    app.kubernetes.io/name: livekit-sip
+    app.kubernetes.io/component: telephony
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: livekit-sip
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: livekit-sip
+        app.kubernetes.io/component: telephony
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: sip
+          image: livekit/sip:latest
+          env:
+            - name: SIP_CONFIG_BODY
+              valueFrom:
+                secretKeyRef:
+                  name: kora-infra
+                  key: SIP_CONFIG_BODY
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - grep -q ':1F90 ' /proc/net/tcp /proc/net/tcp6
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 12
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi

@@ -1,0 +1,122 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{{ title }}{% endblock %}
+{% block panel_breadcrumbs %}{% include "unfold/helpers/breadcrumb_item.html" with name=title %}{% endblock %}
+{% block page_icon %}settings_phone{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}{% trans "SIP trunks, DIDs, and WhatsApp voice triage." %}{% endblock %}
+{% block page_actions %}
+    <form method="get" class="flex flex-row flex-wrap gap-2 items-center">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
+        <input type="text" name="org" value="{{ org_query }}" class="cr-input" placeholder="{% trans 'Organisation slug or uuid' %}" aria-label="{% trans 'Filter by organisation' %}">
+        {% component "unfold/components/button.html" with submit=1 variant="default" icon="filter_list" %}{% trans "Filter" %}{% endcomponent %}
+        {% if org_query %}
+            {% with clear_url="?tab="|add:tab %}
+                {% component "unfold/components/button.html" with href=clear_url variant="ghost" icon="close" %}{% trans "Clear" %}{% endcomponent %}
+            {% endwith %}
+        {% endif %}
+        {% if filtered_org %}
+            {% url 'dcr_org_console:detail' filtered_org.id as org_url %}
+            {% component "unfold/components/button.html" with href=org_url variant="ghost" icon="domain" %}{{ filtered_org.slug }}{% endcomponent %}
+        {% endif %}
+    </form>
+{% endblock %}
+
+{% block panel_content %}
+{% url 'admin:telephony_siptrunk_changelist' as trunks_url %}
+{% url 'admin:telephony_inbounddid_changelist' as dids_url %}
+{% url 'admin:telephony_whatsappvoiceconnection_changelist' as whatsapp_url %}
+<div class="grid grid-cols-2 gap-4 xl:grid-cols-4">
+    {% include "control_room/includes/metric.html" with label=_("Trunks in error") value=metrics.error_trunks href=trunks_url|add:"?status__exact=error" variant=metrics.error_trunks|yesno:"danger,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Pending trunks") value=metrics.pending_trunks href=trunks_url|add:"?status__exact=pending" variant=metrics.pending_trunks|yesno:"warning,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Active DIDs") value=metrics.active_dids href=dids_url|add:"?status__exact=active" %}
+    {% include "control_room/includes/metric.html" with label=_("WhatsApp errors") value=metrics.whatsapp_errors href=whatsapp_url|add:"?status__exact=error" variant=metrics.whatsapp_errors|yesno:"danger,success" %}
+</div>
+
+<div class="flex flex-row flex-wrap gap-2 items-center">
+    <nav class="bg-base-100 flex flex-row gap-1 p-1 rounded-default dark:bg-white/[.04]">
+        {% with org_qs=org_query|urlencode q_qs=search_query|urlencode %}
+            <a href="?tab=problems{% if org_query %}&org={{ org_qs }}{% endif %}" class="px-3 py-1.5 rounded-default text-sm font-medium {% if tab == 'problems' %}bg-white shadow-xs text-important dark:bg-base-900{% else %}text-subtle{% endif %}">{% trans "Problems" %}</a>
+            <a href="?tab=trunks{% if search_query %}&q={{ q_qs }}{% endif %}{% if org_query %}&org={{ org_qs }}{% endif %}" class="px-3 py-1.5 rounded-default text-sm font-medium {% if tab == 'trunks' %}bg-white shadow-xs text-important dark:bg-base-900{% else %}text-subtle{% endif %}">{% trans "All trunks" %}</a>
+            <a href="?tab=dids{% if search_query %}&q={{ q_qs }}{% endif %}{% if org_query %}&org={{ org_qs }}{% endif %}" class="px-3 py-1.5 rounded-default text-sm font-medium {% if tab == 'dids' %}bg-white shadow-xs text-important dark:bg-base-900{% else %}text-subtle{% endif %}">{% trans "DIDs" %}</a>
+            <a href="?tab=whatsapp{% if org_query %}&org={{ org_qs }}{% endif %}" class="px-3 py-1.5 rounded-default text-sm font-medium {% if tab == 'whatsapp' %}bg-white shadow-xs text-important dark:bg-base-900{% else %}text-subtle{% endif %}">{% trans "WhatsApp" %}</a>
+        {% endwith %}
+    </nav>
+
+    {% if tab == 'trunks' or tab == 'dids' %}
+        <form method="get" class="flex flex-row gap-2 md:ml-auto">
+            <input type="hidden" name="tab" value="{{ tab }}">
+            {% if org_query %}<input type="hidden" name="org" value="{{ org_query }}">{% endif %}
+            <input type="text" name="q" value="{{ search_query }}" class="cr-input" aria-label="{% trans 'Search' %}" placeholder="{% if tab == 'dids' %}{% trans 'E.164 or org slug' %}{% else %}{% trans 'Name, trunk id, or org slug' %}{% endif %}">
+            {% component "unfold/components/button.html" with submit=1 variant="default" icon="search" %}{% trans "Search" %}{% endcomponent %}
+        </form>
+    {% endif %}
+</div>
+
+<div class="cr-table-wrap">
+    <table class="cr-table">
+        {% if tab == 'problems' %}
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Status" %}</th><th>{% trans "Connection" %}</th><th>{% trans "Last error" %}</th></tr></thead>
+            <tbody>
+                {% for trunk in problem_trunks %}
+                    <tr>
+                        <td><a class="text-primary-600 font-medium dark:text-primary-500" href="{% url 'dcr_telephony_ops:trunk_detail' trunk.id %}">{{ trunk.name }}</a></td>
+                        <td>{{ trunk.organisation.slug }}</td>
+                        <td>{% cr_badge trunk.status %}</td>
+                        <td>{% if trunk.connection_status %}{% cr_badge trunk.connection_status %}{% else %}—{% endif %}</td>
+                        <td class="text-subtle">{{ trunk.last_error|truncatechars:80|default:"—" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="cr-empty">{% trans "No trunks in error, pending, or with a last error." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        {% elif tab == 'trunks' %}
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Provider" %}</th><th>{% trans "Status" %}</th><th>{% trans "LiveKit trunk" %}</th></tr></thead>
+            <tbody>
+                {% for trunk in trunks %}
+                    <tr>
+                        <td><a class="text-primary-600 font-medium dark:text-primary-500" href="{% url 'dcr_telephony_ops:trunk_detail' trunk.id %}">{{ trunk.name }}</a></td>
+                        <td>{{ trunk.organisation.slug }}</td>
+                        <td>{{ trunk.provider }}</td>
+                        <td>{% cr_badge trunk.status %}</td>
+                        <td class="bo-mono">{{ trunk.livekit_trunk_id|default:"—" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="cr-empty">{% trans "No trunks" %}</td></tr>
+                {% endfor %}
+            </tbody>
+        {% elif tab == 'dids' %}
+            <thead><tr><th>{% trans "E.164" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Trunk" %}</th><th>{% trans "Status" %}</th></tr></thead>
+            <tbody>
+                {% for did in dids %}
+                    <tr>
+                        <td class="bo-mono">{{ did.e164 }}</td>
+                        <td>{{ did.organisation.slug }}</td>
+                        <td><a class="text-primary-600 dark:text-primary-500" href="{% url 'dcr_telephony_ops:trunk_detail' did.trunk_id %}">{{ did.trunk.name }}</a></td>
+                        <td>{% cr_badge did.status %}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="4" class="cr-empty">{% trans "No DIDs" %}</td></tr>
+                {% endfor %}
+            </tbody>
+        {% else %}
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Phone number id" %}</th><th>{% trans "Status" %}</th><th>{% trans "Display number" %}</th></tr></thead>
+            <tbody>
+                {% for conn in whatsapp %}
+                    <tr>
+                        <td>{{ conn.name }}</td>
+                        <td>{{ conn.organisation.slug }}</td>
+                        <td class="bo-mono">{{ conn.whatsapp_phone_number_id }}</td>
+                        <td>{% cr_badge conn.status %}</td>
+                        <td>{{ conn.display_e164|default:"—" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="cr-empty">{% trans "No pending or errored WhatsApp voice connections." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        {% endif %}
+    </table>
+</div>
+{% endblock %}

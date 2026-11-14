@@ -9,7 +9,10 @@ from ninja.errors import HttpError
 
 from apps.common.exceptions import KoraError
 from apps.telephony.registry import get_telephony_adapter, is_supported_provider
-from apps.telephony.services.ingest import IngestProviderEventsService
+from apps.telephony.services.ingest import (
+    IngestLiveKitWebhookService,
+    IngestProviderEventsService,
+)
 
 router = Router(tags=["telephony-webhooks"])
 
@@ -31,8 +34,13 @@ async def receive_provider_webhook(request, provider: str):
     except (ValueError, json.JSONDecodeError, KeyError) as exc:
         raise HttpError(400, "Invalid webhook payload.") from exc
 
+    service = (
+        IngestLiveKitWebhookService(events=events)
+        if provider in {"livekit", "livekit-cloud"}
+        else IngestProviderEventsService(events=events)
+    )
     try:
-        summary = await IngestProviderEventsService(events=events).process()
+        summary = await service.process()
     except KoraError as exc:
         raise HttpError(exc.http_status, exc.message) from exc
 

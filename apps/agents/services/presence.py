@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from asgiref.sync import sync_to_async
 from django.conf import settings
 from ninja.errors import HttpError
 
@@ -21,10 +20,10 @@ from apps.workforce.models import AgentProfile
 from apps.workforce.repositories import agent_profile_repository
 
 
-def resolve_agent(*, organisation_id, user_id, role: str | None) -> AgentProfile:
+async def resolve_agent(*, organisation_id, user_id, role: str | None) -> AgentProfile:
     if role not in {"agent", "supervisor"}:
         raise HttpError(403, "No agent profile for this user.")
-    agent = agent_profile_repository.for_principal(
+    agent = await agent_profile_repository.afor_principal(
         organisation_id=organisation_id,
         user_id=user_id,
     )
@@ -33,9 +32,11 @@ def resolve_agent(*, organisation_id, user_id, role: str | None) -> AgentProfile
     return agent
 
 
-def presence_read(agent: AgentProfile) -> dict:
-    status = get_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
-    active = get_active_interactions(
+async def presence_read(agent: AgentProfile) -> dict:
+    status = await get_presence(
+        organisation_id=agent.organisation_id, agent_id=agent.id
+    )
+    active = await get_active_interactions(
         organisation_id=agent.organisation_id, agent_id=agent.id
     )
     return {
@@ -46,22 +47,24 @@ def presence_read(agent: AgentProfile) -> dict:
     }
 
 
-def read_presence(*, organisation_id, user_id, role) -> dict:
-    return presence_read(
-        resolve_agent(organisation_id=organisation_id, user_id=user_id, role=role)
+async def read_presence(*, organisation_id, user_id, role) -> dict:
+    return await presence_read(
+        await resolve_agent(organisation_id=organisation_id, user_id=user_id, role=role)
     )
 
 
-def update_presence(
+async def update_presence(
     *, organisation_id, user_id, role, status: str, ttl_seconds
 ) -> dict:
-    agent = resolve_agent(organisation_id=organisation_id, user_id=user_id, role=role)
+    agent = await resolve_agent(
+        organisation_id=organisation_id, user_id=user_id, role=role
+    )
     try:
         requested = PresenceStatus(status)
     except ValueError as exc:
         raise HttpError(422, "Invalid presence status.") from exc
     effective = effective_status(requested=requested, agent_enabled=agent.is_active)
-    set_presence(
+    await set_presence(
         organisation_id=agent.organisation_id,
         agent_id=agent.id,
         status=effective,
@@ -69,24 +72,26 @@ def update_presence(
     )
     from apps.agents.broadcast import broadcast_agent_event
 
-    broadcast_agent_event(
+    await broadcast_agent_event(
         organisation_id=agent.organisation_id,
         agent_id=agent.id,
         event_type="agent.presence_updated",
         payload={
             "status": effective.value,
-            "active_interactions": get_active_interactions(
+            "active_interactions": await get_active_interactions(
                 organisation_id=agent.organisation_id, agent_id=agent.id
             ),
         },
     )
-    return presence_read(agent)
+    return await presence_read(agent)
 
 
-def heartbeat(*, organisation_id, user_id, role) -> dict:
-    agent = resolve_agent(organisation_id=organisation_id, user_id=user_id, role=role)
-    touch_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
-    return presence_read(agent)
+async def heartbeat(*, organisation_id, user_id, role) -> dict:
+    agent = await resolve_agent(
+        organisation_id=organisation_id, user_id=user_id, role=role
+    )
+    await touch_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
+    return await presence_read(agent)
 
 
 class _PrincipalService(BaseService):
@@ -98,7 +103,7 @@ class _PrincipalService(BaseService):
 
 class GetPresenceService(_PrincipalService):
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await sync_to_async(read_presence)(
+        return await read_presence(
             organisation_id=self.organisation_id,
             user_id=self.user_id,
             role=self.role,
@@ -112,7 +117,7 @@ class UpdatePresenceService(_PrincipalService):
         self.ttl_seconds = ttl_seconds
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await sync_to_async(update_presence)(
+        return await update_presence(
             organisation_id=self.organisation_id,
             user_id=self.user_id,
             role=self.role,
@@ -123,7 +128,7 @@ class UpdatePresenceService(_PrincipalService):
 
 class HeartbeatPresenceService(_PrincipalService):
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await sync_to_async(heartbeat)(
+        return await heartbeat(
             organisation_id=self.organisation_id,
             user_id=self.user_id,
             role=self.role,

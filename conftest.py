@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
+from asgiref.sync import async_to_sync
 
 from apps.telephony.ports import CanonicalVoiceEvent
 from testkit import factories
@@ -10,19 +13,37 @@ from testkit import factories
 pytest_plugins = ["testkit.containers"]
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_pyfunc_call(pyfuncitem):
+    """Run ``async def`` tests the way Django's TestCase does.
+
+    ``async_to_sync`` from the main thread routes ``thread_sensitive`` ORM work
+    back onto the main thread, so async tests share the ``django_db``
+    transaction (and its rollback) with sync fixtures.
+    """
+
+    if not inspect.iscoroutinefunction(pyfuncitem.obj):
+        return None
+    names = pyfuncitem._fixtureinfo.argnames
+    async_to_sync(pyfuncitem.obj)(**{n: pyfuncitem.funcargs[n] for n in names})
+    return True
+
+
 @pytest.fixture
 def organisation(db):
-    return factories.OrganisationFactory()
+    return async_to_sync(factories.OrganisationFactory.create)()
 
 
 @pytest.fixture
 def contact_centre(db, organisation):
-    return factories.ContactCentreFactory(organisation=organisation)
+    return async_to_sync(factories.ContactCentreFactory.create)(
+        organisation=organisation
+    )
 
 
 @pytest.fixture
 def channel_connection(db, organisation, contact_centre):
-    return factories.ChannelConnectionFactory(
+    return async_to_sync(factories.ChannelConnectionFactory.create)(
         organisation=organisation,
         contact_centre=contact_centre,
         provider_account_id="test-account",
@@ -31,7 +52,7 @@ def channel_connection(db, organisation, contact_centre):
 
 @pytest.fixture
 def interaction(db, organisation, contact_centre, channel_connection):
-    return factories.InteractionFactory(
+    return async_to_sync(factories.InteractionFactory.create)(
         organisation=organisation,
         contact_centre=contact_centre,
         channel_connection=channel_connection,
@@ -40,16 +61,17 @@ def interaction(db, organisation, contact_centre, channel_connection):
 
 @pytest.fixture
 def voice_agent_version(db, organisation, contact_centre):
-    return factories.VoiceAgentVersionFactory(
-        voice_agent=factories.VoiceAgentFactory(
-            organisation=organisation, contact_centre=contact_centre
-        )
+    voice_agent = async_to_sync(factories.VoiceAgentFactory.create)(
+        organisation=organisation, contact_centre=contact_centre
+    )
+    return async_to_sync(factories.VoiceAgentVersionFactory.create)(
+        voice_agent=voice_agent
     )
 
 
 @pytest.fixture
 def voice_session(db, organisation, interaction, voice_agent_version):
-    return factories.VoiceSessionFactory(
+    return async_to_sync(factories.VoiceSessionFactory.create)(
         organisation=organisation,
         interaction=interaction,
         voice_agent_version=voice_agent_version,

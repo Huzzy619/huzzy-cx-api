@@ -13,39 +13,66 @@ from apps.voice_agents.models import (
 class VoiceAgentRepository(BaseRepository[VoiceAgent]):
     model = VoiceAgent
 
-    def for_organisation(self, organisation_id) -> list[VoiceAgent]:
-        return list(self.filter(organisation_id=organisation_id).order_by("name"))
+    async def for_organisation(self, organisation_id) -> list[VoiceAgent]:
+        return [
+            agent
+            async for agent in self.filter(
+                organisation_id=organisation_id,
+                related_objects=["active_version"],
+            ).order_by("name")
+        ]
 
-    def in_organisation(self, *, organisation_id, agent_id):
-        return self.filter(
+    async def in_organisation(self, *, organisation_id, agent_id):
+        return await self.filter(
             organisation_id=organisation_id,
             id=agent_id,
             related_objects=["active_version"],
-        ).first()
+        ).afirst()
 
 
 class VoiceAgentVersionRepository(BaseRepository[VoiceAgentVersion]):
     model = VoiceAgentVersion
 
-    def for_agent(self, agent, version_id=None):
+    async def for_agent(self, agent, version_id=None):
         if version_id is not None:
-            return self.filter_first(voice_agent=agent, id=version_id)
-        return (
+            return await self.filter(voice_agent=agent, id=version_id).afirst()
+        return await (
             self.filter(voice_agent=agent)
             .exclude(status="published")
             .order_by("-version")
-            .first()
+            .afirst()
+        )
+
+    async def latest_for_agent(self, agent):
+        """Prefer newest non-archived draft, else active published version."""
+
+        draft = await (
+            self.filter(voice_agent=agent, status=VoiceAgentVersion.Status.DRAFT)
+            .order_by("-version")
+            .afirst()
+        )
+        if draft is not None:
+            return draft
+        if agent.active_version_id:
+            if VoiceAgent.active_version.is_cached(agent):
+                return agent.active_version
+            return await self.filter(pk=agent.active_version_id).afirst()
+        return await (
+            self.filter(voice_agent=agent)
+            .exclude(status=VoiceAgentVersion.Status.ARCHIVED)
+            .order_by("-version")
+            .afirst()
         )
 
 
 class VoiceSessionRepository(BaseRepository[VoiceSession]):
     model = VoiceSession
 
-    def by_id(self, voice_session_id):
-        return self.filter(
+    async def by_id(self, voice_session_id):
+        return await self.filter(
             id=voice_session_id,
-            related_objects=["interaction", "voice_agent_version"],
-        ).first()
+            related_objects=["organisation", "interaction", "voice_agent_version"],
+        ).afirst()
 
 
 class IdentityVerificationAttemptRepository(

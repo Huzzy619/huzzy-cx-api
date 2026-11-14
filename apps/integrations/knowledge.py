@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 
 import httpx
+from asgiref.sync import sync_to_async
 from django.conf import settings
 
 from apps.voice_agents.providers import (
@@ -38,16 +39,16 @@ class EmbeddingClient:
         self._model = model
         self._timeout = timeout
 
-    def embed(self, text: str) -> list[float]:
+    async def embed(self, text: str) -> list[float]:
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
-        response = httpx.post(
-            f"{self._base_url}/embeddings",
-            headers=headers,
-            json={"model": self._model, "input": text},
-            timeout=self._timeout,
-        )
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            response = await client.post(
+                f"{self._base_url}/embeddings",
+                headers=headers,
+                json={"model": self._model, "input": text},
+            )
         response.raise_for_status()
         data = response.json()
         return list(data["data"][0]["embedding"])
@@ -69,30 +70,33 @@ class MilvusKnowledgeProvider:
         self._collection = collection
         self._embeder = embeder
 
-    def _client(self):
+    def _search(self, *, vector: list[float], organisation_id, limit: int):
         from pymilvus import MilvusClient
 
-        return MilvusClient(uri=self._uri, token=self._token or None)
+        client = MilvusClient(uri=self._uri, token=self._token or None)
+        return client.search(
+            collection_name=self._collection,
+            data=[vector],
+            limit=limit,
+            filter=f'organisation_id == "{organisation_id}"',
+            output_fields=["document_id", "title", "snippet"],
+        )
 
-    def search(
+    async def search(
         self, *, organisation, query: str, limit: int = 3
     ) -> list[KnowledgeMatch]:
         if not query.strip():
             return []
         try:
-            vector = self._embeder.embed(query)
-        except (httpx.HTTPError, KeyError, ValueError):
+            vector = await self._embeder.embed(query)
+        except httpx.HTTPError, KeyError, ValueError:
             logger.warning("Knowledge embedding failed; returning no matches.")
             return []
 
         try:
-            client = self._client()
-            results = client.search(
-                collection_name=self._collection,
-                data=[vector],
-                limit=limit,
-                filter=f'organisation_id == "{organisation.id}"',
-                output_fields=["document_id", "title", "snippet"],
+            # pymilvus is a blocking gRPC client; keep it off the event loop.
+            results = await sync_to_async(self._search, thread_sensitive=False)(
+                vector=vector, organisation_id=organisation.id, limit=limit
             )
         except Exception:  # noqa: BLE001 - pymilvus raises many types
             logger.exception("Milvus knowledge search failed.")

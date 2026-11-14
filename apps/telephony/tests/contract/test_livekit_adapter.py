@@ -121,6 +121,7 @@ def test_parse_webhook_normalises_sip_join(adapter):
                 "kind": "SIP",
                 "attributes": {
                     "sip.callID": "call-1",
+                    "sip.trunkID": "ST_1",
                     "sip.phoneNumber": "+2348011111111",
                     "sip.trunkPhoneNumber": "+2348000000000",
                 },
@@ -132,11 +133,30 @@ def test_parse_webhook_normalises_sip_join(adapter):
 
     assert len(events) == 1
     event = events[0]
-    assert event.provider_connection_id == "acct-1"
+    assert event.provider_connection_id == "ST_1"
     assert event.provider_call_id == "call-1"
     assert event.provider_event_id == "evt-lk-1"
-    assert event.event_type == "call.started"
+    assert event.event_type == "call.initiated"
+    assert event.room_name == "room-1"
+    assert event.to_number == "+2348000000000"
     assert event.from_number == "+2348011111111"
+
+
+def test_parse_webhook_ignores_missing_kind(adapter):
+    body = _body(
+        {
+            "event": "participant_joined",
+            "room": {"name": "call-1"},
+            "participant": {
+                "sid": "PA_1",
+                "attributes": {
+                    "sip.callID": "call-1",
+                    "sip.trunkPhoneNumber": "+2348000000000",
+                },
+            },
+        }
+    )
+    assert adapter.parse_webhook(headers=_signed_headers(body), body=body) == []
 
 
 def test_parse_webhook_ignores_agent_participant(adapter):

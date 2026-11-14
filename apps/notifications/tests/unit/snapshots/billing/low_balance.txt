@@ -1,0 +1,9 @@
+Hi Ada,
+
+Northstar Financial has 4,200 credits left. When credits run out, AI calls and messages pause until you top up.
+
+Top up credits: http://localhost:3000/app/settings/billing
+
+--
+You are receiving this because you manage billing for Northstar Financial on Kora CX.
+© 2026 Kora CX · https://app.kora.test

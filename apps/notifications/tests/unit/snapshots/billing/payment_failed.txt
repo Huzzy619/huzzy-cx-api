@@ -1,0 +1,11 @@
+Hi Ada,
+
+We could not take a payment of NGN 250,000.00 for Northstar Financial.
+Reason: Insufficient funds
+Reference: KORA-TOPUP-8F2A1C
+
+Retry payment: http://localhost:3000/app/settings/billing
+
+--
+You are receiving this because you manage billing for Northstar Financial on Kora CX.
+© 2026 Kora CX · https://app.kora.test

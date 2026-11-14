@@ -1,18 +1,21 @@
 # syntax=docker/dockerfile:1
 
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS base
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS base
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy
+    UV_LINK_MODE=copy \
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
 
 COPY pyproject.toml ./
-COPY src ./src
-
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync
+    uv sync --no-dev --no-install-project
 
-CMD ["python", "-m", "voice_worker"]
+COPY src ./src
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --no-dev
+
+CMD ["python", "-m", "voice_worker", "start"]

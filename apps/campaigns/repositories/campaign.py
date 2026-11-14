@@ -16,51 +16,61 @@ from apps.common.base_repository import BaseRepository
 class OutboundCampaignRepository(BaseRepository[OutboundCampaign]):
     model = OutboundCampaign
 
-    def for_organisation(self, organisation_id, *, status: str | None = None):
+    async def for_organisation(self, organisation_id, *, status: str | None = None):
         qs = self.filter(organisation_id=organisation_id).order_by("-created_at")
         if status:
             qs = qs.filter(status=status)
-        return list(qs)
+        return [campaign async for campaign in qs]
 
-    def in_organisation(self, *, organisation_id, campaign_id):
-        return self.filter(
+    async def in_organisation(self, *, organisation_id, campaign_id):
+        return await self.afilter_first(
             organisation_id=organisation_id,
             id=campaign_id,
-            related_objects=["contact_centre", "channel_connection", "voice_agent"],
-        ).first()
+            related_objects=[
+                "organisation",
+                "contact_centre",
+                "channel_connection",
+                "voice_agent",
+            ],
+        )
 
 
 class CampaignAudienceRepository(BaseRepository[CampaignAudience]):
     model = CampaignAudience
 
-    def for_campaign(self, campaign) -> list[CampaignAudience]:
-        return list(self.filter(campaign=campaign).order_by("-created_at"))
+    async def for_campaign(self, campaign) -> list[CampaignAudience]:
+        qs = self.filter(campaign=campaign).order_by("-created_at")
+        return [audience async for audience in qs]
 
 
 class CampaignContactRepository(BaseRepository[CampaignContact]):
     model = CampaignContact
 
-    def for_campaign(self, campaign, *, status: str | None = None, limit: int = 200):
+    async def for_campaign(
+        self, campaign, *, status: str | None = None, limit: int = 200
+    ):
         qs = self.filter(campaign=campaign).order_by("priority", "created_at")
         if status:
             qs = qs.filter(status=status)
-        return list(qs[: min(limit, 1000)])
+        return [contact async for contact in qs[: min(limit, 1000)]]
 
 
 class DialAttemptRepository(BaseRepository[DialAttempt]):
     model = DialAttempt
 
-    def for_campaign(self, campaign, *, status: str | None = None, limit: int = 200):
+    async def for_campaign(
+        self, campaign, *, status: str | None = None, limit: int = 200
+    ):
         qs = self.filter(campaign=campaign).order_by("-created_at")
         if status:
             qs = qs.filter(status=status)
-        return list(qs[: min(limit, 1000)])
+        return [attempt async for attempt in qs[: min(limit, 1000)]]
 
 
 class CallbackRequestRepository(BaseRepository[CallbackRequest]):
     model = CallbackRequest
 
-    def for_organisation(
+    async def for_organisation(
         self, organisation_id, *, status: str | None = None, limit: int = 200
     ):
         qs = self.filter(
@@ -69,17 +79,23 @@ class CallbackRequestRepository(BaseRepository[CallbackRequest]):
         )
         if status:
             qs = qs.filter(status=status)
-        return list(qs.order_by("-created_at")[: min(limit, 1000)])
+        qs = qs.order_by("-created_at")[: min(limit, 1000)]
+        return [callback async for callback in qs]
 
-    def in_organisation(self, *, organisation_id, callback_id):
-        return self.filter_first(organisation_id=organisation_id, id=callback_id)
+    async def in_organisation(self, *, organisation_id, callback_id):
+        return await self.afilter_first(
+            organisation_id=organisation_id,
+            id=callback_id,
+            related_objects=["organisation"],
+        )
 
 
 class CampaignMetricRepository(BaseRepository[CampaignMetric]):
     model = CampaignMetric
 
-    def for_campaign(self, campaign) -> list[CampaignMetric]:
-        return list(self.filter(campaign=campaign).order_by("-period_start"))
+    async def for_campaign(self, campaign) -> list[CampaignMetric]:
+        qs = self.filter(campaign=campaign).order_by("-period_start")
+        return [metric async for metric in qs]
 
 
 class ContactPreferenceRepository(BaseRepository[ContactPreference]):
@@ -89,13 +105,13 @@ class ContactPreferenceRepository(BaseRepository[ContactPreference]):
 class SuppressionEntryRepository(BaseRepository[SuppressionEntry]):
     model = SuppressionEntry
 
-    def for_organisation(
+    async def for_organisation(
         self, organisation_id, *, active: bool = True, limit: int = 200
     ):
         qs = self.filter(organisation_id=organisation_id, is_active=active).order_by(
             "-created_at"
         )
-        return list(qs[: min(limit, 1000)])
+        return [entry async for entry in qs[: min(limit, 1000)]]
 
 
 outbound_campaign_repository = OutboundCampaignRepository()

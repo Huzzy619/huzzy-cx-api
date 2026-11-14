@@ -1,23 +1,39 @@
+# VCS / tooling
+.git/
+.github/
+.cursor/
+.agents/
+skills-lock.json
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
 # Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
-temporal_worker/.venv
-.env
 .pytest_cache/
 .ruff_cache/
 .coverage
 htmlcov/
 
+# Secrets and local state
+.env
+.env.*
+celerybeat-schedule*
+celerybeat.pid
+staticfiles/
+
+# Not part of the API image (separate build contexts or dev-only)
+deploy/
+docs/
+mocks/
+temporal_worker/
+voice_worker/
+tests/
+dump.md
+
 # Node / assets
 node_modules/
-
-# Tests that are only meaningful on a host
-tests/containers.py
-
-# Editors / OS
-.DS_Store
-.idea/
-.vscode/
-*.swp

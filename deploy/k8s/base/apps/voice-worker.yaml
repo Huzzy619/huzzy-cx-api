@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voice-worker
+  labels:
+    app.kubernetes.io/name: voice-worker
+    app.kubernetes.io/component: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: voice-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: voice-worker
+        app.kubernetes.io/component: app
+    spec:
+      containers:
+        - name: voice
+          image: kora/voice-worker:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: KORA_API_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: KORA_API_BASE_URL
+            - name: VOICE_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: VOICE_WORKER_TOKEN
+            - name: LIVEKIT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: LIVEKIT_URL
+            - name: LIVEKIT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: LIVEKIT_API_KEY
+            - name: LIVEKIT_API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: LIVEKIT_API_SECRET
+            - name: VOICE_AGENT_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: VOICE_AGENT_NAME
+            # LiveKit pre-warms one process per node CPU by default.
+            - name: NUM_IDLE_PROCESSES
+              value: "2"
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 2Gi

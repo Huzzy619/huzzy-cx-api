@@ -1,0 +1,153 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{{ title }}{% endblock %}
+{% block panel_breadcrumbs %}{% include "unfold/helpers/breadcrumb_item.html" with name=title %}{% endblock %}
+{% block page_icon %}monitor_heart{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}{% trans "Outbox delivery, Svix health, and stuck campaign dials." %}{% endblock %}
+{% block page_actions %}
+    <form method="get" class="flex flex-row flex-wrap gap-2 items-center">
+        {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+        <input type="text" name="org" value="{{ org_query }}" class="cr-input" placeholder="{% trans 'Organisation slug or uuid' %}" aria-label="{% trans 'Filter by organisation' %}">
+        {% component "unfold/components/button.html" with submit=1 variant="default" icon="filter_list" %}{% trans "Filter" %}{% endcomponent %}
+        {% if org_query %}
+            {% component "unfold/components/button.html" with href="?status="|add:status_filter variant="ghost" icon="close" %}{% trans "Clear" %}{% endcomponent %}
+        {% endif %}
+        {% if filtered_org %}
+            {% url 'dcr_org_console:detail' filtered_org.id as org_url %}
+            {% component "unfold/components/button.html" with href=org_url variant="ghost" icon="domain" %}{{ filtered_org.slug }}{% endcomponent %}
+        {% endif %}
+        {% url 'dj_celery_panel:index' as celery_url %}
+        {% component "unfold/components/button.html" with href=celery_url variant="ghost" icon="account_tree" %}{% trans "Celery" %}{% endcomponent %}
+    </form>
+    <form method="post" action="{% url 'dcr_platform_health:outbox_redrive' %}" onsubmit="return confirm('{% trans "Return retryable FAILED outbox events to PENDING?" %}');">
+        {% csrf_token %}
+        {% component "unfold/components/button.html" with submit=1 variant="danger" icon="replay" %}{% trans "Redrive failed outbox" %}{% endcomponent %}
+    </form>
+{% endblock %}
+
+{% block panel_content %}
+{% url 'admin:common_outboxevent_changelist' as outbox_url %}
+{% url 'admin:developer_webhookhealth_changelist' as webhook_url %}
+{% url 'admin:developer_webhooksendaudit_changelist' as send_url %}
+{% url 'admin:campaigns_dialattempt_changelist' as dials_url %}
+<div class="grid grid-cols-2 gap-4 xl:grid-cols-4">
+    {% include "control_room/includes/metric.html" with label=_("Outbox pending") value=metrics.outbox_pending href=outbox_url|add:"?status__exact=pending" variant=metrics.outbox_pending|yesno:"warning,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Outbox failed") value=metrics.outbox_failed href=outbox_url|add:"?status__exact=failed" variant=metrics.outbox_failed|yesno:"danger,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Outbox dead") value=metrics.outbox_dead href=outbox_url|add:"?status__exact=dead" variant=metrics.outbox_dead|yesno:"danger,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Oldest pending (seconds)") value=metrics.oldest_pending_age_seconds|default:"—" href=outbox_url|add:"?status__exact=pending" %}
+    {% include "control_room/includes/metric.html" with label=_("Webhooks degraded") value=metrics.webhook_degraded href=webhook_url variant=metrics.webhook_degraded|yesno:"warning,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Send failures") value=metrics.webhook_send_failures href=send_url variant=metrics.webhook_send_failures|yesno:"danger,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Stuck dials (over 1h)") value=metrics.stuck_dials href=dials_url variant=metrics.stuck_dials|yesno:"warning,success" %}
+</div>
+
+{% component "unfold/components/card.html" with title=_("Failures, last 14 days") title_icon="monitoring" description=_("Webhook send failures and failed or dead outbox events per day.") %}
+    {% component "unfold/components/chart/bar.html" with data=failure_chart height=240 %}{% endcomponent %}
+{% endcomponent %}
+
+<div class="flex flex-col gap-3">
+    <div class="flex flex-row flex-wrap gap-3 items-center">
+        {% include "control_room/includes/section_title.html" with title=_("Outbox events") icon="outbox" count=outbox_events|length %}
+        <form method="get" class="md:ml-auto">
+            {% if org_query %}<input type="hidden" name="org" value="{{ org_query }}">{% endif %}
+            <select name="status" onchange="this.form.submit()" aria-label="{% trans 'Status' %}" class="cr-input min-w-0">
+                <option value="" {% if not status_filter %}selected{% endif %}>{% trans "Pending, failed and dead" %}</option>
+                <option value="pending" {% if status_filter == "pending" %}selected{% endif %}>{% trans "Pending" %}</option>
+                <option value="failed" {% if status_filter == "failed" %}selected{% endif %}>{% trans "Failed" %}</option>
+                <option value="dead" {% if status_filter == "dead" %}selected{% endif %}>{% trans "Dead" %}</option>
+                <option value="published" {% if status_filter == "published" %}selected{% endif %}>{% trans "Published" %}</option>
+            </select>
+        </form>
+    </div>
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead><tr><th>{% trans "Event" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Status" %}</th><th class="cr-right">{% trans "Attempts" %}</th><th>{% trans "Error" %}</th><th>{% trans "Created" %}</th></tr></thead>
+            <tbody>
+                {% for event in outbox_events %}
+                    <tr>
+                        <td>
+                            <span class="bo-mono">{{ event.event_type }}</span>
+                            <div class="text-subtle text-xs">{{ event.aggregate_type }}:{{ event.aggregate_id }}</div>
+                        </td>
+                        <td><a class="text-primary-600 dark:text-primary-500" href="{% url 'dcr_org_console:detail' event.organisation_id %}">{{ event.organisation.slug }}</a></td>
+                        <td>{% cr_badge event.status %}</td>
+                        <td class="cr-right">{{ event.attempts }}</td>
+                        <td class="text-subtle">{{ event.last_error|truncatechars:60|default:"—" }}</td>
+                        <td class="text-subtle">{{ event.created_at|date:"Y-m-d H:i" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="6" class="cr-empty">{% trans "Nothing matches this status filter." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Webhook health") icon="webhook" count=webhook_rows|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Organisation" %}</th><th>{% trans "Status" %}</th><th>{% trans "Last event" %}</th><th>{% trans "Message" %}</th></tr></thead>
+                <tbody>
+                    {% for row in webhook_rows %}
+                        <tr>
+                            <td class="bo-mono">{{ row.organisation.slug }}</td>
+                            <td>{% cr_badge row.status %}</td>
+                            <td>{{ row.last_event_type|default:"—" }}</td>
+                            <td class="text-subtle">{{ row.last_message|default:"—" }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="cr-empty">{% trans "No degraded or disabled webhook health rows." %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Recent webhook send failures") icon="mark_email_unread" count=webhook_send_failures|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Event" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Outbox" %}</th><th>{% trans "Created" %}</th></tr></thead>
+                <tbody>
+                    {% for row in webhook_send_failures %}
+                        <tr>
+                            <td class="bo-mono">{{ row.event_type }}</td>
+                            <td><a class="text-primary-600 dark:text-primary-500" href="{% url 'dcr_org_console:detail' row.organisation_id %}">{{ row.organisation.slug }}</a></td>
+                            <td class="bo-mono">{{ row.outbox_id }}</td>
+                            <td class="text-subtle">{{ row.created_at|date:"Y-m-d H:i" }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="cr-empty">{% trans "No send failures" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="flex flex-col gap-3">
+    {% include "control_room/includes/section_title.html" with title=_("Stuck dial attempts") icon="phone_missed" count=stuck_dials|length %}
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead><tr><th>{% trans "Id" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Campaign" %}</th><th>{% trans "Status" %}</th><th>{% trans "Provider call" %}</th><th>{% trans "Created" %}</th></tr></thead>
+            <tbody>
+                {% for dial in stuck_dials %}
+                    <tr>
+                        <td class="bo-mono">{{ dial.id }}</td>
+                        <td>{{ dial.organisation.slug }}</td>
+                        <td>{{ dial.campaign.name|default:"—" }}</td>
+                        <td>{% cr_badge dial.status %}</td>
+                        <td class="bo-mono">{{ dial.provider_call_id|default:"—" }}</td>
+                        <td class="text-subtle">{{ dial.created_at|date:"Y-m-d H:i" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="6" class="cr-empty">{% trans "No dial attempts older than one hour in requested, dialing, or unknown." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

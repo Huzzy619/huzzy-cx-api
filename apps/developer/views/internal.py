@@ -1,0 +1,129 @@
+"""Svix operational webhook receiver.
+
+Svix signs operational events (``endpoint.disabled``, attempt failing/exhausted)
+with the Standard Webhooks scheme. The body is verified against
+``SVIX_OPERATIONAL_WEBHOOK_SECRET`` before anything is trusted. The org is
+resolved from the Svix application uid (``org_<id>``).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+from uuid import UUID
+
+from django.conf import settings
+from django.utils import timezone
+from ninja import Router
+from ninja.errors import HttpError
+
+from apps.common.db import atomic_core
+from apps.developer.models import WebhookHealth
+from apps.organisations.models import Organisation
+
+logger = logging.getLogger(__name__)
+
+router = Router(tags=["svix-internal"])
+
+_DEGRADING = {"message.attempt.failing", "message.attempt.exhausted"}
+_RECOVERING = {"message.attempt.recovered", "endpoint.enabled"}
+
+
+def verify_operational_payload(body: bytes, headers: dict[str, str]) -> dict[str, Any]:
+    """Return the parsed event, or raise ``HttpError`` (401/503)."""
+
+    secret = getattr(settings, "SVIX_OPERATIONAL_WEBHOOK_SECRET", "")
+    if not secret:
+        raise HttpError(503, "Svix operational webhook is not configured.")
+    from svix.webhooks import Webhook, WebhookVerificationError
+
+    try:
+        Webhook(secret).verify(body, headers)
+    except WebhookVerificationError as exc:
+        raise HttpError(401, "Invalid webhook signature.") from exc
+    try:
+        event = json.loads(body)
+    except ValueError as exc:
+        raise HttpError(400, "Malformed payload.") from exc
+    if not isinstance(event, dict):
+        raise HttpError(400, "Malformed payload.")
+    return event
+
+
+def _organisation_for(app_uid: str) -> Organisation | None:
+    if not app_uid:
+        return None
+    organisation = Organisation.objects.filter(svix_app_uid=app_uid).first()
+    if organisation is not None:
+        return organisation
+    if app_uid.startswith("org_"):
+        try:
+            org_id = UUID(app_uid.removeprefix("org_"))
+        except ValueError:
+            return None
+        return Organisation.objects.filter(pk=org_id).first()
+    return None
+
+
+@atomic_core
+def apply_operational_event(event: dict[str, Any]) -> bool:
+    """Update ``WebhookHealth`` from one operational event. Returns True if applied."""
+
+    event_type = str(event.get("type") or "")
+    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    organisation = _organisation_for(str(data.get("appUid") or ""))
+    if organisation is None:
+        logger.info("svix operational event for unknown app type=%s", event_type)
+        return False
+
+    health, _ = WebhookHealth.objects.get_or_create(organisation=organisation)
+    health = WebhookHealth.objects.select_for_update().get(pk=health.pk)
+    now = timezone.now()
+    endpoint_id = str(data.get("endpointId") or "")
+    health.last_event_type = event_type[:60]
+    if endpoint_id:
+        health.endpoint_id = endpoint_id[:100]
+
+    if event_type == "endpoint.disabled":
+        health.status = WebhookHealth.Status.DISABLED
+        health.last_disabled_at = now
+        health.last_failure_at = now
+        health.last_message = "Endpoint disabled after repeated delivery failures."
+        logger.error(
+            "svix endpoint disabled organisation_id=%s endpoint_id=%s",
+            organisation.id,
+            endpoint_id,
+        )
+    elif event_type in _DEGRADING:
+        if health.status != WebhookHealth.Status.DISABLED:
+            health.status = WebhookHealth.Status.DEGRADED
+        health.last_failure_at = now
+        health.last_message = (
+            "Deliveries are failing."
+            if event_type == "message.attempt.failing"
+            else "A delivery exhausted all retries."
+        )
+        logger.warning(
+            "svix delivery %s organisation_id=%s endpoint_id=%s",
+            event_type,
+            organisation.id,
+            endpoint_id,
+        )
+    elif event_type in _RECOVERING:
+        health.status = WebhookHealth.Status.HEALTHY
+        health.last_message = ""
+    else:
+        # Informational events (endpoint.created, updated...) change nothing.
+        health.save(update_fields=["last_event_type", "endpoint_id", "updated_at"])
+        return True
+    health.save()
+    return True
+
+
+@router.post("/operational", response={200: dict})
+async def svix_operational(request):
+    headers = {key.lower(): value for key, value in request.headers.items()}
+    event = verify_operational_payload(request.body, headers)
+    applied = await apply_operational_event(event)
+    return {"ok": True, "applied": applied}

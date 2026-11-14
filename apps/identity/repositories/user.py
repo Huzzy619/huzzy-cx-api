@@ -1,4 +1,8 @@
-"""User and membership persistence."""
+"""User and membership persistence.
+
+``a*`` methods are for async services. The sync ``lock_*`` methods take row
+locks and only run inside an ``atomic_core``.
+"""
 
 from __future__ import annotations
 
@@ -14,85 +18,70 @@ from apps.identity.models import (
 class UserRepository(BaseRepository[User]):
     model = User
 
-    def by_email(self, email: str) -> User | None:
-        return self.filter(email__iexact=email).first()
+    async def aby_email(self, email: str) -> User | None:
+        return await self.model.objects.filter(email__iexact=email).afirst()
 
-    def email_taken(self, email: str) -> bool:
-        return self.exists(email__iexact=email)
+    async def aemail_taken(self, email: str) -> bool:
+        return await self.model.objects.filter(email__iexact=email).aexists()
 
-    def active_by_id(self, user_id) -> User | None:
-        return self.filter_first(id=user_id, is_active=True)
+    async def aactive_by_id(self, user_id) -> User | None:
+        return await self.model.objects.filter(id=user_id, is_active=True).afirst()
 
-    def profile(self, user_id) -> User | None:
-        return self.model.objects.filter(id=user_id).only("email", "full_name").first()
-
-    def create_user(
-        self,
-        *,
-        email: str,
-        password: str,
-        full_name: str,
-        phone_number: str | None,
-    ) -> User:
-        return User.objects.create_user(
-            email=email,
-            password=password,
-            full_name=full_name,
-            phone_number=phone_number,
-        )
+    async def aby_id(self, user_id) -> User | None:
+        return await self.model.objects.filter(id=user_id).afirst()
 
 
 class MembershipRepository(BaseRepository[OrganisationMembership]):
     model = OrganisationMembership
 
-    def first_active_for_user(self, user: User) -> OrganisationMembership | None:
-        return (
-            self.filter(
-                user=user,
-                status=OrganisationMembership.Status.ACTIVE,
-                related_objects=["organisation"],
-            )
+    def _with_org(self):
+        return self.model.objects.select_related("organisation")
+
+    async def afirst_active_for_user(
+        self, user: User
+    ) -> OrganisationMembership | None:
+        return await (
+            self._with_org()
+            .filter(user=user, status=OrganisationMembership.Status.ACTIVE)
             .order_by("created_at")
-            .first()
+            .afirst()
         )
 
-    def list_active_for_user(self, user: User) -> list[OrganisationMembership]:
-        return list(
-            self.filter(
-                user=user,
-                status=OrganisationMembership.Status.ACTIVE,
-                related_objects=["organisation"],
-            ).order_by("created_at")
-        )
+    async def alist_active_for_user(self, user: User) -> list[OrganisationMembership]:
+        return [
+            membership
+            async for membership in self._with_org()
+            .filter(user=user, status=OrganisationMembership.Status.ACTIVE)
+            .order_by("created_at")
+        ]
 
-    def active_for_user_and_org(
+    async def aactive_for_user_and_org(
         self, *, user: User, organisation_id
     ) -> OrganisationMembership | None:
-        return self.filter(
+        return await self._with_org().filter(
             user=user,
             organisation_id=organisation_id,
             status=OrganisationMembership.Status.ACTIVE,
-            related_objects=["organisation"],
-        ).first()
+        ).afirst()
 
-    def by_id(self, membership_id) -> OrganisationMembership | None:
-        return self.filter_first(id=membership_id)
+    async def aby_id(self, membership_id) -> OrganisationMembership | None:
+        return await self.model.objects.filter(id=membership_id).afirst()
 
-    def active_for_user(
+    async def aactive_for_user(
         self, *, membership_id, user: User
     ) -> OrganisationMembership | None:
-        return self.filter(
+        return await self._with_org().filter(
             id=membership_id,
             user=user,
             status=OrganisationMembership.Status.ACTIVE,
-            related_objects=["organisation"],
-        ).first()
+        ).afirst()
 
-    def by_invitation_token(self, token: str) -> OrganisationMembership | None:
-        return self.filter(
-            invitation_token=token,
-            related_objects=["user", "organisation"],
-        ).first()
+    async def aby_invitation_token(self, token: str) -> OrganisationMembership | None:
+        return await (
+            self.model.objects.select_related("user", "organisation")
+            .filter(invitation_token=token)
+            .afirst()
+        )
 
     def lock_invitation(self, token: str) -> OrganisationMembership | None:
         return (
@@ -102,44 +91,48 @@ class MembershipRepository(BaseRepository[OrganisationMembership]):
             .first()
         )
 
-    def list_for_organisation(self, organisation_id) -> list[OrganisationMembership]:
-        return list(
-            self.filter(
-                organisation_id=organisation_id,
-                related_objects=["user"],
-            ).order_by("created_at")
-        )
-
-    def in_organisation(
-        self, *, membership_id, organisation_id
-    ) -> OrganisationMembership | None:
-        return self.filter_first(id=membership_id, organisation_id=organisation_id)
+    async def alist_for_organisation(
+        self, organisation_id
+    ) -> list[OrganisationMembership]:
+        return [
+            membership
+            async for membership in self.model.objects.select_related("user")
+            .filter(organisation_id=organisation_id)
+            .order_by("created_at")
+        ]
 
 
 class SessionTokenRepository(BaseRepository[UserSessionToken]):
     model = UserSessionToken
 
-    def live_by_hash(self, token_hash: str) -> UserSessionToken | None:
+    def lock_live_by_hash(self, token_hash: str) -> UserSessionToken | None:
         return (
-            self.model.objects.select_related(
+            self.model.objects.select_for_update(of=("self",))
+            .select_related(
                 "user", "membership", "organisation", "membership__organisation"
             )
             .filter(refresh_token_hash=token_hash, is_revoked=False)
             .first()
         )
 
-    def revoke_for_user(self, user) -> int:
-        return self.filter(user=user, is_revoked=False).update(is_revoked=True)
-
     def revoke_for_user_id(self, user_id) -> int:
-        return self.filter(user_id=user_id, is_revoked=False).update(is_revoked=True)
+        return self.model.objects.filter(user_id=user_id, is_revoked=False).update(
+            is_revoked=True
+        )
+
+    async def arevoke_for_user_id(self, user_id) -> int:
+        return await self.model.objects.filter(
+            user_id=user_id, is_revoked=False
+        ).aupdate(is_revoked=True)
 
 
 class RevokedAccessTokenRepository(BaseRepository[RevokedAccessToken]):
     model = RevokedAccessToken
 
-    def remember(self, *, jti: str, expires_at) -> tuple[RevokedAccessToken, bool]:
-        return self.model.objects.update_or_create(
+    async def aremember(
+        self, *, jti: str, expires_at
+    ) -> tuple[RevokedAccessToken, bool]:
+        return await self.model.objects.aupdate_or_create(
             jti=jti,
             defaults={"expires_at": expires_at},
         )

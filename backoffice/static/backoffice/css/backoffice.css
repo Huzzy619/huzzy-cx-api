@@ -1,0 +1,119 @@
+/* Utilities missing from Unfold's precompiled Tailwind bundle. */
+.bo-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+}
+
+.bo-pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.bo-break {
+  word-break: break-all;
+}
+
+.bo-kpi-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unfold's card icon hangs off the left and covers the KPI text.
+   Sit it inside the card and keep the label and value clear of it. */
+.bo-kpi > .grow {
+  padding-left: 4.25rem;
+}
+
+.bo-kpi > .grow > .material-symbols-outlined {
+  left: 0.15rem;
+  translate: 0 -50%;
+}
+
+/* Control Room panels: tables, forms and definition lists on Unfold's palette. */
+.cr-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-base-200);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.cr-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.cr-table th {
+  background: var(--color-base-50);
+  border-bottom: 1px solid var(--color-base-200);
+  font-weight: 600;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cr-table td {
+  border-bottom: 1px solid var(--color-base-200);
+  padding: 0.5rem 0.75rem;
+  vertical-align: middle;
+}
+
+.cr-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cr-table .cr-right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-table .cr-empty {
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--color-base-400);
+}
+
+.cr-input {
+  border: 1px solid var(--color-base-200);
+  border-radius: var(--radius-md);
+  padding: 0.5rem 0.75rem;
+  min-width: 18rem;
+  background: transparent;
+  font-size: 13px;
+}
+
+.cr-dl {
+  display: grid;
+  grid-template-columns: minmax(9rem, max-content) 1fr;
+  gap: 0.5rem 1.5rem;
+  font-size: 13px;
+  margin: 0;
+}
+
+.cr-dl dt {
+  color: var(--color-base-500);
+}
+
+.cr-dl dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.dark .cr-table-wrap {
+  background: var(--color-base-900);
+  border-color: var(--color-base-800);
+}
+
+.dark .cr-table th {
+  background: rgb(255 255 255 / 0.02);
+  border-color: var(--color-base-800);
+}
+
+.dark .cr-table td,
+.dark .cr-input {
+  border-color: var(--color-base-800);
+}

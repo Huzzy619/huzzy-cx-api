@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
-from django.test import Client, override_settings
+from channels.testing import WebsocketCommunicator
+from django.test import override_settings
 
+from apps.agents.consumers import AgentOpsConsumer
 from apps.agents.presence import PresenceStatus, get_presence, set_presence
 from apps.interactions.models import InteractionAssignment
-from testkit.tokens import issue_hs256_token
 from apps.routing.services import request_human_handoff
 from apps.workforce.models import AgentProfile
 from testkit import factories
+from testkit.client import AuthenticatedTestAsyncClient
+from testkit.tokens import aissue_hs256_token
 
 pytestmark = pytest.mark.integration
 
@@ -24,40 +25,51 @@ AUTH_SETTINGS = dict(
 )
 
 
-def _auth_headers(*, user, organisation_id) -> dict[str, str]:
-    token = issue_hs256_token(
+async def _token(*, user, organisation_id) -> str:
+    return await aissue_hs256_token(
         subject=str(user.pk),
         organisation_id=str(organisation_id),
         secret=SECRET,
     )
-    return {
-        "HTTP_AUTHORIZATION": f"Bearer {token}",
-    }
 
 
-def _make_agent(*, organisation):
-    user = factories.UserFactory()
-    agent = factories.AgentProfileFactory(organisation=organisation, user=user)
+async def _client(*, user, organisation_id) -> AuthenticatedTestAsyncClient:
+    return AuthenticatedTestAsyncClient(
+        token=await _token(user=user, organisation_id=organisation_id)
+    )
+
+
+async def _make_agent(*, organisation):
+    user = await factories.UserFactory.create()
+    agent = await factories.AgentProfileFactory.create(
+        organisation=organisation, user=user
+    )
     return user, agent
 
 
-@override_settings(**AUTH_SETTINGS)
-def test_presence_defaults_to_offline_and_can_be_set(db, organisation):
-    user, agent = _make_agent(organisation=organisation)
-
-    client = Client()
-    response = client.get(
-        "/api/v1/agents/presence",
-        **_auth_headers(user=user, organisation_id=organisation.id),
+async def _available_in_queue(*, organisation, agent, queue) -> None:
+    await set_presence(
+        organisation_id=organisation.id,
+        agent_id=agent.id,
+        status=PresenceStatus.AVAILABLE,
     )
+    await factories.AgentQueueMembershipFactory.create(
+        organisation=organisation, agent=agent, queue=queue
+    )
+
+
+@override_settings(**AUTH_SETTINGS)
+async def test_presence_defaults_to_offline_and_can_be_set(db, organisation):
+    user, _agent = await _make_agent(organisation=organisation)
+    client = await _client(user=user, organisation_id=organisation.id)
+
+    response = await client.get(f"/api/v1/{organisation.id}/agents/presence")
     assert response.status_code == 200
     assert response.json()["status"] == PresenceStatus.OFFLINE.value
 
-    response = client.put(
-        "/api/v1/agents/presence",
-        data={"status": "available"},
-        content_type="application/json",
-        **_auth_headers(user=user, organisation_id=organisation.id),
+    response = await client.put(
+        f"/api/v1/{organisation.id}/agents/presence",
+        json={"status": "available"},
     )
     assert response.status_code == 200
     body = response.json()
@@ -66,155 +78,106 @@ def test_presence_defaults_to_offline_and_can_be_set(db, organisation):
 
 
 @override_settings(**AUTH_SETTINGS)
-def test_disabled_agent_cannot_become_available(db, organisation):
-    user, agent = _make_agent(organisation=organisation)
+async def test_disabled_agent_cannot_become_available(db, organisation):
+    user, agent = await _make_agent(organisation=organisation)
     agent.status = AgentProfile.Status.DISABLED
-    agent.save(update_fields=["status"])
+    await agent.asave(update_fields=["status"])
 
-    response = Client().put(
-        "/api/v1/agents/presence",
-        data={"status": "available"},
-        content_type="application/json",
-        **_auth_headers(user=user, organisation_id=organisation.id),
+    client = await _client(user=user, organisation_id=organisation.id)
+    response = await client.put(
+        f"/api/v1/{organisation.id}/agents/presence",
+        json={"status": "available"},
     )
     assert response.status_code == 200
     assert response.json()["status"] == PresenceStatus.OFFLINE.value
 
 
 @override_settings(**AUTH_SETTINGS)
-def test_assignment_accept_endpoint(db, interaction, queue, organisation):
-    user, agent = _make_agent(organisation=organisation)
-    set_presence(
-        organisation_id=organisation.id,
-        agent_id=agent.id,
-        status=PresenceStatus.AVAILABLE,
-    )
-    factories.AgentQueueMembershipFactory(
-        organisation=organisation, agent=agent, queue=queue
-    )
-    outcome = request_human_handoff(interaction=interaction, queue_id=queue.id)
+async def test_assignment_accept_endpoint(db, interaction, queue, organisation):
+    user, agent = await _make_agent(organisation=organisation)
+    await _available_in_queue(organisation=organisation, agent=agent, queue=queue)
+    outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
     assert outcome.is_reserved
 
-    response = Client().post(
-        f"/api/v1/interactions/{interaction.id}/assignments/"
+    client = await _client(user=user, organisation_id=organisation.id)
+    response = await client.post(
+        f"/api/v1/{organisation.id}/interactions/{interaction.id}/assignments/"
         f"{outcome.assignment_id}/accept",
-        **{
-            **_auth_headers(user=user, organisation_id=organisation.id),
-            "content_type": "application/json",
-        },
+        json={},
     )
     assert response.status_code == 200
     assert response.json()["status"] == InteractionAssignment.Status.ACCEPTED
 
-    interaction.refresh_from_db()
+    await interaction.arefresh_from_db()
     assert interaction.assigned_agent_id == agent.id
 
 
 @override_settings(**AUTH_SETTINGS)
-def test_assignment_reject_endpoint_offers_next(db, interaction, queue, organisation):
-    user, agent = _make_agent(organisation=organisation)
-    second_user, second = _make_agent(organisation=organisation)
-    set_presence(
-        organisation_id=organisation.id,
-        agent_id=agent.id,
-        status=PresenceStatus.AVAILABLE,
-    )
-    set_presence(
-        organisation_id=organisation.id,
-        agent_id=second.id,
-        status=PresenceStatus.AVAILABLE,
-    )
-    factories.AgentQueueMembershipFactory(
-        organisation=organisation, agent=agent, queue=queue
-    )
-    factories.AgentQueueMembershipFactory(
-        organisation=organisation, agent=second, queue=queue
-    )
+async def test_assignment_reject_endpoint_offers_next(
+    db, interaction, queue, organisation
+):
+    user, agent = await _make_agent(organisation=organisation)
+    second_user, second = await _make_agent(organisation=organisation)
+    await _available_in_queue(organisation=organisation, agent=agent, queue=queue)
+    await _available_in_queue(organisation=organisation, agent=second, queue=queue)
 
-    outcome = request_human_handoff(interaction=interaction, queue_id=queue.id)
-    offered = InteractionAssignment.objects.get(pk=outcome.assignment_id)
+    outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+    offered = await InteractionAssignment.objects.aget(pk=outcome.assignment_id)
     offering_user = user if offered.agent_id == agent.id else second_user
     other = second if offered.agent_id == agent.id else agent
 
-    response = Client().post(
-        f"/api/v1/interactions/{interaction.id}/assignments/"
+    client = await _client(user=offering_user, organisation_id=organisation.id)
+    response = await client.post(
+        f"/api/v1/{organisation.id}/interactions/{interaction.id}/assignments/"
         f"{outcome.assignment_id}/reject",
-        data={"reason": "busy"},
-        **{
-            **_auth_headers(user=offering_user, organisation_id=organisation.id),
-            "content_type": "application/json",
-        },
+        json={"reason": "busy"},
     )
     assert response.status_code == 200
     assert response.json()["status"] == InteractionAssignment.Status.REJECTED
 
-    retry = InteractionAssignment.objects.filter(
+    retry = await InteractionAssignment.objects.filter(
         interaction=interaction, status=InteractionAssignment.Status.OFFERED
-    ).first()
+    ).afirst()
     assert retry is not None and retry.agent_id == other.id
 
 
 @override_settings(**AUTH_SETTINGS)
 @pytest.mark.django_db(transaction=True)
-def test_websocket_sets_presence_and_gets_hello(db, organisation):
-    user, agent = _make_agent(organisation=organisation)
-    token = issue_hs256_token(
-        subject=str(user.pk),
-        organisation_id=str(organisation.id),
-        secret=SECRET,
+async def test_websocket_sets_presence_and_gets_hello(db, organisation):
+    user, agent = await _make_agent(organisation=organisation)
+    token = await _token(user=user, organisation_id=organisation.id)
+
+    communicator = WebsocketCommunicator(
+        AgentOpsConsumer.as_asgi(), f"/ws/agents/?token={token}"
     )
+    connected, _ = await communicator.connect(timeout=15)
+    assert connected
+    hello = await communicator.receive_json_from()
+    assert hello["type"] == "agent.hello"
+    assert hello["organisation_id"] == str(organisation.id)
 
-    async def _exercise():
-        from channels.testing import WebsocketCommunicator
+    await communicator.send_json_to({"action": "presence.set", "status": "busy"})
+    message = await communicator.receive_json_from()
+    assert message["type"] == "agent.presence"
+    assert message["status"] == PresenceStatus.BUSY.value
 
-        from apps.agents.consumers import AgentOpsConsumer
-
-        communicator = WebsocketCommunicator(
-            AgentOpsConsumer.as_asgi(), f"/ws/agents/?token={token}"
-        )
-        connected, _ = await communicator.connect(timeout=15)
-        assert connected
-        hello = await communicator.receive_json_from()
-        assert hello["type"] == "agent.hello"
-        assert hello["organisation_id"] == str(organisation.id)
-
-        await communicator.send_json_to({"action": "presence.set", "status": "busy"})
-        message = await communicator.receive_json_from()
-        assert message["type"] == "agent.presence"
-        assert message["status"] == PresenceStatus.BUSY.value
-
-        await communicator.disconnect()
-
-    asyncio.run(_exercise())
-    from django.db import connections
-
-    connections.close_all()
-    assert get_presence(organisation_id=organisation.id, agent_id=agent.id) == (
-        PresenceStatus.BUSY
+    await communicator.disconnect()
+    assert (
+        await get_presence(organisation_id=organisation.id, agent_id=agent.id)
+        == PresenceStatus.BUSY
     )
 
 
 @override_settings(**AUTH_SETTINGS)
 @pytest.mark.django_db(transaction=True)
-def test_websocket_rejects_bad_token(db, organisation):
-    async def _exercise():
-        from channels.testing import WebsocketCommunicator
-
-        from apps.agents.consumers import AgentOpsConsumer
-
-        communicator = WebsocketCommunicator(
-            AgentOpsConsumer.as_asgi(), "/ws/agents/?token=bogus"
-        )
-        # AgentOpsConsumer expects the ASGI app w/ proper scope:
-        connected, _ = await communicator.connect(timeout=15)
-        # A rejected token closes the socket before accept.
-        assert connected is False
-        await communicator.wait()
-
-    asyncio.run(_exercise())
-    from django.db import connections
-
-    connections.close_all()
+async def test_websocket_rejects_bad_token(db, organisation):  # noqa: ARG001
+    communicator = WebsocketCommunicator(
+        AgentOpsConsumer.as_asgi(), "/ws/agents/?token=bogus"
+    )
+    connected, _ = await communicator.connect(timeout=15)
+    # A rejected token closes the socket before accept.
+    assert connected is False
+    await communicator.wait()
 
 
 @pytest.fixture

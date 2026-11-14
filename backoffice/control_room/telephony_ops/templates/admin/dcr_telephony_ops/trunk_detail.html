@@ -1,0 +1,56 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{{ trunk.name }}{% endblock %}
+{% block panel_breadcrumbs %}
+    {% url 'dcr_telephony_ops:index' as ops_url %}
+    {% include "unfold/helpers/breadcrumb_item.html" with link=ops_url name=_("Telephony Ops") %}
+    {% include "unfold/helpers/breadcrumb_item.html" with name=trunk.name %}
+{% endblock %}
+{% block page_icon %}settings_phone{% endblock %}
+{% block page_title %}{{ trunk.name }}{% endblock %}
+{% block page_subtitle %}<a class="text-primary-600 dark:text-primary-500" href="{% url 'dcr_org_console:detail' trunk.organisation_id %}">{{ trunk.organisation.slug }}</a> · {{ trunk.provider }}{% endblock %}
+{% block page_actions %}
+    {% url 'dcr_telephony_ops:index' as ops_url %}
+    {% url 'admin:telephony_siptrunk_change' trunk.id as admin_url %}
+    {% component "unfold/components/button.html" with href=ops_url|add:"?tab=trunks&org="|add:trunk.organisation.slug variant="default" size="sm" icon="list" %}{% trans "Organisation trunks" %}{% endcomponent %}
+    {% component "unfold/components/button.html" with href=admin_url size="sm" icon="edit" %}{% trans "Open in admin" %}{% endcomponent %}
+{% endblock %}
+
+{% block panel_content %}
+{% if trunk.last_error %}
+    {% include "unfold/helpers/messages/error.html" with message=trunk.last_error class="mb-0" %}
+{% endif %}
+
+{% component "unfold/components/card.html" with title=_("Trunk") title_icon="settings_phone" %}
+    <dl class="cr-dl">
+        <dt>{% trans "Status" %}</dt><dd>{% cr_badge trunk.status %}</dd>
+        <dt>{% trans "Connection" %}</dt><dd>{% if trunk.connection_status %}{% cr_badge trunk.connection_status %}{% else %}—{% endif %}</dd>
+        <dt>{% trans "LiveKit inbound" %}</dt><dd class="bo-mono">{{ trunk.livekit_trunk_id|default:"—" }}</dd>
+        <dt>{% trans "LiveKit outbound" %}</dt><dd class="bo-mono">{{ trunk.livekit_outbound_trunk_id|default:"—" }}</dd>
+        <dt>{% trans "Dispatch rule" %}</dt><dd class="bo-mono">{{ trunk.livekit_dispatch_rule_id|default:"—" }}</dd>
+        <dt>{% trans "Twilio trunk" %}</dt><dd class="bo-mono">{{ trunk.twilio_trunk_sid|default:"—" }}</dd>
+        <dt>{% trans "Contact centre" %}</dt><dd>{{ trunk.contact_centre|default:"—" }}</dd>
+    </dl>
+{% endcomponent %}
+
+<div class="flex flex-col gap-3">
+    {% include "control_room/includes/section_title.html" with title=_("Inbound DIDs") icon="dialpad" count=dids|length %}
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead><tr><th>{% trans "E.164" %}</th><th>{% trans "Status" %}</th><th>{% trans "Voice agent version" %}</th></tr></thead>
+            <tbody>
+                {% for did in dids %}
+                    <tr>
+                        <td class="bo-mono">{{ did.e164 }}</td>
+                        <td>{% cr_badge did.status %}</td>
+                        <td class="bo-mono">{{ did.voice_agent_version_id|default:"—" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="3" class="cr-empty">{% trans "No DIDs on this trunk" %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

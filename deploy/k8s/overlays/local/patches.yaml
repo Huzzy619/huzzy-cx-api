@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit
+spec:
+  template:
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kora-app
+data:
+  DJANGO_SETTINGS_MODULE: config.settings.development
+  DJANGO_DEBUG: "true"
+  DJANGO_ALLOWED_HOSTS: "*"
+  SECURE_SSL_REDIRECT: "false"
+  PUBLIC_API_BASE_URL: http://localhost:8000
+  PUBLIC_WEBHOOK_BASE_URL: http://localhost:8000
+  LIVEKIT_PUBLIC_URL: ws://127.0.0.1:7880
+  LIVEKIT_SIP_URI: "sip:127.0.0.1:5060;transport=tcp"
+  AWS_S3_PUBLIC_ENDPOINT_URL: http://localhost:9000
+  USE_ENTERPRISE_MOCK: "true"
+  ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
+  NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+  CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://localhost:8000
+  CORS_ALLOWED_ORIGINS: http://localhost:3000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kora
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+spec:
+  rules:
+    - host: app.kora.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 3000
+    - host: api.kora.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8000

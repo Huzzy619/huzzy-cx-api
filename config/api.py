@@ -6,53 +6,173 @@ exposes its own router so the API surface stays close to the domain it serves.
 
 from ninja import NinjaAPI
 
+from apps.actions.views.actions import router as actions_router
+from apps.actions.views.internal import router as internal_actions_router
 from apps.agents.views.presence import router as agents_router
+from apps.agents.views.workspace import router as workspace_router
+from apps.billing.views.credits import router as billing_credits_router
+from apps.billing.views.paystack_webhooks import router as paystack_webhooks_router
+from apps.billing.views.webhooks import router as lago_webhooks_router
 from apps.campaigns.views.campaigns import router as campaigns_router
 from apps.common.exceptions import KoraError
 from apps.contact_centres.views.centres import router as contact_centres_router
 from apps.customers.views.customers import router as customers_router
+from apps.developer.views.internal import router as internal_svix_router
+from apps.developer.views.keys import router as developer_keys_router
+from apps.developer.views.portal import router as developer_portal_router
 from apps.identity.views.auth import router as identity_auth_router
 from apps.identity.views.internal import router as internal_auth_router
 from apps.identity.views.organisations import router as identity_org_router
+from apps.integrations.views.internal import router as internal_tools_router
+from apps.integrations.views.sources import router as integrations_router
 from apps.interactions.views.interactions import router as interactions_router
 from apps.interactions.views.internal import router as internal_interactions_router
+from apps.interactions.views.postcall import router as internal_postcall_router
+from apps.interactions.views.temporal import router as internal_temporal_router
+from apps.messaging.views.channels import router as messaging_router
+from apps.messaging.views.internal import router as internal_messaging_router
+from apps.messaging.views.webhooks import router as messaging_webhooks_router
+from apps.notifications.views.inbox import router as notifications_router
+from apps.notifications.views.internal import router as internal_notifications_router
+from apps.routing.views.internal import router as internal_routing_router
+from apps.telephony.views.trunks import router as telephony_trunks_router
 from apps.telephony.views.webhooks import router as telephony_router
+from apps.telephony.views.whatsapp_webhooks import router as whatsapp_webhooks_router
 from apps.voice_agents.views.agents import router as voice_agents_router
-from apps.voice_agents.views.internal import router as voice_internal_router
+from apps.voice_agents.views.internal import (
+    discovery_router as voice_discovery_router,
+)
+from apps.voice_agents.views.internal import (
+    router as voice_internal_router,
+)
+from apps.workflows.views import router as workflows_router
+from apps.workflows.views.internal import router as internal_workflows_router
 from apps.workforce.views.workforce import router as workforce_router
+
+_API_DESCRIPTION = """\
+Agentic CX control plane for Kora CX.
+
+## Authentication
+Send `Authorization: Bearer <token>`. Public API keys look like
+`kora_live_<id>_<secret>` or `kora_test_<id>_<secret>`, carry explicit scopes
+(for example `interactions:read`, `campaigns:run`, `callbacks:create`) and are
+bound to one organisation.
+
+## Rate limits
+Each API key is limited to a fixed window (default 600 requests per 60 seconds).
+When exceeded the API returns `429` with a `Retry-After` header (seconds).
+
+## Webhooks
+Outbound events are delivered through Svix and signed with the Standard
+Webhooks scheme (`svix-id`, `svix-timestamp`, `svix-signature`; the equivalent
+`webhook-*` headers are accepted by Standard Webhooks libraries). Manage
+endpoints in the Developer > Webhooks page.
+"""
 
 api = NinjaAPI(
     title="Kora CX API",
     version="1.0.0",
-    description="Agentic CX control plane for Kora CX.",
+    description=_API_DESCRIPTION,
 )
+
+_original_openapi_schema = api.get_openapi_schema
+
+
+def _openapi_schema_with_bearer_auth(*args, **kwargs):
+    """Publish the bearer scheme as ``bearerAuth`` (OpenAPI 3.1)."""
+
+    schema = _original_openapi_schema(*args, **kwargs)
+    schemes = schema.get("components", {}).get("securitySchemes", {})
+    if "UniversalAuthBearer" in schemes:
+        schemes["bearerAuth"] = schemes.pop("UniversalAuthBearer")
+    for path_item in schema.get("paths", {}).values():
+        for operation in path_item.values():
+            if not isinstance(operation, dict):
+                continue
+            security = operation.get("security")
+            if security:
+                operation["security"] = [
+                    {"bearerAuth": v} if k == "UniversalAuthBearer" else {k: v}
+                    for entry in security
+                    for k, v in entry.items()
+                ]
+    return schema
+
+
+api.get_openapi_schema = _openapi_schema_with_bearer_auth
 
 
 @api.exception_handler(KoraError)
 def _kora_error_handler(request, exc: KoraError):
-    return api.create_response(
+    response = api.create_response(
         request,
         {"code": exc.code, "message": exc.message, "context": exc.context},
         status=exc.http_status,
     )
+    retry_after = exc.context.get("retry_after")
+    if retry_after is not None:
+        response["Retry-After"] = str(retry_after)
+    return response
 
 
-api.add_router("/auth/", identity_auth_router, tags=["auth"])
-api.add_router("/internal/auth/", internal_auth_router, tags=["internal-auth"])
-api.add_router("/organisations/", identity_org_router, tags=["organisations"])
-api.add_router("/contact-centres/", contact_centres_router, tags=["contact-centres"])
-api.add_router("/customers/", customers_router, tags=["customers"])
-api.add_router("/workforce/", workforce_router, tags=["workforce"])
-api.add_router("/agents/", agents_router, tags=["agents"])
-api.add_router("/interactions/", interactions_router, tags=["interactions"])
+api.add_router("/auth", identity_auth_router, tags=["auth"])
+api.add_router("/internal/auth", internal_auth_router, tags=["internal-auth"])
 api.add_router(
-    "/internal/interactions/",
+    "/internal/voice", voice_discovery_router, tags=["voice-discovery"]
+)
+api.add_router("/internal/svix", internal_svix_router, tags=["svix-internal"])
+api.add_router("/webhooks/telephony", telephony_router, tags=["telephony-webhooks"])
+api.add_router(
+    "/webhooks/whatsapp", whatsapp_webhooks_router, tags=["whatsapp-webhooks"]
+)
+api.add_router(
+    "/webhooks/messaging", messaging_webhooks_router, tags=["messaging-webhooks"]
+)
+api.add_router("/webhooks/lago", lago_webhooks_router, tags=["lago-webhooks"])
+api.add_router("/webhooks/paystack", paystack_webhooks_router, tags=["paystack-webhooks"])
+
+
+def _org(prefix: str, router, **kwargs) -> None:
+    api.add_router("/{organisation_id}" + prefix, router, **kwargs)
+
+
+_org("/organisations", identity_org_router, tags=["organisations"])
+_org("/contact-centres", contact_centres_router, tags=["contact-centres"])
+_org("/customers", customers_router, tags=["customers"])
+_org("/workforce", workforce_router, tags=["workforce"])
+_org("/agents", agents_router, tags=["agents"])
+_org("/workspace", workspace_router, tags=["workspace"])
+_org("/internal/routing", internal_routing_router, tags=["routing-internal"])
+_org("/interactions", interactions_router, tags=["interactions"])
+_org(
+    "/internal/interactions",
     internal_interactions_router,
     tags=["internal-interactions"],
 )
-api.add_router("/voice-agents/", voice_agents_router, tags=["voice-agents"])
-api.add_router(
-    "/internal/voice/", voice_internal_router, tags=["voice-internal"]
+_org("/internal/postcall", internal_postcall_router, tags=["postcall"])
+_org("/internal/temporal", internal_temporal_router, tags=["temporal-bridge"])
+_org("/notifications", notifications_router, tags=["notifications"])
+_org(
+    "/internal/notifications",
+    internal_notifications_router,
+    tags=["notifications-internal"],
 )
-api.add_router("/campaigns/", campaigns_router, tags=["campaigns"])
-api.add_router("/webhooks/telephony/", telephony_router, tags=["telephony-webhooks"])
+_org("/voice-agents", voice_agents_router, tags=["voice-agents"])
+_org("/internal/voice", voice_internal_router, tags=["voice-internal"])
+_org("/campaigns", campaigns_router, tags=["campaigns"])
+_org("/actions", actions_router, tags=["actions"])
+_org("/internal/actions", internal_actions_router, tags=["actions-internal"])
+_org("/workflows", workflows_router, tags=["workflows"])
+_org(
+    "/internal/workflows",
+    internal_workflows_router,
+    tags=["workflows-internal"],
+)
+_org("/telephony", telephony_trunks_router, tags=["telephony"])
+_org("/messaging", messaging_router, tags=["messaging"])
+_org("/internal/messaging", internal_messaging_router, tags=["messaging-internal"])
+_org("/integrations", integrations_router, tags=["integrations"])
+_org("/internal/tools", internal_tools_router, tags=["internal-tools"])
+_org("/developers", developer_keys_router, tags=["developers"])
+_org("/developers", developer_portal_router, tags=["developers"])
+_org("/billing", billing_credits_router, tags=["billing"])

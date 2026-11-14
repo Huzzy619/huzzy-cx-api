@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: api-migrate
+  labels:
+    app.kubernetes.io/name: api-migrate
+    app.kubernetes.io/component: app
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api-migrate
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: kora/api:latest
+          imagePullPolicy: IfNotPresent
+          args: ["true"]
+          envFrom:
+            - configMapRef:
+                name: kora-app
+            - secretRef:
+                name: kora-app
+          env:
+            - name: RUN_MIGRATIONS
+              value: "true"
+            - name: DB_CONN_MAX_AGE
+              value: "0"

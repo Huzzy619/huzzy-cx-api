@@ -12,7 +12,7 @@ from django.conf import settings
 
 from apps.telephony.ports import TelephonyAdapter
 
-_SUPPORTED = {"mock", "livekit"}
+_SUPPORTED = {"mock", "livekit", "livekit-cloud"}
 
 
 def get_telephony_adapter(provider: str | None = None) -> TelephonyAdapter:
@@ -29,6 +29,15 @@ def get_telephony_adapter(provider: str | None = None) -> TelephonyAdapter:
         )
 
         return LiveKitTelephonyAdapter.from_settings()
+    if slug == "livekit-cloud":
+        from apps.telephony.providers.livekit import (  # noqa: PLC0415
+            LiveKitTelephonyAdapter,
+        )
+
+        return LiveKitTelephonyAdapter(
+            api_key=getattr(settings, "LIVEKIT_CLOUD_API_KEY", "") or "",
+            api_secret=getattr(settings, "LIVEKIT_CLOUD_API_SECRET", "") or "",
+        )
     raise RuntimeError(f"Unsupported TELEPHONY_PROVIDER: {slug!r}")
 
 

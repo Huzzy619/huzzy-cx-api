@@ -32,3 +32,17 @@ class AgentProfileRead(Schema):
     status: str
     preferred_delivery: str
     max_concurrent_voice: int
+    full_name: str = ""
+    email: str = ""
+
+    @staticmethod
+    def resolve_full_name(obj) -> str:
+        membership = getattr(obj, "membership", None)
+        user = getattr(membership, "user", None)
+        return (getattr(user, "full_name", None) or "") if user else ""
+
+    @staticmethod
+    def resolve_email(obj) -> str:
+        membership = getattr(obj, "membership", None)
+        user = getattr(membership, "user", None)
+        return (getattr(user, "email", None) or "") if user else ""

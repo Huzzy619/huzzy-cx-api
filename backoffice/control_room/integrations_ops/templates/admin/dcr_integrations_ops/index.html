@@ -1,0 +1,103 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{{ title }}{% endblock %}
+{% block panel_breadcrumbs %}{% include "unfold/helpers/breadcrumb_item.html" with name=title %}{% endblock %}
+{% block page_icon %}extension{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}{% trans "Integration sources, rediscovery, and failed tool invocations." %}{% endblock %}
+{% block page_actions %}
+    <form method="get" class="flex flex-row flex-wrap gap-2 items-center">
+        <input type="text" name="org" value="{{ org_query }}" class="cr-input" placeholder="{% trans 'Organisation slug or uuid' %}" aria-label="{% trans 'Organisation' %}">
+        <input type="text" name="q" value="{{ search_query }}" class="cr-input" placeholder="{% trans 'Source name' %}" aria-label="{% trans 'Source search' %}">
+        {% component "unfold/components/button.html" with submit=1 variant="default" icon="filter_list" %}{% trans "Filter" %}{% endcomponent %}
+        {% if org_query or search_query %}
+            {% url 'dcr_integrations_ops:index' as clear_url %}
+            {% component "unfold/components/button.html" with href=clear_url variant="ghost" icon="close" %}{% trans "Clear" %}{% endcomponent %}
+        {% endif %}
+        {% if filtered_org %}
+            {% url 'dcr_org_console:detail' filtered_org.id as org_url %}
+            {% component "unfold/components/button.html" with href=org_url variant="ghost" icon="domain" %}{{ filtered_org.slug }}{% endcomponent %}
+        {% endif %}
+    </form>
+{% endblock %}
+
+{% block panel_content %}
+{% url 'admin:integrations_integrationsource_changelist' as sources_url %}
+{% url 'admin:integrations_toolinvocation_changelist' as invocations_url %}
+<div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+    {% include "control_room/includes/metric.html" with label=_("Sources in error") value=metrics.error_sources href=sources_url|add:"?status__exact=error" variant=metrics.error_sources|yesno:"danger,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Connected sources") value=metrics.connected_sources href=sources_url|add:"?status__exact=connected" %}
+    {% include "control_room/includes/metric.html" with label=_("Failed invocations") value=metrics.failed_invocations href=invocations_url variant=metrics.failed_invocations|yesno:"warning,success" %}
+</div>
+
+<div class="flex flex-col gap-3">
+    {% include "control_room/includes/section_title.html" with title=_("Sources in error") icon="error" count=error_sources|length %}
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Type" %}</th><th>{% trans "Error class" %}</th></tr></thead>
+            <tbody>
+                {% for source in error_sources %}
+                    <tr>
+                        <td><a class="text-primary-600 font-medium dark:text-primary-500" href="{% url 'dcr_integrations_ops:source_detail' source.id %}">{{ source.name }}</a></td>
+                        <td><a class="text-primary-600 dark:text-primary-500" href="{% url 'dcr_org_console:detail' source.organisation_id %}">{{ source.organisation.slug }}</a></td>
+                        <td>{{ source.get_source_type_display }}</td>
+                        <td class="text-subtle bo-mono">{{ source.last_error_class|default:"—" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="4" class="cr-empty">{% trans "No sources in error" %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Sources") icon="hub" count=sources|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Status" %}</th><th>{% trans "Auth" %}</th></tr></thead>
+                <tbody>
+                    {% for source in sources %}
+                        <tr>
+                            <td><a class="text-primary-600 font-medium dark:text-primary-500" href="{% url 'dcr_integrations_ops:source_detail' source.id %}">{{ source.name }}</a></td>
+                            <td>{{ source.organisation.slug }}</td>
+                            <td>{% cr_badge source.status %}</td>
+                            <td>{{ source.get_auth_type_display }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="cr-empty">{% trans "No sources" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Recent failed invocations") icon="build" count=failed_invocations|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Tool" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Status" %}</th><th>{% trans "Error" %}</th><th>{% trans "Interaction" %}</th></tr></thead>
+                <tbody>
+                    {% for inv in failed_invocations %}
+                        <tr>
+                            <td class="bo-mono">{{ inv.tool_name }}</td>
+                            <td>{{ inv.organisation.slug }}</td>
+                            <td>{% cr_badge inv.status %}</td>
+                            <td class="text-subtle">{{ inv.error_code|default:"—" }}</td>
+                            <td>
+                                {% if inv.interaction_id %}
+                                    <a class="text-primary-600 bo-mono dark:text-primary-500" href="{% url 'dcr_org_console:interaction_detail' inv.interaction_id %}">{{ inv.interaction_id|stringformat:"s"|truncatechars:13 }}</a>
+                                {% else %}—{% endif %}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="cr-empty">{% trans "No failed invocations" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

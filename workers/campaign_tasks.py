@@ -9,6 +9,7 @@ outcome.
 
 from __future__ import annotations
 
+from asgiref.sync import async_to_sync
 from celery import shared_task
 
 from apps.campaigns.services.dialler import (
@@ -24,7 +25,7 @@ from apps.campaigns.services.dialler import (
     max_retries=4,
 )
 def drive_outbound_dialling() -> dict:
-    summary = drive_dialling()
+    summary = async_to_sync(drive_dialling)()
     return {
         "stale_reconciled": summary.stale_reconciled,
         "callbacks_dialed": summary.callbacks_dialed,
@@ -39,13 +40,11 @@ def drive_outbound_dialling() -> dict:
     retry_jitter=True,
     max_retries=4,
 )
-def reconcile_dial_attempts(
-    interaction_id: str, event_type: str
-) -> list[str] | None:
+def reconcile_dial_attempts(interaction_id: str, event_type: str) -> list[str] | None:
     from apps.interactions.models import Interaction
 
     if not Interaction.objects.filter(pk=interaction_id).exists():
         return None
-    return reconcile_dial_for_interaction(
+    return reconcile_dial_for_interaction.sync(
         interaction_id=interaction_id, event_type=event_type
     )

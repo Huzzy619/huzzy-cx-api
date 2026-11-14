@@ -41,6 +41,7 @@ class InteractionRead(Schema):
     ended_at: datetime | None = None
     disposition_code: str = ""
     ai_enrichment_status: str
+    is_simulation: bool = False
     capabilities: InteractionCapabilities = InteractionCapabilities()
 
 
@@ -66,12 +67,36 @@ class RecordingRead(Schema):
     retention_due_at: datetime | None = None
 
 
+class RecordingPlaybackRead(Schema):
+    recording_id: UUID
+    url: str
+    expires_in: int = 900
+    content_type: str = "audio/ogg"
+
+
 class TranscriptRead(Schema):
     id: UUID
     format: str
     status: str
     word_count: int
     retention_due_at: datetime | None = None
+    text: str = ""
+
+
+class InteractionSummaryRead(Schema):
+    interaction_id: UUID
+    version: int
+    status: str
+    review_status: str
+    summary: str = ""
+    executive_summary: str = ""
+    primary_intent: str = ""
+    issue_category: str = ""
+    disposition_draft: str = ""
+    structured_outcome: dict = {}
+    model_name: str = ""
+    ai_enrichment_status: str = ""
+    session_usage: dict = {}
 
 
 class ErrorResponse(Schema):

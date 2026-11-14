@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from asgiref.sync import sync_to_async
-
 from apps.campaigns.services import dialler as campaign_services
 from apps.common.base_service import BaseService
 
@@ -15,7 +13,7 @@ class CreateCampaignService(BaseService):
         self.kwargs = kwargs
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await sync_to_async(campaign_services.create_campaign)(**self.kwargs)
+        return await campaign_services.create_campaign(**self.kwargs)
 
 
 class StartCampaignService(BaseService):
@@ -24,6 +22,6 @@ class StartCampaignService(BaseService):
         self.actor = actor
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await sync_to_async(campaign_services.start_campaign)(
+        return await campaign_services.start_campaign(
             campaign=self.campaign, actor=self.actor
         )

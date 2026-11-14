@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lago
+  labels:
+    app.kubernetes.io/name: lago
+    app.kubernetes.io/component: lago
+data:
+  DATABASE_URL: postgresql://lago:changeme@lago-db:5432/lago?search_path=public
+  REDIS_URL: redis://lago-redis:6379
+  LAGO_REDIS_CACHE_URL: redis://lago-redis:6379
+  LAGO_PDF_URL: http://lago-pdf:3000
+  LAGO_API_URL: http://lago-api:3000
+  LAGO_FRONT_URL: http://lago-front:8080
+  RAILS_ENV: production
+  RAILS_LOG_TO_STDOUT: "true"
+  LAGO_SIDEKIQ_WEB: "true"
+  LAGO_USE_AWS_S3: "false"
+  LAGO_DISABLE_SIGNUP: "false"
+  LAGO_WEBHOOK_ALLOW_PRIVATE_URLS: "true"
+  LAGO_DISABLE_PDF_GENERATION: "false"

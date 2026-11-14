@@ -35,6 +35,11 @@ class Queue(UUIDModel, TimestampedModel):
         ROUND_ROBIN = "round_robin", "Round robin"
         LONGEST_IDLE = "longest_idle", "Longest idle"
 
+    class OverflowAction(models.TextChoices):
+        CALLBACK = "callback", "Callback"
+        TICKET = "ticket", "Ticket"
+        TERMINATE = "terminate", "Terminate"
+
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.PROTECT,
@@ -59,6 +64,13 @@ class Queue(UUIDModel, TimestampedModel):
         related_name="overflow_sources",
     )
     max_wait_seconds = models.PositiveIntegerField(default=60)
+    overflow_action = models.CharField(
+        max_length=20,
+        choices=OverflowAction.choices,
+        default=OverflowAction.TERMINATE,
+    )
+    # Empty means the queue is open. Keys are mon..sun, values are [start, end].
+    business_hours = models.JSONField(default=dict, blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -84,9 +96,41 @@ class Queue(UUIDModel, TimestampedModel):
         return self.name
 
 
+class QueueRequirement(UUIDModel, TimestampedModel):
+    """Optional skill gate. A queue with no rows accepts any member."""
+
+    queue = models.ForeignKey(
+        Queue,
+        on_delete=models.CASCADE,
+        related_name="requirements",
+    )
+    skill = models.ForeignKey(
+        "workforce.AgentSkill",
+        on_delete=models.CASCADE,
+        related_name="queue_requirements",
+    )
+    min_proficiency = models.PositiveSmallIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["queue", "skill"],
+                name="uniq_queue_skill_req",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.queue_id}:{self.skill_id}"
+
+
 class ChannelConnection(UUIDModel, TimestampedModel):
     class Channel(models.TextChoices):
         VOICE = "voice", "Voice"
+        WHATSAPP = "whatsapp", "WhatsApp"
+        WEBCHAT = "webchat", "Web chat"
+        INSTAGRAM = "instagram", "Instagram"
+        DISCORD = "discord", "Discord"
+        TIKTOK = "tiktok", "TikTok"
 
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"

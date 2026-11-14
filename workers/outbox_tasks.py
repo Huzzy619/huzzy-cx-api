@@ -17,11 +17,13 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from asgiref.sync import async_to_sync
 from celery import shared_task
 from django.db import models, transaction
 from django.utils import timezone
 
 from apps.common.outbox import OutboxEvent, outbox_backoff_seconds, outbox_max_attempts
+from apps.developer.ports import SvixNotConfiguredError
 
 logger = logging.getLogger(__name__)
 
@@ -169,9 +171,9 @@ def redrive_failed_outbox_events(batch_size: int = 200) -> int:
 def ack_outbox_delivered(event_id: str) -> None:
     """Consumer acknowledgement: dispatched event was processed."""
 
-    OutboxEvent.objects.filter(
-        pk=event_id, status=OutboxEvent.Status.PUBLISHED
-    ).update(status=OutboxEvent.Status.DELIVERED)
+    OutboxEvent.objects.filter(pk=event_id, status=OutboxEvent.Status.PUBLISHED).update(
+        status=OutboxEvent.Status.DELIVERED
+    )
 
 
 @shared_task
@@ -186,41 +188,212 @@ def handle_domain_event(envelope: dict) -> None:
         "interaction.answered": _on_interaction_answered,
         "interaction.ended": _on_interaction_ended,
         "interaction.failed": _on_interaction_failed,
+        "interaction.wrap_up": _on_interaction_wrap_up,
         "interaction.completed": _on_interaction_completed,
     }
-    handler = handlers.get(envelope.get("event_type", ""))
-    if handler is not None:
-        handler(envelope)
+    event_type = envelope.get("event_type", "")
+    _enqueue_webhook_dispatch(envelope)
+    if event_type == "billing.usage_recorded":
+        _on_billing_usage_recorded(envelope)
+    elif event_type == "notification.dispatch_requested":
+        _on_notification_dispatch(envelope)
+    elif event_type == "high_risk_action.submitted":
+        _on_high_risk_submitted(envelope)
+    elif event_type == "workflow_run.requested":
+        _on_workflow_run_requested(envelope)
+    elif event_type == "message.received":
+        _on_message_received(envelope)
+    elif _is_messaging_event(event_type):
+        _on_messaging_event(envelope)
+    else:
+        handler = handlers.get(event_type)
+        if handler is not None:
+            handler(envelope)
+        from apps.notifications.services.router import route_notification
+
+        async_to_sync(route_notification)(envelope)
+        _on_workflow_triggers(envelope)
     ack_outbox_delivered.delay(envelope["event_id"])
+
+
+def _enqueue_webhook_dispatch(envelope: dict) -> None:
+    """Fan a public-catalog event out to Svix (customer webhooks)."""
+
+    from apps.developer.catalog import public_event_type
+
+    if public_event_type(str(envelope.get("event_type") or "")) is None:
+        return
+    payload = envelope.get("payload") or {}
+    if payload.get("simulation") or payload.get("cloud_grading"):
+        return
+    # Simulation / Cloud grading traffic must not hit customer endpoints.
+    if str(envelope.get("aggregate_type") or "") == "interaction":
+        from apps.interactions.models import Interaction
+
+        interaction = Interaction.objects.filter(
+            id=envelope.get("aggregate_id")
+        ).first()
+        if interaction is not None and interaction.is_simulation:
+            return
+    svix_dispatch_message.delay(envelope)
+
+
+@shared_task(
+    bind=True,
+    autoretry_for=(Exception,),
+    dont_autoretry_for=(SvixNotConfiguredError,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=8,
+)
+def svix_dispatch_message(self, envelope: dict) -> str | None:
+    """Send one outbox event to Svix with ``Idempotency-Key = event_id``.
+
+    Retries apply only to Svix failures; an unconfigured Svix is a no-op so
+    local stacks without a token keep working.
+    """
+
+    from apps.developer.providers import get_webhook_provider
+    from apps.developer.services.dispatch import dispatch_envelope
+
+    try:
+        provider = get_webhook_provider()
+    except SvixNotConfiguredError:
+        logger.debug("svix not configured; skipping %s", envelope.get("event_id"))
+        return None
+    audit = dispatch_envelope(envelope, provider=provider)
+    return audit.svix_msg_id if audit is not None else None
 
 
 def _on_interaction_answered(envelope: dict) -> None:
     from workers.campaign_tasks import reconcile_dial_attempts
 
-    reconcile_dial_attempts.delay(
-        envelope["aggregate_id"], "interaction.answered"
-    )
+    reconcile_dial_attempts.delay(envelope["aggregate_id"], "interaction.answered")
 
 
 def _on_interaction_ended(envelope: dict) -> None:
     from workers.campaign_tasks import reconcile_dial_attempts
     from workers.interaction_tasks import process_ended_interaction
 
-    reconcile_dial_attempts.delay(
-        envelope["aggregate_id"], "interaction.ended"
-    )
+    reconcile_dial_attempts.delay(envelope["aggregate_id"], "interaction.ended")
     process_ended_interaction.delay(envelope["aggregate_id"])
 
 
 def _on_interaction_failed(envelope: dict) -> None:
     from workers.campaign_tasks import reconcile_dial_attempts
 
-    reconcile_dial_attempts.delay(
-        envelope["aggregate_id"], "interaction.failed"
+    reconcile_dial_attempts.delay(envelope["aggregate_id"], "interaction.failed")
+
+
+def _celery_summary_enabled() -> bool:
+    from django.conf import settings
+
+    mode = str(getattr(settings, "TEMPORAL_POSTCALL", "off") or "off")
+    return mode in {"off", "celery", "dual"}
+
+
+def _start_postcall(envelope: dict) -> None:
+    from apps.interactions.services.temporal_starter import start_postcall_workflow
+
+    async_to_sync(start_postcall_workflow)(
+        interaction_id=envelope["aggregate_id"],
+        organisation_id=envelope.get("organisation_id"),
+        correlation_id=str(envelope.get("correlation_id") or ""),
     )
 
 
-def _on_interaction_completed(envelope: dict) -> None:
-    from workers.ai_tasks import generate_interaction_summary
+def _on_interaction_wrap_up(envelope: dict) -> None:
+    _start_postcall(envelope)
 
-    generate_interaction_summary.delay(envelope["aggregate_id"])
+
+def _on_interaction_completed(envelope: dict) -> None:
+    if _celery_summary_enabled():
+        from workers.ai_tasks import generate_interaction_summary
+
+        generate_interaction_summary.delay(envelope["aggregate_id"])
+    _start_postcall(envelope)
+
+
+def _on_notification_dispatch(envelope: dict) -> None:
+    from apps.notifications.services.starter import start_notification_dispatch
+
+    async_to_sync(start_notification_dispatch)(
+        inbox_item_id=envelope["aggregate_id"],
+        organisation_id=envelope.get("organisation_id"),
+    )
+
+
+def _on_high_risk_submitted(envelope: dict) -> None:
+    from apps.actions.services.starter import start_hra_workflow
+
+    async_to_sync(start_hra_workflow)(
+        request_id=envelope["aggregate_id"],
+        organisation_id=envelope.get("organisation_id"),
+        correlation_id=str(envelope.get("correlation_id") or ""),
+    )
+
+
+def _on_workflow_run_requested(envelope: dict) -> None:
+    from apps.workflows.services.starter import start_dag_workflow
+
+    raw = envelope.get("payload")
+    payload = raw if isinstance(raw, dict) else {}
+    async_to_sync(start_dag_workflow)(
+        run_id=payload.get("run_id") or envelope.get("aggregate_id"),
+        organisation_id=envelope.get("organisation_id"),
+        correlation_id=str(envelope.get("correlation_id") or ""),
+    )
+
+
+def _on_message_received(envelope: dict) -> None:
+    """Ensure DigitalAgentWorkflow is running (idempotent start + signal)."""
+
+    from apps.messaging.services.starter import ensure_digital_agent
+
+    raw = envelope.get("payload")
+    payload = raw if isinstance(raw, dict) else {}
+    async_to_sync(ensure_digital_agent)(
+        interaction_id=payload.get("interaction_id") or envelope.get("aggregate_id"),
+        organisation_id=envelope.get("organisation_id"),
+        correlation_id=str(envelope.get("correlation_id") or ""),
+        inbound={
+            "message_id": payload.get("message_id"),
+            "body": payload.get("body") or "",
+            "customer_key": payload.get("customer_key") or "",
+        },
+    )
+
+
+def _is_messaging_event(event_type: str) -> bool:
+    from apps.notifications.messaging.listeners.registry import handles
+
+    return handles(event_type)
+
+
+def _on_messaging_event(envelope: dict) -> None:
+    """Transactional email/SMS: auth, invites, billing (see listeners/)."""
+
+    from apps.notifications.messaging.listeners.registry import dispatch_event
+
+    async_to_sync(dispatch_event)(envelope)
+
+
+def _on_billing_usage_recorded(envelope: dict) -> None:
+    """Push usage to Lago (S13). Idempotent via UsageEmissionAudit."""
+
+    from apps.billing.services.usage import push_usage_metric
+
+    payload = (
+        envelope.get("payload") if isinstance(envelope.get("payload"), dict) else {}
+    )
+    async_to_sync(push_usage_metric)(
+        organisation_id=str(envelope.get("organisation_id") or ""),
+        payload=payload,
+    )
+
+
+def _on_workflow_triggers(envelope: dict) -> None:
+    from apps.workflows.services.runs import start_bound_runs
+
+    async_to_sync(start_bound_runs)(envelope)

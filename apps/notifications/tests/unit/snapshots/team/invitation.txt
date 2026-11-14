@@ -1,0 +1,12 @@
+Hi Tunde,
+
+Bola Adeyemi invited you to join Northstar Financial on Kora CX as Supervisor.
+
+Accept the invitation: http://localhost:3000/accept-invite?token=preview-token
+The invitation expires on 21 Nov 2026.
+
+If you were not expecting this, you can ignore this email.
+
+--
+You are receiving this because someone invited you to Kora CX.
+© 2026 Kora CX · https://app.kora.test

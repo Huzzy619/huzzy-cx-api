@@ -9,8 +9,10 @@ an outcome: a dial is ``accepted`` and the DialAttempt only moves to
 from __future__ import annotations
 
 from datetime import timedelta
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from asgiref.sync import async_to_sync
 from django.utils import timezone
 
 from apps.campaigns.models import (
@@ -24,6 +26,7 @@ from apps.campaigns.models import (
 from apps.campaigns.services.dialler import (
     add_suppression,
     approve_campaign,
+    campaign_metric,
     create_callback_request,
     create_campaign,
     drive_dialling,
@@ -39,13 +42,16 @@ from apps.campaigns.state import S
 from apps.common.exceptions import ValidationError
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction
-from apps.telephony.ports import CanonicalVoiceEvent
+from apps.telephony.ports import CanonicalVoiceEvent, OutboundCallResult
 from apps.telephony.services.events import ingest_provider_event
 
 pytestmark = pytest.mark.integration
 
 
-def _outbound_event(interaction, event_type: str, provider_event_id: str):
+async def _outbound_event(attempt_id, event_type: str, provider_event_id: str):
+    interaction = await Interaction.objects.select_related("channel_connection").aget(
+        dial_attempts__id=attempt_id
+    )
     return CanonicalVoiceEvent(
         provider_connection_id=interaction.channel_connection.provider_account_id,
         provider_call_id=interaction.provider_call_id,
@@ -55,9 +61,18 @@ def _outbound_event(interaction, event_type: str, provider_event_id: str):
     )
 
 
+async def _resolve(attempt, event_type: str, interaction_event: str, event_id: str):
+    await ingest_provider_event(
+        event=await _outbound_event(attempt.id, event_type, event_id)
+    )
+    await reconcile_dial_for_interaction(
+        interaction_id=attempt.interaction_id, event_type=interaction_event
+    )
+
+
 @pytest.fixture
 def campaign(db, organisation, contact_centre, channel_connection, voice_agent_version):
-    return create_campaign(
+    return async_to_sync(create_campaign)(
         organisation=organisation,
         contact_centre=contact_centre,
         channel_connection=channel_connection,
@@ -70,8 +85,10 @@ def campaign(db, organisation, contact_centre, channel_connection, voice_agent_v
     )
 
 
-def _ready_campaign(db, organisation, contact_centre, channel_connection, voice_agent):
-    campaign = create_campaign(
+async def _run_campaign(organisation, contact_centre, channel_connection, voice_agent):
+    from datetime import time
+
+    campaign = await create_campaign(
         organisation=organisation,
         contact_centre=contact_centre,
         channel_connection=channel_connection,
@@ -80,7 +97,7 @@ def _ready_campaign(db, organisation, contact_centre, channel_connection, voice_
         attempt_cap=2,
         retry_after_seconds=60,
     )
-    import_campaign_audience(
+    await import_campaign_audience(
         campaign=campaign,
         name="Segment A",
         contacts=[
@@ -88,23 +105,22 @@ def _ready_campaign(db, organisation, contact_centre, channel_connection, voice_
             {"phone_number": "+2347010000002", "priority": 2},
         ],
     )
-    return campaign
-
-
-def _run_campaign(db, organisation, contact_centre, channel_connection, voice_agent):
-    campaign = _ready_campaign(
-        db, organisation, contact_centre, channel_connection, voice_agent
-    )
-    campaign = approve_campaign(campaign=campaign)
-    campaign = schedule_campaign(campaign=campaign)
-    campaign = start_campaign(campaign=campaign)
+    campaign = await approve_campaign(campaign=campaign)
+    campaign = await schedule_campaign(campaign=campaign)
+    campaign = await start_campaign(campaign=campaign)
     # Ensure we're in contact hours
-    from datetime import time
-
     campaign.contact_hours_start = time(0, 0)
     campaign.contact_hours_end = time(23, 59, 59)
-    campaign.save(update_fields=["contact_hours_start", "contact_hours_end"])
+    await campaign.asave(update_fields=["contact_hours_start", "contact_hours_end"])
     return campaign
+
+
+async def _first_contact(campaign):
+    return (
+        await CampaignContact.objects.filter(campaign=campaign)
+        .order_by("priority")
+        .afirst()
+    )
 
 
 def test_normalise_phone_accepts_local_formats():
@@ -113,15 +129,13 @@ def test_normalise_phone_accepts_local_formats():
     assert normalise_phone("") == ""
 
 
-def test_approval_requires_ready_audience(db, campaign):
+async def test_approval_requires_ready_audience(db, campaign):
     with pytest.raises(ValidationError):
-        approve_campaign(campaign=campaign)
+        await approve_campaign(campaign=campaign)
 
 
-def test_audience_import_is_idempotent_per_campaign(
-    db, campaign, contact_centre
-):
-    audience = import_campaign_audience(
+async def test_audience_import_is_idempotent_per_campaign(db, campaign, contact_centre):
+    audience = await import_campaign_audience(
         campaign=campaign,
         name="Segment A",
         contacts=[
@@ -131,14 +145,13 @@ def test_audience_import_is_idempotent_per_campaign(
     )
     assert audience.total_contacts == 1
     assert audience.invalid_contacts == 1
-    assert campaign.contacts.count() == 1
+    assert await CampaignContact.objects.filter(campaign=campaign).acount() == 1
 
 
-def test_full_campaign_lifecycle_to_completion(
+async def test_full_campaign_lifecycle_to_completion(
     db, organisation, contact_centre, channel_connection, voice_agent_version
 ):
-    campaign = _run_campaign(
-        db,
+    campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
@@ -146,78 +159,75 @@ def test_full_campaign_lifecycle_to_completion(
     )
     assert campaign.status == OutboundCampaign.Status.RUNNING
 
-    summary = drive_dialling(batch_size=100)
+    summary = await drive_dialling(batch_size=100)
     assert summary.campaign_dials == 2
-    attempts = list(
-        DialAttempt.objects.filter(campaign=campaign).order_by("created_at")
-    )
+    attempts = [
+        attempt
+        async for attempt in DialAttempt.objects.filter(campaign=campaign).order_by(
+            "created_at"
+        )
+    ]
     assert all(a.status == S.DIALING for a in attempts)
     assert all(a.attempt_number == 1 for a in attempts)
-    assert Interaction.objects.filter(
-        channel_connection=channel_connection,
-        direction=Interaction.Direction.OUTBOUND,
-    ).count() == 2
+    assert (
+        await Interaction.objects.filter(
+            channel_connection=channel_connection,
+            direction=Interaction.Direction.OUTBOUND,
+        ).acount()
+        == 2
+    )
 
     # Answer and end each dial; provider events drive the reconciliation.
     for attempt in attempts:
-        interaction = attempt.interaction
-        ingest_provider_event(
-            event=_outbound_event(interaction, "call.answered", f"evt-a-{attempt.id}")
+        await _resolve(
+            attempt, "call.answered", "interaction.answered", f"evt-a-{attempt.id}"
         )
-        reconcile_dial_for_interaction(
-            interaction_id=interaction.id, event_type="interaction.answered"
+        assert (await DialAttempt.objects.aget(pk=attempt.pk)).status == S.CONNECTED
+        await _resolve(
+            attempt, "call.ended", "interaction.ended", f"evt-e-{attempt.id}"
         )
-        assert DialAttempt.objects.get(pk=attempt.pk).status == S.CONNECTED
-        ingest_provider_event(
-            event=_outbound_event(interaction, "call.ended", f"evt-e-{attempt.id}")
-        )
-        reconcile_dial_for_interaction(
-            interaction_id=interaction.id, event_type="interaction.ended"
-        )
-        assert DialAttempt.objects.get(pk=attempt.pk).status == S.COMPLETED
+        assert (await DialAttempt.objects.aget(pk=attempt.pk)).status == S.COMPLETED
 
-    contacts = list(campaign.contacts.order_by("priority"))
+    contacts = [
+        contact async for contact in CampaignContact.objects.filter(campaign=campaign)
+    ]
     assert all(
-        c.status == CampaignContact.Status.FINISHED
-        and c.finished_reason == "answered"
+        c.status == CampaignContact.Status.FINISHED and c.finished_reason == "answered"
         for c in contacts
     )
 
     # With every contact finished and no open attempts, the campaign
     # auto-completes during reconciliation; the drive tick stays idempotent.
-    campaign.refresh_from_db()
+    await campaign.arefresh_from_db()
     assert campaign.status == OutboundCampaign.Status.COMPLETED
-    assert OutboxEvent.objects.filter(
+    assert await OutboxEvent.objects.filter(
         aggregate_id=campaign.id, event_type="campaign.completed"
-    ).exists()
-    assert drive_dialling(batch_size=100).campaign_dials == 0
+    ).aexists()
+    assert (await drive_dialling(batch_size=100)).campaign_dials == 0
 
 
-def test_abandoned_dial_retries_then_exhausts_attempts(
+async def test_abandoned_dial_retries_then_exhausts_attempts(
     db, organisation, contact_centre, channel_connection, voice_agent_version
 ):
-    campaign = _run_campaign(
-        db,
+    campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
     )
 
-    assert drive_dialling(batch_size=100).campaign_dials == 2
-    contact = campaign.contacts.order_by("priority").first()
-    first_attempt = contact.dial_attempts.get(status=S.DIALING)
+    assert (await drive_dialling(batch_size=100)).campaign_dials == 2
+    contact = await _first_contact(campaign)
+    first_attempt = await DialAttempt.objects.aget(
+        campaign_contact=contact, status=S.DIALING
+    )
 
     # The call ends unanswered; the contact retries later.
-    interaction = first_attempt.interaction
-    ingest_provider_event(
-        event=_outbound_event(interaction, "call.ended", f"evt-f-{first_attempt.id}")
+    await _resolve(
+        first_attempt, "call.ended", "interaction.ended", f"evt-f-{first_attempt.id}"
     )
-    reconcile_dial_for_interaction(
-        interaction_id=interaction.id, event_type="interaction.ended"
-    )
-    contact.refresh_from_db()
-    first_attempt.refresh_from_db()
+    await contact.arefresh_from_db()
+    await first_attempt.arefresh_from_db()
     assert first_attempt.status == S.ABANDONED
     assert contact.attempt_count == 1
     assert contact.next_available_at is not None
@@ -225,91 +235,90 @@ def test_abandoned_dial_retries_then_exhausts_attempts(
     # The second drive dials again; resolving the second attempt exhausts the
     # attempt cap and finishes the contact.
     contact.next_available_at = timezone.now() - timedelta(seconds=1)
-    contact.save(update_fields=["next_available_at"])
+    await contact.asave(update_fields=["next_available_at"])
 
-    assert drive_dialling(batch_size=100).campaign_dials >= 1
-    second_attempt = contact.dial_attempts.get(status=S.DIALING)
-    interaction = second_attempt.interaction
-    ingest_provider_event(
-        event=_outbound_event(interaction, "call.ended", f"evt-f2-{second_attempt.id}")
+    assert (await drive_dialling(batch_size=100)).campaign_dials >= 1
+    second_attempt = await DialAttempt.objects.aget(
+        campaign_contact=contact, status=S.DIALING
     )
-    reconcile_dial_for_interaction(
-        interaction_id=interaction.id, event_type="interaction.ended"
+    await _resolve(
+        second_attempt,
+        "call.ended",
+        "interaction.ended",
+        f"evt-f2-{second_attempt.id}",
     )
-    contact.refresh_from_db()
+    await contact.arefresh_from_db()
     assert contact.attempt_count == 2
     assert contact.status == CampaignContact.Status.FINISHED
     assert contact.finished_reason == "attempts_exhausted"
 
 
-def test_opt_out_finishes_pending_contacts(db, organisation, campaign):
-    import_campaign_audience(
+async def test_opt_out_finishes_pending_contacts(db, organisation, campaign):
+    await import_campaign_audience(
         campaign=campaign,
         name="Segment A",
         contacts=[{"phone_number": "+2347010000033", "priority": 1}],
     )
-    approve_campaign(campaign=campaign)
-    schedule_campaign(campaign=campaign)
-    start_campaign(campaign=campaign)
+    await approve_campaign(campaign=campaign)
+    await schedule_campaign(campaign=campaign)
+    await start_campaign(campaign=campaign)
 
-    preference = register_opt_out(
+    preference = await register_opt_out(
         organisation=organisation,
         phone_number="+2347010000033",
         reason="customer_request",
         source="api",
     )
     assert preference.allow_calls is False
-    contact = campaign.contacts.get()
-    contact.refresh_from_db()
+    contact = await CampaignContact.objects.aget(campaign=campaign)
     assert contact.status == CampaignContact.Status.FINISHED
     assert contact.finished_reason == "opted_out"
 
     # The number is never dialled.
-    summary = drive_dialling(batch_size=100)
+    summary = await drive_dialling(batch_size=100)
     assert summary.campaign_dials == 0
-    assert not DialAttempt.objects.filter(campaign=campaign).exists()
+    assert not await DialAttempt.objects.filter(campaign=campaign).aexists()
 
 
-def test_suppression_blocks_dialling_and_can_be_lifted(
+async def test_suppression_blocks_dialling_and_can_be_lifted(
     db, organisation, contact_centre, channel_connection, voice_agent_version
 ):
-    campaign = _run_campaign(
-        db,
+    campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
     )
-    contact = campaign.contacts.order_by("priority").first()
+    contact = await _first_contact(campaign)
 
-    add_suppression(
+    await add_suppression(
         organisation=organisation,
         phone_number=contact.phone_number,
         reason="dispute",
     )
-    summary = drive_dialling(batch_size=100)
+    summary = await drive_dialling(batch_size=100)
     assert summary.campaign_dials == 1
-    contact.refresh_from_db()
+    await contact.arefresh_from_db()
     assert contact.status == CampaignContact.Status.FINISHED
     assert contact.finished_reason == "suppressed"
-    assert SuppressionEntry.objects.filter(
+    assert await SuppressionEntry.objects.filter(
         organisation=organisation,
         phone_number=contact.phone_number,
         is_active=True,
-    ).exists()
+    ).aexists()
 
-    lift_suppression(organisation=organisation, phone_number=contact.phone_number)
-    assert not SuppressionEntry.objects.filter(
+    await lift_suppression(organisation=organisation, phone_number=contact.phone_number)
+    assert not await SuppressionEntry.objects.filter(
         organisation=organisation,
         phone_number=contact.phone_number,
         is_active=True,
-    ).exists()
+    ).aexists()
 
 
-def test_callback_request_dials_and_completes(
+async def test_callback_request_dials_and_completes(
     db, organisation, contact_centre, channel_connection
 ):
-    callback = create_callback_request(
+    callback = await create_callback_request(
         organisation=organisation,
         channel_connection=channel_connection,
         phone_number="+2347080000044",
@@ -317,50 +326,40 @@ def test_callback_request_dials_and_completes(
     )
     assert callback.status == CallbackRequest.Status.REQUESTED
 
-    summary = drive_dialling(batch_size=100)
+    summary = await drive_dialling(batch_size=100)
     assert summary.callbacks_dialed == 1
-    callback.refresh_from_db()
+    await callback.arefresh_from_db()
     assert callback.attempt_count == 1
     assert callback.status == CallbackRequest.Status.DIALING
 
-    attempt = callback.dial_attempts.get(status=S.DIALING)
-    interaction = attempt.interaction
-    ingest_provider_event(
-        event=_outbound_event(interaction, "call.answered", f"evt-c-{attempt.id}")
+    attempt = await DialAttempt.objects.aget(
+        callback_request=callback, status=S.DIALING
     )
-    reconcile_dial_for_interaction(
-        interaction_id=interaction.id, event_type="interaction.answered"
+    await _resolve(
+        attempt, "call.answered", "interaction.answered", f"evt-c-{attempt.id}"
     )
-    ingest_provider_event(
-        event=_outbound_event(interaction, "call.ended", f"evt-c2-{attempt.id}")
-    )
-    reconcile_dial_for_interaction(
-        interaction_id=interaction.id, event_type="interaction.ended"
-    )
-    callback.refresh_from_db()
+    await _resolve(attempt, "call.ended", "interaction.ended", f"evt-c2-{attempt.id}")
+    await callback.arefresh_from_db()
     assert callback.status == CallbackRequest.Status.COMPLETED
 
 
-def test_drive_dialling_reconciles_stale_dials_to_unknown(
+async def test_drive_dialling_reconciles_stale_dials_to_unknown(
     db, organisation, contact_centre, channel_connection, voice_agent_version
 ):
-    campaign = _run_campaign(
-        db,
+    campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
     )
-    assert drive_dialling(batch_size=100).campaign_dials == 2
-    attempt = DialAttempt.objects.filter(campaign=campaign).first()
+    assert (await drive_dialling(batch_size=100)).campaign_dials == 2
+    attempt = await DialAttempt.objects.filter(campaign=campaign).afirst()
     assert attempt.status == S.DIALING
 
     # Backdate via QuerySet.update so auto_now does not overwrite.
-    DialAttempt.objects.filter(pk=attempt.pk).update(
+    await DialAttempt.objects.filter(pk=attempt.pk).aupdate(
         updated_at=timezone.now() - timedelta(minutes=5)
     )
-
-    from unittest.mock import patch
 
     with patch("apps.campaigns.services.dialler._setting") as mock_setting:
 
@@ -370,48 +369,109 @@ def test_drive_dialling_reconciles_stale_dials_to_unknown(
             return default
 
         mock_setting.side_effect = _side
-        summary = drive_dialling(batch_size=100)
+        summary = await drive_dialling(batch_size=100)
     assert summary.stale_reconciled >= 1
-    attempt.refresh_from_db()
+    await attempt.arefresh_from_db()
     assert attempt.status == S.UNKNOWN
     assert attempt.error_code == "provider_timeout"
-    assert OutboxEvent.objects.filter(
+    assert await OutboxEvent.objects.filter(
         aggregate_id=attempt.id, event_type="dial_attempt.unknown"
-    ).exists()
+    ).aexists()
 
     # An unresolved "unknown" blocks the number from being redialled.
-    contact = attempt.campaign_contact
-    contact.refresh_from_db()
+    contact = await CampaignContact.objects.aget(pk=attempt.campaign_contact_id)
     assert contact.status == CampaignContact.Status.PENDING
-    assert not DialAttempt.objects.filter(
+    assert not await DialAttempt.objects.filter(
         campaign_contact=contact, status__in=[S.DIALING]
-    ).exists()
+    ).aexists()
 
 
-def test_metrics_are_denormalised(
+async def test_drive_dialling_reconciles_orphaned_reservations_to_unknown(
     db, organisation, contact_centre, channel_connection, voice_agent_version
 ):
-    campaign = _run_campaign(
-        db,
+    campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
     )
-    drive_dialling(batch_size=100)
+    contact = await _first_contact(campaign)
+    # A worker reserved the dial, then died before recording the provider outcome.
+    attempt = await DialAttempt.objects.acreate(
+        organisation=organisation,
+        campaign=campaign,
+        campaign_contact=contact,
+        status=S.REQUESTED,
+    )
+    await DialAttempt.objects.filter(pk=attempt.pk).aupdate(
+        updated_at=timezone.now() - timedelta(minutes=5)
+    )
 
-    from apps.campaigns.services.dialler import refresh_campaign_metrics
+    summary = await drive_dialling(batch_size=100)
 
-    metric = refresh_campaign_metrics(campaign)
+    assert summary.stale_reconciled == 1
+    await attempt.arefresh_from_db()
+    assert attempt.status == S.UNKNOWN
+    assert not await DialAttempt.objects.filter(
+        campaign_contact=contact, status=S.DIALING
+    ).aexists()
+
+
+async def test_rejected_dial_records_a_failed_attempt(
+    db, organisation, contact_centre, channel_connection, voice_agent_version
+):
+    campaign = await _run_campaign(
+        organisation,
+        contact_centre,
+        channel_connection,
+        voice_agent_version.voice_agent,
+    )
+    adapter = AsyncMock()
+    adapter.place_call.return_value = OutboundCallResult(
+        status="rejected", error_code="sip_trunk_missing"
+    )
+
+    with patch(
+        "apps.campaigns.services.dialler._adapter_for_connection",
+        return_value=adapter,
+    ):
+        summary = await drive_dialling(batch_size=100)
+
+    assert summary.campaign_dials == 0
+    statuses = [
+        attempt.status
+        async for attempt in DialAttempt.objects.filter(campaign=campaign)
+    ]
+    assert statuses == [S.FAILED, S.FAILED]
+    contact = await _first_contact(campaign)
+    assert contact.attempt_count == 1
+    assert contact.status == CampaignContact.Status.PENDING
+
+
+async def test_metrics_are_denormalised(
+    db, organisation, contact_centre, channel_connection, voice_agent_version
+):
+    campaign = await _run_campaign(
+        organisation,
+        contact_centre,
+        channel_connection,
+        voice_agent_version.voice_agent,
+    )
+    await drive_dialling(batch_size=100)
+
+    metric = await campaign_metric(campaign)
     assert metric.dialed_count >= 1
 
 
-def test_contact_preference_unique_per_org_phone(db, organisation):
-    preference = ContactPreference.objects.create(
+async def test_contact_preference_unique_per_org_phone(db, organisation):
+    preference = await ContactPreference.objects.acreate(
         organisation=organisation, phone_number="+2347099999999"
     )
     preference.allow_calls = False
-    preference.save()
-    assert ContactPreference.objects.filter(
-        organisation=organisation, phone_number="+2347099999999"
-    ).count() == 1
+    await preference.asave()
+    assert (
+        await ContactPreference.objects.filter(
+            organisation=organisation, phone_number="+2347099999999"
+        ).acount()
+        == 1
+    )

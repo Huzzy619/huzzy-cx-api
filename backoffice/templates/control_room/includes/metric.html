@@ -1,0 +1,9 @@
+{% load unfold %}
+{# include with label=… value=… [href=…] [icon=…] [variant="danger"] #}
+{% component "unfold/components/card.html" with class="bo-kpi" size="md" href=href icon=icon %}
+    <div class="flex flex-row gap-2 items-center justify-between">
+        {% component "unfold/components/text.html" with class="text-subtle" %}{{ label }}{% endcomponent %}
+        {% if variant %}<span class="h-2 rounded-full w-2 {% if variant == 'danger' %}bg-red-500{% elif variant == 'warning' %}bg-orange-500{% else %}bg-green-500{% endif %}"></span>{% endif %}
+    </div>
+    {% component "unfold/components/title.html" with class="bo-kpi-value mt-1 text-xl" %}{{ value }}{% endcomponent %}
+{% endcomponent %}

@@ -1,0 +1,10 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+{{ method_label }} was removed from your Kora CX account.{% if not has_other_methods %} Two-factor authentication is now off.{% endif %}
+
+Didn't do this? Review your security settings: {{ security_url }}
+
+--
+You are receiving this security email because of activity on your Kora CX account. We will never ask for your password or codes.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

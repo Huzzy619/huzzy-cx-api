@@ -1,0 +1,15 @@
+{% extends "admin/base_site.html" %}
+{% load i18n unfold %}
+
+{% block title %}{{ section.title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+    <div class="mb-4">
+        {% component "unfold/components/text.html" with class="text-subtle" %}{{ section.subtitle }}{% endcomponent %}
+    </div>
+    {% include "backoffice/includes/toolbar.html" %}
+    {% include "backoffice/includes/kpi_grid.html" %}
+    {% include "backoffice/includes/panels.html" %}
+{% endblock %}

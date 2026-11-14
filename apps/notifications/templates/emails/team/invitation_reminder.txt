@@ -1,0 +1,11 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+Your invitation to join {{ organisation_name }} as {{ role_label }} is still open.
+{% if expires_on %}It expires on {{ expires_on }}.{% endif %}
+
+Accept the invitation: {{ accept_url }}
+
+--
+You are receiving this because someone invited you to Kora CX.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

@@ -10,13 +10,12 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
 logger = logging.getLogger(__name__)
 
 
-def broadcast_agent_event(
+async def broadcast_agent_event(
     *,
     organisation_id,
     event_type: str,
@@ -34,6 +33,6 @@ def broadcast_agent_event(
         "payload": payload,
     }
     try:
-        async_to_sync(channel_layer.group_send)(group, message)
+        await channel_layer.group_send(group, message)
     except Exception:  # noqa: BLE001 - best-effort push
         logger.exception("Failed to broadcast %s", event_type)

@@ -26,6 +26,7 @@ from voice_worker.constants import (
     TOOL_TRANSACTION_STATUS,
     TOOL_VERIFY_IDENTITY,
 )
+from voice_worker.verification import unlock_verified_tools
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +36,15 @@ def _key(prefix: str) -> str:
 
 
 class FunctionToolsBuilder:
-    def __init__(self, ctx: VoiceAgentContext) -> None:
+    def __init__(
+        self,
+        ctx: VoiceAgentContext,
+        *,
+        allowed: list[str] | tuple[str, ...] | None = None,
+    ) -> None:
         self._ctx = ctx
-        self._allowed = set(ctx.config.tools)
+        names = ctx.config.tools if allowed is None else allowed
+        self._allowed = set(names)
 
     def build(self) -> list[Any]:
         tools: list[Any] = []
@@ -53,7 +60,60 @@ class FunctionToolsBuilder:
             tools.append(self._build_handoff_tool())
         if TOOL_END_INTERACTION in self._allowed:
             tools.extend(EndCallTool(delete_room=False).tools)
+        if "transfer_to_subagent" in self._allowed:
+            tools.append(self._build_transfer_subagent_tool())
+        for name in getattr(self._ctx.config, "integration_tools", []) or []:
+            if name in self._allowed:
+                tools.append(self._build_integration_tool(name))
         return tools
+
+    def _build_transfer_subagent_tool(self) -> Any:
+        ctx = self._ctx
+
+        @function_tool(name="transfer_to_subagent")
+        async def transfer_to_subagent(
+            run_context: RunContext, name: str
+        ) -> dict[str, Any]:
+            """Hand the conversation to a named specialist sub-agent.
+
+            Args:
+                name: The configured sub-agent name to transfer to.
+            """
+            return await ctx.client.run_voice_tool(
+                voice_session_id=ctx.voice_session_id,
+                tool_name="transfer_to_subagent",
+                idempotency_key=_key("subagent"),
+                payload={"name": name},
+            )
+
+        return transfer_to_subagent
+
+    def _build_integration_tool(self, tool_name: str) -> Any:
+        ctx = self._ctx
+
+        @function_tool(name=tool_name)
+        async def integration_tool(
+            run_context: RunContext, arguments_json: str = "{}"
+        ) -> dict[str, Any]:
+            """Call a bound organisation integration tool.
+
+            Args:
+                arguments_json: JSON object of parameters for the tool.
+            """
+            try:
+                parameters = json.loads(arguments_json or "{}")
+            except json.JSONDecodeError:
+                parameters = {}
+            if not isinstance(parameters, dict):
+                parameters = {}
+            return await ctx.client.run_voice_tool(
+                voice_session_id=ctx.voice_session_id,
+                tool_name=tool_name,
+                idempotency_key=_key(f"int-{tool_name}"),
+                payload=parameters,
+            )
+
+        return integration_tool
 
     def _build_verify_identity_tool(self) -> Any:
         ctx = self._ctx
@@ -72,11 +132,17 @@ class FunctionToolsBuilder:
                 factor: The verification factor the caller provided, such as
                     the last four digits of their account or a one-time code.
             """
-            return await ctx.client.verify_identity(
+            result = await ctx.client.verify_identity(
                 voice_session_id=ctx.voice_session_id,
                 factor=factor,
                 idempotency_key=_key("verify"),
             )
+            if result.get("status") == "verified":
+                names = ctx.verified_tools or tuple(ctx.config.tools)
+                tools = FunctionToolsBuilder(ctx, allowed=names).build()
+                agent = getattr(run_context.session, "current_agent", None)
+                await unlock_verified_tools(agent, tools)
+            return result
 
         return verify_caller_identity
 
@@ -94,9 +160,10 @@ class FunctionToolsBuilder:
             Args:
                 transaction_reference: The reference the caller provided.
             """
-            return await ctx.client.transaction_status(
-                voice_session_id=ctx.voice_session_id,
-                transaction_reference=transaction_reference,
+            return await ctx.client.execute_tool(
+                interaction_id=ctx.interaction_id,
+                tool_name="getTransaction",
+                parameters={"transaction_id": transaction_reference},
                 idempotency_key=_key("txn"),
             )
 
@@ -150,9 +217,8 @@ class FunctionToolsBuilder:
             )
             status = str(result.get("status", ""))
 
-            # Never tell the caller they are being connected unless a human has
-            # actually been reserved (requested) or a transfer was confirmed.
-            if status != "requested":
+            # Speak the bridge only after a human is reserved.
+            if status != "AGENT_RESERVED":
                 fallback = str(result.get("fallback_message") or busy_message)
                 await run_context.session.say(
                     fallback, allow_interruptions=False

@@ -31,7 +31,7 @@ class TokenClaims:
 def _to_datetime(value: Any) -> datetime | None:
     try:
         return datetime.fromtimestamp(float(value), tz=UTC)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
@@ -52,30 +52,74 @@ def issue_hs256_token(
     extra_claims: dict[str, Any] | None = None,
     membership_id: str | None = None,
 ) -> str:
-    """Mint an access JWT for tests."""
+    """Mint an access JWT for tests. Async tests use ``aissue_hs256_token``."""
 
+    membership = _memberships(subject, organisation_id, membership_id).first()
+    return _mint(
+        membership,
+        subject=subject,
+        organisation_id=organisation_id,
+        role=role,
+        secret=secret,
+        ttl_seconds=ttl_seconds,
+        now=now,
+        extra_claims=extra_claims,
+        membership_id=membership_id,
+    )
+
+
+async def aissue_hs256_token(
+    *,
+    subject: str,
+    organisation_id: str | None = None,
+    role: str | None = None,
+    secret: str | None = None,
+    ttl_seconds: int | None = None,
+    now: datetime | None = None,
+    extra_claims: dict[str, Any] | None = None,
+    membership_id: str | None = None,
+) -> str:
+    membership = await _memberships(subject, organisation_id, membership_id).afirst()
+    return _mint(
+        membership,
+        subject=subject,
+        organisation_id=organisation_id,
+        role=role,
+        secret=secret,
+        ttl_seconds=ttl_seconds,
+        now=now,
+        extra_claims=extra_claims,
+        membership_id=membership_id,
+    )
+
+
+def _memberships(subject, organisation_id, membership_id):
     from apps.identity.models import OrganisationMembership
 
-    claims = dict(extra_claims or {})
-    membership = None
     if membership_id:
-        membership = OrganisationMembership.objects.filter(id=membership_id).first()
-    elif organisation_id:
-        membership = (
-            OrganisationMembership.objects.filter(
-                user_id=subject,
-                organisation_id=organisation_id,
-                status=OrganisationMembership.Status.ACTIVE,
-            ).first()
-        )
-    else:
-        membership = (
-            OrganisationMembership.objects.filter(
-                user_id=subject,
-                status=OrganisationMembership.Status.ACTIVE,
-            ).first()
-        )
+        return OrganisationMembership.objects.filter(id=membership_id)
+    filters = {
+        "user_id": subject,
+        "status": OrganisationMembership.Status.ACTIVE,
+    }
+    if organisation_id:
+        filters["organisation_id"] = organisation_id
+    return OrganisationMembership.objects.filter(**filters)
 
+
+def _mint(
+    membership,
+    *,
+    subject: str,
+    organisation_id: str | None,
+    role: str | None,
+    secret: str | None,
+    ttl_seconds: int | None,
+    now: datetime | None,
+    extra_claims: dict[str, Any] | None,
+    membership_id: str | None,
+) -> str:
+    claims = dict(extra_claims or {})
     if membership is not None:
         organisation_id = str(membership.organisation_id)
         membership_id = str(membership.id)
@@ -102,6 +146,7 @@ def issue_hs256_token(
 __all__ = [
     "TokenClaims",
     "TokenError",
+    "aissue_hs256_token",
     "decode_token",
     "issue_hs256_token",
 ]

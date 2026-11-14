@@ -31,19 +31,46 @@ class KoraVoiceAgent(Agent):
 
     async def on_enter(self) -> None:
         config = self._ctx.config
+        started_egress = False
+
+        # Start egress before TTS/LLM so browser sims still record when LiveKit
+        # Inference credentials are unavailable (local self-hosted).
+        if config.simulation_recording or config.recording_required:
+            try:
+                await self._ctx.client.start_egress(
+                    voice_session_id=self._ctx.voice_session_id
+                )
+                started_egress = True
+            except Exception:  # noqa: BLE001
+                logger.exception("Failed to start egress for recording policy")
+
         if config.read_recording_disclosure and config.recording_disclosure:
-            await self.session.say(
-                config.recording_disclosure, allow_interruptions=False
-            )
+            try:
+                await self.session.say(
+                    config.recording_disclosure, allow_interruptions=False
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("Failed to speak recording disclosure")
+            if not started_egress:
+                try:
+                    await self._ctx.client.start_egress(
+                        voice_session_id=self._ctx.voice_session_id
+                    )
+                    started_egress = True
+                except Exception:  # noqa: BLE001
+                    logger.exception("Failed to start egress after disclosure")
 
         welcome = config.welcome_config
         if welcome and not welcome.user_speak_first:
-            if welcome.message:
-                await self.session.say(welcome.message)
-            else:
-                await self.session.generate_reply(
-                    instructions="Greet the caller with a warm welcome."
-                )
+            try:
+                if welcome.message:
+                    await self.session.say(welcome.message)
+                else:
+                    await self.session.generate_reply(
+                        instructions="Greet the caller with a warm welcome."
+                    )
+            except Exception:  # noqa: BLE001
+                logger.exception("Failed to deliver welcome turn")
 
 
 class AgentClassBuilder:

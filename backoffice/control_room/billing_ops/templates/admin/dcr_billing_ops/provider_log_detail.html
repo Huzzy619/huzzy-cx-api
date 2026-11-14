@@ -1,0 +1,49 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{% trans "Provider log" %}{% endblock %}
+{% block panel_breadcrumbs %}
+    {% url 'dcr_billing_ops:index' as billing_url %}
+    {% include "unfold/helpers/breadcrumb_item.html" with link=billing_url name=_("Billing Ops") %}
+    {% include "unfold/helpers/breadcrumb_item.html" with name=log.provider %}
+{% endblock %}
+{% block page_icon %}report{% endblock %}
+{% block page_title %}{{ log.provider }} / {{ log.kind|default:"webhook" }}{% endblock %}
+{% block page_subtitle %}<span class="bo-mono">{{ log.id }}</span>{% endblock %}
+{% block page_actions %}
+    {% url 'admin:common_providerlog_change' log.id as admin_url %}
+    {% component "unfold/components/button.html" with href=admin_url variant="default" size="sm" icon="edit" %}{% trans "Open in admin" %}{% endcomponent %}
+    {% if not log.resolved %}
+        <form method="post" action="{% url 'dcr_billing_ops:provider_log_retry' log.id %}" onsubmit="return confirm('{% trans "Re-queue this webhook for processing?" %}');">
+            {% csrf_token %}
+            {% component "unfold/components/button.html" with submit=1 size="sm" icon="replay" %}{% trans "Retry processing" %}{% endcomponent %}
+        </form>
+    {% endif %}
+{% endblock %}
+
+{% block panel_content %}
+{% component "unfold/components/card.html" with title=_("Metadata") title_icon="info" %}
+    <dl class="cr-dl">
+        <dt>{% trans "Resolved" %}</dt>
+        <dd>{% if log.resolved %}{% cr_badge _("yes") "success" %}{% else %}{% cr_badge _("no") "danger" %}{% endif %}</dd>
+        <dt>{% trans "Created" %}</dt><dd>{{ log.created_at }}</dd>
+        <dt>{% trans "Exception" %}</dt><dd class="bo-pre">{{ log.exception|default:"—" }}</dd>
+    </dl>
+{% endcomponent %}
+
+{% component "unfold/components/card.html" with title=_("Payload") title_icon="data_object" %}
+    <pre class="bo-pre">{{ log.data }}</pre>
+{% endcomponent %}
+
+{% if not log.resolved %}
+    {% component "unfold/components/card.html" with title=_("Retry processing") title_icon="warning" %}
+        <div class="flex flex-col gap-3 md:flex-row md:items-center">
+            {% component "unfold/components/text.html" with class="text-subtle" %}{% trans "Re-queues the stored payload on Celery. Safe to retry when the original worker attempt failed." %}{% endcomponent %}
+            <form method="post" action="{% url 'dcr_billing_ops:provider_log_retry' log.id %}" class="md:ml-auto" onsubmit="return confirm('{% trans "Re-queue this webhook?" %}');">
+                {% csrf_token %}
+                {% component "unfold/components/button.html" with submit=1 variant="danger" icon="replay" %}{% trans "Retry now" %}{% endcomponent %}
+            </form>
+        </div>
+    {% endcomponent %}
+{% endif %}
+{% endblock %}

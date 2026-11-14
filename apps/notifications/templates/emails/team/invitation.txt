@@ -1,0 +1,13 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+{{ inviter_name }} invited you to join {{ organisation_name }} on Kora CX as {{ role_label }}.
+
+Accept the invitation: {{ accept_url }}
+{% if expires_on %}The invitation expires on {{ expires_on }}.{% endif %}
+
+If you were not expecting this, you can ignore this email.
+
+--
+You are receiving this because someone invited you to Kora CX.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

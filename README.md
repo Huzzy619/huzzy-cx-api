@@ -80,7 +80,7 @@ Data plane: `voice_worker/` — separate deployable (Python 3.12 / LiveKit). Pen
 
 ## Local development
 
-The local platform is Docker Compose: API, Postgres, Redis, RabbitMQ, MinIO, LiveKit, Temporal (`start-dev`, not for production), a Temporal worker that registers `HealthPingWorkflow`, Mockoon, and Celery. Celery beat publishes the transactional outbox. Temporal does not start workflows from the outbox yet. Stack choices live in [`../research/00-stack-lock.md`](../research/00-stack-lock.md); this slice is [`../research/sprints/S02-local-platform-compose.md`](../research/sprints/S02-local-platform-compose.md).
+The local platform is Docker Compose: API, Postgres, Redis, RabbitMQ, MinIO, LiveKit, a LiveKit SIP service on the same Redis, Temporal (`start-dev`, not for production), a Temporal worker that registers `HealthPingWorkflow` and `PostCallEnrichmentWorkflow`, Mockoon, and Celery. Celery beat publishes the transactional outbox. When `TEMPORAL_POSTCALL` is `dual` or `temporal`, that consumer starts `PostCallEnrichmentWorkflow`. The default `off` keeps the Celery summary. Stack choices live in [`../research/00-stack-lock.md`](../research/00-stack-lock.md); this slice is [`../research/sprints/S02-local-platform-compose.md`](../research/sprints/S02-local-platform-compose.md) and [`../research/sprints/S03-voice-ingress-livekit.md`](../research/sprints/S03-voice-ingress-livekit.md).
 
 ```bash
 cp .env.example .env
@@ -103,8 +103,9 @@ docker compose exec api python manage.py createsuperuser
 | RabbitMQ | http://localhost:15672 | `kora` / `kora` |
 | MinIO console | http://localhost:9001 | `minioadmin` / `minioadmin_secret` (`pgsty/silo`; upstream community images no longer pull) |
 | LiveKit | http://localhost:7880 | key `devkey`, secret `secret_dev_key_koracx_32chars_min` |
+| LiveKit SIP | `localhost:5060` (UDP/TCP), RTP `10000-10020/udp` | same key; local range is narrower than production `10000-20000` |
 
-`SVIX_AUTH_TOKEN` is empty in `.env.example` and is not passed to the voice worker. The voice worker is behind the Compose profile `voice` (`docker compose --profile voice up`).
+`SVIX_AUTH_TOKEN` is empty in `.env.example` and is not passed to the voice worker or the SIP service. The voice worker is behind the Compose profile `voice` (`docker compose --profile voice up`). Room recording uses the `egress` profile (`docker compose --profile egress up`), which uploads audio to the MinIO bucket `recordings`. Inbound calls are accepted without that profile; a failed recording is stored on the voice session.
 
 Run one health ping (prints `pong:local`):
 
@@ -119,7 +120,7 @@ docker compose run --rm --no-deps temporal-worker \
   python -m temporal_worker.ping --delay-seconds 15 --workflow-id health-ping-chaos
 # other shell, while that command is waiting. Kill only the worker
 # container. `docker compose kill temporal-worker` also kills the client.
-docker kill "$(docker ps -qf name=temporal-worker-1)"
+docker kill huzzy-cx-temporal-worker
 docker compose start temporal-worker
 ```
 
@@ -151,8 +152,11 @@ uv run ruff check .
 config/            Django project + Ninja mount
 apps/              Domain apps (Murya layering; per-app tests/)
 workers/           Celery tasks (outbox publisher runs from beat)
-temporal_worker/   Temporal worker (T0: HealthPingWorkflow)
-deploy/            LiveKit local config
+temporal_worker/   Temporal worker (health ping and post-call)
+deploy/            Deployment assets
+  livekit/         LiveKit local config (server, shared Redis, webhook)
+  lago/            Self-hosted Lago billing stack (own Compose project)
+  k8s/             Kustomize base + local/staging/prod overlays
 mocks/             Mockoon environment and OpenAPI stub
 testkit/           Shared factories, containers, AuthenticatedTestClient
 conftest.py        Root fixtures + testcontainers plugin

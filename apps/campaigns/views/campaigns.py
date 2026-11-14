@@ -6,6 +6,7 @@ from uuid import UUID
 
 from ninja import Router
 from ninja.errors import HttpError
+from ninja.pagination import paginate
 
 from apps.campaigns.schemas import (
     AudienceImport,
@@ -48,6 +49,7 @@ from apps.campaigns.services.board import (
     StartCampaignService,
 )
 from apps.common.exceptions import KoraError
+from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer
 
@@ -59,6 +61,7 @@ def _http(exc: KoraError) -> HttpError:
 
 
 @router.get("", response=list[CampaignRead])
+@paginate(PageEnvelope)
 async def list_campaigns(request, status: str | None = None):
     request.auth.require(Permission.CAMPAIGNS_READ)
     return await ListCampaignsService(
@@ -107,7 +110,8 @@ async def import_audience(request, campaign_id: UUID, payload: AudienceImport):
 
 
 @router.get("/{campaign_id}/audiences", response=list[AudienceRead])
-async def list_audiences(request, campaign_id: UUID):
+@paginate(PageEnvelope)
+async def list_audiences(request, campaign_id: str):
     request.auth.require(Permission.CAMPAIGNS_READ)
     return await ListAudiencesService(
         organisation_id=request.auth.organisation_id, campaign_id=campaign_id
@@ -115,8 +119,9 @@ async def list_audiences(request, campaign_id: UUID):
 
 
 @router.get("/{campaign_id}/contacts", response=list[CampaignContactRead])
+@paginate(PageEnvelope)
 async def list_contacts(
-    request, campaign_id: UUID, status: str | None = None, limit: int = 200
+    request, campaign_id: str, status: str | None = None, limit: int = 200
 ):
     request.auth.require(Permission.CAMPAIGNS_READ)
     return await ListContactsService(
@@ -128,8 +133,9 @@ async def list_contacts(
 
 
 @router.get("/{campaign_id}/attempts", response=list[DialAttemptRead])
+@paginate(PageEnvelope)
 async def list_attempts(
-    request, campaign_id: UUID, status: str | None = None, limit: int = 200
+    request, campaign_id: str, status: str | None = None, limit: int = 200
 ):
     request.auth.require(Permission.CAMPAIGNS_READ)
     return await ListAttemptsService(
@@ -145,7 +151,8 @@ async def list_attempts(
     response=list[CampaignMetricRead],
     summary="campaign metrics",
 )
-async def get_metrics(request, campaign_id: UUID):
+@paginate(PageEnvelope)
+async def get_metrics(request, campaign_id: str):
     request.auth.require(Permission.CAMPAIGNS_READ)
     return await CampaignMetricsService(
         organisation_id=request.auth.organisation_id, campaign_id=campaign_id
@@ -260,6 +267,7 @@ async def register_opt_out(request, payload: OptOutInput):
 
 
 @router.get("/suppressions", response=list[dict])
+@paginate(PageEnvelope)
 async def list_suppressions(request, active: bool = True, limit: int = 200):
     request.auth.require(Permission.SUPPRESSION_MAINTAIN)
     return await ListSuppressionsService(
@@ -293,6 +301,7 @@ async def lift_suppression(request, payload: SuppressionInput):
 
 
 @router.get("/callbacks", response=list[CallbackRead])
+@paginate(PageEnvelope)
 async def list_callbacks(request, status: str | None = None, limit: int = 200):
     request.auth.require(Permission.CALLBACKS_READ)
     return await ListCallbacksService(
@@ -315,9 +324,7 @@ async def create_callback(request, payload: CallbackCreate):
 
 
 @router.post("/callbacks/{callback_id}/cancel", response=CallbackRead)
-async def cancel_callback(
-    request, callback_id: UUID, payload: CallbackCancel = None
-):
+async def cancel_callback(request, callback_id: UUID, payload: CallbackCancel = None):
     request.auth.require(Permission.CALLBACKS_CREATE)
     try:
         return await CancelCallbackService(

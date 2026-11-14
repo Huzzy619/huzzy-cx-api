@@ -6,8 +6,10 @@ from uuid import UUID
 
 from ninja import Router
 from ninja.errors import HttpError
+from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer
 from apps.workforce.schemas import (
@@ -32,6 +34,7 @@ def _http(exc: KoraError) -> HttpError:
 
 
 @router.get("/teams", response=list[TeamRead])
+@paginate(PageEnvelope)
 async def list_teams(request):
     request.auth.require(Permission.WORKFORCE_READ)
     return await ListTeamsService(request.auth.organisation_id).process()
@@ -52,6 +55,7 @@ async def post_team(request, payload: TeamCreate):
 
 
 @router.get("/agents", response=list[AgentProfileRead])
+@paginate(PageEnvelope)
 async def list_agents(request):
     request.auth.require(Permission.WORKFORCE_READ)
     return await ListAgentsService(request.auth.organisation_id).process()

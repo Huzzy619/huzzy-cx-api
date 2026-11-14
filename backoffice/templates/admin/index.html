@@ -1,0 +1,13 @@
+{% extends "admin/base_site.html" %}
+{% load i18n unfold %}
+
+{% block title %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+    {% include "backoffice/includes/toolbar.html" %}
+    {% include "backoffice/includes/kpi_grid.html" %}
+    {% include "backoffice/includes/health_strip.html" %}
+    {% include "backoffice/includes/panels.html" %}
+{% endblock %}

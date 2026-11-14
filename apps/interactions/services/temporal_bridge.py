@@ -1,0 +1,143 @@
+"""Operator bridge. Organisation is checked before any Temporal client call."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from django.conf import settings
+
+from apps.common.exceptions import NotFoundError, ValidationError
+from apps.interactions.models import Interaction
+
+SIGNAL_NAMES = frozenset({"approval.granted", "dial.disposed", "message.received"})
+HRA_SIGNAL_NAMES = frozenset({"approval.granted", "approval.rejected"})
+DAG_SIGNAL_NAMES = frozenset(
+    {"approval.granted", "approval.rejected", "message.received"}
+)
+DIGITAL_SIGNAL_NAMES = frozenset(
+    {"message.received", "approval.granted", "approval.rejected"}
+)
+QUERY_NAME = "status"
+HRA_QUERY_NAME = "get_hra_status"
+DAG_QUERY_NAME = "get_run_status"
+DIGITAL_QUERY_NAME = "get_digital_status"
+UPDATE_NAME = "note"
+
+
+async def _resolve(*, workflow_id: str, organisation_id) -> str:
+    prefix, _, raw = workflow_id.partition(":")
+    if prefix == "postcall" and raw:
+        try:
+            interaction_id = UUID(raw)
+        except ValueError as exc:
+            raise NotFoundError("Workflow not found.") from exc
+        if not Interaction.objects.filter(
+            pk=interaction_id, organisation_id=organisation_id
+        ).aexists():
+            raise NotFoundError("Workflow not found.")
+        return "postcall"
+    if prefix == "digital" and raw:
+        try:
+            interaction_id = UUID(raw)
+        except ValueError as exc:
+            raise NotFoundError("Workflow not found.") from exc
+        if not Interaction.objects.filter(
+            pk=interaction_id, organisation_id=organisation_id
+        ).aexists():
+            raise NotFoundError("Workflow not found.")
+        return "digital"
+    if prefix == "hra" and raw:
+        from apps.actions.models import ActionRequest
+
+        try:
+            request_id = UUID(raw)
+        except ValueError as exc:
+            raise NotFoundError("Workflow not found.") from exc
+        if not ActionRequest.objects.filter(
+            pk=request_id, organisation_id=organisation_id
+        ).aexists():
+            raise NotFoundError("Workflow not found.")
+        return "hra"
+    if prefix == "dagrun" and raw:
+        from apps.workflows.models import WorkflowRun
+
+        try:
+            run_id = UUID(raw)
+        except ValueError as exc:
+            raise NotFoundError("Workflow not found.") from exc
+        if not WorkflowRun.objects.filter(
+            pk=run_id, organisation_id=organisation_id
+        ).aexists():
+            raise NotFoundError("Workflow not found.")
+        return "dagrun"
+    raise NotFoundError("Workflow not found.")
+
+
+async def _handle(workflow_id: str):
+    from temporalio.client import Client
+
+    client = await Client.connect(
+        settings.TEMPORAL_ADDRESS,
+        namespace=settings.TEMPORAL_NAMESPACE,
+    )
+    return client.get_workflow_handle(workflow_id)
+
+
+async def signal_workflow(
+    *, workflow_id: str, name: str, organisation_id, payload: dict
+) -> dict:
+    kind = await _resolve(workflow_id=workflow_id, organisation_id=organisation_id)
+    if kind == "hra":
+        allowed = HRA_SIGNAL_NAMES
+    elif kind == "dagrun":
+        allowed = DAG_SIGNAL_NAMES
+    elif kind == "digital":
+        allowed = DIGITAL_SIGNAL_NAMES
+    else:
+        allowed = SIGNAL_NAMES
+    if name not in allowed:
+        raise ValidationError("Signal is not allowed.")
+
+    handle = await _handle(workflow_id)
+    await handle.signal(name, payload)
+    return {"workflow_id": workflow_id, "signalled": name}
+
+
+async def query_workflow(*, workflow_id: str, name: str, organisation_id) -> dict:
+    kind = await _resolve(workflow_id=workflow_id, organisation_id=organisation_id)
+    if kind == "hra":
+        expected = HRA_QUERY_NAME
+    elif kind == "dagrun":
+        expected = DAG_QUERY_NAME
+    elif kind == "digital":
+        expected = DIGITAL_QUERY_NAME
+    else:
+        expected = QUERY_NAME
+    if name != expected:
+        raise ValidationError("Query is not allowed.")
+
+    handle = await _handle(workflow_id)
+    value = await handle.query(name)
+    return {"workflow_id": workflow_id, "status": value}
+
+
+async def update_workflow(
+    *, workflow_id: str, name: str, organisation_id, text: str
+) -> dict:
+    kind = await _resolve(workflow_id=workflow_id, organisation_id=organisation_id)
+    if kind != "postcall" or name != UPDATE_NAME:
+        raise ValidationError("Update is not allowed.")
+
+    handle = await _handle(workflow_id)
+    value = await handle.execute_update(name, text)
+    return {"workflow_id": workflow_id, "result": value}
+
+
+async def cancel_workflow(*, workflow_id: str, organisation_id) -> dict:
+    kind = await _resolve(workflow_id=workflow_id, organisation_id=organisation_id)
+    if kind != "postcall":
+        raise NotFoundError("Workflow not found.")
+
+    handle = await _handle(workflow_id)
+    await handle.cancel()
+    return {"workflow_id": workflow_id, "cancelled": True}

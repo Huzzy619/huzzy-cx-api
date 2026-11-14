@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from asgiref.sync import sync_to_async
-
 from apps.common.base_service import BaseService
 from apps.telephony.services.events import (
     ingest_provider_event,
@@ -18,7 +16,7 @@ class IngestProviderEventService(BaseService):
         self.event = event
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await sync_to_async(ingest_provider_event)(event=self.event)
+        return await ingest_provider_event(event=self.event)
 
 
 class IngestProviderEventsService(BaseService):
@@ -26,4 +24,14 @@ class IngestProviderEventsService(BaseService):
         self.events = events
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await sync_to_async(ingest_provider_events)(events=self.events)
+        return await ingest_provider_events(events=self.events)
+
+
+class IngestLiveKitWebhookService(BaseService):
+    def __init__(self, *, events):
+        self.events = events
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.telephony.services.ingress import ingest_livekit_events
+
+        return await ingest_livekit_events(events=self.events)

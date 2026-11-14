@@ -1,0 +1,120 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{{ title }}{% endblock %}
+{% block panel_breadcrumbs %}{% include "unfold/helpers/breadcrumb_item.html" with name=title %}{% endblock %}
+{% block page_icon %}payments{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}{% trans "Provider webhooks, payment intents, and Lago provisioning." %}{% endblock %}
+{% block page_actions %}
+    {% url 'dcr_billing_ops:index' as clear_url %}
+    {% include "control_room/includes/org_filter.html" %}
+{% endblock %}
+
+{% block panel_content %}
+{% url 'admin:common_providerlog_changelist' as logs_url %}
+{% url 'admin:billing_billingpaymentintent_changelist' as intents_url %}
+{% url 'admin:billing_billingcustomerlink_changelist' as links_url %}
+<div class="grid grid-cols-2 gap-4 xl:grid-cols-4">
+    {% include "control_room/includes/metric.html" with label=_("Unresolved logs") value=metrics.unresolved_logs href=logs_url|add:"?resolved__exact=0" variant=metrics.unresolved_logs|yesno:"danger,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Pending intents") value=metrics.pending_intents href=intents_url|add:"?status__exact=pending" %}
+    {% include "control_room/includes/metric.html" with label=_("Failed intents") value=metrics.failed_intents href=intents_url|add:"?status__exact=failed" variant=metrics.failed_intents|yesno:"danger,success" %}
+    {% include "control_room/includes/metric.html" with label=_("Missing Lago links") value=metrics.missing_links href=links_url variant=metrics.missing_links|yesno:"warning,success" %}
+</div>
+
+<div class="flex flex-col gap-3">
+    {% include "control_room/includes/section_title.html" with title=_("Unresolved provider logs") icon="report" count=unresolved_logs|length %}
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead><tr><th>{% trans "Provider" %}</th><th>{% trans "Kind" %}</th><th>{% trans "Exception" %}</th><th>{% trans "Created" %}</th></tr></thead>
+            <tbody>
+                {% for log in unresolved_logs %}
+                    <tr>
+                        <td><a class="text-primary-600 font-medium dark:text-primary-500" href="{% url 'dcr_billing_ops:provider_log_detail' log.id %}">{{ log.provider }}</a></td>
+                        <td>{{ log.kind|default:"—" }}</td>
+                        <td class="text-subtle">{{ log.exception|truncatechars:80|default:"—" }}</td>
+                        <td class="text-subtle">{{ log.created_at|date:"Y-m-d H:i" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="4" class="cr-empty">{% trans "All clear — no unresolved provider webhook logs." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Organisations missing a billing link") icon="link_off" count=missing_links|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Slug" %}</th><th>{% trans "Name" %}</th><th class="cr-right">{% trans "Action" %}</th></tr></thead>
+                <tbody>
+                    {% for org in missing_links %}
+                        <tr>
+                            <td class="bo-mono">{{ org.slug }}</td>
+                            <td>{{ org.name }}</td>
+                            <td class="cr-right">
+                                <form method="post" action="{% url 'dcr_billing_ops:provision_org' org.id %}" onsubmit="return confirm('{% trans "Provision Lago billing for this organisation?" %}');">
+                                    {% csrf_token %}
+                                    {% component "unfold/components/button.html" with submit=1 size="sm" icon="add_card" %}{% trans "Provision" %}{% endcomponent %}
+                                </form>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="cr-empty">{% trans "Every active organisation has a billing link." %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Incomplete Lago links") icon="link" count=incomplete_links|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Organisation" %}</th><th>{% trans "External customer" %}</th><th>{% trans "Wallet" %}</th><th class="cr-right">{% trans "Action" %}</th></tr></thead>
+                <tbody>
+                    {% for link in incomplete_links %}
+                        <tr>
+                            <td class="bo-mono">{{ link.organisation.slug }}</td>
+                            <td class="bo-mono">{{ link.external_customer_id }}</td>
+                            <td>{{ link.lago_wallet_id|default:"—" }}</td>
+                            <td class="cr-right">
+                                <form method="post" action="{% url 'dcr_billing_ops:provision_org' link.organisation_id %}" onsubmit="return confirm('{% trans "Refresh Lago provisioning for this organisation?" %}');">
+                                    {% csrf_token %}
+                                    {% component "unfold/components/button.html" with submit=1 size="sm" variant="default" icon="sync" %}{% trans "Re-provision" %}{% endcomponent %}
+                                </form>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="cr-empty">{% trans "All Lago links are complete." %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="flex flex-col gap-3">
+    {% include "control_room/includes/section_title.html" with title=_("Recent payment intents") icon="receipt_long" %}
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead><tr><th>{% trans "Reference" %}</th><th>{% trans "Organisation" %}</th><th>{% trans "Status" %}</th><th class="cr-right">{% trans "Amount (minor units)" %}</th><th>{% trans "Created" %}</th></tr></thead>
+            <tbody>
+                {% for intent in payment_intents %}
+                    <tr>
+                        <td class="bo-mono">{{ intent.reference }}</td>
+                        <td>{{ intent.organisation.slug|default:"—" }}</td>
+                        <td>{% cr_badge intent.status %}</td>
+                        <td class="cr-right">{{ intent.amount_cents }} {{ intent.currency }}</td>
+                        <td class="text-subtle">{{ intent.created_at|date:"Y-m-d H:i" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="cr-empty">{% trans "No payment intents" %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

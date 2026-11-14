@@ -1,0 +1,33 @@
+# Local LiveKit server. The dev key is the documented name; v1.13+ rejects
+# secrets shorter than 32 characters, so this is not the --dev secret.
+# Not for production: no TURN, narrow UDP range for Docker Desktop.
+port: 7880
+bind_addresses:
+  - "0.0.0.0"
+
+# SIP and LiveKit share this Redis. node_ip is omitted so the server
+# advertises its container address, which the SIP container can reach.
+redis:
+  address: redis:6379
+
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50020
+  use_external_ip: false
+
+keys:
+  devkey: secret_dev_key_koracx_32chars_min
+
+webhook:
+  api_key: devkey
+  urls:
+    - http://api:8000/api/v1/webhooks/telephony/livekit
+
+logging:
+  json: false
+  level: info
+
+room:
+  auto_create: true
+  empty_timeout: 300

@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from asgiref.sync import sync_to_async
-from django.db import IntegrityError, transaction
+from django.contrib.auth.hashers import make_password
+from django.db import IntegrityError
 from django.utils import timezone
 from django.utils.text import slugify
 from ninja.errors import HttpError
 
 from apps.common.base_service import BaseService
+from apps.common.db import atomic_core
+from apps.common.exceptions import KoraError
+from apps.contact_centres.services.centres import create_contact_centre, create_queue
 from apps.identity.models import OrganisationMembership, User
-from apps.identity.repositories import membership_repository, user_repository
+from apps.identity.repositories import user_repository
 from apps.identity.services.session import session_or_mfa
 from apps.organisations.models import Organisation
-from apps.organisations.repositories import organisation_repository
+
+logger = logging.getLogger(__name__)
 
 
 def _password_is_strong(password: str) -> bool:
@@ -34,18 +40,71 @@ def require_strong_password(password: str) -> None:
         raise HttpError(422, "Password does not meet the strength requirements.")
 
 
+async def hash_password(raw_password: str) -> str:
+    """Hash off the event loop. Django has no async ``set_password``."""
+
+    return await sync_to_async(make_password, thread_sensitive=False)(raw_password)
+
+
 def _unique_slug(name: str) -> str:
     base = (slugify(name) or "workspace")[:80]
     candidate = base
     suffix = 2
-    while organisation_repository.slug_taken(candidate):
+    while Organisation.objects.filter(slug=candidate).exists():
         extra = f"-{suffix}"
         candidate = f"{base[: 100 - len(extra)]}{extra}"
         suffix += 1
     return candidate
 
 
-def register_organisation(
+@atomic_core
+def _bootstrap_organisation(
+    *,
+    email: str,
+    password_hash: str,
+    full_name: str,
+    phone_number: str | None,
+    organisation_name: str,
+    country: str,
+) -> tuple[User, OrganisationMembership]:
+    user = User(
+        email=email,
+        password=password_hash,
+        full_name=full_name,
+        phone_number=phone_number,
+    )
+    user.save()
+    organisation = Organisation.objects.create(
+        name=organisation_name,
+        slug=_unique_slug(organisation_name),
+        country_code=country,
+        status=Organisation.Status.ACTIVE,
+    )
+    membership = OrganisationMembership.objects.create(
+        organisation=organisation,
+        user=user,
+        role=OrganisationMembership.Role.OWNER,
+        status=OrganisationMembership.Status.ACTIVE,
+        joined_at=timezone.now(),
+    )
+    # Seed a default centre + queue so telephony, agents and campaigns
+    # are usable without a separate API call.
+    centre = create_contact_centre.sync(
+        organisation=organisation,
+        name="Main contact centre",
+        timezone=organisation.default_timezone or "Africa/Lagos",
+    )
+    create_queue.sync(
+        organisation=organisation,
+        contact_centre=centre,
+        name="General",
+        routing_strategy="round_robin",
+        max_wait_seconds=60,
+    )
+    return user, membership
+
+
+async def register_organisation(
     request,
     *,
     email: str,
@@ -59,35 +118,29 @@ def register_organisation(
     if not full_name.strip() or not organisation_name.strip():
         raise HttpError(422, "Name is required.")
     normalised = User.objects.normalize_email(email).lower()
-    if user_repository.email_taken(normalised):
+    if await user_repository.aemail_taken(normalised):
         raise HttpError(409, "An account with this email already exists.")
     country = (country_code or "NG").upper()[:2]
     if len(country) != 2:
         country = "NG"
     try:
-        with transaction.atomic():
-            user = user_repository.create_user(
-                email=normalised,
-                password=password,
-                full_name=full_name.strip(),
-                phone_number=(phone_number or "").strip() or None,
-            )
-            organisation = organisation_repository.create(
-                name=organisation_name.strip(),
-                slug=_unique_slug(organisation_name),
-                country_code=country,
-                status=Organisation.Status.ACTIVE,
-            )
-            membership = membership_repository.create(
-                organisation=organisation,
-                user=user,
-                role=OrganisationMembership.Role.OWNER,
-                status=OrganisationMembership.Status.ACTIVE,
-                joined_at=timezone.now(),
-            )
+        user, membership = await _bootstrap_organisation(
+            email=normalised,
+            password_hash=await hash_password(password),
+            full_name=full_name.strip(),
+            phone_number=(phone_number or "").strip() or None,
+            organisation_name=organisation_name.strip(),
+            country=country,
+        )
     except IntegrityError as exc:
         raise HttpError(409, "An account with this email already exists.") from exc
-    return session_or_mfa(request, user, membership)
+    from apps.identity.services.recovery import send_email_verification
+
+    try:
+        await send_email_verification(request, user)
+    except KoraError:
+        logger.warning("verification email not sent user_id=%s", user.id)
+    return await session_or_mfa(request, user, membership)
 
 
 class RegisterOrganisationService(BaseService):
@@ -96,4 +149,4 @@ class RegisterOrganisationService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await sync_to_async(register_organisation)(self.request, **self.fields)
+        return await register_organisation(self.request, **self.fields)

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
-from django.test import Client, override_settings
+from django.test import override_settings
 
 from apps.voice_agents.services.sessions import publish_voice_agent_version
 from testkit import factories
+from testkit.client import AuthenticatedTestAsyncClient
 
 pytestmark = pytest.mark.security
 
@@ -21,16 +20,7 @@ INIT_PAYLOAD = {
 }
 
 
-def _post(client, path, *, token=None, payload=None):
-    headers = {}
-    if token is not None:
-        headers["HTTP_AUTHORIZATION"] = f"Bearer {token}"
-    return client.post(
-        path,
-        data=json.dumps(payload or {}),
-        content_type="application/json",
-        **headers,
-    )
+INITIALIZE_PATH = "/api/v1/internal/voice/sessions/initialize"
 
 
 @pytest.fixture
@@ -39,39 +29,32 @@ def published_agent(db, organisation, contact_centre):
         organisation=organisation, contact_centre=contact_centre
     )
     version = factories.VoiceAgentVersionFactory(voice_agent=agent, version=1)
-    publish_voice_agent_version(version=version)
+    publish_voice_agent_version.sync(version=version)
     agent.refresh_from_db()
     return agent
 
 
 @override_settings(VOICE_WORKER_TOKEN=WORKER_TOKEN)
-def test_worker_endpoint_requires_token(db):
-    response = _post(
-        Client(),
-        "/api/v1/internal/voice/sessions/initialize",
-        payload=INIT_PAYLOAD,
+async def test_worker_endpoint_requires_token(db):
+    response = await AuthenticatedTestAsyncClient().post(
+        INITIALIZE_PATH, json=INIT_PAYLOAD
     )
     assert response.status_code == 401
 
 
 @override_settings(VOICE_WORKER_TOKEN=WORKER_TOKEN)
-def test_worker_endpoint_rejects_wrong_token(db):
-    response = _post(
-        Client(),
-        "/api/v1/internal/voice/sessions/initialize",
-        token="wrong",
-        payload=INIT_PAYLOAD,
+async def test_worker_endpoint_rejects_wrong_token(db):
+    response = await AuthenticatedTestAsyncClient(token="wrong").post(
+        INITIALIZE_PATH, json=INIT_PAYLOAD
     )
     assert response.status_code == 401
 
 
 @override_settings(VOICE_WORKER_TOKEN=WORKER_TOKEN)
-def test_worker_can_initialize_session(db, published_agent, channel_connection):
-    response = _post(
-        Client(),
-        "/api/v1/internal/voice/sessions/initialize",
-        token=WORKER_TOKEN,
-        payload={
+async def test_worker_can_initialize_session(db, published_agent, channel_connection):
+    response = await AuthenticatedTestAsyncClient(token=WORKER_TOKEN).post(
+        INITIALIZE_PATH,
+        json={
             "provider_connection_id": channel_connection.provider_account_id,
             "provider_call_id": "provider-call-auth",
             "room_name": "room-auth",
@@ -84,17 +67,15 @@ def test_worker_can_initialize_session(db, published_agent, channel_connection):
 
 
 @override_settings(VOICE_WORKER_TOKEN=WORKER_TOKEN)
-def test_user_session_token_cannot_call_worker_api(
+async def test_user_access_token_cannot_call_worker_api(
     db, published_agent, channel_connection
 ):
-    user = factories.UserFactory()
-    client = Client()
-    client.force_login(user)
-    response = _post(
-        client,
-        "/api/v1/internal/voice/sessions/initialize",
-        token="test-token",
-        payload={
+    user = await factories.UserFactory.create()
+    response = await AuthenticatedTestAsyncClient().post(
+        INITIALIZE_PATH,
+        user_id=user.id,
+        organisation_id=published_agent.organisation_id,
+        json={
             "provider_connection_id": channel_connection.provider_account_id,
             "provider_call_id": "provider-call-user",
             "room_name": "room-user",

@@ -1,0 +1,591 @@
+"""Org-scoped SIP trunk and DID provisioning.
+
+LiveKit and Twilio calls run outside database transactions; the rows they
+depend on are written by short ``@atomic_core`` units before and after.
+"""
+
+from __future__ import annotations
+
+import secrets
+import uuid
+from uuid import UUID
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db import IntegrityError, transaction
+
+from apps.common.db import atomic_core
+from apps.common.exceptions import NotFoundError, TenantIsolationError, ValidationError
+from apps.common.tenancy import assert_same_organisation
+from apps.contact_centres.models import ChannelConnection, ContactCentre
+from apps.integrations.services.vault import store_secret
+from apps.organisations.models import Organisation
+from apps.telephony.models import InboundDid, SipTrunk
+from apps.telephony.providers.twilio_trunking import TwilioTrunkingClient
+from apps.telephony.services.livekit_control import (
+    get_livekit_control,
+    livekit_sip_uri,
+)
+from apps.voice_agents.models import VoiceAgentVersion
+
+
+async def list_trunks(*, organisation_id: UUID) -> list[dict]:
+    trunks = (
+        SipTrunk.objects.filter(organisation_id=organisation_id)
+        .prefetch_related("dids")
+        .order_by("name")
+    )
+    return [
+        _trunk_payload(trunk, [did.e164 for did in trunk.dids.all()])
+        async for trunk in trunks
+    ]
+
+
+async def create_trunk(
+    *,
+    organisation_id: UUID,
+    contact_centre_id: UUID,
+    name: str,
+    numbers: list[str],
+    allowed_addresses: list[str],
+    auth_username: str = "",
+    auth_password: str = "",
+) -> dict:
+    organisation = await _organisation(organisation_id)
+    centre = await _centre(organisation, contact_centre_id)
+    cleaned = [_e164(number) for number in numbers]
+    if not cleaned and not allowed_addresses and not auth_username:
+        raise ValidationError(
+            "A trunk needs at least one DID, an allowed address, or digest auth."
+        )
+    await _reject_foreign_numbers(organisation, cleaned)
+
+    trunk = await _create_livekit_trunk_rows(
+        organisation=organisation,
+        centre=centre,
+        name=name.strip(),
+        numbers=cleaned,
+        allowed_addresses=list(allowed_addresses),
+        auth_username=auth_username,
+    )
+
+    control = get_livekit_control()
+    if control is None:
+        await _disable(trunk)
+        raise ValidationError("LiveKit is not configured.")
+
+    try:
+        trunk_id, rule_id = await control.provision_inbound(
+            name=trunk.name,
+            numbers=cleaned,
+            allowed_addresses=list(allowed_addresses),
+            auth_username=auth_username,
+            auth_password=auth_password,
+        )
+    except Exception as exc:  # noqa: BLE001
+        await _disable(trunk)
+        raise ValidationError(f"LiveKit rejected the trunk: {exc}") from exc
+
+    await _activate_livekit_trunk(trunk=trunk, trunk_id=trunk_id, rule_id=rule_id)
+    return await _trunk_read(trunk)
+
+
+@atomic_core
+def _create_livekit_trunk_rows(
+    *,
+    organisation: Organisation,
+    centre: ContactCentre,
+    name: str,
+    numbers: list[str],
+    allowed_addresses: list[str],
+    auth_username: str,
+) -> SipTrunk:
+    trunk = SipTrunk.objects.create(
+        organisation=organisation,
+        contact_centre=centre,
+        name=name,
+        allowed_addresses=allowed_addresses,
+        auth_username=auth_username,
+        provider="livekit",
+    )
+    for number in numbers:
+        _bind_did.sync(trunk=trunk, e164=number, voice_agent_version=None)
+    return trunk
+
+
+@atomic_core
+def _activate_livekit_trunk(*, trunk: SipTrunk, trunk_id: str, rule_id: str) -> None:
+    trunk.livekit_trunk_id = trunk_id
+    trunk.livekit_dispatch_rule_id = rule_id
+    trunk.save(
+        update_fields=[
+            "livekit_trunk_id",
+            "livekit_dispatch_rule_id",
+            "updated_at",
+        ]
+    )
+    ChannelConnection.objects.filter(inbound_dids__trunk=trunk).update(
+        provider_account_id=trunk_id
+    )
+
+
+async def _disable(trunk: SipTrunk) -> None:
+    trunk.status = SipTrunk.Status.DISABLED
+    await trunk.asave(update_fields=["status", "updated_at"])
+
+
+async def connect_twilio(
+    *,
+    organisation_id: UUID,
+    contact_centre_id: UUID,
+    account_sid: str,
+    auth_token: str,
+    name: str = "",
+    phone_number_sids: list[str] | None = None,
+    e164_numbers: list[str] | None = None,
+) -> dict:
+    """Auto-wire Twilio Elastic SIP Trunking to LiveKit SIP."""
+
+    sip_uri = livekit_sip_uri()
+    if not sip_uri:
+        raise ValidationError(
+            "LIVEKIT_SIP_URI is not configured. Set a public SIP URI Twilio can reach."
+        )
+
+    organisation = await _organisation(organisation_id)
+    centre = await _centre(organisation, contact_centre_id)
+    control = get_livekit_control()
+    if control is None:
+        raise ValidationError("LiveKit is not configured.")
+
+    client = TwilioTrunkingClient(account_sid=account_sid, auth_token=auth_token)
+    available = await client.list_incoming_numbers()
+    selected = _select_twilio_numbers(
+        available,
+        phone_number_sids=phone_number_sids or [],
+        e164_numbers=e164_numbers or [],
+    )
+    if not selected:
+        raise ValidationError("Select at least one Twilio phone number to connect.")
+
+    cleaned = [_e164(row["e164"]) for row in selected]
+    await _reject_foreign_numbers(organisation, cleaned)
+
+    trunk_name = (name or f"Twilio {cleaned[0]}").strip()[:120]
+    auth_username = f"kora_{secrets.token_hex(6)}"
+    auth_password = secrets.token_urlsafe(24)
+    domain_name = f"kora{uuid.uuid4().hex[:12]}.pstn.twilio.com"
+
+    trunk = await _create_pending_twilio_trunk(
+        organisation=organisation,
+        centre=centre,
+        name=trunk_name,
+        account_sid=account_sid,
+        auth_token=auth_token,
+        auth_username=auth_username,
+    )
+
+    try:
+        twilio_trunk = await client.create_trunk(
+            friendly_name=f"Kora {trunk_name}"[:64],
+            domain_name=domain_name,
+        )
+        twilio_trunk_sid = str(twilio_trunk.get("sid") or "")
+        termination_uri = str(twilio_trunk.get("domain_name") or domain_name).strip()
+        if not twilio_trunk_sid:
+            raise ValidationError("Twilio did not return a trunk SID.")
+
+        await client.create_origination_url(trunk_sid=twilio_trunk_sid, sip_url=sip_uri)
+
+        credential_list = await client.create_credential_list(
+            friendly_name=f"Kora {trunk_name}"[:64]
+        )
+        credential_list_sid = str(credential_list.get("sid") or "")
+        if not credential_list_sid:
+            raise ValidationError("Twilio did not return a credential list SID.")
+        await client.create_credential(
+            credential_list_sid=credential_list_sid,
+            username=auth_username,
+            password=auth_password,
+        )
+        await client.associate_credential_list(
+            trunk_sid=twilio_trunk_sid,
+            credential_list_sid=credential_list_sid,
+        )
+        for row in selected:
+            await client.associate_phone_number(
+                trunk_sid=twilio_trunk_sid,
+                phone_number_sid=row["sid"],
+            )
+
+        inbound_id, rule_id = await control.provision_inbound(
+            name=f"{trunk_name}-in",
+            numbers=cleaned,
+            allowed_addresses=[],
+            auth_username="",
+            auth_password="",
+        )
+        outbound_id = await control.create_outbound_trunk(
+            name=f"{trunk_name}-out",
+            address=termination_uri,
+            numbers=cleaned,
+            auth_username=auth_username,
+            auth_password=auth_password,
+            transport="tcp",
+        )
+    except Exception as exc:  # noqa: BLE001
+        trunk.status = SipTrunk.Status.ERROR
+        trunk.connection_status = "error"
+        trunk.last_error = str(exc)[:2000]
+        await trunk.asave(
+            update_fields=[
+                "status",
+                "connection_status",
+                "last_error",
+                "updated_at",
+            ]
+        )
+        if isinstance(exc, ValidationError):
+            raise
+        raise ValidationError(f"Twilio connect failed: {exc}") from exc
+
+    await _activate_twilio_trunk(
+        trunk=trunk,
+        numbers=cleaned,
+        twilio_trunk_sid=twilio_trunk_sid,
+        termination_uri=termination_uri,
+        inbound_id=inbound_id,
+        outbound_id=outbound_id,
+        rule_id=rule_id,
+    )
+    return await _trunk_read(trunk)
+
+
+@atomic_core
+def _create_pending_twilio_trunk(
+    *,
+    organisation: Organisation,
+    centre: ContactCentre,
+    name: str,
+    account_sid: str,
+    auth_token: str,
+    auth_username: str,
+) -> SipTrunk:
+    vault_ref = store_secret(
+        organisation=organisation,
+        payload={"auth_token": auth_token, "account_sid": account_sid},
+    )
+    return SipTrunk.objects.create(
+        organisation=organisation,
+        contact_centre=centre,
+        name=name,
+        provider="twilio",
+        auth_username=auth_username,
+        twilio_account_sid=account_sid.strip(),
+        auth_token_vault_ref=vault_ref,
+        status=SipTrunk.Status.PENDING,
+        connection_status="pending",
+    )
+
+
+@atomic_core
+def _activate_twilio_trunk(
+    *,
+    trunk: SipTrunk,
+    numbers: list[str],
+    twilio_trunk_sid: str,
+    termination_uri: str,
+    inbound_id: str,
+    outbound_id: str,
+    rule_id: str,
+) -> None:
+    trunk.twilio_trunk_sid = twilio_trunk_sid
+    trunk.twilio_termination_uri = termination_uri
+    trunk.livekit_trunk_id = inbound_id
+    trunk.livekit_outbound_trunk_id = outbound_id
+    trunk.livekit_dispatch_rule_id = rule_id
+    trunk.status = SipTrunk.Status.ACTIVE
+    trunk.connection_status = "active"
+    trunk.last_error = ""
+    trunk.save(
+        update_fields=[
+            "twilio_trunk_sid",
+            "twilio_termination_uri",
+            "livekit_trunk_id",
+            "livekit_outbound_trunk_id",
+            "livekit_dispatch_rule_id",
+            "status",
+            "connection_status",
+            "last_error",
+            "updated_at",
+        ]
+    )
+    for number in numbers:
+        _bind_did.sync(
+            trunk=trunk,
+            e164=number,
+            voice_agent_version=None,
+            provider_account_id=outbound_id,
+            provider="twilio",
+        )
+
+
+async def list_twilio_numbers(
+    *,
+    organisation_id: UUID,
+    account_sid: str,
+    auth_token: str,
+) -> list[dict[str, str]]:
+    await _organisation(organisation_id)
+    client = TwilioTrunkingClient(account_sid=account_sid, auth_token=auth_token)
+    return await client.list_incoming_numbers()
+
+
+async def bind_did(
+    *,
+    organisation_id: UUID,
+    trunk_id: UUID,
+    e164: str,
+    voice_agent_version_id: UUID | None = None,
+    auth_password: str = "",
+) -> InboundDid:
+    organisation = await _organisation(organisation_id)
+    trunk = await _trunk(organisation, trunk_id)
+    if trunk.status != SipTrunk.Status.ACTIVE:
+        raise ValidationError("Trunk is disabled.")
+    number = _e164(e164)
+    version = await _version(organisation, voice_agent_version_id)
+
+    existing = await InboundDid.objects.filter(e164=number).afirst()
+    if existing is not None:
+        if existing.organisation_id != organisation.id:
+            raise TenantIsolationError(
+                "DID belongs to another organisation.",
+                e164=number,
+            )
+        if existing.trunk_id != trunk.id:
+            raise ValidationError("DID is already bound to another trunk.")
+        return existing
+
+    if trunk.livekit_trunk_id and trunk.auth_username and not auth_password:
+        raise ValidationError(
+            "Digest password is required to update this LiveKit trunk."
+        )
+
+    provider_account_id = (
+        trunk.livekit_outbound_trunk_id or trunk.livekit_trunk_id or str(trunk.id)
+    )
+    provider = trunk.provider if trunk.provider else "livekit"
+    did = await _bind_did(
+        trunk=trunk,
+        e164=number,
+        voice_agent_version=version,
+        provider_account_id=provider_account_id,
+        provider=provider,
+    )
+    if trunk.livekit_trunk_id:
+        numbers = [e164 async for e164 in trunk.dids.values_list("e164", flat=True)]
+        control = get_livekit_control()
+        try:
+            if control is None:
+                raise ValidationError("LiveKit is not configured.")
+            await control.add_inbound_number(
+                trunk_id=trunk.livekit_trunk_id,
+                name=trunk.name,
+                numbers=numbers,
+                allowed_addresses=list(trunk.allowed_addresses or []),
+                auth_username=trunk.auth_username,
+                auth_password=auth_password,
+            )
+        except Exception as exc:  # noqa: BLE001
+            await _unbind_did(did)
+            if isinstance(exc, ValidationError):
+                raise
+            raise ValidationError(f"LiveKit rejected the DID: {exc}") from exc
+    return did
+
+
+@atomic_core
+def _unbind_did(did: InboundDid) -> None:
+    connection = did.channel_connection
+    did.delete()
+    connection.delete()
+
+
+async def disable_trunk(*, organisation_id: UUID, trunk_id: UUID) -> dict:
+    organisation = await _organisation(organisation_id)
+    trunk = await _trunk(organisation, trunk_id)
+    trunk.status = SipTrunk.Status.DISABLED
+    trunk.connection_status = "disabled"
+    await trunk.asave(update_fields=["status", "connection_status", "updated_at"])
+    return await _trunk_read(trunk)
+
+
+def warm_transfer(*, destination: str) -> dict:
+    """Path B stub. Warm transfer is not part of inbound ingress."""
+
+    return {"status": "not_implemented", "destination": destination}
+
+
+@atomic_core
+def _bind_did(
+    *,
+    trunk: SipTrunk,
+    e164: str,
+    voice_agent_version: VoiceAgentVersion | None,
+    provider_account_id: str | None = None,
+    provider: str = "livekit",
+) -> InboundDid:
+    account_id = provider_account_id or (
+        trunk.livekit_outbound_trunk_id or trunk.livekit_trunk_id or str(trunk.id)
+    )
+    try:
+        with transaction.atomic():
+            connection = ChannelConnection.objects.create(
+                organisation=trunk.organisation,
+                contact_centre=trunk.contact_centre,
+                channel=ChannelConnection.Channel.VOICE,
+                provider=provider,
+                provider_account_id=account_id,
+                inbound_number=e164,
+                credential_reference="",
+                status=ChannelConnection.Status.ACTIVE,
+            )
+            return InboundDid.objects.create(
+                organisation=trunk.organisation,
+                trunk=trunk,
+                e164=e164,
+                voice_agent_version=voice_agent_version,
+                channel_connection=connection,
+            )
+    except IntegrityError as exc:
+        existing = InboundDid.objects.filter(e164=e164).first()
+        if existing is not None and existing.organisation_id != trunk.organisation_id:
+            raise TenantIsolationError(
+                "DID belongs to another organisation.",
+                e164=e164,
+            ) from exc
+        raise ValidationError("DID is already in use.") from exc
+
+
+def _select_twilio_numbers(
+    available: list[dict[str, str]],
+    *,
+    phone_number_sids: list[str],
+    e164_numbers: list[str],
+) -> list[dict[str, str]]:
+    by_sid = {row["sid"]: row for row in available if row.get("sid")}
+    by_e164 = {row["e164"]: row for row in available if row.get("e164")}
+    selected: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for sid in phone_number_sids:
+        row = by_sid.get(sid)
+        if row is None:
+            raise ValidationError(f"Unknown Twilio phone number SID: {sid}")
+        if row["sid"] not in seen:
+            selected.append(row)
+            seen.add(row["sid"])
+    for number in e164_numbers:
+        cleaned = _e164(number)
+        row = by_e164.get(cleaned)
+        if row is None:
+            raise ValidationError(f"Unknown Twilio number: {cleaned}")
+        if row["sid"] not in seen:
+            selected.append(row)
+            seen.add(row["sid"])
+    if not phone_number_sids and not e164_numbers and len(available) == 1:
+        return available
+    return selected
+
+
+async def _reject_foreign_numbers(
+    organisation: Organisation, numbers: list[str]
+) -> None:
+    foreign = await (
+        InboundDid.objects.filter(e164__in=numbers)
+        .exclude(organisation=organisation)
+        .values_list("e164", flat=True)
+        .afirst()
+    )
+    if foreign is not None:
+        raise TenantIsolationError(
+            "DID belongs to another organisation.",
+            e164=foreign,
+        )
+
+
+async def _trunk_read(trunk: SipTrunk) -> dict:
+    dids = [e164 async for e164 in trunk.dids.values_list("e164", flat=True)]
+    return _trunk_payload(trunk, dids)
+
+
+def _trunk_payload(trunk: SipTrunk, dids: list[str]) -> dict:
+    return {
+        "id": trunk.id,
+        "name": trunk.name,
+        "status": trunk.status,
+        "provider": trunk.provider,
+        "livekit_trunk_id": trunk.livekit_trunk_id,
+        "livekit_outbound_trunk_id": trunk.livekit_outbound_trunk_id,
+        "livekit_dispatch_rule_id": trunk.livekit_dispatch_rule_id,
+        "twilio_trunk_sid": trunk.twilio_trunk_sid,
+        "twilio_termination_uri": trunk.twilio_termination_uri,
+        "connection_status": trunk.connection_status or trunk.status,
+        "last_error": trunk.last_error,
+        "sip_uri": livekit_sip_uri(),
+        "dids": dids,
+    }
+
+
+def _e164(number: str) -> str:
+    cleaned = "".join(number.split())
+    if not cleaned.startswith("+") or not cleaned[1:].isdigit():
+        raise ValidationError("DID must be E.164.", number=number)
+    return cleaned
+
+
+async def _organisation(organisation_id: UUID) -> Organisation:
+    try:
+        return await Organisation.objects.aget(pk=organisation_id)
+    except ObjectDoesNotExist as exc:
+        raise NotFoundError("Organisation not found.") from exc
+
+
+async def _centre(organisation: Organisation, centre_id: UUID) -> ContactCentre:
+    centre = await ContactCentre.objects.filter(
+        pk=centre_id, organisation=organisation
+    ).afirst()
+    if centre is None:
+        raise NotFoundError("Contact centre not found.")
+    assert_same_organisation(
+        organisation=organisation,
+        objects=[("contact_centre", centre)],
+    )
+    return centre
+
+
+async def _trunk(organisation: Organisation, trunk_id: UUID) -> SipTrunk:
+    trunk = await SipTrunk.objects.filter(
+        pk=trunk_id, organisation=organisation
+    ).afirst()
+    if trunk is None:
+        raise NotFoundError("SIP trunk not found.")
+    return trunk
+
+
+async def _version(
+    organisation: Organisation, version_id: UUID | None
+) -> VoiceAgentVersion | None:
+    if version_id is None:
+        return None
+    version = await (
+        VoiceAgentVersion.objects.select_related("voice_agent")
+        .filter(pk=version_id)
+        .afirst()
+    )
+    if version is None:
+        raise NotFoundError("Voice agent version not found.")
+    if version.voice_agent.organisation_id != organisation.id:
+        raise TenantIsolationError(
+            "Voice agent version does not belong to this organisation."
+        )
+    return version

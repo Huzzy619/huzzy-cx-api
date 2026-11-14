@@ -13,9 +13,7 @@ from typing import Literal, Protocol
 
 from django.conf import settings
 
-TransactionState = Literal[
-    "pending", "successful", "failed", "reversed", "unknown"
-]
+TransactionState = Literal["pending", "successful", "failed", "reversed", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -35,13 +33,13 @@ class KnowledgeMatch:
 
 
 class TransactionStatusProvider(Protocol):
-    def get_status(
+    async def get_status(
         self, *, organisation, customer, reference: str
     ) -> TransactionStatus: ...
 
 
 class KnowledgeProvider(Protocol):
-    def search(
+    async def search(
         self, *, organisation, query: str, limit: int = 3
     ) -> list[KnowledgeMatch]: ...
 
@@ -61,7 +59,7 @@ class VerificationOutcome:
 
 
 class IdentityVerificationProvider(Protocol):
-    def verify_caller(
+    async def verify_caller(
         self, *, organisation, phone_number: str, factor: str
     ) -> VerificationOutcome: ...
 
@@ -69,7 +67,7 @@ class IdentityVerificationProvider(Protocol):
 class UnavailableTransactionProvider:
     """Default provider used until a fintech integration is configured."""
 
-    def get_status(
+    async def get_status(
         self, *, organisation, customer, reference: str
     ) -> TransactionStatus:
         return TransactionStatus(
@@ -85,7 +83,7 @@ class UnavailableTransactionProvider:
 class EmptyKnowledgeProvider:
     """Default provider returning no approved content."""
 
-    def search(
+    async def search(
         self, *, organisation, query: str, limit: int = 3
     ) -> list[KnowledgeMatch]:
         return []
@@ -106,12 +104,10 @@ class UnavailableVerificationProvider:
     verification-gated tools remain denied.
     """
 
-    def verify_caller(
+    async def verify_caller(
         self, *, organisation, phone_number: str, factor: str
     ) -> VerificationOutcome:
-        return VerificationOutcome(
-            verified=False, reason="verification_unavailable"
-        )
+        return VerificationOutcome(verified=False, reason="verification_unavailable")
 
 
 class DemoVerificationProvider:
@@ -125,28 +121,24 @@ class DemoVerificationProvider:
     def __init__(self, *, expected_factor: str) -> None:
         self._expected_factor = expected_factor
 
-    def verify_caller(
+    async def verify_caller(
         self, *, organisation, phone_number: str, factor: str
     ) -> VerificationOutcome:
         from apps.customers.models import CustomerIdentifier
 
-        identifier = (
+        identifier = await (
             CustomerIdentifier.objects.select_related("customer")
             .filter(
                 organisation=organisation,
                 identifier_type=CustomerIdentifier.Type.PHONE,
                 normalized_value=_normalise_phone(phone_number),
             )
-            .first()
+            .afirst()
         )
         if identifier is None:
-            return VerificationOutcome(
-                verified=False, reason="customer_not_found"
-            )
+            return VerificationOutcome(verified=False, reason="customer_not_found")
         if not factor or not hmac_compare(factor, self._expected_factor):
-            return VerificationOutcome(
-                verified=False, reason="factor_mismatch"
-            )
+            return VerificationOutcome(verified=False, reason="factor_mismatch")
         return VerificationOutcome(
             verified=True, customer=identifier.customer, reason="verified"
         )

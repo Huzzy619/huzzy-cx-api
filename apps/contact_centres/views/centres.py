@@ -6,8 +6,10 @@ from uuid import UUID
 
 from ninja import Router
 from ninja.errors import HttpError
+from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer
 from apps.contact_centres.schemas import (
@@ -36,6 +38,7 @@ def _http(exc: KoraError) -> HttpError:
 
 
 @router.get("", response=list[ContactCentreRead])
+@paginate(PageEnvelope)
 async def list_contact_centres(request):
     request.auth.require(Permission.ROUTING_READ)
     return await ListContactCentresService(request.auth.organisation_id).process()
@@ -64,7 +67,8 @@ async def get_contact_centre(request, centre_id: UUID):
 
 
 @router.get("/{centre_id}/queues", response=list[QueueRead])
-async def list_queues(request, centre_id: UUID):
+@paginate(PageEnvelope)
+async def list_queues(request, centre_id: str):
     request.auth.require(Permission.ROUTING_READ)
     return await ListQueuesService(request.auth.organisation_id, centre_id).process()
 
@@ -86,7 +90,8 @@ async def post_queue(request, centre_id: UUID, payload: QueueCreate):
 
 
 @router.get("/{centre_id}/channels", response=list[ChannelConnectionRead])
-async def list_channels(request, centre_id: UUID):
+@paginate(PageEnvelope)
+async def list_channels(request, centre_id: str):
     request.auth.require(Permission.ROUTING_READ)
     return await ListChannelsService(request.auth.organisation_id, centre_id).process()
 

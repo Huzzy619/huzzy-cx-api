@@ -1,0 +1,316 @@
+{
+  "uuid": "8f3c1a20-6b14-4d2e-9a11-0c5e7b2d4f10",
+  "lastMigration": 33,
+  "name": "Core banking",
+  "endpointPrefix": "",
+  "latency": 0,
+  "port": 3001,
+  "hostname": "0.0.0.0",
+  "folders": [],
+  "routes": [
+    {
+      "uuid": "a11b2c30-1111-4aaa-8aaa-111111111111",
+      "type": "http",
+      "documentation": "Compose healthcheck",
+      "method": "get",
+      "endpoint": "health",
+      "responses": [
+        {
+          "uuid": "b22c3d40-2222-4bbb-8bbb-222222222222",
+          "body": "{\"ok\":true}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "ok",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "c33d4e50-3333-4ccc-8ccc-333333333333",
+      "type": "http",
+      "documentation": "Demo core-banking lookup",
+      "method": "get",
+      "endpoint": "v1/transactions/:transaction_id",
+      "responses": [
+        {
+          "uuid": "d44e5f60-4444-4ddd-8ddd-444444444444",
+          "body": "{\"transaction_id\":\"txn_demo_001\",\"amount\":20000,\"currency\":\"NGN\",\"status\":\"REVERSED\",\"status_reason\":\"Duplicate debit reversed\",\"updated_at\":\"2026-10-31T12:00:00Z\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "reversed",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [
+            {
+              "target": "params",
+              "modifier": "transaction_id",
+              "value": "txn_demo_001",
+              "invert": false,
+              "operator": "equals"
+            }
+          ],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": false,
+          "crudKey": "id",
+          "callbacks": []
+        },
+        {
+          "uuid": "e55f6070-5555-4eee-8eee-555555555555",
+          "body": "{\"transaction_id\":\"txn_demo_pending\",\"amount\":5000,\"currency\":\"NGN\",\"status\":\"PENDING\",\"status_reason\":\"Awaiting settlement\",\"updated_at\":\"2026-10-31T12:05:00Z\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "pending",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [
+            {
+              "target": "params",
+              "modifier": "transaction_id",
+              "value": "txn_demo_pending",
+              "invert": false,
+              "operator": "equals"
+            }
+          ],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": false,
+          "crudKey": "id",
+          "callbacks": []
+        },
+        {
+          "uuid": "f6607180-6666-4fff-8fff-666666666666",
+          "body": "{\"detail\":\"Not found\"}",
+          "latency": 0,
+          "statusCode": 404,
+          "label": "not found",
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "a77b8c90-7777-4aaa-8aaa-777777777777",
+      "type": "http",
+      "documentation": "Dev SMS sink",
+      "method": "post",
+      "endpoint": "notify/sms",
+      "responses": [
+        {
+          "uuid": "b88c9da0-8888-4bbb-8bbb-888888888888",
+          "body": "{\"id\":\"mock-sms\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "accepted",
+          "headers": [{"key": "Content-Type", "value": "application/json"}],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "c99dae10-9999-4ccc-8ccc-999999999999",
+      "type": "http",
+      "documentation": "Dev email sink",
+      "method": "post",
+      "endpoint": "notify/email",
+      "responses": [
+        {
+          "uuid": "daae0f20-aaaa-4ddd-8ddd-aaaaaaaaaaaa",
+          "body": "{\"id\":\"mock-email\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "accepted",
+          "headers": [{"key": "Content-Type", "value": "application/json"}],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "e11f2230-bbbb-4eee-8eee-bbbbbbbbbbbb",
+      "type": "http",
+      "documentation": "Dev ledger refund",
+      "method": "post",
+      "endpoint": "actions/refund",
+      "responses": [
+        {
+          "uuid": "f2203340-cccc-4fff-8fff-cccccccccccc",
+          "body": "{\"id\":\"mock-refund\",\"status\":\"COMMITTED\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "committed",
+          "headers": [{"key": "Content-Type", "value": "application/json"}],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    },
+    {
+      "uuid": "a3314450-dddd-4aaa-8aaa-dddddddddddd",
+      "type": "http",
+      "documentation": "Dev ledger status",
+      "method": "get",
+      "endpoint": "actions/status",
+      "responses": [
+        {
+          "uuid": "b4425560-eeee-4bbb-8bbb-eeeeeeeeeeee",
+          "body": "{\"status\":\"COMMITTED\"}",
+          "latency": 0,
+          "statusCode": 200,
+          "label": "committed",
+          "headers": [{"key": "Content-Type", "value": "application/json"}],
+          "bodyType": "INLINE",
+          "filePath": "",
+          "databucketID": "",
+          "sendFileAsBody": false,
+          "rules": [],
+          "rulesOperator": "OR",
+          "disableTemplating": true,
+          "fallbackTo404": false,
+          "default": true,
+          "crudKey": "id",
+          "callbacks": []
+        }
+      ],
+      "responseMode": null,
+      "streamingMode": null,
+      "streamingInterval": 0
+    }
+  ],
+  "rootChildren": [
+    {
+      "type": "route",
+      "uuid": "a11b2c30-1111-4aaa-8aaa-111111111111"
+    },
+    {
+      "type": "route",
+      "uuid": "c33d4e50-3333-4ccc-8ccc-333333333333"
+    },
+    {
+      "type": "route",
+      "uuid": "a77b8c90-7777-4aaa-8aaa-777777777777"
+    },
+    {
+      "type": "route",
+      "uuid": "c99dae10-9999-4ccc-8ccc-999999999999"
+    },
+    {
+      "type": "route",
+      "uuid": "e11f2230-bbbb-4eee-8eee-bbbbbbbbbbbb"
+    },
+    {
+      "type": "route",
+      "uuid": "a3314450-dddd-4aaa-8aaa-dddddddddddd"
+    }
+  ],
+  "proxyMode": false,
+  "proxyHost": "",
+  "proxyRemovePrefix": false,
+  "tlsOptions": {
+    "enabled": false,
+    "type": "CERT",
+    "pfxPath": "",
+    "certPath": "",
+    "keyPath": "",
+    "caPath": "",
+    "passphrase": ""
+  },
+  "cors": true,
+  "headers": [],
+  "proxyReqHeaders": [],
+  "proxyResHeaders": [],
+  "data": [],
+  "callbacks": []
+}

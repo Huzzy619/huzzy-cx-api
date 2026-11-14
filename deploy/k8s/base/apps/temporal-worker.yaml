@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal-worker
+  labels:
+    app.kubernetes.io/name: temporal-worker
+    app.kubernetes.io/component: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: temporal-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: temporal-worker
+        app.kubernetes.io/component: app
+    spec:
+      containers:
+        - name: worker
+          image: kora/temporal-worker:latest
+          imagePullPolicy: IfNotPresent
+          args: ["python", "-m", "temporal_worker.worker"]
+          env:
+            - name: TEMPORAL_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_ADDRESS
+            - name: TEMPORAL_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_NAMESPACE
+            - name: TEMPORAL_TASK_QUEUE
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_TASK_QUEUE
+            - name: TEMPORAL_POSTCALL
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_POSTCALL
+            - name: KORA_API_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: KORA_API_BASE_URL
+            - name: TEMPORAL_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_WORKER_TOKEN
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi

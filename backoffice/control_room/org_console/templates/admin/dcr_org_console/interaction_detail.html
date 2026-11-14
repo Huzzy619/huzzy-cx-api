@@ -1,0 +1,141 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{% trans "Interaction" %}{% endblock %}
+{% block panel_breadcrumbs %}
+    {% url 'dcr_org_console:index' as console_url %}
+    {% url 'dcr_org_console:detail' organisation.id as org_url %}
+    {% include "unfold/helpers/breadcrumb_item.html" with link=console_url name=_("Org Console") %}
+    {% include "unfold/helpers/breadcrumb_item.html" with link=org_url name=organisation.slug %}
+    {% include "unfold/helpers/breadcrumb_item.html" with name=_("Interaction") %}
+{% endblock %}
+{% block page_icon %}troubleshoot{% endblock %}
+{% block page_title %}{% trans "Interaction investigation" %}{% endblock %}
+{% block page_subtitle %}<span class="bo-mono">{{ interaction.id }}</span> · <a class="text-primary-600 dark:text-primary-500" href="{% url 'dcr_org_console:detail' organisation.id %}">{{ organisation.slug }}</a>{% endblock %}
+
+{% block page_actions %}
+    {% url 'admin:interactions_interaction_change' interaction.id as admin_url %}
+    {% component "unfold/components/button.html" with href=admin_url size="sm" icon="edit" %}{% trans "Open in admin" %}{% endcomponent %}
+{% endblock %}
+
+{% block panel_content %}
+<div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+    {% include "control_room/includes/metric.html" with label=_("Status") value=interaction.get_status_display %}
+    {% include "control_room/includes/metric.html" with label=_("Channel") value=interaction.get_channel_display %}
+    {% include "control_room/includes/metric.html" with label=_("Direction") value=interaction.get_direction_display %}
+    {% include "control_room/includes/metric.html" with label=_("Voice sessions") value=sessions|length %}
+    {% include "control_room/includes/metric.html" with label=_("Tool calls") value=tool_invocations|length %}
+    {% include "control_room/includes/metric.html" with label=_("Routing attempts") value=routing_attempts|length %}
+</div>
+
+{% component "unfold/components/card.html" with title=_("Summary") title_icon="info" %}
+    <dl class="cr-dl">
+        <dt>{% trans "Created" %}</dt><dd>{{ interaction.created_at }}</dd>
+        <dt>{% trans "Customer" %}</dt><dd>{{ interaction.customer|default:"—" }}</dd>
+        <dt>{% trans "Queue" %}</dt><dd>{{ interaction.queue|default:"—" }}</dd>
+    </dl>
+{% endcomponent %}
+
+<div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Voice sessions") icon="graphic_eq" %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Id" %}</th><th>{% trans "Status" %}</th><th>{% trans "Room" %}</th><th>{% trans "Created" %}</th></tr></thead>
+                <tbody>
+                    {% for s in sessions %}
+                        <tr>
+                            <td class="bo-mono">{{ s.id }}</td>
+                            <td>{% cr_badge s.status %}</td>
+                            <td class="bo-mono">{{ s.room_name|default:"—" }}</td>
+                            <td class="text-subtle">{{ s.created_at|date:"Y-m-d H:i" }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="cr-empty">{% trans "No sessions" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Routing attempts") icon="alt_route" %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Outcome" %}</th><th>{% trans "Queue" %}</th><th>{% trans "Agent" %}</th><th class="cr-right">{% trans "Latency ms" %}</th><th>{% trans "Created" %}</th></tr></thead>
+                <tbody>
+                    {% for r in routing_attempts %}
+                        <tr>
+                            <td>{% cr_badge r.outcome %}</td>
+                            <td>{{ r.queue }}</td>
+                            <td>{{ r.selected_agent|default:"—" }}</td>
+                            <td class="cr-right">{{ r.evaluation_latency_ms|floatformat:0 }}</td>
+                            <td class="text-subtle">{{ r.created_at|date:"Y-m-d H:i" }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="cr-empty">{% trans "No routing attempts" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Tool invocations") icon="build" %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Tool" %}</th><th>{% trans "Status" %}</th><th class="cr-right">{% trans "Latency ms" %}</th><th>{% trans "Error" %}</th><th>{% trans "Created" %}</th></tr></thead>
+                <tbody>
+                    {% for t in tool_invocations %}
+                        <tr>
+                            <td class="bo-mono">{{ t.tool_name }}</td>
+                            <td>{% cr_badge t.status %}</td>
+                            <td class="cr-right">{{ t.latency_ms|floatformat:0 }}</td>
+                            <td class="text-subtle">{{ t.error_code|default:"—" }}</td>
+                            <td class="text-subtle">{{ t.created_at|date:"Y-m-d H:i" }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="cr-empty">{% trans "No tool invocations" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Recordings and transcripts") icon="mic" %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Kind" %}</th><th>{% trans "Status" %}</th><th>{% trans "Reference" %}</th></tr></thead>
+                <tbody>
+                    {% for r in recordings %}
+                        <tr><td>{% trans "Recording" %}</td><td>{% cr_badge r.status %}</td><td class="bo-mono bo-break">{{ r.object_key|default:r.id }}</td></tr>
+                    {% endfor %}
+                    {% for t in transcripts %}
+                        <tr><td>{% trans "Transcript" %}</td><td>{% cr_badge t.status %}</td><td class="bo-mono">{{ t.id }}</td></tr>
+                    {% endfor %}
+                    {% if not recordings and not transcripts %}
+                        <tr><td colspan="3" class="cr-empty">{% trans "No media artefacts" %}</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="flex flex-col gap-3">
+    {% include "control_room/includes/section_title.html" with title=_("Events") icon="timeline" count=events|length %}
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead><tr><th>{% trans "Type" %}</th><th>{% trans "Source" %}</th><th>{% trans "Received" %}</th></tr></thead>
+            <tbody>
+                {% for e in events %}
+                    <tr><td class="bo-mono">{{ e.event_type }}</td><td>{{ e.get_source_display }}</td><td class="text-subtle">{{ e.received_at|date:"Y-m-d H:i:s" }}</td></tr>
+                {% empty %}
+                    <tr><td colspan="3" class="cr-empty">{% trans "No events" %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

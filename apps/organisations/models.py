@@ -27,6 +27,10 @@ class Organisation(UUIDModel, TimestampedModel):
     retention_days = models.PositiveIntegerField(default=90)
     allowed_channels = models.JSONField(default=list)
     metadata = models.JSONField(default=dict, blank=True)
+    # Svix Application uid (org_{id}); set once the Application is provisioned.
+    svix_app_uid = models.CharField(max_length=80, blank=True, default="")
+    # Receipts and invoices go here; when empty, to owners and finance approvers.
+    billing_email = models.EmailField(max_length=255, blank=True, default="")
 
     class Meta:
         indexes = [
@@ -35,6 +39,10 @@ class Organisation(UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.slug})"
+
+    @property
+    def webhook_app_uid(self) -> str:
+        return self.svix_app_uid or f"org_{self.id}"
 
     @property
     def is_active(self) -> bool:

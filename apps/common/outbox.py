@@ -100,29 +100,89 @@ def write_outbox_event(
 ) -> OutboxEvent:
     """Insert an outbox row.
 
-    Call this inside the same ``transaction.atomic()`` block as the state
-    change it describes.
+    Call this inside the same ``atomic_core`` as the state change it
+    describes. ``organisation`` may be an instance or a primary key.
     """
 
+    return OutboxEvent.objects.create(
+        **_outbox_kwargs(
+            organisation=organisation,
+            aggregate_type=aggregate_type,
+            aggregate_id=aggregate_id,
+            event_type=event_type,
+            payload=payload,
+            occurred_at=occurred_at,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+            schema_version=schema_version,
+        )
+    )
+
+
+def _outbox_kwargs(
+    *,
+    organisation,
+    aggregate_type: str,
+    aggregate_id,
+    event_type: str,
+    payload: dict | None,
+    occurred_at,
+    correlation_id,
+    causation_id: str,
+    schema_version: int,
+) -> dict:
     from django.utils import timezone
 
-    if occurred_at is None:
-        occurred_at = timezone.now()
-
     kwargs = {
-        "organisation": organisation,
         "aggregate_type": aggregate_type,
         "aggregate_id": aggregate_id,
         "event_type": event_type,
         "schema_version": schema_version,
         "payload": payload or {},
-        "occurred_at": occurred_at,
+        "occurred_at": occurred_at or timezone.now(),
         "causation_id": causation_id,
     }
+    if isinstance(organisation, models.Model):
+        kwargs["organisation"] = organisation
+    else:
+        kwargs["organisation_id"] = organisation
     if correlation_id is not None:
         kwargs["correlation_id"] = correlation_id
+    return kwargs
 
-    return OutboxEvent.objects.create(**kwargs)
+
+async def awrite_outbox_event(
+    *,
+    organisation,
+    aggregate_type: str,
+    aggregate_id,
+    event_type: str,
+    payload: dict | None = None,
+    occurred_at=None,
+    correlation_id=None,
+    causation_id: str = "",
+    schema_version: int = 1,
+) -> OutboxEvent:
+    """Insert a standalone outbox row from async code.
+
+    Only use this when the event is the sole write. When it describes a state
+    change, write it with ``write_outbox_event`` inside that change's
+    ``atomic_core``. ``organisation`` may be an instance or a primary key.
+    """
+
+    return await OutboxEvent.objects.acreate(
+        **_outbox_kwargs(
+            organisation=organisation,
+            aggregate_type=aggregate_type,
+            aggregate_id=aggregate_id,
+            event_type=event_type,
+            payload=payload,
+            occurred_at=occurred_at,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+            schema_version=schema_version,
+        )
+    )
 
 
 def outbox_backoff_seconds(attempts: int, *, cap: int = 300) -> int:

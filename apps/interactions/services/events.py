@@ -15,6 +15,7 @@ from enum import StrEnum
 
 from django.db import IntegrityError, transaction
 
+from apps.common.db import atomic_core
 from apps.common.outbox import write_outbox_event
 from apps.interactions.models import Interaction, InteractionEvent
 from apps.interactions.state import (
@@ -87,7 +88,7 @@ STATUS_EVENT_TYPES: dict[str, str] = {
 }
 
 
-@transaction.atomic
+@atomic_core
 def apply_interaction_event(
     *,
     interaction_id,
@@ -99,9 +100,7 @@ def apply_interaction_event(
     cannot both apply an incompatible transition.
     """
 
-    interaction = (
-        Interaction.objects.select_for_update().get(pk=interaction_id)
-    )
+    interaction = Interaction.objects.select_for_update().get(pk=interaction_id)
 
     try:
         with transaction.atomic():
@@ -166,9 +165,7 @@ def _apply_transition(
         if interaction.ai_enrichment_status == (
             Interaction.AIEnrichmentStatus.NOT_APPLICABLE
         ):
-            interaction.ai_enrichment_status = (
-                Interaction.AIEnrichmentStatus.PENDING
-            )
+            interaction.ai_enrichment_status = Interaction.AIEnrichmentStatus.PENDING
             update_fields.append("ai_enrichment_status")
 
     interaction.status = target_status
@@ -202,7 +199,7 @@ def _mark_processed(interaction: Interaction, event: DomainEventInput) -> None:
     ).update(processed_at=timezone.now())
 
 
-@transaction.atomic
+@atomic_core
 def mark_completed(*, interaction_id) -> Interaction:
     """Finalise an ended interaction once post-call work is done.
 
@@ -239,7 +236,7 @@ def mark_completed(*, interaction_id) -> Interaction:
     return interaction
 
 
-@transaction.atomic
+@atomic_core
 def submit_disposition(
     *,
     interaction_id,

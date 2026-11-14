@@ -8,11 +8,14 @@ event loop.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import httpx
 
 from voice_worker.config import WorkerSettings
+
+logger = logging.getLogger(__name__)
 
 
 class KoraApiError(RuntimeError):
@@ -33,6 +36,12 @@ class KoraClient:
             headers={"Authorization": f"Bearer {settings.voice_worker_token}"},
             timeout=settings.tool_timeout_seconds,
         )
+        self._organisation_id: str | None = None
+
+    def _scoped(self, path: str) -> str:
+        if self._organisation_id:
+            return f"/{self._organisation_id}{path}"
+        return path
 
     async def aclose(self) -> None:
         if self._owns_client:
@@ -45,7 +54,7 @@ class KoraClient:
         await self.aclose()
 
     async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
-        response = await self._client.post(path, json=payload)
+        response = await self._client.post(self._scoped(path), json=payload)
         if response.status_code >= 400:
             raise KoraApiError(response.status_code, response.text)
         return response.json()
@@ -57,15 +66,32 @@ class KoraClient:
         provider_call_id: str,
         room_name: str,
         language: str | None = None,
+        voice_agent_version_id: str | None = None,
+        voice_agent_id: str | None = None,
+        simulation: bool = False,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "provider_connection_id": provider_connection_id,
             "provider_call_id": provider_call_id,
             "room_name": room_name,
+            "simulation": simulation,
         }
         if language:
             payload["language"] = language
-        return await self._post("/internal/voice/sessions/initialize", payload)
+        if voice_agent_version_id:
+            payload["voice_agent_version_id"] = voice_agent_version_id
+        if voice_agent_id:
+            payload["voice_agent_id"] = voice_agent_id
+        result = await self._client.post(
+            "/internal/voice/sessions/initialize", json=payload
+        )
+        if result.status_code >= 400:
+            raise KoraApiError(result.status_code, result.text)
+        body = result.json()
+        organisation_id = body.get("organisation_id")
+        if organisation_id:
+            self._organisation_id = str(organisation_id)
+        return body
 
     async def search_knowledge(
         self,
@@ -101,21 +127,52 @@ class KoraClient:
             },
         )
 
-    async def transaction_status(
+    async def execute_tool(
         self,
         *,
-        voice_session_id: str,
-        transaction_reference: str,
+        interaction_id: str,
+        tool_name: str,
+        parameters: dict[str, Any],
         idempotency_key: str,
     ) -> dict[str, Any]:
-        return await self._post(
-            "/internal/voice/tools/transaction-status",
-            {
-                "voice_session_id": voice_session_id,
-                "transaction_reference": transaction_reference,
+        response = await self._client.post(
+            self._scoped("/internal/tools/execute"),
+            json={
+                "interaction_id": interaction_id,
+                "tool_name": tool_name,
+                "parameters": parameters,
                 "idempotency_key": idempotency_key,
             },
         )
+        if response.status_code >= 400:
+            try:
+                body = response.json()
+            except ValueError:
+                raise KoraApiError(response.status_code, response.text) from None
+            if body.get("code") in {"idv_required", "tool_timeout"}:
+                return body
+            raise KoraApiError(response.status_code, response.text)
+        return response.json()
+
+    async def triage(
+        self,
+        *,
+        voice_session_id: str,
+        transcript: str,
+        history: str = "",
+    ) -> dict[str, Any]:
+        try:
+            return await self._post(
+                "/internal/voice/triage",
+                {
+                    "voice_session_id": voice_session_id,
+                    "transcript": transcript,
+                    "history": history,
+                },
+            )
+        except Exception:
+            logger.exception("Voice triage failed; leaving the reply running")
+            return {"route": "continue", "confidence": 0.0, "source": "jev_miss"}
 
     async def support_case(
         self,
@@ -143,7 +200,7 @@ class KoraClient:
         reason: str = "",
     ) -> dict[str, Any]:
         return await self._post(
-            "/internal/voice/handoffs",
+            "/internal/routing/escalate",
             {
                 "voice_session_id": voice_session_id,
                 "queue_id": queue_id,
@@ -177,4 +234,28 @@ class KoraClient:
         return await self._post(
             f"/internal/voice/sessions/{voice_session_id}/end",
             {"reason": reason},
+        )
+
+    async def start_egress(self, *, voice_session_id: str) -> dict[str, Any]:
+        return await self._post(
+            f"/internal/voice/sessions/{voice_session_id}/start-egress",
+            {},
+        )
+
+    async def run_voice_tool(
+        self,
+        *,
+        voice_session_id: str,
+        tool_name: str,
+        idempotency_key: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/internal/voice/tools/run",
+            {
+                "voice_session_id": voice_session_id,
+                "tool_name": tool_name,
+                "idempotency_key": idempotency_key,
+                "payload": payload or {},
+            },
         )

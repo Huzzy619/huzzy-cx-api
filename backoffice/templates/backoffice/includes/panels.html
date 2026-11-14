@@ -1,0 +1,32 @@
+{% load i18n unfold %}
+{# panels: [{kind: line|bar|doughnut|breakdown|table, title, subtitle, chart, items, table, wide}] #}
+<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    {% for panel in panels %}
+        <div class="{% if panel.wide %}lg:col-span-2{% endif %} flex flex-col min-w-0">
+            {% component "unfold/components/card.html" with title=panel.title description=panel.subtitle %}
+                {% if panel.kind == "line" %}
+                    {% component "unfold/components/chart/line.html" with data=panel.chart height=280 %}{% endcomponent %}
+                {% elif panel.kind == "bar" %}
+                    {% component "unfold/components/chart/bar.html" with data=panel.chart height=280 %}{% endcomponent %}
+                {% elif panel.kind == "doughnut" %}
+                    {% if panel.items %}
+                        <div class="flex flex-col gap-6 md:flex-row md:items-center">
+                            <div class="w-full lg:w-1/2">
+                                {% component "unfold/components/chart/doughnut.html" with data=panel.chart height=220 %}{% endcomponent %}
+                            </div>
+                            <div class="w-full lg:w-1/2">
+                                {% include "backoffice/includes/breakdown.html" with items=panel.items %}
+                            </div>
+                        </div>
+                    {% else %}
+                        <p class="text-subtle text-sm">{% trans "No data for this period." %}</p>
+                    {% endif %}
+                {% elif panel.kind == "breakdown" %}
+                    {% include "backoffice/includes/breakdown.html" with items=panel.items %}
+                {% elif panel.kind == "table" %}
+                    {% include "backoffice/includes/data_table.html" with table=panel.table %}
+                {% endif %}
+            {% endcomponent %}
+        </div>
+    {% endfor %}
+</div>

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 
+from asgiref.sync import async_to_sync
 from celery import shared_task
 from django.utils import timezone
 
@@ -24,6 +25,28 @@ logger = logging.getLogger(__name__)
 
 
 def _timeline(interaction: Interaction) -> list[dict]:
+    from apps.interactions.models import CallTranscript
+    from apps.interactions.services.artifacts import get_transcript_text
+
+    transcript_row = (
+        CallTranscript.objects.filter(interaction=interaction)
+        .exclude(status=CallTranscript.Status.PURGED)
+        .order_by("-created_at")
+        .first()
+    )
+    if transcript_row is not None:
+        text = async_to_sync(get_transcript_text)(transcript=transcript_row)
+        if text.strip():
+            return [
+                {
+                    "event_type": "transcript.line",
+                    "occurred_at": None,
+                    "payload": {"text": line},
+                }
+                for line in text.splitlines()
+                if line.strip()
+            ]
+
     events = InteractionEvent.objects.filter(interaction=interaction).order_by(
         "occurred_at", "received_at"
     )[:60]
@@ -69,7 +92,7 @@ def generate_interaction_summary(interaction_id: str) -> str:
 
     summarizer = PostCallSummarizer()
     try:
-        result = summarizer.summarize(
+        result = async_to_sync(summarizer.summarize)(
             organisation_id=interaction.organisation_id,
             timeline=_timeline(interaction),
             direction=interaction.direction,
@@ -85,6 +108,9 @@ def generate_interaction_summary(interaction_id: str) -> str:
             has_human_handoff=has_human_handoff,
         )
 
+    has_human = has_human_handoff
+    intent = "human_handoff" if has_human else "resolve"
+    disposition = interaction.disposition_code or ""
     summary, created = InteractionSummary.objects.update_or_create(
         interaction=interaction,
         version=1,
@@ -92,6 +118,11 @@ def generate_interaction_summary(interaction_id: str) -> str:
             "organisation": interaction.organisation,
             "status": InteractionSummary.Status.COMPLETED,
             "summary": result.summary,
+            "executive_summary": result.summary,
+            "primary_intent": intent,
+            "issue_category": disposition or "general",
+            "disposition_draft": disposition,
+            "review_status": InteractionSummary.ReviewStatus.DRAFT,
             "structured_outcome": result.structured_outcome,
             "model_name": result.model_name,
             "prompt_version": result.prompt_version,
@@ -106,7 +137,47 @@ def generate_interaction_summary(interaction_id: str) -> str:
 
     interaction.ai_enrichment_status = Interaction.AIEnrichmentStatus.COMPLETED
     interaction.save(update_fields=["ai_enrichment_status", "updated_at"])
+
+    from apps.common.outbox import write_outbox_event
+
+    write_outbox_event(
+        organisation=interaction.organisation,
+        aggregate_type="interaction",
+        aggregate_id=interaction.id,
+        event_type="interaction.ai_enrichment_completed",
+        payload={
+            "interaction_id": str(interaction.id),
+            "summary_version": 1,
+            "status": "completed",
+        },
+        correlation_id=interaction.correlation_id,
+    )
     return summary.summary
+
+
+@shared_task
+def diff_postcall_shadow() -> int:
+    """Compare Celery summaries with Temporal shadow columns. Does not flip the flag."""
+
+    import hashlib
+
+    from apps.interactions.models import InteractionSummary
+
+    mismatches = 0
+    rows = InteractionSummary.objects.exclude(temporal_summary_hash="").iterator()
+    for summary in rows:
+        canonical = hashlib.sha256((summary.summary or "").encode()).hexdigest()
+        disposition = summary.disposition_draft or ""
+        drifted = canonical != summary.temporal_summary_hash or disposition != (
+            summary.temporal_disposition or ""
+        )
+        if drifted:
+            mismatches += 1
+            logger.info(
+                "postcall shadow drift interaction=%s",
+                summary.interaction_id,
+            )
+    return mismatches
 
 
 @shared_task

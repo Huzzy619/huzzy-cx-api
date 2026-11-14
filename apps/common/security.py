@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from django.utils import timezone
 from ninja.security import HttpBearer
 
+from apps.common.org_path import require_path_organisation
 from apps.common.permissions import permissions_for_role
 from apps.identity.tokens import TokenError, decode_access_token
 
@@ -24,6 +25,7 @@ class SecurityContext:
     token_jti: str | None = None
     expires_at: object | None = None
     mfa_verified: bool = True
+    api_key_id: str | None = None
 
     def has_permission(self, permission: str) -> bool:
         return permission in self.scopes
@@ -39,23 +41,68 @@ class SecurityContext:
             )
 
 
-class UniversalAuthBearer(HttpBearer):
-    """Authenticate developer API keys or signed access JWTs."""
+class AsyncHttpBearer(HttpBearer):
+    """Bearer auth whose ``authenticate`` is a coroutine.
 
-    def authenticate(self, request, token: str) -> SecurityContext | None:
+    Ninja awaits ``is_async`` callbacks for async operations (no thread hop)
+    and runs them through ``async_to_sync`` for sync operations.
+    """
+
+    is_async = True
+
+    async def __call__(self, request):
+        auth_value = request.headers.get(self.header)
+        if not auth_value:
+            return None
+        parts = auth_value.split(" ")
+        if parts[0].lower() != self.openapi_scheme:
+            return None
+        return await self.authenticate(request, " ".join(parts[1:]))
+
+    async def authenticate(self, request, token: str):  # pragma: no cover
+        raise NotImplementedError
+
+
+class UniversalAuthBearer(AsyncHttpBearer):
+    """Authenticate developer API keys or signed access JWTs.
+
+    ``allow_api_keys=False`` marks a router as control-plane only: ``kora_``
+    keys get a plain 401 there, so a public key can never reach it.
+
+    """
+
+    openapi_bearerFormat = "Kora API key (kora_live_ / kora_test_) or JWT"
+    openapi_description = (
+        "Send `Authorization: Bearer <token>`. Public API keys are scoped and "
+        "rate limited per key; exceeding the window returns 429 with a "
+        "`Retry-After` header."
+    )
+
+    def __init__(self, *, allow_api_keys: bool = True) -> None:
+        super().__init__()
+        self.allow_api_keys = allow_api_keys
+
+    async def authenticate(self, request, token: str) -> SecurityContext | None:
         from django.core.exceptions import PermissionDenied
 
+        if token.startswith("kora_") and not self.allow_api_keys:
+            return None
         try:
             if token.startswith("kora_"):
-                context = self._authenticate_api_key(token)
+                context = await self._authenticate_api_key(token)
             else:
-                context = self._authenticate_jwt(request, token)
+                context = await self._authenticate_jwt(token)
         except (TokenError, PermissionDenied):
+            if token.startswith("kora_"):
+                from apps.developer.ratelimit import record_api_outcome
+
+                await record_api_outcome(401)
             return None
+        require_path_organisation(request, context.organisation_id)
         request.security_context = context
         return context
 
-    def _authenticate_jwt(self, request, token: str) -> SecurityContext:
+    async def _authenticate_jwt(self, token: str) -> SecurityContext:
         from django.core.exceptions import PermissionDenied
 
         from apps.developer.models import ServiceAccount
@@ -63,7 +110,7 @@ class UniversalAuthBearer(HttpBearer):
 
         payload = decode_access_token(token)
         jti = str(payload.get("jti") or "")
-        if jti and _access_token_revoked(jti):
+        if jti and await _access_token_revoked(jti):
             raise PermissionDenied("Access token has been revoked.")
         if payload.get("token_kind") == "mfa_challenge":
             raise PermissionDenied("MFA challenge token cannot access API routes.")
@@ -77,14 +124,14 @@ class UniversalAuthBearer(HttpBearer):
 
         if payload.get("is_service"):
             client_id = payload.get("sub")
-            account = (
+            account = await (
                 ServiceAccount.objects.select_related("organisation")
                 .filter(client_id=client_id, is_active=True, organisation_id=org_id)
-                .first()
+                .afirst()
             )
             if not account:
                 raise PermissionDenied("Service account is not active.")
-            context = SecurityContext(
+            return SecurityContext(
                 user_id=None,
                 organisation_id=str(org_id),
                 membership_id=None,
@@ -94,10 +141,8 @@ class UniversalAuthBearer(HttpBearer):
                 token_jti=jti or None,
                 expires_at=_expires_at(payload),
             )
-            request.security_context = context
-            return context
 
-        membership = (
+        membership = await (
             OrganisationMembership.objects.select_related("user", "organisation")
             .filter(
                 id=payload.get("membership_id"),
@@ -105,7 +150,7 @@ class UniversalAuthBearer(HttpBearer):
                 status=OrganisationMembership.Status.ACTIVE,
                 user__is_active=True,
             )
-            .first()
+            .afirst()
         )
         if not membership:
             raise PermissionDenied(
@@ -118,7 +163,7 @@ class UniversalAuthBearer(HttpBearer):
         token_scopes = payload.get("scopes") or []
         scopes = list(role_scopes) if not token_scopes else list(token_scopes)
 
-        context = SecurityContext(
+        return SecurityContext(
             user_id=str(membership.user_id),
             organisation_id=str(org_id),
             membership_id=str(membership.id),
@@ -129,19 +174,17 @@ class UniversalAuthBearer(HttpBearer):
             expires_at=_expires_at(payload),
             mfa_verified=bool(payload.get("mfa_verified", True)),
         )
-        request.security_context = context
-        return context
 
-    def _authenticate_api_key(self, token: str) -> SecurityContext:
+    async def _authenticate_api_key(self, token: str) -> SecurityContext:
         from django.core.exceptions import PermissionDenied
 
         from apps.developer.models import APIKey
 
         key_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        api_key = (
+        api_key = await (
             APIKey.objects.select_related("organisation")
             .filter(key_hash=key_hash, is_active=True)
-            .first()
+            .afirst()
         )
         if not api_key:
             raise PermissionDenied("Invalid API key.")
@@ -150,8 +193,13 @@ class UniversalAuthBearer(HttpBearer):
         if not api_key.organisation.is_active:
             raise PermissionDenied("Organisation is not active.")
 
+        from apps.developer.ratelimit import check_rate_limit
+
+        # Raises RateLimitedError (429 + Retry-After) when the window is spent.
+        await check_rate_limit(str(api_key.id))
+
         api_key.last_used_at = timezone.now()
-        api_key.save(update_fields=["last_used_at"])
+        await api_key.asave(update_fields=["last_used_at"])
 
         return SecurityContext(
             user_id=None,
@@ -160,6 +208,7 @@ class UniversalAuthBearer(HttpBearer):
             role="api_consumer",
             scopes=list(api_key.scopes or []),
             is_service=True,
+            api_key_id=str(api_key.id),
         )
 
 
@@ -170,25 +219,23 @@ def _expires_at(payload: dict):
     return datetime.fromtimestamp(int(raw), tz=UTC)
 
 
-def _access_token_revoked(jti: str) -> bool:
+async def _access_token_revoked(jti: str) -> bool:
     from apps.identity.models import RevokedAccessToken
 
-    return RevokedAccessToken.objects.filter(
+    return await RevokedAccessToken.objects.filter(
         jti=jti,
         expires_at__gt=timezone.now(),
-    ).exists()
+    ).aexists()
 
 
-def resolve_security_context_from_token(*, token: str) -> SecurityContext:
+async def resolve_security_context_from_token(*, token: str) -> SecurityContext:
     """Resolve a SecurityContext for WebSocket / non-Ninja callers."""
-
-    auth = UniversalAuthBearer()
 
     class _Req:
         security_context = None
+        path = ""
 
-    request = _Req()
-    context = auth.authenticate(request, token)
+    context = await UniversalAuthBearer().authenticate(_Req(), token)
     if context is None:
         raise TokenError("Invalid or expired authentication token.")
     return context

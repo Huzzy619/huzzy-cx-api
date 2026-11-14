@@ -22,6 +22,7 @@ class CanonicalVoiceEvent:
     occurred_at: str | None = None
     from_number: str | None = None
     to_number: str | None = None
+    room_name: str = ""
     raw_event: dict[str, Any] = field(default_factory=dict)
 
 
@@ -84,7 +85,7 @@ class TelephonyAdapter(Protocol):
         public_stream_url: str,
     ) -> InboundCallInstructions: ...
 
-    def place_call(
+    async def place_call(
         self,
         *,
         connection,
@@ -92,7 +93,7 @@ class TelephonyAdapter(Protocol):
         metadata: dict[str, Any] | None = None,
     ) -> OutboundCallResult: ...
 
-    def cancel_call(
+    async def cancel_call(
         self,
         *,
         connection,

@@ -1,7 +1,101 @@
 # Local platform (S02). Temporal `start-dev` and these credentials are not for production.
+# Deployment assets (LiveKit config, Kubernetes, Lago) live under deploy/.
+
+# Pinned so volume names (huzzy-cx-api_*) survive moving or renaming the checkout.
+name: huzzy-cx-api
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Probe every 2s while starting so dependants come up fast, then back off to
+# 30s. Frequent probes on idle containers are pure overhead.
+x-healthcheck-timing: &healthcheck-timing
+  interval: 30s
+  timeout: 5s
+  retries: 5
+  start_period: 30s
+  start_interval: 2s
+
+x-app: &app
+  image: huzzy-cx-api:dev
+  build:
+    context: .
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  volumes:
+    - .:/app
+  logging: *logging
+
+x-app-env: &app-env
+  DJANGO_SETTINGS_MODULE: config.settings.development
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-insecure-development-key}
+  DJANGO_DEBUG: "true"
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-*}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}
+  # Under ASGI every request gets its own thread, so persistent connections
+  # (CONN_MAX_AGE > 0) are never reused or closed and exhaust Postgres.
+  DB_CONN_MAX_AGE: "0"
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-kora}:${RABBITMQ_PASSWORD:-kora}@rabbitmq:5672//
+  CELERY_RESULT_BACKEND: redis://redis:6379/1
+  AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-dev-auth-jwt-secret-change-me-32b}
+  AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-dev-auth-jwt-secret-change-me-32b}
+  VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
+  LIVEKIT_URL: ws://livekit:7880
+  LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://127.0.0.1:7880}
+  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+  LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
+  LIVEKIT_SIP_URI: ${LIVEKIT_SIP_URI:-sip:127.0.0.1:5060;transport=tcp}
+  LIVEKIT_CLOUD_PROJECT_URL: ${LIVEKIT_CLOUD_PROJECT_URL:-}
+  LIVEKIT_CLOUD_API_KEY: ${LIVEKIT_CLOUD_API_KEY:-}
+  LIVEKIT_CLOUD_API_SECRET: ${LIVEKIT_CLOUD_API_SECRET:-}
+  META_APP_SECRET: ${META_APP_SECRET:-}
+  RECORDINGS_BUCKET: ${RECORDINGS_BUCKET:-recordings}
+  AWS_S3_ENDPOINT_URL: http://minio:9000
+  AWS_S3_PUBLIC_ENDPOINT_URL: ${AWS_S3_PUBLIC_ENDPOINT_URL:-http://localhost:9000}
+  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+  MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+  USE_ENTERPRISE_MOCK: ${USE_ENTERPRISE_MOCK:-true}
+  ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
+  TEMPORAL_ADDRESS: temporal:7233
+  TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+  TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-kora.health}
+  TEMPORAL_POSTCALL: ${TEMPORAL_POSTCALL:-off}
+  TEMPORAL_JOBS_NOTIFY: ${TEMPORAL_JOBS_NOTIFY:-celery}
+  TEMPORAL_HRA: ${TEMPORAL_HRA:-temporal}
+  TEMPORAL_WORKFLOWS: ${TEMPORAL_WORKFLOWS:-temporal}
+  HRA_LEDGER_BASE_URL: http://mockoon:3001/actions/refund
+  HRA_RECONCILE_URL: http://mockoon:3001/actions/status
+  TEMPORAL_WORKER_TOKEN: ${TEMPORAL_WORKER_TOKEN:-dev-temporal-worker-token}
+  NOTIFY_SMS_BASE_URL: http://mockoon:3001/notify/sms
+  NOTIFY_EMAIL_BASE_URL: http://mockoon:3001/notify/email
+  SVIX_AUTH_TOKEN: ${SVIX_AUTH_TOKEN:-}
+  SVIX_OPERATIONAL_WEBHOOK_SECRET: ${SVIX_OPERATIONAL_WEBHOOK_SECRET:-}
+  SVIX_SERVER_URL: ${SVIX_SERVER_URL:-}
+  PUBLIC_API_RATE_LIMIT: ${PUBLIC_API_RATE_LIMIT:-600}
+  LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+
+x-voice-worker: &voice-worker
+  image: huzzy-cx-voice-worker:dev
+  build:
+    context: voice_worker
+  restart: unless-stopped
+  logging: *logging
+
 services:
+  # ---------------------------------------------------------------------------
+  # Data plane
+  # ---------------------------------------------------------------------------
   postgres:
     image: postgres:16-alpine
+    container_name: huzzy-cx-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-kora}
@@ -12,45 +106,54 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
+      <<: *healthcheck-timing
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kora}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+    logging: *logging
 
   redis:
     image: redis:7-alpine
+    container_name: huzzy-cx-redis
     restart: unless-stopped
     ports:
       - "${REDIS_PUBLISH_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
+      <<: *healthcheck-timing
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+    logging: *logging
 
   rabbitmq:
-    image: rabbitmq:3-management-alpine
+    image: rabbitmq:3.13-management-alpine
+    container_name: huzzy-cx-rabbitmq
+    # RabbitMQ keys its data directory on the node name (rabbit@<hostname>).
+    # Without a fixed hostname every recreate starts a new node in the volume.
+    hostname: rabbitmq
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-kora}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-kora}
+      # Stop idle schedulers from busy-waiting on a shared dev machine.
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+sbwt none +sbwtdcpu none +sbwtdio none"
     ports:
       - "5672:5672"
       - "15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+    # Not `rabbitmq-diagnostics ping`: each run boots a second Erlang VM, and
+    # Docker does not kill a probe that outlives its timeout, so slow runs pile
+    # up (68 leaked VMs / 1.2 GiB observed). The AMQP listener opens last in
+    # boot, so a port check is an equivalent readiness signal.
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+      <<: *healthcheck-timing
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5672"]
+    logging: *logging
 
   minio:
     # Upstream minio/minio and quay.io/minio/minio no longer pull. Silo is a
     # MinIO-compatible server that still accepts MINIO_ROOT_* and `mc ready`.
     image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
+    container_name: huzzy-cx-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -62,31 +165,117 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
+      <<: *healthcheck-timing
       test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
+    logging: *logging
 
+  minio-buckets:
+    image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
+    container_name: huzzy-cx-minio-buckets
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/$${RECORDINGS_BUCKET:-recordings}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+      RECORDINGS_BUCKET: ${RECORDINGS_BUCKET:-recordings}
+    logging: *logging
+
+  # ---------------------------------------------------------------------------
+  # Telephony / RTC
+  # ---------------------------------------------------------------------------
   livekit:
     image: livekit/livekit-server:v1.13.11
+    container_name: huzzy-cx-livekit
     restart: unless-stopped
     command: --config /etc/livekit.yaml
     volumes:
-      - ./deploy/livekit.yaml:/etc/livekit.yaml:ro
+      - ./deploy/livekit/livekit.yaml:/etc/livekit.yaml:ro
     ports:
       - "7880:7880"
       - "7881:7881"
       - "50000-50020:50000-50020/udp"
+    depends_on:
+      redis:
+        condition: service_healthy
     healthcheck:
+      <<: *healthcheck-timing
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
+    logging: *logging
 
+  # Bridge network, not the upstream host-network sample: Docker Desktop does
+  # not publish that sample's 10000-20000 UDP range. Production uses that range.
+  livekit-sip:
+    image: livekit/sip:latest
+    container_name: huzzy-cx-livekit-sip
+    restart: unless-stopped
+    environment:
+      SIP_CONFIG_BODY: |
+        api_key: ${LIVEKIT_API_KEY:-devkey}
+        api_secret: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
+        ws_url: ws://livekit:7880
+        redis:
+          address: redis:6379
+        sip_port: 5060
+        rtp_port: 10000-10020
+        use_external_ip: false
+        health_port: 8080
+        logging:
+          level: info
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "10000-10020:10000-10020/udp"
+    depends_on:
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+    # The SIP image is debian slim and does not ship wget. 8080 is 0x1F90.
+    healthcheck:
+      <<: *healthcheck-timing
+      test: ["CMD-SHELL", "grep -q ':1F90 ' /proc/net/tcp /proc/net/tcp6"]
+    logging: *logging
+
+  livekit-egress:
+    profiles: ["egress"]
+    image: livekit/egress:latest
+    container_name: huzzy-cx-livekit-egress
+    restart: unless-stopped
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: ${LIVEKIT_API_KEY:-devkey}
+        api_secret: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
+        ws_url: ws://livekit:7880
+        insecure: true
+        redis:
+          address: redis:6379
+        health_port: 8081
+        logging:
+          level: info
+    depends_on:
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    # 8081 is 0x1F91. Same slim-image constraint as the SIP service.
+    healthcheck:
+      <<: *healthcheck-timing
+      test: ["CMD-SHELL", "grep -q ':1F91 ' /proc/net/tcp /proc/net/tcp6"]
+    logging: *logging
+
+  # ---------------------------------------------------------------------------
+  # Workflow plane
+  # ---------------------------------------------------------------------------
   temporal:
     image: temporalio/temporal:latest
+    container_name: huzzy-cx-temporal
     restart: unless-stopped
     command:
       - server
@@ -97,21 +286,33 @@ services:
       - "8233"
       - --db-filename
       - /home/temporal/temporal.db
+      - --search-attribute
+      - OrganisationId=Keyword
+      - --search-attribute
+      - InteractionId=Keyword
+      - --search-attribute
+      - CorrelationId=Keyword
+      - --search-attribute
+      - WorkflowKind=Keyword
+      - --search-attribute
+      - DagVersionId=Keyword
+      - --search-attribute
+      - CampaignId=Keyword
     ports:
       - "7233:7233"
       - "8233:8233"
     volumes:
       - temporal_data:/home/temporal
     healthcheck:
+      <<: *healthcheck-timing
       test: ["CMD", "temporal", "operator", "cluster", "health"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 10s
+    logging: *logging
 
   temporal-worker:
+    image: huzzy-cx-temporal-worker:dev
     build:
       context: ./temporal_worker
+    container_name: huzzy-cx-temporal-worker
     restart: unless-stopped
     command: python -m temporal_worker.worker
     volumes:
@@ -121,12 +322,21 @@ services:
       TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
       TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-kora.health}
       TEMPORAL_POSTCALL: ${TEMPORAL_POSTCALL:-off}
+      KORA_API_BASE_URL: http://api:8000/api/v1
+      TEMPORAL_WORKER_TOKEN: ${TEMPORAL_WORKER_TOKEN:-dev-temporal-worker-token}
     depends_on:
       temporal:
         condition: service_healthy
+      api:
+        condition: service_healthy
+    logging: *logging
 
+  # ---------------------------------------------------------------------------
+  # Mocks
+  # ---------------------------------------------------------------------------
   mockoon:
     image: mockoon/cli:latest
+    container_name: huzzy-cx-mockoon
     restart: unless-stopped
     command:
       - --data
@@ -142,16 +352,16 @@ services:
     ports:
       - "3001:3001"
     healthcheck:
+      <<: *healthcheck-timing
       test: ["CMD", "curl", "-f", "http://127.0.0.1:3001/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
+    logging: *logging
 
+  # ---------------------------------------------------------------------------
+  # Application
+  # ---------------------------------------------------------------------------
   api:
-    build:
-      context: .
-    restart: unless-stopped
+    <<: *app
+    container_name: huzzy-cx-api
     command:
       - uvicorn
       - config.asgi:application
@@ -160,53 +370,19 @@ services:
       - --port
       - "8000"
       - --reload
-    env_file:
-      - path: .env
-        required: false
-    environment: &api_env
-      DJANGO_SETTINGS_MODULE: config.settings.development
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-insecure-development-key}
-      DJANGO_DEBUG: "true"
-      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-*}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}
-      REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-kora}:${RABBITMQ_PASSWORD:-kora}@rabbitmq:5672//
-      CELERY_RESULT_BACKEND: redis://redis:6379/1
-      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-dev-auth-jwt-secret-change-me-32b}
-      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-dev-auth-jwt-secret-change-me-32b}
-      VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
-      LIVEKIT_URL: ws://livekit:7880
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
-      AWS_S3_ENDPOINT_URL: http://minio:9000
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
-      USE_ENTERPRISE_MOCK: ${USE_ENTERPRISE_MOCK:-true}
-      ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
-      TEMPORAL_ADDRESS: temporal:7233
-      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
-      TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-kora.health}
-      TEMPORAL_POSTCALL: ${TEMPORAL_POSTCALL:-off}
-      SVIX_AUTH_TOKEN: ${SVIX_AUTH_TOKEN:-}
-      SVIX_OPERATIONAL_WEBHOOK_SECRET: ${SVIX_OPERATIONAL_WEBHOOK_SECRET:-}
-      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+    environment:
+      <<: *app-env
     ports:
       - "8000:8000"
     healthcheck:
+      <<: *healthcheck-timing
       test:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/admin/login/')"
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 30s
-    volumes:
-      - .:/app
-      - api_venv:/app/.venv
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz')"
+      # Migrations run before uvicorn binds.
+      start_period: 120s
     depends_on:
       postgres:
         condition: service_healthy
@@ -222,10 +398,12 @@ services:
         condition: service_started
 
   celery-worker:
-    build:
-      context: .
-    restart: unless-stopped
+    <<: *app
+    container_name: huzzy-cx-celery-worker
     # Queues match CELERY_TASK_ROUTES so beat can drain the outbox.
+    # Prefork defaults to one child per visible CPU (10 on Docker Desktop),
+    # each holding a full Django import. Cap it, and recycle children so slow
+    # leaks in long-lived processes cannot accumulate.
     command:
       - celery
       - -A
@@ -235,29 +413,26 @@ services:
       - info
       - -Q
       - default,outbox,voice-events,ai-enrichment
-    env_file:
-      - path: .env
-        required: false
+      - --concurrency=${CELERY_WORKER_CONCURRENCY:-2}
+      - --max-tasks-per-child=${CELERY_WORKER_MAX_TASKS_PER_CHILD:-500}
+      - --max-memory-per-child=${CELERY_WORKER_MAX_MEMORY_PER_CHILD_KB:-262144}
+      - --without-gossip
+      - --without-mingle
     environment:
-      <<: *api_env
+      <<: *app-env
       RUN_MIGRATIONS: "false"
-    volumes:
-      - .:/app
-      - api_venv:/app/.venv
+      # Prefork children are long-lived processes, so persistent connections are safe here.
+      DB_CONN_MAX_AGE: "60"
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       api:
         condition: service_healthy
 
   celery-beat:
-    build:
-      context: .
-    restart: unless-stopped
+    <<: *app
+    container_name: huzzy-cx-celery-beat
+    # Schedule state stays in the container, not in the bind-mounted checkout.
     command:
       - celery
       - -A
@@ -265,40 +440,49 @@ services:
       - beat
       - -l
       - info
-    env_file:
-      - path: .env
-        required: false
+      - --schedule=/tmp/celerybeat-schedule
     environment:
-      <<: *api_env
+      <<: *app-env
       RUN_MIGRATIONS: "false"
-    volumes:
-      - .:/app
-      - api_venv:/app/.venv
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       api:
         condition: service_healthy
 
   voice-worker:
+    <<: *voice-worker
     profiles: ["voice"]
-    build:
-      context: voice_worker
-    restart: unless-stopped
+    container_name: huzzy-cx-voice-worker
     environment:
       KORA_API_BASE_URL: http://api:8000/api/v1
       VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
       LIVEKIT_URL: ws://livekit:7880
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
-      LANGGRAPH_DB_URL: postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}
+      VOICE_AGENT_NAME: ${VOICE_AGENT_NAME:-kora-voice-agent}
+      # LiveKit pre-warms one job process per visible CPU in `start` mode.
+      NUM_IDLE_PROCESSES: ${VOICE_NUM_IDLE_PROCESSES:-1}
     depends_on:
       livekit:
         condition: service_healthy
+      api:
+        condition: service_started
+
+  # Registers the same agent name against LiveKit Cloud for WhatsApp Connector rooms.
+  voice-worker-cloud:
+    <<: *voice-worker
+    profiles: ["voice-cloud"]
+    container_name: huzzy-cx-voice-worker-cloud
+    environment:
+      KORA_API_BASE_URL: http://api:8000/api/v1
+      VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
+      LIVEKIT_URL: ${LIVEKIT_CLOUD_PROJECT_URL}
+      LIVEKIT_API_KEY: ${LIVEKIT_CLOUD_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_CLOUD_API_SECRET}
+      VOICE_AGENT_NAME: ${VOICE_AGENT_NAME:-kora-voice-agent}
+      NUM_IDLE_PROCESSES: ${VOICE_NUM_IDLE_PROCESSES:-1}
+    depends_on:
       api:
         condition: service_started
 
@@ -308,4 +492,3 @@ volumes:
   rabbitmq_data:
   minio_data:
   temporal_data:
-  api_venv:

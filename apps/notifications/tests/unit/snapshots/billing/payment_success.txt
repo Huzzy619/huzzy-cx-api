@@ -1,0 +1,15 @@
+Hi Ada,
+
+We received your payment for Northstar Financial.
+
+Amount: NGN 250,000.00
+Description: Credit top-up
+Reference: KORA-TOPUP-8F2A1C
+Paid on: 14 Nov 2026
+Method: Visa ending 4081
+
+View billing: http://localhost:3000/app/settings/billing
+
+--
+You are receiving this because you manage billing for Northstar Financial on Kora CX.
+© 2026 Kora CX · https://app.kora.test

@@ -42,6 +42,8 @@ class Permission:
     INTERACTIONS_DISPOSITION = "interactions:disposition"
     INTERACTIONS_TRANSFER = "interactions:transfer"
     SUMMARIES_REVIEW = "summaries:review"
+    BILLING_READ = "billing:read"
+    BILLING_TOP_UP = "billing:top_up"
 
     # Compatibility aliases used by older call sites during cutover
     INTERACTIONS_READ_ASSIGNED = INTERACTIONS_ACTION
@@ -92,6 +94,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.VOICE_AGENTS_EDIT,
             Permission.VOICE_AGENTS_PUBLISH,
             Permission.SUMMARIES_REVIEW,
+            Permission.BILLING_READ,
+            Permission.BILLING_TOP_UP,
         }
     ),
     "admin": frozenset(
@@ -126,6 +130,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.VOICE_AGENTS_EDIT,
             Permission.VOICE_AGENTS_PUBLISH,
             Permission.SUMMARIES_REVIEW,
+            Permission.BILLING_READ,
         }
     ),
     "supervisor": frozenset(
@@ -185,6 +190,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.ORGANISATIONS_READ,
             Permission.APPROVALS_DECIDE,
             Permission.AUDIT_READ,
+            Permission.BILLING_READ,
+            Permission.BILLING_TOP_UP,
         }
     ),
 }

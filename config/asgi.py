@@ -16,9 +16,11 @@ from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
 from django.urls import path  # noqa: E402
 
 from apps.agents.consumers import AgentOpsConsumer  # noqa: E402
+from apps.agents.consumers_workspace import WorkspaceConsumer  # noqa: E402
 
 websocket_urlpatterns = [
     path("ws/agents/", AgentOpsConsumer.as_asgi()),
+    path("ws/v1/workspace", WorkspaceConsumer.as_asgi()),
 ]
 
 application = ProtocolTypeRouter(

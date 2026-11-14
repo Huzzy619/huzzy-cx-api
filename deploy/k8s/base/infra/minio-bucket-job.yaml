@@ -1,0 +1,46 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-buckets
+  labels:
+    app.kubernetes.io/name: minio-buckets
+    app.kubernetes.io/component: object-storage
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: minio-buckets
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: mc
+          image: pgsty/silo:RELEASE.2026-10-26T00-00-00Z
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: kora-infra
+                  key: MINIO_ROOT_USER
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kora-infra
+                  key: MINIO_ROOT_PASSWORD
+            - name: RECORDINGS_BUCKET
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: RECORDINGS_BUCKET
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              until mc ready local 2>/dev/null; do
+                mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" || true
+                sleep 2
+              done
+              mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+              mc mb --ignore-existing "local/${RECORDINGS_BUCKET}"

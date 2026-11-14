@@ -5,12 +5,12 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from asgiref.sync import sync_to_async
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.http import Http404
 
 from apps.common.base_service import BaseService
+from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.common.tenancy import assert_same_organisation
 from apps.contact_centres.models import ChannelConnection, ContactCentre, Queue
@@ -22,15 +22,15 @@ from apps.contact_centres.repositories import (
 from apps.organisations.repositories import organisation_repository
 
 
-def _organisation(organisation_id):
+async def _organisation(organisation_id):
     try:
-        return organisation_repository.get(pk=organisation_id)
+        return await organisation_repository.aget(pk=organisation_id)
     except ObjectDoesNotExist as exc:
         raise Http404 from exc
 
 
-def _centre(organisation_id, centre_id: UUID) -> ContactCentre:
-    centre = contact_centre_repository.in_organisation(
+async def _centre(organisation_id, centre_id: UUID) -> ContactCentre:
+    centre = await contact_centre_repository.in_organisation(
         organisation_id=organisation_id, centre_id=centre_id
     )
     if centre is None:
@@ -38,7 +38,7 @@ def _centre(organisation_id, centre_id: UUID) -> ContactCentre:
     return centre
 
 
-@transaction.atomic
+@atomic_core
 def create_contact_centre(*, organisation, name: str, timezone: str) -> ContactCentre:
     try:
         return contact_centre_repository.create(
@@ -52,7 +52,7 @@ def create_contact_centre(*, organisation, name: str, timezone: str) -> ContactC
         ) from exc
 
 
-@transaction.atomic
+@atomic_core
 def create_queue(
     *,
     organisation,
@@ -80,7 +80,7 @@ def create_queue(
         raise ValidationError("A queue with that name already exists.") from exc
 
 
-@transaction.atomic
+@atomic_core
 def create_channel_connection(
     *,
     organisation,
@@ -118,9 +118,7 @@ class ListContactCentresService(BaseService):
         self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[ContactCentre]:
-        return await sync_to_async(contact_centre_repository.for_organisation)(
-            self.organisation_id
-        )
+        return await contact_centre_repository.for_organisation(self.organisation_id)
 
 
 class GetContactCentreService(BaseService):
@@ -129,7 +127,7 @@ class GetContactCentreService(BaseService):
         self.centre_id = centre_id
 
     async def process(self, *args: Any, **kwargs: Any) -> ContactCentre:
-        return await sync_to_async(_centre)(self.organisation_id, self.centre_id)
+        return await _centre(self.organisation_id, self.centre_id)
 
 
 class CreateContactCentreService(BaseService):
@@ -139,14 +137,11 @@ class CreateContactCentreService(BaseService):
         self.timezone = timezone
 
     async def process(self, *args: Any, **kwargs: Any) -> ContactCentre:
-        def _run():
-            return create_contact_centre(
-                organisation=_organisation(self.organisation_id),
-                name=self.name,
-                timezone=self.timezone,
-            )
-
-        return await sync_to_async(_run)()
+        return await create_contact_centre(
+            organisation=await _organisation(self.organisation_id),
+            name=self.name,
+            timezone=self.timezone,
+        )
 
 
 class ListQueuesService(BaseService):
@@ -155,12 +150,8 @@ class ListQueuesService(BaseService):
         self.centre_id = centre_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[Queue]:
-        def _run():
-            return queue_repository.for_centre(
-                _centre(self.organisation_id, self.centre_id)
-            )
-
-        return await sync_to_async(_run)()
+        centre = await _centre(self.organisation_id, self.centre_id)
+        return await queue_repository.for_centre(centre)
 
 
 class CreateQueueService(BaseService):
@@ -170,15 +161,12 @@ class CreateQueueService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> Queue:
-        def _run():
-            centre = _centre(self.organisation_id, self.centre_id)
-            return create_queue(
-                organisation=centre.organisation,
-                contact_centre=centre,
-                **self.fields,
-            )
-
-        return await sync_to_async(_run)()
+        centre = await _centre(self.organisation_id, self.centre_id)
+        return await create_queue(
+            organisation=centre.organisation,
+            contact_centre=centre,
+            **self.fields,
+        )
 
 
 class ListChannelsService(BaseService):
@@ -187,12 +175,8 @@ class ListChannelsService(BaseService):
         self.centre_id = centre_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[ChannelConnection]:
-        def _run():
-            return channel_connection_repository.for_centre(
-                _centre(self.organisation_id, self.centre_id)
-            )
-
-        return await sync_to_async(_run)()
+        centre = await _centre(self.organisation_id, self.centre_id)
+        return await channel_connection_repository.for_centre(centre)
 
 
 class CreateChannelService(BaseService):
@@ -202,12 +186,9 @@ class CreateChannelService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> ChannelConnection:
-        def _run():
-            centre = _centre(self.organisation_id, self.centre_id)
-            return create_channel_connection(
-                organisation=centre.organisation,
-                contact_centre=centre,
-                **self.fields,
-            )
-
-        return await sync_to_async(_run)()
+        centre = await _centre(self.organisation_id, self.centre_id)
+        return await create_channel_connection(
+            organisation=centre.organisation,
+            contact_centre=centre,
+            **self.fields,
+        )

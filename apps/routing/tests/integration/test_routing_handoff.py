@@ -10,7 +10,6 @@ from __future__ import annotations
 import pytest
 
 from apps.agents.presence import PresenceStatus, set_presence
-from apps.workforce.models import AgentProfile
 from apps.interactions.models import Interaction, InteractionAssignment
 from apps.routing.services import (
     accept_assignment,
@@ -18,17 +17,18 @@ from apps.routing.services import (
     request_human_handoff,
     timeout_assignment,
 )
+from apps.workforce.models import AgentProfile
 from testkit import factories
 
 pytestmark = pytest.mark.integration
 
 
-def _make_available_agent(*, organisation, queue, enabled=True):
-    agent = factories.AgentProfileFactory(organisation=organisation)
-    factories.AgentQueueMembershipFactory(
+async def _make_available_agent(*, organisation, queue, enabled=True):
+    agent = await factories.AgentProfileFactory.create(organisation=organisation)
+    await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
-    set_presence(
+    await set_presence(
         organisation_id=organisation.id,
         agent_id=agent.id,
         status=PresenceStatus.AVAILABLE if enabled else PresenceStatus.OFFLINE,
@@ -52,108 +52,114 @@ def interaction(db, organisation, contact_centre, channel_connection):
     )
 
 
-def test_handoff_reserves_available_agent(db, interaction, queue, organisation):
-    agent = _make_available_agent(organisation=organisation, queue=queue)
+async def test_handoff_reserves_available_agent(db, interaction, queue, organisation):
+    agent = await _make_available_agent(organisation=organisation, queue=queue)
 
-    outcome = request_human_handoff(interaction=interaction, queue_id=queue.id)
+    outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
 
-    assert outcome.status == "requested"
+    assert outcome.status == "AGENT_RESERVED"
     assert outcome.reserved_agent_id == agent.id
     assert outcome.assignment_id is not None
 
-    assignment = InteractionAssignment.objects.get(pk=outcome.assignment_id)
+    assignment = await InteractionAssignment.objects.aget(pk=outcome.assignment_id)
     assert assignment.status == InteractionAssignment.Status.OFFERED
     assert assignment.agent_id == agent.id
 
 
-def test_handoff_without_present_agent_reports_unavailable(
+async def test_handoff_without_present_agent_reports_unavailable(
     db, interaction, queue, organisation
 ):
-    _make_available_agent(organisation=organisation, queue=queue, enabled=False)
+    await _make_available_agent(organisation=organisation, queue=queue, enabled=False)
 
-    outcome = request_human_handoff(interaction=interaction, queue_id=queue.id)
+    outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
 
-    assert outcome.status == "no_agent_available"
+    assert outcome.status == "OVERFLOW"
     assert outcome.assignment_id is None
     assert outcome.fallback_message
 
 
-def test_accepting_assignment_routes_interaction(db, interaction, queue, organisation):
-    agent = _make_available_agent(organisation=organisation, queue=queue)
-    outcome = request_human_handoff(interaction=interaction, queue_id=queue.id)
-    assignment = InteractionAssignment.objects.get(pk=outcome.assignment_id)
+async def test_accepting_assignment_routes_interaction(
+    db, interaction, queue, organisation
+):
+    agent = await _make_available_agent(organisation=organisation, queue=queue)
+    outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+    assignment = await InteractionAssignment.objects.aget(pk=outcome.assignment_id)
 
-    accepted = accept_assignment(assignment=assignment, agent=agent)
+    accepted = await accept_assignment(assignment=assignment, agent=agent)
 
     assert accepted.status == InteractionAssignment.Status.ACCEPTED
-    interaction.refresh_from_db()
+    await interaction.arefresh_from_db()
     assert interaction.assigned_agent_id == agent.id
-    assert interaction.status == Interaction.Status.RINGING
+    assert interaction.status == Interaction.Status.IN_PROGRESS
 
 
-def test_rejecting_assignment_retries_next_agent(db, interaction, queue, organisation):
-    first = _make_available_agent(organisation=organisation, queue=queue)
-    second = _make_available_agent(organisation=organisation, queue=queue)
+async def test_rejecting_assignment_retries_next_agent(
+    db, interaction, queue, organisation
+):
+    first = await _make_available_agent(organisation=organisation, queue=queue)
+    second = await _make_available_agent(organisation=organisation, queue=queue)
 
-    outcome = request_human_handoff(interaction=interaction, queue_id=queue.id)
-    assignment = InteractionAssignment.objects.get(pk=outcome.assignment_id)
+    outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+    assignment = await InteractionAssignment.objects.aget(pk=outcome.assignment_id)
     reserved_first = assignment.agent_id
     other = second if reserved_first == first.id else first
 
-    reject_assignment(assignment=assignment, reason="busy")
+    await reject_assignment(assignment=assignment, reason="busy")
 
-    assignment.refresh_from_db()
+    await assignment.arefresh_from_db()
     assert assignment.status == InteractionAssignment.Status.REJECTED
     # A fresh offer went to the other agent.
-    retry = InteractionAssignment.objects.filter(
+    retry = await InteractionAssignment.objects.filter(
         interaction=interaction, status=InteractionAssignment.Status.OFFERED
-    ).first()
+    ).afirst()
     assert retry is not None
     assert retry.agent_id == other.id
 
 
-def test_timeout_retries_next_agent(db, interaction, queue, organisation):
-    first = _make_available_agent(organisation=organisation, queue=queue)
-    second = _make_available_agent(organisation=organisation, queue=queue)
+async def test_timeout_retries_next_agent(db, interaction, queue, organisation):
+    first = await _make_available_agent(organisation=organisation, queue=queue)
+    second = await _make_available_agent(organisation=organisation, queue=queue)
 
-    outcome = request_human_handoff(interaction=interaction, queue_id=queue.id)
-    assignment = InteractionAssignment.objects.get(pk=outcome.assignment_id)
+    outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+    assignment = await InteractionAssignment.objects.aget(pk=outcome.assignment_id)
     other = second if assignment.agent_id == first.id else first
 
-    timeout_assignment(assignment=assignment)
+    await timeout_assignment(assignment=assignment)
 
-    assignment.refresh_from_db()
+    await assignment.arefresh_from_db()
     assert assignment.status == InteractionAssignment.Status.TIMED_OUT
-    retry = InteractionAssignment.objects.filter(
+    retry = await InteractionAssignment.objects.filter(
         interaction=interaction, status=InteractionAssignment.Status.OFFERED
-    ).first()
+    ).afirst()
     assert retry is not None and retry.agent_id == other.id
 
 
-def test_capacity_prevents_double_reservation(db, interaction, queue, organisation):
-    agent = _make_available_agent(organisation=organisation, queue=queue)
+async def test_capacity_prevents_double_reservation(
+    db, interaction, queue, organisation, contact_centre, channel_connection
+):
+    agent = await _make_available_agent(organisation=organisation, queue=queue)
     agent.max_concurrent_voice = 1
-    agent.save(update_fields=["max_concurrent_voice"])
+    await agent.asave(update_fields=["max_concurrent_voice"])
 
-    first = request_human_handoff(interaction=interaction, queue_id=queue.id)
-    assert first.status == "requested"
+    first = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+    assert first.status == "AGENT_RESERVED"
 
-    second_interaction = factories.InteractionFactory(
+    second_interaction = await factories.InteractionFactory.create(
         organisation=organisation,
-        contact_centre=queue.contact_centre,
-        channel_connection=interaction.channel_connection,
+        contact_centre=contact_centre,
+        channel_connection=channel_connection,
     )
-    second = request_human_handoff(
+    second = await request_human_handoff(
         interaction=second_interaction, queue_id=queue.id
     )
-    assert second.status == "no_agent_available"
+    assert second.status == "OVERFLOW"
     assert second.reserved_agent_id is None
 
 
-def test_disabled_agent_is_never_reserved(db, interaction, queue, organisation):
-    agent = _make_available_agent(organisation=organisation, queue=queue)
+async def test_disabled_agent_is_never_reserved(db, interaction, queue, organisation):
+    agent = await _make_available_agent(organisation=organisation, queue=queue)
     agent.status = AgentProfile.Status.DISABLED
-    agent.save(update_fields=["status"])
+    await agent.asave(update_fields=["status"])
 
-    outcome = request_human_handoff(interaction=interaction, queue_id=queue.id)
-    assert outcome.status == "no_agent_available"
+    outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+    assert outcome.status == "OVERFLOW"

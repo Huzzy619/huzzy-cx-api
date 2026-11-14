@@ -1,0 +1,601 @@
+"""S08 messaging plane: ingest, window, generic round-trip, outbound idempotency."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from datetime import timedelta
+from unittest.mock import MagicMock, patch
+
+import httpx
+import pytest
+import respx
+from asgiref.sync import sync_to_async
+from django.core.cache import cache
+from django.utils import timezone
+
+from apps.common.exceptions import ValidationError
+from apps.common.outbox import OutboxEvent
+from apps.contact_centres.models import ChannelConnection
+from apps.identity.models import OrganisationMembership
+from apps.integrations.services.vault import store_secret
+from apps.interactions.models import Interaction, InteractionEvent
+from apps.messaging.models import (
+    ConversationSession,
+    Message,
+    MessageAsset,
+    MessagingChannel,
+)
+from apps.messaging.ports import CanonicalOutboundMessage
+from apps.messaging.registry import assert_connectable, get_adapter
+from apps.messaging.services import ingest, outbound, sessions
+from apps.messaging.services.agent import escalate as escalate_agent
+from testkit import factories
+from testkit.client import AuthenticatedTestAsyncClient
+
+pytestmark = [pytest.mark.integration, pytest.mark.django_db]
+
+META_PAYLOAD = {
+    "object": "whatsapp_business_account",
+    "entry": [
+        {
+            "id": "WABA",
+            "changes": [
+                {
+                    "value": {
+                        "messaging_product": "whatsapp",
+                        "metadata": {"phone_number_id": "pn_msg"},
+                        "messages": [
+                            {
+                                "from": "2348011111111",
+                                "id": "wamid.TEST001",
+                                "timestamp": "1710000000",
+                                "type": "text",
+                                "text": {"body": "Hello from WhatsApp"},
+                            }
+                        ],
+                    },
+                    "field": "messages",
+                }
+            ],
+        }
+    ],
+}
+GENERIC_OUT = "https://chat.example/out"
+
+
+@pytest.fixture(autouse=True)
+def messaging_settings(settings):
+    settings.TEMPORAL_WORKFLOWS = "celery"
+    settings.META_APP_SECRET = ""
+    cache.clear()
+
+
+@pytest.fixture
+def agent_starts(monkeypatch) -> list[dict]:
+    started: list[dict] = []
+
+    async def fake_ensure(**kwargs) -> str:
+        started.append(kwargs)
+        return "skipped"
+
+    monkeypatch.setattr(
+        "apps.messaging.services.ingest.ensure_digital_agent", fake_ensure
+    )
+    return started
+
+
+async def _meta_channel(organisation, contact_centre, *, name="WA msg"):
+    vault = await sync_to_async(store_secret)(
+        organisation=organisation,
+        payload={"access_token": "meta-token"},
+    )
+    connection = await ChannelConnection.objects.acreate(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        channel=ChannelConnection.Channel.WHATSAPP,
+        provider="meta_cloud",
+        provider_account_id="pn_msg",
+        inbound_number="+2348000000001",
+        credential_reference=vault,
+    )
+    return await MessagingChannel.objects.acreate(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        name=name,
+        channel_type=MessagingChannel.ChannelType.WHATSAPP,
+        provider_type=MessagingChannel.ProviderType.META_CLOUD,
+        status=MessagingChannel.Status.ACTIVE,
+        phone_number_id="pn_msg",
+        display_address="+2348000000001",
+        webhook_verify_token="verify-me",
+        access_token_vault_ref=vault,
+        channel_connection=connection,
+    )
+
+
+async def _generic_channel(organisation, contact_centre, *, outbound_url=GENERIC_OUT):
+    vault = await sync_to_async(store_secret)(
+        organisation=organisation,
+        payload={
+            "access_token": "gw-token",
+            "signing_secret": "gw-secret",
+        },
+    )
+    connection = await ChannelConnection.objects.acreate(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        channel=ChannelConnection.Channel.WEBCHAT,
+        provider="generic_webhook",
+        provider_account_id="gw1",
+        inbound_number="gw:gw1",
+        credential_reference=vault,
+    )
+    return await MessagingChannel.objects.acreate(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        name="Custom chat",
+        channel_type=MessagingChannel.ChannelType.WEBCHAT,
+        provider_type=MessagingChannel.ProviderType.GENERIC_WEBHOOK,
+        status=MessagingChannel.Status.ACTIVE,
+        outbound_url=outbound_url,
+        webhook_verify_token="gw-verify",
+        access_token_vault_ref=vault,
+        signing_secret_vault_ref=vault,
+        channel_connection=connection,
+    )
+
+
+async def _chat_interaction(organisation, contact_centre, channel, customer: str):
+    return await factories.InteractionFactory.create(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        channel_connection=channel.channel_connection,
+        channel=Interaction.Channel.WEBCHAT,
+        customer_ref=customer,
+        from_number=customer,
+        metadata={"messaging_channel_id": str(channel.id)},
+    )
+
+
+async def _post_webhook(channel, body: bytes, headers: dict | None = None):
+    return await AuthenticatedTestAsyncClient().post(
+        f"/api/v1/webhooks/messaging/{channel.id}", data=body, headers=headers or {}
+    )
+
+
+async def test_meta_webhook_creates_interaction_and_message(
+    organisation, contact_centre, agent_starts
+):
+    channel = await _meta_channel(organisation, contact_centre)
+    response = await _post_webhook(channel, json.dumps(META_PAYLOAD).encode())
+
+    assert response.status_code == 200, response.content
+    assert response.json()["accepted"] == 1
+    assert response.json()["duplicates"] == 0
+    msg = await Message.objects.select_related("interaction").aget(
+        provider_message_id="wamid.TEST001"
+    )
+    assert msg.body == "Hello from WhatsApp"
+    assert msg.direction == Message.Direction.INBOUND
+    interaction = msg.interaction
+    assert interaction.channel == Interaction.Channel.WHATSAPP
+    assert await ConversationSession.objects.filter(
+        interaction=interaction, customer_key="2348011111111"
+    ).aexists()
+    assert await OutboxEvent.objects.filter(event_type="message.received").aexists()
+    assert agent_starts[0]["interaction_id"] == interaction.id
+    assert agent_starts[0]["inbound"]["message_id"] == str(msg.id)
+
+
+async def test_duplicate_provider_message_id_is_deduped(
+    organisation, contact_centre, agent_starts
+):
+    channel = await _meta_channel(organisation, contact_centre, name="WA dup")
+    body = json.dumps(META_PAYLOAD).encode()
+    first = await ingest.handle_webhook(channel_id=channel.id, headers={}, body=body)
+    second = await ingest.handle_webhook(channel_id=channel.id, headers={}, body=body)
+    assert first["accepted"] == 1
+    assert second["duplicates"] == 1
+    assert (
+        await Message.objects.filter(provider_message_id="wamid.TEST001").acount() == 1
+    )
+    assert len(agent_starts) == 1
+
+
+async def test_redelivery_after_cache_expiry_is_still_deduped(
+    organisation, contact_centre, agent_starts
+):
+    channel = await _meta_channel(organisation, contact_centre, name="WA expiry")
+    body = json.dumps(META_PAYLOAD).encode()
+    await ingest.handle_webhook(channel_id=channel.id, headers={}, body=body)
+    await cache.aclear()
+
+    again = await ingest.handle_webhook(channel_id=channel.id, headers={}, body=body)
+
+    assert again["duplicates"] == 1
+    assert again["outcomes"][0]["interaction_id"] is not None
+    assert (
+        await Message.objects.filter(provider_message_id="wamid.TEST001").acount() == 1
+    )
+    assert len(agent_starts) == 1
+
+
+async def test_meta_signature_required_when_secret_set(
+    organisation, contact_centre, settings, agent_starts
+):
+    settings.META_APP_SECRET = "app-secret"
+    channel = await _meta_channel(organisation, contact_centre, name="WA sig")
+    body = json.dumps(META_PAYLOAD).encode()
+    with pytest.raises(ValidationError, match="signature"):
+        await ingest.handle_webhook(channel_id=channel.id, headers={}, body=body)
+    digest = hmac.new(b"app-secret", body, hashlib.sha256).hexdigest()
+    result = await ingest.handle_webhook(
+        channel_id=channel.id,
+        headers={"X-Hub-Signature-256": f"sha256={digest}"},
+        body=body,
+    )
+    assert result["accepted"] == 1
+
+
+async def test_meta_24h_window_requires_template_outside(organisation, contact_centre):
+    channel = await _meta_channel(organisation, contact_centre, name="WA window")
+    interaction = await factories.InteractionFactory.create(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        channel_connection=channel.channel_connection,
+        channel=Interaction.Channel.WHATSAPP,
+        customer_ref="2348011111111",
+        from_number="2348011111111",
+        metadata={"messaging_channel_id": str(channel.id)},
+    )
+    await ConversationSession.objects.acreate(
+        organisation=organisation,
+        channel=channel,
+        interaction=interaction,
+        customer_key="2348011111111",
+        window_started_at=timezone.now() - timedelta(hours=30),
+        window_expires_at=timezone.now() - timedelta(hours=1),
+        last_customer_message_at=timezone.now() - timedelta(hours=30),
+    )
+    assert not await sessions.can_send_freeform(
+        channel=channel, customer_key="2348011111111"
+    )
+    with pytest.raises(ValidationError, match="template"):
+        await outbound.send_outbound(
+            organisation_id=organisation.id,
+            interaction_id=interaction.id,
+            body="late reply",
+            idempotency_key="late-1",
+        )
+    assert not await Message.objects.filter(idempotency_key="late-1").aexists()
+
+    # Inside window after reopen
+    await sync_to_async(sessions.open_or_extend_session)(
+        channel=channel,
+        interaction=interaction,
+        customer_key="2348011111111",
+        from_customer=True,
+    )
+    assert await sessions.can_send_freeform(
+        channel=channel, customer_key="2348011111111"
+    )
+
+
+@respx.mock
+async def test_generic_webhook_round_trip(organisation, contact_centre, agent_starts):
+    channel = await _generic_channel(organisation, contact_centre)
+    inbound = {
+        "id": "gw-msg-1",
+        "from": "user-42",
+        "text": "status please",
+        "timestamp": 1710000000,
+    }
+    body = json.dumps(inbound).encode()
+    sig = hmac.new(b"gw-secret", body, hashlib.sha256).hexdigest()
+    response = await _post_webhook(channel, body, {"X-Signature": sig})
+    assert response.status_code == 200, response.content
+    assert response.json()["accepted"] == 1
+    interaction_id = response.json()["outcomes"][0]["interaction_id"]
+
+    route = respx.post(GENERIC_OUT).mock(
+        return_value=httpx.Response(200, json={"id": "out-1"})
+    )
+    sent = await outbound.send_outbound(
+        organisation_id=organisation.id,
+        interaction_id=interaction_id,
+        body="Here is your status",
+        idempotency_key="out-idem-1",
+    )
+    assert sent["status"] == Message.Status.SENT
+    assert sent["provider_message_id"] == "out-1"
+    assert route.calls.last.request.headers["Authorization"] == "Bearer gw-token"
+
+
+async def test_generic_webhook_rejects_bad_signature(organisation, contact_centre):
+    channel = await _generic_channel(organisation, contact_centre)
+    body = json.dumps({"id": "gw-bad", "from": "u", "text": "x"}).encode()
+    response = await _post_webhook(channel, body, {"X-Signature": "nope"})
+    assert response.status_code == 400
+    assert not await Message.objects.filter(provider_message_id="gw-bad").aexists()
+
+
+@respx.mock
+async def test_outbound_idempotency_no_double_send(organisation, contact_centre):
+    channel = await _generic_channel(
+        organisation, contact_centre, outbound_url="https://chat.example/idem"
+    )
+    interaction = await _chat_interaction(
+        organisation, contact_centre, channel, "user-99"
+    )
+    route = respx.post("https://chat.example/idem").mock(
+        return_value=httpx.Response(200, json={"id": "once"})
+    )
+    first = await outbound.send_outbound(
+        organisation_id=organisation.id,
+        interaction_id=interaction.id,
+        body="hi",
+        idempotency_key="stable-key",
+    )
+    second = await outbound.send_outbound(
+        organisation_id=organisation.id,
+        interaction_id=interaction.id,
+        body="hi again",
+        idempotency_key="stable-key",
+    )
+    assert first["duplicate"] is False
+    assert second["duplicate"] is True
+    assert first["message_id"] == second["message_id"]
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_failed_provider_send_leaves_message_queued(organisation, contact_centre):
+    channel = await _generic_channel(
+        organisation, contact_centre, outbound_url="https://chat.example/down"
+    )
+    interaction = await _chat_interaction(
+        organisation, contact_centre, channel, "user-7"
+    )
+    respx.post("https://chat.example/down").mock(return_value=httpx.Response(503))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await outbound.send_outbound(
+            organisation_id=organisation.id,
+            interaction_id=interaction.id,
+            body="hi",
+            idempotency_key="down-1",
+        )
+    message = await Message.objects.aget(idempotency_key="down-1")
+    assert message.status == Message.Status.QUEUED
+
+
+async def test_stub_providers_refuse_connect():
+    with pytest.raises(ValidationError, match="coming soon"):
+        assert_connectable("instagram")
+    with pytest.raises(ValidationError, match="coming soon"):
+        assert_connectable("discord")
+    adapter = get_adapter("tiktok")
+    with pytest.raises(ValidationError, match="coming soon"):
+        await adapter.send_outbound(
+            message=CanonicalOutboundMessage(to="x"),
+            channel_config={},
+            access_token="",
+        )
+
+
+async def test_connect_meta_list_and_disable(organisation, contact_centre):
+    user = await factories.UserFactory.create()
+    membership = await factories.MembershipFactory.create(
+        organisation=organisation, user=user, role=OrganisationMembership.Role.OWNER
+    )
+    client = AuthenticatedTestAsyncClient()
+
+    async def call(method: str, path: str, **params):
+        return await client.request(
+            method,
+            f"/api/v1/{organisation.id}/messaging{path}",
+            user_id=user.pk,
+            organisation_id=organisation.id,
+            role=OrganisationMembership.Role.OWNER,
+            membership_id=membership.pk,
+            **params,
+        )
+
+    created = await call(
+        "POST",
+        "/channels/connect/meta",
+        json={
+            "contact_centre_id": str(contact_centre.id),
+            "name": "Connect WA",
+            "phone_number_id": "pn_connect",
+            "access_token": "tok",
+            "display_address": "+234800",
+        },
+    )
+    assert created.status_code == 201, created.content
+    row = created.json()
+    assert row["webhook_url"].endswith(f"/api/v1/webhooks/messaging/{row['id']}")
+    assert row["webhook_verify_token"]
+
+    duplicate = await call(
+        "POST",
+        "/channels/connect/meta",
+        json={
+            "contact_centre_id": str(contact_centre.id),
+            "name": "Connect WA",
+            "phone_number_id": "pn_other",
+            "access_token": "tok",
+        },
+    )
+    assert duplicate.status_code == 400, duplicate.content
+    assert not await ChannelConnection.objects.filter(
+        provider_account_id="pn_other"
+    ).aexists()
+
+    listed = await call("GET", "/channels")
+    assert listed.status_code == 200, listed.content
+    assert [c["id"] for c in listed.json()["items"]] == [row["id"]]
+
+    template = await call(
+        "POST",
+        f"/channels/{row['id']}/templates",
+        json={"name": "welcome", "locale": "en", "components": []},
+    )
+    assert template.status_code == 201, template.content
+    templates = await call("GET", f"/channels/{row['id']}/templates")
+    assert [t["name"] for t in templates.json()] == ["welcome"]
+
+    disabled = await call("POST", f"/channels/{row['id']}/disable")
+    assert disabled.status_code == 200, disabled.content
+    assert disabled.json()["status"] == MessagingChannel.Status.DISABLED
+    connection = await ChannelConnection.objects.aget(provider_account_id="pn_connect")
+    assert connection.status == ChannelConnection.Status.DISABLED
+    assert (await call("GET", "/channels")).json()["items"] == []
+
+
+async def test_escalate_digital_agent(organisation, contact_centre):
+    channel = await _meta_channel(organisation, contact_centre, name="WA esc")
+    queue = await factories.QueueFactory.create(
+        organisation=organisation, contact_centre=contact_centre
+    )
+    interaction = await factories.InteractionFactory.create(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        channel_connection=channel.channel_connection,
+        channel=Interaction.Channel.WHATSAPP,
+        customer_ref="2348011111111",
+        metadata={"messaging_channel_id": str(channel.id)},
+        status=Interaction.Status.ACTIVE,
+    )
+    fake = MagicMock(
+        status="reserved",
+        queue_id=queue.id,
+        assignment_id=None,
+        reserved_agent_id=None,
+        overflow_action="",
+        fallback_message="",
+    )
+    with patch(
+        "apps.messaging.services.agent.escalate_interaction",
+        return_value=fake,
+    ) as mocked:
+        outcome = await escalate_agent(
+            organisation_id=organisation.id,
+            interaction_id=interaction.id,
+            queue_id=queue.id,
+            reason="test",
+        )
+    assert outcome["status"] == "reserved"
+    assert mocked.called
+    assert mocked.call_args.kwargs["reason"] == "test"
+
+
+@respx.mock
+async def test_worker_reply_and_trace(organisation, contact_centre, settings):
+    settings.TEMPORAL_WORKER_TOKEN = "worker"
+    channel = await _generic_channel(organisation, contact_centre)
+    interaction = await _chat_interaction(
+        organisation, contact_centre, channel, "user-5"
+    )
+    respx.post(GENERIC_OUT).mock(return_value=httpx.Response(200, json={"id": "r1"}))
+    client = AuthenticatedTestAsyncClient(token="worker")
+    base = f"/api/v1/{organisation.id}/internal/messaging"
+
+    replied = await client.post(
+        f"{base}/reply",
+        json={
+            "organisation_id": str(organisation.id),
+            "interaction_id": str(interaction.id),
+            "body": "On it",
+            "idempotency_key": "reply-1",
+        },
+    )
+    assert replied.status_code == 200, replied.content
+    assert replied.json()["provider_message_id"] == "r1"
+
+    for turn in ("t1", "t2"):
+        traced = await client.post(
+            f"{base}/trace",
+            json={
+                "organisation_id": str(organisation.id),
+                "interaction_id": str(interaction.id),
+                "trace": {"turn_id": turn},
+            },
+        )
+        assert traced.status_code == 200, traced.content
+    assert traced.json()["trace_count"] == 2
+    assert (
+        await InteractionEvent.objects.filter(
+            interaction=interaction, event_type="digital.decision_trace"
+        ).acount()
+        == 2
+    )
+
+
+async def test_inbound_media_is_stored(organisation, contact_centre, agent_starts):
+    channel = await _meta_channel(organisation, contact_centre, name="WA media")
+    payload = json.loads(json.dumps(META_PAYLOAD))
+    message = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+    message.update(
+        {"type": "image", "image": {"id": "media-1", "mime_type": "image/png"}}
+    )
+
+    with respx.mock:
+        respx.get("https://graph.facebook.com/v21.0/media-1").mock(
+            return_value=httpx.Response(
+                200, json={"url": "https://cdn.example/m1", "mime_type": "image/png"}
+            )
+        )
+        respx.get("https://cdn.example/m1").mock(
+            return_value=httpx.Response(200, content=b"PNG")
+        )
+        result = await ingest.handle_webhook(
+            channel_id=channel.id, headers={}, body=json.dumps(payload).encode()
+        )
+
+    assert result["accepted"] == 1
+    asset = await MessageAsset.objects.aget(provider_media_id="media-1")
+    assert asset.size_bytes == 3
+    assert asset.mime_type == "image/png"
+
+
+async def test_messaging_webhook_http_and_voice_path_unaffected(
+    organisation, contact_centre, agent_starts
+):
+    channel = await _meta_channel(organisation, contact_centre, name="WA http")
+    client = AuthenticatedTestAsyncClient()
+    verify = await client.get(
+        f"/api/v1/webhooks/messaging/{channel.id}"
+        "?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=challenge-123"
+    )
+    assert verify.status_code == 200
+    assert verify.content == b"challenge-123"
+
+    post = await _post_webhook(channel, json.dumps(META_PAYLOAD).encode())
+    assert post.status_code == 200
+
+    # Voice WhatsApp route still mounts (404 for unknown connection, not 404 route)
+    voice = await client.get(
+        "/api/v1/webhooks/whatsapp/00000000-0000-0000-0000-000000000001"
+        "?hub.mode=subscribe&hub.verify_token=x&hub.challenge=y"
+    )
+    assert voice.status_code in {404, 400, 403}
+
+
+async def test_cache_claim_release_on_failure(
+    organisation, contact_centre, monkeypatch
+):
+    channel = await _meta_channel(organisation, contact_centre, name="WA claim")
+
+    async def boom(**kwargs):
+        raise RuntimeError("fail after claim")
+
+    monkeypatch.setattr("apps.messaging.services.ingest._ingest_one", boom)
+    body = json.dumps(META_PAYLOAD).encode()
+    with pytest.raises(RuntimeError):
+        await ingest.handle_webhook(channel_id=channel.id, headers={}, body=body)
+    # Key released so retry can claim again
+    key = f"messaging:webhook:{channel.id}:wamid.TEST001"
+    assert await cache.aget(key) is None

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from typing import List, Optional, Union
+import logging
 
 from ninja.errors import HttpError
 
@@ -12,18 +12,18 @@ from apps.audit.models import SecurityAuditEvent
 from apps.common.security import SecurityContext
 from apps.identity.models import OrganisationMembership
 
+logger = logging.getLogger(__name__)
+
 
 def authorize(
-    roles: Optional[List[Union[str, OrganisationMembership.Role]]] = None,
-    permissions: Optional[List[str]] = None,
+    roles: list[str | OrganisationMembership.Role] | None = None,
+    permissions: list[str] | None = None,
     require_mfa: bool = False,
     allow_service_accounts: bool = True,
 ):
     """Enforce role, permission, MFA, and tenancy constraints on routes."""
 
-    normalized_roles = (
-        [str(r.value if hasattr(r, "value") else r) for r in roles] if roles else []
-    )
+    normalized_roles = _normalise_roles(roles)
     required_permissions = permissions or []
 
     def decorator(view_func):
@@ -39,7 +39,7 @@ def authorize(
         @functools.wraps(view_func)
         async def async_wrapper(*args, **kwargs):
             request = _request_from_args(args, kwargs)
-            _enforce_security_context(
+            await _aenforce_security_context(
                 request,
                 normalized_roles,
                 required_permissions,
@@ -72,22 +72,23 @@ def authorize(
     return decorator
 
 
+def _normalise_roles(roles) -> list[str]:
+    return [str(r.value if hasattr(r, "value") else r) for r in roles] if roles else []
+
+
 def enforce_authorize(
     request,
     *,
-    roles: Optional[List[Union[str, OrganisationMembership.Role]]] = None,
-    permissions: Optional[List[str]] = None,
+    roles: list[str | OrganisationMembership.Role] | None = None,
+    permissions: list[str] | None = None,
     require_mfa: bool = False,
     allow_service_accounts: bool = True,
 ) -> SecurityContext:
-    """Imperative authz check for handlers where a decorator would break Ninja schemas."""
+    """Imperative authz check for sync handlers (Celery-free request paths)."""
 
-    normalized_roles = (
-        [str(r.value if hasattr(r, "value") else r) for r in roles] if roles else []
-    )
     _enforce_security_context(
         request,
-        normalized_roles,
+        _normalise_roles(roles),
         permissions or [],
         require_mfa,
         allow_service_accounts,
@@ -95,14 +96,42 @@ def enforce_authorize(
     return getattr(request, "security_context", None) or request.auth
 
 
-def _enforce_security_context(
+async def aenforce_authorize(
     request,
-    allowed_roles: List[str],
-    required_permissions: List[str],
+    *,
+    roles: list[str | OrganisationMembership.Role] | None = None,
+    permissions: list[str] | None = None,
+    require_mfa: bool = False,
+    allow_service_accounts: bool = True,
+) -> SecurityContext:
+    """Imperative authz check for async handlers."""
+
+    await _aenforce_security_context(
+        request,
+        _normalise_roles(roles),
+        permissions or [],
+        require_mfa,
+        allow_service_accounts,
+    )
+    return getattr(request, "security_context", None) or request.auth
+
+
+class _Denied(Exception):
+    def __init__(self, status: int, message: str, audit_reason: str | None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.audit_reason = audit_reason
+
+
+def _check_security_context(
+    request,
+    allowed_roles: list[str],
+    required_permissions: list[str],
     require_mfa: bool,
     allow_service_accounts: bool,
-):
-    context: Optional[SecurityContext] = getattr(request, "security_context", None)
+) -> SecurityContext:
+    context: SecurityContext | None = getattr(request, "security_context", None)
     if context is None:
         auth = getattr(request, "auth", None)
         if isinstance(auth, SecurityContext):
@@ -113,57 +142,88 @@ def _enforce_security_context(
         raise HttpError(401, "Authentication required: Security context not resolved.")
 
     if context.is_service and not allow_service_accounts:
-        _log_authorization_failure(
-            context,
-            request,
-            reason="Service accounts are barred from this operational route.",
+        raise _Denied(
+            403,
+            "Forbidden: Human user authorization required.",
+            "Service accounts are barred from this operational route.",
         )
-        raise HttpError(403, "Forbidden: Human user authorization required.")
 
     if require_mfa and not context.is_service and not context.mfa_verified:
-        raise HttpError(403, "Forbidden: MFA verification required.")
+        raise _Denied(403, "Forbidden: MFA verification required.", None)
 
-    if allowed_roles:
-        if not context.role or context.role not in allowed_roles:
-            _log_authorization_failure(
-                context,
-                request,
-                reason=(
-                    f"Role '{context.role}' does not satisfy required roles: "
-                    f"{allowed_roles}"
-                ),
-            )
-            raise HttpError(403, "Forbidden: Insufficient role permissions.")
+    if allowed_roles and (not context.role or context.role not in allowed_roles):
+        raise _Denied(
+            403,
+            "Forbidden: Insufficient role permissions.",
+            f"Role '{context.role}' does not satisfy required roles: {allowed_roles}",
+        )
 
     if required_permissions:
         missing = [p for p in required_permissions if p not in context.scopes]
         if missing:
-            _log_authorization_failure(
-                context,
-                request,
-                reason=f"Missing required permission scopes: {missing}",
+            raise _Denied(
+                403,
+                f"Forbidden: Missing permissions: {missing}",
+                f"Missing required permission scopes: {missing}",
             )
-            raise HttpError(403, f"Forbidden: Missing permissions: {missing}")
+    return context
+
+
+def _enforce_security_context(request, *checks) -> None:
+    try:
+        _check_security_context(request, *checks)
+    except _Denied as denied:
+        if denied.audit_reason:
+            _log_authorization_failure(
+                request.security_context, request, reason=denied.audit_reason
+            )
+        raise HttpError(denied.status, denied.message) from None
+
+
+async def _aenforce_security_context(request, *checks) -> None:
+    try:
+        _check_security_context(request, *checks)
+    except _Denied as denied:
+        if denied.audit_reason:
+            await _alog_authorization_failure(
+                request.security_context, request, reason=denied.audit_reason
+            )
+        raise HttpError(denied.status, denied.message) from None
+
+
+def _failure_event_fields(context: SecurityContext, request, reason: str) -> dict:
+    return dict(
+        organisation_id=context.organisation_id,
+        actor_id=context.user_id or "service_account",
+        action=SecurityAuditEvent.Action.TENANT_ISOLATION_VIOLATION,
+        ip_address=request.META.get("REMOTE_ADDR"),
+        user_agent=request.META.get("HTTP_USER_AGENT", ""),
+        resource_type="API_ROUTE",
+        resource_id=(request.path or "")[:64],
+        payload={
+            "reason": reason,
+            "attempted_path": request.path,
+            "method": request.method,
+        },
+    )
 
 
 def _log_authorization_failure(context: SecurityContext, request, reason: str):
     try:
         SecurityAuditEvent.objects.create(
-            organisation_id=context.organisation_id,
-            actor_id=context.user_id or "service_account",
-            action=SecurityAuditEvent.Action.TENANT_ISOLATION_VIOLATION,
-            ip_address=request.META.get("REMOTE_ADDR"),
-            user_agent=request.META.get("HTTP_USER_AGENT", ""),
-            resource_type="API_ROUTE",
-            resource_id=request.path,
-            payload={
-                "reason": reason,
-                "attempted_path": request.path,
-                "method": request.method,
-            },
+            **_failure_event_fields(context, request, reason)
         )
     except Exception:  # noqa: BLE001 - never block the response on audit failure
-        pass
+        logger.exception("authorization_audit_failed")
+
+
+async def _alog_authorization_failure(context: SecurityContext, request, reason: str):
+    try:
+        await SecurityAuditEvent.objects.acreate(
+            **_failure_event_fields(context, request, reason)
+        )
+    except Exception:  # noqa: BLE001 - never block the response on audit failure
+        logger.exception("authorization_audit_failed")
 
 
 def require_separation_of_duties(action_entity_id_param: str):

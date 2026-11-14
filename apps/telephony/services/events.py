@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from django.db import IntegrityError, transaction
 from django.utils.dateparse import parse_datetime
 
+from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError
 from apps.common.outbox import write_outbox_event
 from apps.common.tenancy import assert_same_organisation
@@ -50,14 +51,12 @@ class IngestSummary:
     outcomes: tuple[IngestOutcome, ...] = ()
 
 
-def ingest_provider_events(
-    *, events: list[CanonicalVoiceEvent]
-) -> IngestSummary:
+async def ingest_provider_events(*, events: list[CanonicalVoiceEvent]) -> IngestSummary:
     accepted = 0
     duplicates = 0
     outcomes: list[IngestOutcome] = []
     for event in events:
-        result = ingest_provider_event(event=event)
+        result = await ingest_provider_event(event=event)
         outcomes.append(result)
         if result.duplicate:
             duplicates += 1
@@ -68,6 +67,7 @@ def ingest_provider_events(
     )
 
 
+@atomic_core
 def ingest_provider_event(*, event: CanonicalVoiceEvent) -> IngestOutcome:
     connection = resolve_active_voice_connection(
         provider_connection_id=event.provider_connection_id
@@ -86,11 +86,9 @@ def ingest_provider_event(*, event: CanonicalVoiceEvent) -> IngestOutcome:
         causation_id=event.provider_event_id,
     )
 
-    occurred_at = (
-        parse_datetime(event.occurred_at) if event.occurred_at else None
-    )
+    occurred_at = parse_datetime(event.occurred_at) if event.occurred_at else None
 
-    result = apply_interaction_event(
+    result = apply_interaction_event.sync(
         interaction_id=interaction.id,
         event=DomainEventInput(
             source="provider",
@@ -112,12 +110,21 @@ def ingest_provider_event(*, event: CanonicalVoiceEvent) -> IngestOutcome:
 def resolve_active_voice_connection(
     *, provider_connection_id: str
 ) -> ChannelConnection | None:
-    return channel_connection_repository.filter(
-        provider_account_id=provider_connection_id,
-        channel=ChannelConnection.Channel.VOICE,
-        status=ChannelConnection.Status.ACTIVE,
-        related_objects=["organisation", "contact_centre"],
-    ).first()
+    """Resolve VOICE or WHATSAPP channel connections for worker initialize."""
+
+    for channel in (
+        ChannelConnection.Channel.VOICE,
+        ChannelConnection.Channel.WHATSAPP,
+    ):
+        connection = channel_connection_repository.filter(
+            provider_account_id=provider_connection_id,
+            channel=channel,
+            status=ChannelConnection.Status.ACTIVE,
+            related_objects=["organisation", "contact_centre"],
+        ).first()
+        if connection is not None:
+            return connection
+    return None
 
 
 def get_or_create_interaction(
@@ -128,6 +135,8 @@ def get_or_create_interaction(
     to_number: str | None = None,
     causation_id: str = "",
     direction: str = Interaction.Direction.INBOUND,
+    is_simulation: bool = False,
+    metadata: dict | None = None,
 ) -> tuple[Interaction, bool]:
     """Idempotently resolve the interaction for a provider call.
 
@@ -144,16 +153,24 @@ def get_or_create_interaction(
 
     try:
         with transaction.atomic():
+            channel = connection.channel
+            if channel not in {
+                Interaction.Channel.VOICE,
+                Interaction.Channel.WHATSAPP,
+            }:
+                channel = Interaction.Channel.VOICE
             interaction = interaction_repository.create(
                 organisation=connection.organisation,
                 contact_centre=connection.contact_centre,
                 channel_connection=connection,
-                channel=Interaction.Channel.VOICE,
+                channel=channel,
                 direction=direction,
                 provider_call_id=provider_call_id,
                 from_number=from_number or "",
                 to_number=to_number or connection.inbound_number,
                 status=Interaction.Status.CREATED,
+                is_simulation=is_simulation,
+                metadata=metadata or {},
             )
             assert_same_organisation(
                 organisation=connection.organisation,

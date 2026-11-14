@@ -13,7 +13,12 @@ from voice_worker.session_end import on_session_end
 
 logger = logging.getLogger(__name__)
 
-server = AgentServer()
+_num_idle_processes = get_settings().num_idle_processes
+server = (
+    AgentServer(num_idle_processes=_num_idle_processes)
+    if _num_idle_processes is not None
+    else AgentServer()
+)
 
 
 @server.rtc_session(

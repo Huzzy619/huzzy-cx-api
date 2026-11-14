@@ -27,6 +27,7 @@ from apps.voice_agents.models import (
     VoiceSession,
 )
 from apps.workforce.models import AgentProfile, Team
+from testkit.async_factory import AsyncFactory
 
 DEFAULT_VOICE_CONFIG = {
     "greeting": "Hello, thanks for calling Kora CX. How can I help?",
@@ -45,7 +46,7 @@ DEFAULT_VOICE_CONFIG = {
 User = get_user_model()
 
 
-class OrganisationFactory(factory.django.DjangoModelFactory):
+class OrganisationFactory(AsyncFactory):
     class Meta:
         model = Organisation
 
@@ -53,7 +54,7 @@ class OrganisationFactory(factory.django.DjangoModelFactory):
     slug = factory.Sequence(lambda n: f"organisation-{n}")
 
 
-class UserFactory(factory.django.DjangoModelFactory):
+class UserFactory(AsyncFactory):
     class Meta:
         model = User
         django_get_or_create = ("email",)
@@ -62,13 +63,12 @@ class UserFactory(factory.django.DjangoModelFactory):
     full_name = factory.Sequence(lambda n: f"User {n}")
 
     @classmethod
-    def _create(cls, model_class, *args, **kwargs):
+    async def _create(cls, model_class, *args, **kwargs):
         password = kwargs.pop("password", "password123")
-        manager = model_class.objects
-        return manager.create_user(password=password, **kwargs)
+        return await model_class.objects.acreate_user(password=password, **kwargs)
 
 
-class MembershipFactory(factory.django.DjangoModelFactory):
+class MembershipFactory(AsyncFactory):
     """Factory for OrganisationMembership (historical name kept for tests)."""
 
     class Meta:
@@ -80,7 +80,7 @@ class MembershipFactory(factory.django.DjangoModelFactory):
     status = OrganisationMembership.Status.ACTIVE
 
 
-class ContactCentreFactory(factory.django.DjangoModelFactory):
+class ContactCentreFactory(AsyncFactory):
     class Meta:
         model = ContactCentre
 
@@ -88,7 +88,7 @@ class ContactCentreFactory(factory.django.DjangoModelFactory):
     name = factory.Sequence(lambda n: f"Contact Centre {n}")
 
 
-class TeamFactory(factory.django.DjangoModelFactory):
+class TeamFactory(AsyncFactory):
     class Meta:
         model = Team
 
@@ -96,7 +96,7 @@ class TeamFactory(factory.django.DjangoModelFactory):
     name = factory.Sequence(lambda n: f"Team {n}")
 
 
-class QueueFactory(factory.django.DjangoModelFactory):
+class QueueFactory(AsyncFactory):
     class Meta:
         model = Queue
 
@@ -107,7 +107,7 @@ class QueueFactory(factory.django.DjangoModelFactory):
     name = factory.Sequence(lambda n: f"Queue {n}")
 
 
-class ChannelConnectionFactory(factory.django.DjangoModelFactory):
+class ChannelConnectionFactory(AsyncFactory):
     class Meta:
         model = ChannelConnection
 
@@ -123,7 +123,7 @@ class ChannelConnectionFactory(factory.django.DjangoModelFactory):
     status = ChannelConnection.Status.ACTIVE
 
 
-class AgentProfileFactory(factory.django.DjangoModelFactory):
+class AgentProfileFactory(AsyncFactory):
     class Meta:
         model = AgentProfile
 
@@ -131,24 +131,24 @@ class AgentProfileFactory(factory.django.DjangoModelFactory):
     status = AgentProfile.Status.ACTIVE
 
     @classmethod
-    def _create(cls, model_class, *args, **kwargs):
+    async def _create(cls, model_class, *args, **kwargs):
         organisation = kwargs.get("organisation")
         if organisation is None:
-            organisation = OrganisationFactory()
+            organisation = await OrganisationFactory.create()
             kwargs["organisation"] = organisation
         user = kwargs.pop("user", None)
         membership = kwargs.pop("membership", None)
         if membership is None:
-            membership = MembershipFactory(
+            membership = await MembershipFactory.create(
                 organisation=organisation,
-                user=user or UserFactory(),
+                user=user or await UserFactory.create(),
                 role=OrganisationMembership.Role.AGENT,
             )
         kwargs["membership"] = membership
-        return super()._create(model_class, *args, **kwargs)
+        return await super()._create(model_class, *args, **kwargs)
 
 
-class AgentQueueMembershipFactory(factory.django.DjangoModelFactory):
+class AgentQueueMembershipFactory(AsyncFactory):
     class Meta:
         model = AgentQueueMembership
 
@@ -161,7 +161,7 @@ class AgentQueueMembershipFactory(factory.django.DjangoModelFactory):
     )
 
 
-class CustomerFactory(factory.django.DjangoModelFactory):
+class CustomerFactory(AsyncFactory):
     class Meta:
         model = Customer
 
@@ -169,7 +169,7 @@ class CustomerFactory(factory.django.DjangoModelFactory):
     display_name = factory.Sequence(lambda n: f"Customer {n}")
 
 
-class CustomerIdentifierFactory(factory.django.DjangoModelFactory):
+class CustomerIdentifierFactory(AsyncFactory):
     class Meta:
         model = CustomerIdentifier
 
@@ -181,7 +181,7 @@ class CustomerIdentifierFactory(factory.django.DjangoModelFactory):
     normalized_value = factory.Sequence(lambda n: f"+23490000{n:04d}")
 
 
-class VoiceAgentFactory(factory.django.DjangoModelFactory):
+class VoiceAgentFactory(AsyncFactory):
     class Meta:
         model = VoiceAgent
 
@@ -193,7 +193,7 @@ class VoiceAgentFactory(factory.django.DjangoModelFactory):
     status = VoiceAgent.Status.DRAFT
 
 
-class VoiceAgentVersionFactory(factory.django.DjangoModelFactory):
+class VoiceAgentVersionFactory(AsyncFactory):
     class Meta:
         model = VoiceAgentVersion
 
@@ -203,7 +203,7 @@ class VoiceAgentVersionFactory(factory.django.DjangoModelFactory):
     config = factory.LazyFunction(lambda: dict(DEFAULT_VOICE_CONFIG))
 
 
-class SupportCaseFactory(factory.django.DjangoModelFactory):
+class SupportCaseFactory(AsyncFactory):
     class Meta:
         model = SupportCase
 
@@ -215,7 +215,7 @@ class SupportCaseFactory(factory.django.DjangoModelFactory):
     subject = "Test case"
 
 
-class InteractionFactory(factory.django.DjangoModelFactory):
+class InteractionFactory(AsyncFactory):
     class Meta:
         model = Interaction
 
@@ -234,7 +234,7 @@ class InteractionFactory(factory.django.DjangoModelFactory):
     status = Interaction.Status.CREATED
 
 
-class VoiceSessionFactory(factory.django.DjangoModelFactory):
+class VoiceSessionFactory(AsyncFactory):
     class Meta:
         model = VoiceSession
 
@@ -249,7 +249,7 @@ class VoiceSessionFactory(factory.django.DjangoModelFactory):
     language = "en-NG"
 
 
-class OutboundCampaignFactory(factory.django.DjangoModelFactory):
+class OutboundCampaignFactory(AsyncFactory):
     class Meta:
         model = OutboundCampaign
 
@@ -266,7 +266,7 @@ class OutboundCampaignFactory(factory.django.DjangoModelFactory):
     status = OutboundCampaign.Status.DRAFT
 
 
-class CampaignAudienceFactory(factory.django.DjangoModelFactory):
+class CampaignAudienceFactory(AsyncFactory):
     class Meta:
         model = CampaignAudience
 
@@ -279,7 +279,7 @@ class CampaignAudienceFactory(factory.django.DjangoModelFactory):
     status = CampaignAudience.Status.READY
 
 
-class CampaignContactFactory(factory.django.DjangoModelFactory):
+class CampaignContactFactory(AsyncFactory):
     class Meta:
         model = CampaignContact
 
@@ -297,7 +297,7 @@ class CampaignContactFactory(factory.django.DjangoModelFactory):
     status = CampaignContact.Status.PENDING
 
 
-class ContactPreferenceFactory(factory.django.DjangoModelFactory):
+class ContactPreferenceFactory(AsyncFactory):
     class Meta:
         model = ContactPreference
 
@@ -306,7 +306,7 @@ class ContactPreferenceFactory(factory.django.DjangoModelFactory):
     allow_calls = True
 
 
-class SuppressionEntryFactory(factory.django.DjangoModelFactory):
+class SuppressionEntryFactory(AsyncFactory):
     class Meta:
         model = SuppressionEntry
 
@@ -316,7 +316,7 @@ class SuppressionEntryFactory(factory.django.DjangoModelFactory):
     is_active = True
 
 
-class CallbackRequestFactory(factory.django.DjangoModelFactory):
+class CallbackRequestFactory(AsyncFactory):
     class Meta:
         model = CallbackRequest
 
@@ -333,7 +333,7 @@ class CallbackRequestFactory(factory.django.DjangoModelFactory):
     status = CallbackRequest.Status.REQUESTED
 
 
-class DialAttemptFactory(factory.django.DjangoModelFactory):
+class DialAttemptFactory(AsyncFactory):
     class Meta:
         model = DialAttempt
 

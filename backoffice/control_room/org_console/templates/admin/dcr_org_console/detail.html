@@ -1,0 +1,136 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{{ organisation.name }}{% endblock %}
+{% block panel_breadcrumbs %}
+    {% url 'dcr_org_console:index' as console_url %}
+    {% include "unfold/helpers/breadcrumb_item.html" with link=console_url name=_("Org Console") %}
+    {% include "unfold/helpers/breadcrumb_item.html" with name=organisation.slug %}
+{% endblock %}
+{% block page_icon %}domain{% endblock %}
+{% block page_title %}{{ organisation.name }}{% endblock %}
+{% block page_subtitle %}<span class="bo-mono">{{ organisation.slug }} · {{ organisation.id }}</span>{% endblock %}
+
+{% block page_actions %}
+    {% url 'dcr_billing_ops:index' as billing_url %}
+    {% url 'dcr_telephony_ops:index' as telephony_url %}
+    {% url 'dcr_platform_health:index' as health_url %}
+    {% url 'dcr_integrations_ops:index' as integrations_url %}
+    {% url 'admin:organisations_organisation_change' organisation.id as admin_url %}
+    {% component "unfold/components/button.html" with href=billing_url|add:"?org="|add:organisation.slug variant="default" size="sm" icon="payments" %}{% trans "Billing" %}{% endcomponent %}
+    {% component "unfold/components/button.html" with href=telephony_url|add:"?tab=trunks&org="|add:organisation.slug variant="default" size="sm" icon="call" %}{% trans "Telephony" %}{% endcomponent %}
+    {% component "unfold/components/button.html" with href=health_url|add:"?org="|add:organisation.slug variant="default" size="sm" icon="monitor_heart" %}{% trans "Health" %}{% endcomponent %}
+    {% component "unfold/components/button.html" with href=integrations_url|add:"?org="|add:organisation.slug variant="default" size="sm" icon="extension" %}{% trans "Integrations" %}{% endcomponent %}
+    {% component "unfold/components/button.html" with href=admin_url size="sm" icon="edit" %}{% trans "Edit in admin" %}{% endcomponent %}
+{% endblock %}
+
+{% block panel_content %}
+<div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+    {% include "control_room/includes/metric.html" with label=_("Status") value=organisation.get_status_display %}
+    {% include "control_room/includes/metric.html" with label=_("Members") value=membership_count %}
+    {% include "control_room/includes/metric.html" with label=_("Trunks") value=trunk_count %}
+    {% include "control_room/includes/metric.html" with label=_("DIDs") value=did_count %}
+    {% include "control_room/includes/metric.html" with label=_("Interactions") value=interaction_count %}
+    {% include "control_room/includes/metric.html" with label=_("Credits") value=wallet.balance|default:"—" %}
+</div>
+
+<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    {% component "unfold/components/card.html" with title=_("Tenant") title_icon="apartment" %}
+        <dl class="cr-dl">
+            <dt>{% trans "Timezone" %}</dt><dd>{{ organisation.default_timezone }}</dd>
+            <dt>{% trans "Country" %}</dt><dd>{{ organisation.country_code }}</dd>
+            <dt>{% trans "Svix app uid" %}</dt><dd class="bo-mono">{{ organisation.webhook_app_uid|default:"—" }}</dd>
+            <dt>{% trans "Retention days" %}</dt><dd>{{ organisation.retention_days }}</dd>
+        </dl>
+    {% endcomponent %}
+
+    {% component "unfold/components/card.html" with title=_("Billing link") title_icon="account_balance_wallet" %}
+        {% if billing_link %}
+            <dl class="cr-dl">
+                <dt>{% trans "External customer" %}</dt><dd class="bo-mono">{{ billing_link.external_customer_id }}</dd>
+                <dt>{% trans "Lago wallet" %}</dt><dd class="bo-mono">{{ billing_link.lago_wallet_id|default:"—" }}</dd>
+                <dt>{% trans "Plan" %}</dt><dd>{{ billing_link.plan_code }} / {{ billing_link.currency }}</dd>
+            </dl>
+        {% else %}
+            {% include "unfold/helpers/messages/warning.html" with message=_("No Lago billing link. Provision billing from the Billing Ops panel or the organisation admin.") class="mb-0" %}
+        {% endif %}
+    {% endcomponent %}
+</div>
+
+<div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Memberships") icon="group" count=memberships|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Email" %}</th><th>{% trans "Role" %}</th><th>{% trans "Status" %}</th></tr></thead>
+                <tbody>
+                    {% for m in memberships %}
+                        <tr><td class="bo-mono">{{ m.user.email }}</td><td>{{ m.role }}</td><td>{% cr_badge m.status %}</td></tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="cr-empty">{% trans "No members" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("SIP trunks") icon="settings_phone" count=trunks|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Provider" %}</th><th>{% trans "Status" %}</th><th>{% trans "Connection" %}</th></tr></thead>
+                <tbody>
+                    {% for trunk in trunks %}
+                        <tr>
+                            <td><a class="text-primary-600 font-medium dark:text-primary-500" href="{% url 'dcr_telephony_ops:trunk_detail' trunk.id %}">{{ trunk.name }}</a></td>
+                            <td>{{ trunk.provider }}</td>
+                            <td>{% cr_badge trunk.status %}</td>
+                            <td>{% if trunk.connection_status %}{% cr_badge trunk.connection_status %}{% else %}—{% endif %}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="cr-empty">{% trans "No trunks" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Inbound DIDs") icon="dialpad" count=dids|length %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "E.164" %}</th><th>{% trans "Trunk" %}</th><th>{% trans "Status" %}</th></tr></thead>
+                <tbody>
+                    {% for did in dids %}
+                        <tr><td class="bo-mono">{{ did.e164 }}</td><td>{{ did.trunk.name }}</td><td>{% cr_badge did.status %}</td></tr>
+                    {% empty %}
+                        <tr><td colspan="3" class="cr-empty">{% trans "No DIDs" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="flex flex-col gap-3">
+        {% include "control_room/includes/section_title.html" with title=_("Recent interactions") icon="forum" %}
+        <div class="cr-table-wrap">
+            <table class="cr-table">
+                <thead><tr><th>{% trans "Id" %}</th><th>{% trans "Channel" %}</th><th>{% trans "Direction" %}</th><th>{% trans "Status" %}</th><th>{% trans "Created" %}</th></tr></thead>
+                <tbody>
+                    {% for ix in interactions %}
+                        <tr>
+                            <td><a class="text-primary-600 bo-mono dark:text-primary-500" href="{% url 'dcr_org_console:interaction_detail' ix.id %}">{{ ix.id }}</a></td>
+                            <td>{{ ix.get_channel_display }}</td>
+                            <td>{{ ix.get_direction_display }}</td>
+                            <td>{% cr_badge ix.status %}</td>
+                            <td class="text-subtle">{{ ix.created_at|date:"Y-m-d H:i" }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="cr-empty">{% trans "No interactions" %}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

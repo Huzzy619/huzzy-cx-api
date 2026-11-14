@@ -25,8 +25,11 @@ from apps.voice_agents.schemas import (
     SupportCaseOutput,
     TransactionStatusInput,
     TransactionStatusOutput,
+    TriageInput,
+    TriageOutput,
     VerifyIdentityInput,
     VerifyIdentityOutput,
+    VoiceToolRunInput,
 )
 from apps.voice_agents.services.control import (
     EndVoiceSessionService,
@@ -36,8 +39,11 @@ from apps.voice_agents.services.control import (
     RecordVoiceSessionEventService,
     RunVoiceToolService,
 )
+from apps.voice_agents.services.tool_policy import split_tool_allowlist
+from apps.voice_agents.services.triage import triage_voice_turn
 
 router = Router(tags=["voice-internal"], auth=VoiceWorkerAuth())
+discovery_router = Router(tags=["voice-discovery"], auth=VoiceWorkerAuth())
 
 
 def _http(exc: KoraError) -> HttpError:
@@ -51,7 +57,7 @@ def _tool_error(result) -> None:
         raise HttpError(502, "Tool failed.")
 
 
-@router.post("/credentials", response=CredentialOutput)
+@discovery_router.post("/credentials", response=CredentialOutput)
 async def issue_credentials(request, payload: CredentialInput):
     try:
         result = await IssueSessionCredentialService(
@@ -69,22 +75,31 @@ async def issue_credentials(request, payload: CredentialInput):
     )
 
 
-@router.post("/sessions/initialize", response=SessionInitializeOutput)
+@discovery_router.post("/sessions/initialize", response=SessionInitializeOutput)
 async def initialize_session(request, payload: SessionInitializeInput):
     try:
         session = await InitializeVoiceSessionService(payload=payload).process()
     except KoraError as exc:
         raise _http(exc) from exc
+    from apps.voice_agents.services.sessions import allowed_tools_for_session
+
     config = session.voice_agent_version.config
+    allowlist = [str(name) for name in allowed_tools_for_session(session)]
+    unverified, verified = split_tool_allowlist(allowlist)
     return SessionInitializeOutput(
         interaction_id=session.interaction_id,
         voice_session_id=session.id,
         organisation_id=session.organisation_id,
         voice_agent_version_id=session.voice_agent_version_id,
         config=config,
-        allowed_tools=list(config.get("tools", [])),
+        allowed_tools=allowlist,
+        unverified_tools=unverified,
+        verified_tools=verified,
+        customer_verified=bool(session.interaction.customer_verified),
         greeting=config.get("greeting", ""),
         language=session.language,
+        model=str(config.get("model", "")),
+        noise_cancellation=session.noise_cancellation,
     )
 
 
@@ -191,6 +206,34 @@ async def create_handoff(request, payload: HandoffInput):
     return HandoffOutput(**result.output)
 
 
+@router.post("/tools/run", response={200: dict})
+async def run_voice_tool(request, payload: VoiceToolRunInput):
+    session = await LoadVoiceSessionService(
+        voice_session_id=payload.voice_session_id, principal=request.auth
+    ).process()
+    result = await RunVoiceToolService(
+        session=session,
+        tool_name=payload.tool_name,
+        idempotency_key=payload.idempotency_key,
+        payload=payload.payload,
+    ).process()
+    _tool_error(result)
+    return {"status": result.status, **(result.output or {})}
+
+
+@router.post("/triage", response=TriageOutput)
+async def triage_turn(request, payload: TriageInput):
+    session = await LoadVoiceSessionService(
+        voice_session_id=payload.voice_session_id, principal=request.auth
+    ).process()
+    result = await triage_voice_turn(
+        session=session,
+        transcript=payload.transcript,
+        history=payload.history,
+    )
+    return TriageOutput(**result)
+
+
 @router.post("/sessions/{voice_session_id}/events", response={202: dict})
 async def record_event(request, voice_session_id: UUID, payload: SessionEventInput):
     session = await LoadVoiceSessionService(
@@ -198,6 +241,33 @@ async def record_event(request, voice_session_id: UUID, payload: SessionEventInp
     ).process()
     await RecordVoiceSessionEventService(session=session, payload=payload).process()
     return 202, {"status": "recorded"}
+
+
+@router.post("/sessions/{voice_session_id}/start-egress", response={200: dict})
+async def start_session_egress(request, voice_session_id: UUID):
+    """Start recording after disclosure (disclosure-first policy)."""
+
+    session = await LoadVoiceSessionService(
+        voice_session_id=voice_session_id, principal=request.auth
+    ).process()
+
+    from apps.interactions.services.artifacts import ensure_pending_recording
+    from apps.telephony.services.livekit_control import get_livekit_control
+
+    await ensure_pending_recording(interaction=session.interaction)
+    if session.egress_id:
+        return {"egress_id": session.egress_id, "started": False}
+
+    control = get_livekit_control()
+    if control is None:
+        return {"egress_id": "", "started": False, "error": "livekit_unconfigured"}
+    egress_id = await control.start_audio_egress(
+        room_name=session.room_name,
+        interaction_id=str(session.interaction_id),
+    )
+    session.egress_id = egress_id
+    await session.asave(update_fields=["egress_id", "updated_at"])
+    return {"egress_id": egress_id, "started": True}
 
 
 @router.post("/sessions/{voice_session_id}/end", response=SessionEndOutput)

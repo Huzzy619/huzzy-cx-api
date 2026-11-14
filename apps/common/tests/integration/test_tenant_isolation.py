@@ -23,7 +23,7 @@ def test_ingested_interaction_inherits_connection_organisation(db):
         provider_account_id="acct-tenant",
     )
 
-    result = ingest_provider_event(
+    result = ingest_provider_event.sync(
         event=CanonicalVoiceEvent(
             provider_connection_id="acct-tenant",
             provider_call_id="call-tenant",
@@ -62,7 +62,7 @@ def test_transfer_to_foreign_queue_is_rejected(db):
     foreign_queue = factories.QueueFactory()  # different organisation
 
     with pytest.raises(TenantIsolationError):
-        request_transfer(
+        request_transfer.sync(
             interaction=interaction,
             destination_queue_id=foreign_queue.id,
         )
@@ -74,7 +74,7 @@ def test_transfer_to_same_tenant_queue_is_recorded(db):
     interaction.save(update_fields=["status"])
     queue = factories.QueueFactory(organisation=interaction.organisation)
 
-    result = request_transfer(
+    result = request_transfer.sync(
         interaction=interaction,
         destination_queue_id=queue.id,
     )
@@ -90,7 +90,7 @@ def test_transfer_of_terminal_interaction_fails(db):
     queue = factories.QueueFactory(organisation=interaction.organisation)
 
     with pytest.raises(ValidationError):
-        request_transfer(
+        request_transfer.sync(
             interaction=interaction,
             destination_queue_id=queue.id,
         )

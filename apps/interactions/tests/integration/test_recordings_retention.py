@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import pytest
-from django.test import Client, override_settings
+from django.test import override_settings
 from django.utils import timezone
 
+from apps.identity.models import OrganisationMembership
 from apps.interactions.models import (
     CallRecording,
     CallTranscript,
     InteractionSummary,
 )
-from apps.identity.models import OrganisationMembership
-from testkit.tokens import issue_hs256_token
 from testkit import factories
+from testkit.client import AuthenticatedTestAsyncClient
+from testkit.tokens import aissue_hs256_token
 from workers.retention_tasks import enforce_recording_retention
 
 pytestmark = pytest.mark.integration
@@ -26,20 +27,18 @@ AUTH_SETTINGS = dict(
 )
 
 
-def _auth_headers(*, user, organisation_id) -> dict[str, str]:
-    token = issue_hs256_token(
+async def _client(*, user, organisation_id) -> AuthenticatedTestAsyncClient:
+    token = await aissue_hs256_token(
         subject=str(user.pk),
         organisation_id=str(organisation_id),
         secret=SECRET,
     )
-    return {
-        "HTTP_AUTHORIZATION": f"Bearer {token}",
-    }
+    return AuthenticatedTestAsyncClient(token=token)
 
 
-def _make_member(*, organisation, role) -> object:
-    user = factories.UserFactory()
-    factories.MembershipFactory(
+async def _make_member(*, organisation, role) -> object:
+    user = await factories.UserFactory.create()
+    await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=role
     )
     return user
@@ -53,12 +52,18 @@ def _make_interaction(organisation, contact_centre, channel_connection):
     )
 
 
+async def _acreate_interaction(organisation, contact_centre, channel_connection):
+    return await factories.InteractionFactory.create(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        channel_connection=channel_connection,
+    )
+
+
 def test_retention_purges_due_artifacts(
     db, organisation, contact_centre, channel_connection
 ):
-    interaction = _make_interaction(
-        organisation, contact_centre, channel_connection
-    )
+    interaction = _make_interaction(organisation, contact_centre, channel_connection)
     due = CallRecording.objects.create(
         organisation=organisation,
         interaction=interaction,
@@ -97,22 +102,22 @@ def test_retention_purges_due_artifacts(
 
 
 @override_settings(**AUTH_SETTINGS)
-def test_supervisor_can_read_artifacts_and_review_summary(
+async def test_supervisor_can_read_artifacts_and_review_summary(
     db, organisation, contact_centre, channel_connection
 ):
-    interaction = _make_interaction(
+    interaction = await _acreate_interaction(
         organisation, contact_centre, channel_connection
     )
-    user = _make_member(
+    user = await _make_member(
         organisation=organisation, role=OrganisationMembership.Role.SUPERVISOR
     )
-    recording = CallRecording.objects.create(
+    recording = await CallRecording.objects.acreate(
         organisation=organisation,
         interaction=interaction,
         object_key="recordings/one.wav",
         status=CallRecording.Status.AVAILABLE,
     )
-    summary = InteractionSummary.objects.create(
+    summary = await InteractionSummary.objects.acreate(
         organisation=organisation,
         interaction=interaction,
         version=1,
@@ -122,38 +127,36 @@ def test_supervisor_can_read_artifacts_and_review_summary(
         prompt_version="v1",
     )
 
-    client = Client()
-    base = _auth_headers(user=user, organisation_id=organisation.id)
-    recordings = client.get(
-        f"/api/v1/interactions/{interaction.id}/recordings", **base
+    client = await _client(user=user, organisation_id=organisation.id)
+    recordings = await client.get(
+        f"/api/v1/{organisation.id}/interactions/{interaction.id}/recordings"
     )
     assert recordings.status_code == 200
-    assert [r["id"] for r in recordings.json()] == [str(recording.id)]
+    assert [r["id"] for r in recordings.json()["items"]] == [str(recording.id)]
 
-    review = client.post(
-        f"/api/v1/interactions/{interaction.id}/summaries/1/review",
-        content_type="application/json",
-        **base,
+    review = await client.post(
+        f"/api/v1/{organisation.id}/interactions/{interaction.id}/summaries/1/review",
+        json={},
     )
     assert review.status_code == 200
     assert review.json()["status"] == InteractionSummary.Status.REVIEWED
 
-    summary.refresh_from_db()
+    await summary.arefresh_from_db()
     assert summary.status == InteractionSummary.Status.REVIEWED
     assert summary.reviewed_by_id == user.pk
 
 
 @override_settings(**AUTH_SETTINGS)
-def test_agent_cannot_review_summary(
+async def test_agent_cannot_review_summary(
     db, organisation, contact_centre, channel_connection
 ):
-    interaction = _make_interaction(
+    interaction = await _acreate_interaction(
         organisation, contact_centre, channel_connection
     )
-    user = _make_member(
+    user = await _make_member(
         organisation=organisation, role=OrganisationMembership.Role.AGENT
     )
-    InteractionSummary.objects.create(
+    await InteractionSummary.objects.acreate(
         organisation=organisation,
         interaction=interaction,
         version=1,
@@ -162,26 +165,26 @@ def test_agent_cannot_review_summary(
         model_name="none",
         prompt_version="v1",
     )
-    response = Client().post(
-        f"/api/v1/interactions/{interaction.id}/summaries/1/review",
-        content_type="application/json",
-        **_auth_headers(user=user, organisation_id=organisation.id),
+    client = await _client(user=user, organisation_id=organisation.id)
+    response = await client.post(
+        f"/api/v1/{organisation.id}/interactions/{interaction.id}/summaries/1/review",
+        json={},
     )
     assert response.status_code == 403
 
 
 @override_settings(**AUTH_SETTINGS)
-def test_recordings_require_read_permission(
+async def test_recordings_require_read_permission(
     db, organisation, contact_centre, channel_connection
 ):
-    interaction = _make_interaction(
+    interaction = await _acreate_interaction(
         organisation, contact_centre, channel_connection
     )
-    user = _make_member(
+    user = await _make_member(
         organisation=organisation, role=OrganisationMembership.Role.AGENT
     )
-    response = Client().get(
-        f"/api/v1/interactions/{interaction.id}/recordings",
-        **_auth_headers(user=user, organisation_id=organisation.id),
+    client = await _client(user=user, organisation_id=organisation.id)
+    response = await client.get(
+        f"/api/v1/{organisation.id}/interactions/{interaction.id}/recordings"
     )
     assert response.status_code == 403

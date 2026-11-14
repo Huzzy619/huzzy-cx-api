@@ -76,7 +76,7 @@ class MockTelephonyAdapter:
             action="stream", parameters={"url": public_stream_url}
         )
 
-    def place_call(
+    async def place_call(
         self,
         *,
         connection,
@@ -105,7 +105,7 @@ class MockTelephonyAdapter:
             raw={"metadata": metadata or {}},
         )
 
-    def cancel_call(
+    async def cancel_call(
         self,
         *,
         connection,

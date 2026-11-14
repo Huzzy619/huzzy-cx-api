@@ -1,0 +1,71 @@
+{% extends "control_room/base.html" %}
+{% load i18n unfold control_room %}
+
+{% block panel_title %}{{ source.name }}{% endblock %}
+{% block panel_breadcrumbs %}
+    {% url 'dcr_integrations_ops:index' as ops_url %}
+    {% include "unfold/helpers/breadcrumb_item.html" with link=ops_url|add:"?org="|add:source.organisation.slug name=_("Integrations Ops") %}
+    {% include "unfold/helpers/breadcrumb_item.html" with name=source.name %}
+{% endblock %}
+{% block page_icon %}extension{% endblock %}
+{% block page_title %}{{ source.name }}{% endblock %}
+{% block page_subtitle %}<a class="text-primary-600 dark:text-primary-500" href="{% url 'dcr_org_console:detail' source.organisation_id %}">{{ source.organisation.slug }}</a> · {{ source.get_source_type_display }}{% endblock %}
+{% block page_actions %}
+    {% url 'admin:integrations_integrationsource_change' source.id as admin_url %}
+    {% component "unfold/components/button.html" with href=admin_url variant="default" size="sm" icon="edit" %}{% trans "Open in admin" %}{% endcomponent %}
+    {% if source.status == "connected" %}
+        <form method="post" action="{% url 'dcr_integrations_ops:source_rediscover' source.id %}" onsubmit="return confirm('{% trans "Rediscover tools for this source?" %}');">
+            {% csrf_token %}
+            {% component "unfold/components/button.html" with submit=1 size="sm" icon="sync" %}{% trans "Rediscover tools" %}{% endcomponent %}
+        </form>
+    {% endif %}
+{% endblock %}
+
+{% block panel_content %}
+{% if source.last_error_class %}
+    {% include "unfold/helpers/messages/error.html" with message=source.last_error_class class="mb-0" %}
+{% endif %}
+
+{% component "unfold/components/card.html" with title=_("Source") title_icon="hub" %}
+    <dl class="cr-dl">
+        <dt>{% trans "Status" %}</dt><dd>{% cr_badge source.status %}</dd>
+        <dt>{% trans "Auth" %}</dt><dd>{{ source.get_auth_type_display }}</dd>
+        <dt>{% trans "Base URL" %}</dt><dd class="bo-mono">{{ source.base_url|default:"—" }}</dd>
+        <dt>{% trans "MCP URL" %}</dt><dd class="bo-mono">{{ source.mcp_server_url|default:"—" }}</dd>
+        <dt>{% trans "Last checked" %}</dt><dd>{{ source.last_checked_at|default:"—" }}</dd>
+    </dl>
+{% endcomponent %}
+
+<div class="flex flex-col gap-3">
+    {% include "control_room/includes/section_title.html" with title=_("Tools") icon="build" count=tools|length %}
+    <div class="cr-table-wrap">
+        <table class="cr-table">
+            <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Tier" %}</th><th>{% trans "Status" %}</th><th>{% trans "Requires IDV" %}</th></tr></thead>
+            <tbody>
+                {% for tool in tools %}
+                    <tr>
+                        <td class="bo-mono">{{ tool.name }}</td>
+                        <td>{% cr_badge tool.action_tier %}</td>
+                        <td>{% cr_badge tool.status %}</td>
+                        <td>{% include "unfold/helpers/boolean.html" with value=tool.requires_idv %}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="4" class="cr-empty">{% trans "No tools" %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if source.status == "connected" %}
+    {% component "unfold/components/card.html" with title=_("Rediscover catalog") title_icon="warning" %}
+        <div class="flex flex-col gap-3 md:flex-row md:items-center">
+            {% component "unfold/components/text.html" with class="text-subtle" %}{% trans "Fetches the OpenAPI/MCP catalog again and syncs ToolDefinition rows. Superuser only." %}{% endcomponent %}
+            <form method="post" action="{% url 'dcr_integrations_ops:source_rediscover' source.id %}" class="md:ml-auto" onsubmit="return confirm('{% trans "Rediscover tools?" %}');">
+                {% csrf_token %}
+                {% component "unfold/components/button.html" with submit=1 variant="danger" icon="sync" %}{% trans "Rediscover now" %}{% endcomponent %}
+            </form>
+        </div>
+    {% endcomponent %}
+{% endif %}
+{% endblock %}

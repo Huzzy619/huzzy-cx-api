@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kora-app
+  labels:
+    app.kubernetes.io/name: kora-app
+data:
+  DJANGO_SETTINGS_MODULE: config.settings.production
+  DJANGO_DEBUG: "false"
+  DJANGO_ALLOWED_HOSTS: api.kora.local,localhost,api
+  CSRF_TRUSTED_ORIGINS: https://api.kora.local,https://app.kora.local
+  CORS_ALLOWED_ORIGINS: https://app.kora.local
+  SECURE_SSL_REDIRECT: "true"
+  PUBLIC_API_BASE_URL: https://api.kora.local
+  PUBLIC_WEBHOOK_BASE_URL: https://api.kora.local
+  REDIS_URL: redis://redis:6379/0
+  CELERY_RESULT_BACKEND: redis://redis:6379/1
+  TEMPORAL_ADDRESS: temporal:7233
+  TEMPORAL_NAMESPACE: default
+  TEMPORAL_TASK_QUEUE: kora.health
+  TEMPORAL_POSTCALL: "off"
+  TEMPORAL_JOBS_NOTIFY: celery
+  TEMPORAL_HRA: temporal
+  TEMPORAL_WORKFLOWS: temporal
+  LIVEKIT_URL: ws://livekit:7880
+  LIVEKIT_PUBLIC_URL: ws://livekit.kora.local:7880
+  LIVEKIT_SIP_URI: "sip:livekit-sip.kora.local:5060;transport=tcp"
+  VOICE_AGENT_NAME: kora-voice-agent
+  VOICE_ENGINE_PROVIDER: livekit
+  RECORDINGS_BUCKET: recordings
+  AWS_S3_ENDPOINT_URL: http://minio:9000
+  AWS_S3_PUBLIC_ENDPOINT_URL: https://minio.kora.local
+  OBJECT_STORAGE_BUCKET: recordings
+  OBJECT_STORAGE_REGION: us-east-1
+  USE_ENTERPRISE_MOCK: "false"
+  ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
+  LAGO_API_URL: http://lago-api:3000
+  LAGO_PLAN_CODE: kora_default
+  LAGO_WALLET_CODE: kora_prepaid
+  LAGO_WALLET_RATE_AMOUNT: "1"
+  LAGO_DEFAULT_CURRENCY: NGN
+  TELEPHONY_PROVIDER: livekit
+  PUBLIC_API_RATE_LIMIT: "600"
+  PUBLIC_API_RATE_WINDOW_SECONDS: "60"
+  AUTH_JWT_ALGORITHM: HS256
+  AUTH_ACCESS_TOKEN_TTL_SECONDS: "900"
+  AUTH_REFRESH_TOKEN_TTL_SECONDS: "604800"
+  AUTH_MFA_TEMP_TOKEN_TTL_SECONDS: "300"
+  AUTH_REFRESH_COOKIE_NAME: kora_refresh
+  NEXT_PUBLIC_API_BASE_URL: https://api.kora.local
+  KORA_API_BASE_URL: http://api:8000/api/v1
+  RUN_MIGRATIONS: "false"

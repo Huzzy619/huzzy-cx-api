@@ -30,11 +30,11 @@ from dataclasses import dataclass
 from datetime import time as time_type
 from datetime import timedelta
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.db.models import Q
 from django.utils import timezone
 
@@ -50,12 +50,13 @@ from apps.campaigns.models import (
     SuppressionEntry,
 )
 from apps.campaigns.state import (
-    LIVE_STATES,
+    HELD_STATES,
     OPEN_STATES,
     S,
     validate_transition,
 )
 from apps.common.base_service import BaseService
+from apps.common.db import atomic_core
 from apps.common.exceptions import (
     InvalidTransitionError,
     ValidationError,
@@ -100,7 +101,7 @@ def normalise_phone(value: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-@transaction.atomic
+@atomic_core
 def create_campaign(
     *,
     organisation,
@@ -168,7 +169,11 @@ def _campaign_gate_errors(campaign: OutboundCampaign) -> list[str]:
         errors.append("The ready audience has no contacts.")
     if not campaign.channel_connection.is_active:
         errors.append("The outbound channel connection is disabled.")
-    if not _adapter_for_connection(campaign.channel_connection).capabilities().outbound_calls:  # noqa: E501
+    if (
+        not _adapter_for_connection(campaign.channel_connection)
+        .capabilities()
+        .outbound_calls
+    ):  # noqa: E501
         errors.append("The telephony provider does not support outbound calls.")
     if campaign.contact_hours_end <= campaign.contact_hours_start:
         errors.append("contact_hours_end must be later than contact_hours_start.")
@@ -181,13 +186,13 @@ def _campaign_gate_errors(campaign: OutboundCampaign) -> list[str]:
     return errors
 
 
-@transaction.atomic
-def approve_campaign(
-    *, campaign: OutboundCampaign, actor=None
-) -> OutboundCampaign:
-    locked = OutboundCampaign.objects.select_related(
-        "channel_connection"
-    ).select_for_update().get(pk=campaign.pk)
+@atomic_core
+def approve_campaign(*, campaign: OutboundCampaign, actor=None) -> OutboundCampaign:
+    locked = (
+        OutboundCampaign.objects.select_related("channel_connection")
+        .select_for_update()
+        .get(pk=campaign.pk)
+    )
     if locked.status == OutboundCampaign.Status.APPROVED:
         return locked
     if locked.status != OutboundCampaign.Status.DRAFT:
@@ -205,9 +210,7 @@ def approve_campaign(
         locked.approved_by_id = getattr(actor, "user_id", None) or getattr(
             actor, "id", None
         )
-    locked.save(
-        update_fields=["status", "approved_at", "approved_by", "updated_at"]
-    )
+    locked.save(update_fields=["status", "approved_at", "approved_by", "updated_at"])
     write_outbox_event(
         organisation=locked.organisation,
         aggregate_type="campaign",
@@ -219,7 +222,7 @@ def approve_campaign(
     return locked
 
 
-@transaction.atomic
+@atomic_core
 def schedule_campaign(
     *,
     campaign: OutboundCampaign,
@@ -236,11 +239,7 @@ def schedule_campaign(
             "Only an approved campaign can be scheduled.",
             current_status=locked.status,
         )
-    if (
-        scheduled_start
-        and scheduled_end
-        and scheduled_end < scheduled_start
-    ):
+    if scheduled_start and scheduled_end and scheduled_end < scheduled_start:
         raise ValidationError("scheduled_end must not precede scheduled_start.")
     locked.scheduled_start = scheduled_start
     locked.scheduled_end = scheduled_end
@@ -260,9 +259,7 @@ def schedule_campaign(
         event_type="campaign.scheduled",
         payload={
             "scheduled_start": (
-                locked.scheduled_start.isoformat()
-                if locked.scheduled_start
-                else None
+                locked.scheduled_start.isoformat() if locked.scheduled_start else None
             ),
             "scheduled_end": (
                 locked.scheduled_end.isoformat() if locked.scheduled_end else None
@@ -273,7 +270,7 @@ def schedule_campaign(
     return locked
 
 
-@transaction.atomic
+@atomic_core
 def start_campaign(*, campaign: OutboundCampaign, actor=None) -> OutboundCampaign:
     locked = OutboundCampaign.objects.select_for_update().get(pk=campaign.pk)
     if locked.status not in {
@@ -313,7 +310,7 @@ def start_campaign(*, campaign: OutboundCampaign, actor=None) -> OutboundCampaig
     return locked
 
 
-@transaction.atomic
+@atomic_core
 def pause_campaign(*, campaign: OutboundCampaign, reason: str = "") -> OutboundCampaign:
     locked = OutboundCampaign.objects.select_for_update().get(pk=campaign.pk)
     if locked.status != OutboundCampaign.Status.RUNNING:
@@ -335,7 +332,7 @@ def pause_campaign(*, campaign: OutboundCampaign, reason: str = "") -> OutboundC
     return locked
 
 
-@transaction.atomic
+@atomic_core
 def resume_campaign(*, campaign: OutboundCampaign) -> OutboundCampaign:
     locked = OutboundCampaign.objects.select_for_update().get(pk=campaign.pk)
     if locked.status != OutboundCampaign.Status.PAUSED:
@@ -357,7 +354,7 @@ def resume_campaign(*, campaign: OutboundCampaign) -> OutboundCampaign:
     return locked
 
 
-@transaction.atomic
+@atomic_core
 def complete_campaign(*, campaign: OutboundCampaign, actor=None) -> OutboundCampaign:
     locked = OutboundCampaign.objects.select_for_update().get(pk=campaign.pk)
     if locked.status in {
@@ -379,7 +376,7 @@ def complete_campaign(*, campaign: OutboundCampaign, actor=None) -> OutboundCamp
     return locked
 
 
-@transaction.atomic
+@atomic_core
 def cancel_campaign(*, campaign: OutboundCampaign, actor=None) -> OutboundCampaign:
     locked = OutboundCampaign.objects.select_for_update().get(pk=campaign.pk)
     if locked.status == OutboundCampaign.Status.CANCELLED:
@@ -411,7 +408,7 @@ def cancel_campaign(*, campaign: OutboundCampaign, actor=None) -> OutboundCampai
 # ---------------------------------------------------------------------------
 
 
-@transaction.atomic
+@atomic_core
 def import_campaign_audience(
     *,
     campaign: OutboundCampaign,
@@ -432,9 +429,7 @@ def import_campaign_audience(
             current_status=locked.status,
         )
 
-    existing_phones = set(
-        locked.contacts.values_list("phone_number", flat=True)
-    )
+    existing_phones = set(locked.contacts.values_list("phone_number", flat=True))
     seen: set[str] = set()
     rows: list[dict] = []
     invalid = 0
@@ -517,14 +512,18 @@ def _number_is_suppressed(organisation_id, phone_number: str, now=None) -> bool:
         allow_calls=False,
     ).exists():
         return True
-    return SuppressionEntry.objects.filter(
-        organisation_id=organisation_id,
-        phone_number=phone_number,
-        is_active=True,
-    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).exists()
+    return (
+        SuppressionEntry.objects.filter(
+            organisation_id=organisation_id,
+            phone_number=phone_number,
+            is_active=True,
+        )
+        .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        .exists()
+    )
 
 
-@transaction.atomic
+@atomic_core
 def register_opt_out(
     *,
     organisation,
@@ -603,7 +602,7 @@ def register_opt_out(
     return preference
 
 
-@transaction.atomic
+@atomic_core
 def add_suppression(
     *,
     organisation,
@@ -658,7 +657,7 @@ def add_suppression(
     return entry
 
 
-@transaction.atomic
+@atomic_core
 def lift_suppression(*, organisation, phone_number: str, actor=None) -> bool:
     phone = normalise_phone(phone_number)
     updated = SuppressionEntry.objects.filter(
@@ -681,7 +680,7 @@ def lift_suppression(*, organisation, phone_number: str, actor=None) -> bool:
 # ---------------------------------------------------------------------------
 
 
-@transaction.atomic
+@atomic_core
 def create_callback_request(
     *,
     organisation,
@@ -750,7 +749,7 @@ def create_callback_request(
     return callback
 
 
-@transaction.atomic
+@atomic_core
 def cancel_callback(
     *, callback: CallbackRequest, reason: str = "", actor=None
 ) -> CallbackRequest:
@@ -794,7 +793,15 @@ def _adapter_for_connection(connection):
     return get_telephony_adapter(slug)
 
 
-def _place_dial(
+@dataclass(frozen=True)
+class _DialPlan:
+    attempt_id: UUID
+    connection: Any
+    target_number: str
+    metadata: dict
+
+
+def _reserve_attempt(
     *,
     organisation,
     connection,
@@ -804,15 +811,19 @@ def _place_dial(
     callback_request=None,
     attempt_number: int = 1,
     metadata: dict | None = None,
-) -> DialAttempt:
-    """Ask the provider to dial, then record an attempt + outbound interaction.
-
-    ``accepted`` moves the attempt to ``dialing``; ``rejected`` is a known
-    failure; anything else is ``unknown`` and must be reconciled before the
-    number is redialled.
-    """
-    adapter = _adapter_for_connection(connection)
-    result = adapter.place_call(
+) -> _DialPlan:
+    """Stage a ``requested`` attempt so the number is held while the provider
+    is asked; the outcome is recorded by ``_record_dial_result``."""
+    attempt = DialAttempt.objects.create(
+        organisation=organisation,
+        campaign=campaign,
+        campaign_contact=campaign_contact,
+        callback_request=callback_request,
+        attempt_number=attempt_number,
+        status=S.REQUESTED,
+    )
+    return _DialPlan(
+        attempt_id=attempt.id,
         connection=connection,
         target_number=target_number,
         metadata={
@@ -828,63 +839,107 @@ def _place_dial(
         },
     )
 
-    with transaction.atomic():
-        attempt = DialAttempt(
-            organisation=organisation,
-            campaign=campaign if campaign else None,
-            campaign_contact=campaign_contact if campaign_contact else None,
-            callback_request=callback_request if callback_request else None,
-            provider_call_id=result.provider_call_id or "",
-            attempt_number=attempt_number,
-        )
-        now = timezone.now()
 
-        if result.status == "accepted":
-            interaction, _ = get_or_create_interaction(
-                connection=connection,
-                provider_call_id=result.provider_call_id,
-                from_number=connection.inbound_number,
-                to_number=target_number,
-                direction=Interaction.Direction.OUTBOUND,
-                causation_id=f"dial:{str(attempt.id)}",
-            )
-            attempt.interaction = interaction
-            attempt.status = S.DIALING
-            attempt.save()
-            write_outbox_event(
-                organisation=organisation,
-                aggregate_type="dial_attempt",
-                aggregate_id=attempt.id,
-                event_type="dial_attempt.dialing",
-                payload={
-                    "campaign_id": str(campaign.id) if campaign else None,
-                    "callback_request_id": str(callback_request.id)
-                    if callback_request
-                    else None,
-                    "interaction_id": str(interaction.id),
-                    "provider_call_id": result.provider_call_id,
-                },
-                correlation_id=getattr(interaction, "correlation_id", None),
-            )
-        elif result.status == "rejected":
-            attempt.status = S.FAILED
-            attempt.error_code = result.error_code or "provider_rejected"
-            attempt.error_message = result.error_message or ""
-            attempt.ended_at = now
-            attempt.save()
-            _write_dial_outbox(attempt, "dial_attempt.failed")
-        else:
-            attempt.status = S.UNKNOWN
-            attempt.error_code = result.error_code or "ambiguous_outcome"
-            attempt.error_message = (
-                result.error_message
-                or "Provider outcome is ambiguous; the attempt must be reconciled."
-            )
-            attempt.reconciled_at = now
-            attempt.ended_at = now
-            attempt.save()
-            _write_dial_outbox(attempt, "dial_attempt.unknown")
-    return attempt
+async def _dial(plan: _DialPlan, *, now) -> bool:
+    """Ask the provider to dial outside any transaction, then record it.
+
+    ``accepted`` moves the attempt to ``dialing``; ``rejected`` is a known
+    failure; anything else is ``unknown`` and must be reconciled before the
+    number is redialled.
+    """
+    adapter = _adapter_for_connection(plan.connection)
+    result = await adapter.place_call(
+        connection=plan.connection,
+        target_number=plan.target_number,
+        metadata=plan.metadata,
+    )
+    return await _record_dial_result(
+        attempt_id=plan.attempt_id,
+        connection=plan.connection,
+        target_number=plan.target_number,
+        result=result,
+        now=now,
+    )
+
+
+@atomic_core
+def _record_dial_result(
+    *, attempt_id, connection, target_number: str, result, now
+) -> bool:
+    attempt = (
+        DialAttempt.objects.select_for_update(of=("self",))
+        .select_related("organisation", "campaign")
+        .get(pk=attempt_id)
+    )
+    if attempt.status != S.REQUESTED:
+        # Stale reconciliation already resolved the attempt.
+        return False
+
+    callback = None
+    if attempt.callback_request_id:
+        callback = CallbackRequest.objects.select_for_update().get(
+            pk=attempt.callback_request_id
+        )
+        attempt.callback_request = callback
+    if attempt.campaign_contact_id:
+        attempt.campaign_contact = CampaignContact.objects.select_for_update().get(
+            pk=attempt.campaign_contact_id
+        )
+
+    attempt.provider_call_id = result.provider_call_id or ""
+    if result.status == "accepted":
+        interaction, _ = get_or_create_interaction(
+            connection=connection,
+            provider_call_id=result.provider_call_id,
+            from_number=connection.inbound_number,
+            to_number=target_number,
+            direction=Interaction.Direction.OUTBOUND,
+            causation_id=f"dial:{str(attempt.id)}",
+        )
+        attempt.interaction = interaction
+        attempt.status = S.DIALING
+        attempt.save()
+        write_outbox_event(
+            organisation=attempt.organisation,
+            aggregate_type="dial_attempt",
+            aggregate_id=attempt.id,
+            event_type="dial_attempt.dialing",
+            payload={
+                "campaign_id": str(attempt.campaign_id)
+                if attempt.campaign_id
+                else None,
+                "callback_request_id": str(attempt.callback_request_id)
+                if attempt.callback_request_id
+                else None,
+                "interaction_id": str(interaction.id),
+                "provider_call_id": result.provider_call_id,
+            },
+            correlation_id=getattr(interaction, "correlation_id", None),
+        )
+    elif result.status == "rejected":
+        attempt.status = S.FAILED
+        attempt.error_code = result.error_code or "provider_rejected"
+        attempt.error_message = result.error_message or ""
+        attempt.ended_at = now
+        attempt.save()
+        _write_dial_outbox(attempt, "dial_attempt.failed")
+    else:
+        attempt.status = S.UNKNOWN
+        attempt.error_code = result.error_code or "ambiguous_outcome"
+        attempt.error_message = (
+            result.error_message
+            or "Provider outcome is ambiguous; the attempt must be reconciled."
+        )
+        attempt.reconciled_at = now
+        attempt.ended_at = now
+        attempt.save()
+        _write_dial_outbox(attempt, "dial_attempt.unknown")
+
+    if callback is not None and attempt.status == S.DIALING:
+        callback.status = CallbackRequest.Status.DIALING
+        callback.save(update_fields=["status", "updated_at"])
+    _apply_attempt_outcome(attempt, now)
+    return attempt.status == S.DIALING
 
 
 def _write_dial_outbox(attempt: DialAttempt, event_type: str) -> None:
@@ -915,7 +970,7 @@ class DriveSummary:
     campaigns_completed: int = 0
 
 
-def drive_dialling(*, batch_size: int | None = None) -> DriveSummary:
+async def drive_dialling(*, batch_size: int | None = None) -> DriveSummary:
     """Idempotent tick: reconcile staleness, dial callbacks, then campaigns.
 
     Safe to run on a beat schedule; every operation is row-locked and every
@@ -924,13 +979,13 @@ def drive_dialling(*, batch_size: int | None = None) -> DriveSummary:
     budget = batch_size or int(_setting("CAMPAIGN_DRIVE_BATCH_SIZE", 100))
     now = timezone.now()
 
-    stale = _reconcile_stale_dials(now=now)
+    stale = await _reconcile_stale_dials(now=now)
     callback_budget = max(budget // 5, 5)
-    callbacks_dialed = _drain_callbacks(now=now, budget=callback_budget)
-    dialed = _drain_campaigns(now=now, budget=budget - callback_budget)
+    callbacks_dialed = await _drain_callbacks(now=now, budget=callback_budget)
+    dialed = await _drain_campaigns(now=now, budget=budget - callback_budget)
     if dialed > 0:
-        callbacks_dialed += _drain_callbacks(now=now, budget=1)
-    completed = _finalise_campaigns(now=now)
+        callbacks_dialed += await _drain_callbacks(now=now, budget=1)
+    completed = await _finalise_campaigns(now=now)
 
     return DriveSummary(
         stale_reconciled=stale,
@@ -940,7 +995,7 @@ def drive_dialling(*, batch_size: int | None = None) -> DriveSummary:
     )
 
 
-@transaction.atomic
+@atomic_core
 def _reconcile_stale_dials(*, now, batch_size: int = 200) -> int:
     timeout = int(_setting("CAMPAIGN_DIAL_TIMEOUT_SECONDS", 120))
     if timeout <= 0:
@@ -948,7 +1003,7 @@ def _reconcile_stale_dials(*, now, batch_size: int = 200) -> int:
     cutoff = now - timedelta(seconds=timeout)
     attempts = list(
         DialAttempt.objects.select_for_update(skip_locked=True)
-        .filter(status=S.DIALING, updated_at__lte=cutoff)
+        .filter(status__in=[S.REQUESTED, S.DIALING], updated_at__lte=cutoff)
         .order_by("updated_at")[:batch_size]
     )
     for attempt in attempts:
@@ -963,9 +1018,9 @@ def _reconcile_stale_dials(*, now, batch_size: int = 200) -> int:
     return len(attempts)
 
 
-def _drain_callbacks(*, now, budget: int) -> int:
+async def _drain_callbacks(*, now, budget: int) -> int:
     dialed = 0
-    candidates = list(
+    candidates = (
         CallbackRequest.objects.filter(
             status__in=[
                 CallbackRequest.Status.REQUESTED,
@@ -973,33 +1028,34 @@ def _drain_callbacks(*, now, budget: int) -> int:
             ]
         )
         .filter(Q(preferred_at__isnull=True) | Q(preferred_at__lte=now))
-        .order_by("-created_at")[: budget * 4]
+        .order_by("-created_at")
+        .values_list("id", flat=True)[: budget * 4]
     )
-    for callback in candidates:
+    callback_ids = [callback_id async for callback_id in candidates]
+    for callback_id in callback_ids:
         if dialed >= budget:
             break
-        if _dial_one_callback(callback_id=callback.id, now=now):
+        plan = await _reserve_callback_dial(callback_id=callback_id, now=now)
+        if plan is not None and await _dial(plan, now=now):
             dialed += 1
     return dialed
 
 
-@transaction.atomic
-def _dial_one_callback(*, callback_id, now) -> bool:
+@atomic_core
+def _reserve_callback_dial(*, callback_id, now) -> _DialPlan | None:
     callback = (
-        CallbackRequest.objects.select_related(
-            "channel_connection", "organisation"
-        )
-        .select_for_update()
+        CallbackRequest.objects.select_related("channel_connection", "organisation")
+        .select_for_update(of=("self",))
         .get(pk=callback_id)
     )
     if callback.status not in {
         CallbackRequest.Status.REQUESTED,
         CallbackRequest.Status.SCHEDULED,
     }:
-        return False
+        return None
     if callback.status == CallbackRequest.Status.SCHEDULED:
         if callback.preferred_at is not None and callback.preferred_at > now:
-            return False
+            return None
     if callback.expires_at and callback.expires_at <= now:
         callback.status = CallbackRequest.Status.FAILED
         callback.fail_reason = "expired"
@@ -1014,7 +1070,7 @@ def _dial_one_callback(*, callback_id, now) -> bool:
             event_type="callback.failed",
             payload={"reason": "expired"},
         )
-        return False
+        return None
     if _number_is_suppressed(callback.organisation_id, callback.phone_number, now):
         callback.status = CallbackRequest.Status.CANCELLED
         callback.cancel_reason = "suppressed"
@@ -1029,22 +1085,22 @@ def _dial_one_callback(*, callback_id, now) -> bool:
             event_type="callback.cancelled",
             payload={"reason": "suppressed"},
         )
-        return False
+        return None
 
     backoff = int(_setting("CALLBACK_RETRY_AFTER_SECONDS", 60))
     if callback.last_attempt_at and (
         (now - callback.last_attempt_at).total_seconds() < backoff
     ):
-        return False
+        return None
     if DialAttempt.objects.filter(
         callback_request=callback, status__in=OPEN_STATES
     ).exists():
-        return False
-    live = DialAttempt.objects.filter(status__in=LIVE_STATES).count()
-    if live >= int(_setting("CALLBACK_MAX_CONCURRENT_CALLS", 25)):
-        return False
+        return None
+    held = DialAttempt.objects.filter(status__in=HELD_STATES).count()
+    if held >= int(_setting("CALLBACK_MAX_CONCURRENT_CALLS", 25)):
+        return None
 
-    attempt = _place_dial(
+    plan = _reserve_attempt(
         organisation=callback.organisation,
         connection=callback.channel_connection,
         target_number=callback.phone_number,
@@ -1054,81 +1110,78 @@ def _dial_one_callback(*, callback_id, now) -> bool:
     )
     callback.attempt_count += 1
     callback.last_attempt_at = now
-    if attempt.status == S.DIALING:
-        callback.status = CallbackRequest.Status.DIALING
-    callback.save(
-        update_fields=["attempt_count", "last_attempt_at", "status", "updated_at"]
-    )
-    _apply_attempt_outcome(attempt, now)
-    return attempt.status == S.DIALING
+    callback.save(update_fields=["attempt_count", "last_attempt_at", "updated_at"])
+    return plan
 
 
-def _drain_campaigns(*, now, budget: int) -> int:
+async def _drain_campaigns(*, now, budget: int) -> int:
     dialed = 0
-    campaigns = list(
-        OutboundCampaign.objects.select_related("contact_centre", "channel_connection")
+    campaigns = [
+        campaign
+        async for campaign in OutboundCampaign.objects.select_related(
+            "contact_centre", "channel_connection"
+        )
         .filter(status=OutboundCampaign.Status.RUNNING)
         .order_by("run_started_at")
-    )
+    ]
     for campaign in campaigns:
         if dialed >= budget:
             break
         if not _in_schedule_window(campaign, now):
             if campaign.scheduled_end and now >= campaign.scheduled_end:
-                complete_campaign(campaign=campaign, actor=None)
+                await complete_campaign(campaign=campaign, actor=None)
             continue
         if not _in_contact_hours(campaign, now):
             continue
-        if not _concurrency_ok(campaign, now):
+        if not await _has_dial_capacity(campaign, now):
             continue
-        if not _rate_ok(campaign, now):
-            continue
-        contacts = list(
+        contacts = (
             CampaignContact.objects.filter(
                 campaign=campaign, status=CampaignContact.Status.PENDING
             )
-            .filter(
-                Q(next_available_at__isnull=True) | Q(next_available_at__lte=now)
-            )
-            .order_by("priority", "created_at")[: budget - dialed + 1]
+            .filter(Q(next_available_at__isnull=True) | Q(next_available_at__lte=now))
+            .order_by("priority", "created_at")
+            .values_list("id", flat=True)[: budget - dialed + 1]
         )
-        for contact in contacts:
+        contact_ids = [contact_id async for contact_id in contacts]
+        for contact_id in contact_ids:
             if dialed >= budget:
                 break
-            if not _concurrency_ok(campaign, now):
+            if not await _has_dial_capacity(campaign, now):
                 break
-            if not _rate_ok(campaign, now):
-                break
-            if _dial_one_contact(
-                campaign_id=campaign.id, contact_id=contact.id, now=now
-            ):
+            plan = await _reserve_contact_dial(
+                campaign_id=campaign.id, contact_id=contact_id, now=now
+            )
+            if plan is not None and await _dial(plan, now=now):
                 dialed += 1
-        _maybe_complete_campaign(campaign, now)
+        await _settle_campaign(campaign_id=campaign.id, now=now)
     return dialed
 
 
-@transaction.atomic
-def _dial_one_contact(*, campaign_id, contact_id, now) -> bool:
+@atomic_core
+def _reserve_contact_dial(*, campaign_id, contact_id, now) -> _DialPlan | None:
     contact = CampaignContact.objects.select_for_update().get(pk=contact_id)
     campaign = (
-        OutboundCampaign.objects.select_related("contact_centre", "channel_connection")
-        .select_for_update()
+        OutboundCampaign.objects.select_related(
+            "organisation", "contact_centre", "channel_connection"
+        )
+        .select_for_update(of=("self",))
         .get(pk=campaign_id)
     )
     if campaign.status != OutboundCampaign.Status.RUNNING:
-        return False
+        return None
     if not _in_schedule_window(campaign, now) or not _in_contact_hours(campaign, now):
-        return False
+        return None
     if contact.status != CampaignContact.Status.PENDING:
-        return False
+        return None
     if contact.next_available_at and contact.next_available_at > now:
-        return False
+        return None
     if DialAttempt.objects.filter(
         campaign_contact=contact, status__in=OPEN_STATES
     ).exists():
-        return False
+        return None
     if not _concurrency_ok(campaign, now) or not _rate_ok(campaign, now):
-        return False
+        return None
 
     if _number_is_suppressed(campaign.organisation_id, contact.phone_number, now):
         contact.status = CampaignContact.Status.FINISHED
@@ -1150,9 +1203,9 @@ def _dial_one_contact(*, campaign_id, contact_id, now) -> bool:
             payload={"phone_number": contact.phone_number},
         )
         _maybe_complete_campaign(campaign, now)
-        return False
+        return None
 
-    attempt = _place_dial(
+    plan = _reserve_attempt(
         organisation=campaign.organisation,
         connection=campaign.channel_connection,
         target_number=contact.phone_number,
@@ -1164,14 +1217,11 @@ def _dial_one_contact(*, campaign_id, contact_id, now) -> bool:
     contact.attempt_count += 1
     contact.last_attempt_at = now
     contact.save(update_fields=["attempt_count", "last_attempt_at", "updated_at"])
-    _apply_attempt_outcome(attempt, now)
-    return attempt.status == S.DIALING
+    return plan
 
 
-@transaction.atomic
-def reconcile_dial_for_interaction(
-    *, interaction_id, event_type: str
-) -> list[str]:
+@atomic_core
+def reconcile_dial_for_interaction(*, interaction_id, event_type: str) -> list[str]:
     """Advance open dial attempts from a canonical interaction event.
 
     Only ``connected``, ``failed``, ``abandoned`` and ``completed`` are ever
@@ -1282,9 +1332,9 @@ def _apply_attempt_outcome(attempt: DialAttempt, now) -> None:
             callback.completed_at = now
             _write_callback_outbox(callback, "callback.completed")
         elif attempt.status in {S.FAILED, S.ABANDONED}:
-            remaining = int(
-                _setting("CALLBACK_MAX_ATTEMPTS", 3)
-            ) - callback.attempt_count
+            remaining = (
+                int(_setting("CALLBACK_MAX_ATTEMPTS", 3)) - callback.attempt_count
+            )
             if remaining > 0:
                 callback.status = CallbackRequest.Status.REQUESTED
             else:
@@ -1336,40 +1386,55 @@ def _in_contact_hours(campaign: OutboundCampaign, now) -> bool:
     return start <= local_now.time() < end
 
 
+def _held_attempts(campaign: OutboundCampaign):
+    return DialAttempt.objects.filter(campaign=campaign, status__in=HELD_STATES)
+
+
+def _recent_attempts(campaign: OutboundCampaign, now):
+    return DialAttempt.objects.filter(
+        campaign=campaign, created_at__gte=now - timedelta(seconds=60)
+    )
+
+
 def _concurrency_ok(campaign: OutboundCampaign, now) -> bool:
-    live = DialAttempt.objects.filter(
-        campaign=campaign, status__in=LIVE_STATES
-    ).count()
-    return live < campaign.max_concurrent_calls
+    return _held_attempts(campaign).count() < campaign.max_concurrent_calls
 
 
 def _rate_ok(campaign: OutboundCampaign, now) -> bool:
-    recent = DialAttempt.objects.filter(
-        campaign=campaign, created_at__gte=now - timedelta(seconds=60)
-    ).count()
+    return _recent_attempts(campaign, now).count() < campaign.max_calls_per_minute
+
+
+async def _has_dial_capacity(campaign: OutboundCampaign, now) -> bool:
+    if await _held_attempts(campaign).acount() >= campaign.max_concurrent_calls:
+        return False
+    recent = await _recent_attempts(campaign, now).acount()
     return recent < campaign.max_calls_per_minute
 
 
-def _finalise_campaigns(*, now) -> int:
-    campaign_ids = list(
-        OutboundCampaign.objects.filter(status=OutboundCampaign.Status.RUNNING)
-        .values_list("id", flat=True)
-    )
+async def _finalise_campaigns(*, now) -> int:
+    running = OutboundCampaign.objects.filter(
+        status=OutboundCampaign.Status.RUNNING
+    ).values_list("id", flat=True)
+    campaign_ids = [campaign_id async for campaign_id in running]
     completed = 0
     for campaign_id in campaign_ids:
-        campaign = OutboundCampaign.objects.get(pk=campaign_id)
-        _maybe_complete_campaign(campaign, now)
-        if campaign.status == OutboundCampaign.Status.COMPLETED:
+        if await _settle_campaign(campaign_id=campaign_id, now=now):
             completed += 1
     return completed
 
 
-def _maybe_complete_campaign(campaign: OutboundCampaign, now) -> None:
+@atomic_core
+def _settle_campaign(*, campaign_id, now) -> bool:
+    campaign = OutboundCampaign.objects.get(pk=campaign_id)
+    return _maybe_complete_campaign(campaign, now)
+
+
+def _maybe_complete_campaign(campaign: OutboundCampaign, now) -> bool:
     if campaign.status != OutboundCampaign.Status.RUNNING:
-        return
+        return False
     if campaign.scheduled_end and now >= campaign.scheduled_end:
-        complete_campaign(campaign=campaign, actor=None)
-        return
+        complete_campaign.sync(campaign=campaign, actor=None)
+        return True
     has_pending = CampaignContact.objects.filter(
         campaign=campaign,
         status__in=[
@@ -1380,8 +1445,10 @@ def _maybe_complete_campaign(campaign: OutboundCampaign, now) -> None:
     has_open = DialAttempt.objects.filter(
         campaign=campaign, status__in=OPEN_STATES
     ).exists()
-    if not has_pending and not has_open:
-        complete_campaign(campaign=campaign, actor=None)
+    if has_pending or has_open:
+        return False
+    complete_campaign.sync(campaign=campaign, actor=None)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -1413,6 +1480,7 @@ def refresh_campaign_metrics(campaign: OutboundCampaign) -> CampaignMetric:
     return metric
 
 
+@atomic_core
 def campaign_metric(campaign: OutboundCampaign) -> CampaignMetric:
     return refresh_campaign_metrics(campaign)
 
@@ -1446,4 +1514,4 @@ class DriveDiallingService(BaseService):
     """Run one dialler pass. Workers call ``drive_dialling`` directly."""
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await sync_to_async(drive_dialling)()
+        return await drive_dialling()

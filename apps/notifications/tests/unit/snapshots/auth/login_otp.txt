@@ -1,0 +1,14 @@
+Hi Ada,
+
+Your Kora CX sign-in code is:
+
+    730154
+
+It expires in 10 minutes.
+IP address: 102.89.34.12
+
+Didn't try to sign in? Change your password now: https://app.kora.test/app/settings/security
+
+--
+You are receiving this security email because of activity on your Kora CX account. We will never ask for your password or codes.
+© 2026 Kora CX · https://app.kora.test

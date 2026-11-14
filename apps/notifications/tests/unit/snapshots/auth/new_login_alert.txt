@@ -1,0 +1,13 @@
+Hi Ada,
+
+New sign-in to your Kora CX account (Northstar Financial).
+When: 14 Nov 2026, 09:41 WAT
+IP address: 102.89.34.12
+Device: Chrome 131 on macOS
+
+If this was you, there is nothing else to do.
+Don't recognise this? Review your security settings: https://app.kora.test/app/settings/security
+
+--
+You are receiving this security email because of activity on your Kora CX account. We will never ask for your password or codes.
+© 2026 Kora CX · https://app.kora.test

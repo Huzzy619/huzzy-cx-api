@@ -1,0 +1,12 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+Invoice {{ invoice_number }} for {{ organisation_name }} has been open for {{ days_open }} days.
+Amount due: {{ amount }}
+
+Pay invoice: {{ pay_url }}
+Already paid? You can ignore this reminder.
+
+--
+You are receiving this because you manage billing for {{ organisation_name }} on Kora CX.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

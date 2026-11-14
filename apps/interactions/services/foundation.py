@@ -11,13 +11,12 @@ import logging
 import uuid
 from typing import Any
 
-from asgiref.sync import sync_to_async
-from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja.errors import HttpError
 
 from apps.common.base_service import BaseService
+from apps.common.db import atomic_core
 from apps.common.outbox import write_outbox_event
 from apps.common.security import SecurityContext
 from apps.identity.models import OrganisationMembership
@@ -59,7 +58,7 @@ def _log_write(*, interaction: Interaction, user_id, event: str) -> None:
     )
 
 
-@transaction.atomic
+@atomic_core
 def create_initiated_interaction(
     *,
     context: SecurityContext,
@@ -128,7 +127,7 @@ def create_initiated_interaction(
     return interaction
 
 
-@transaction.atomic
+@atomic_core
 def append_interaction_event(
     *,
     context: SecurityContext,
@@ -167,7 +166,7 @@ def append_interaction_event(
     return event
 
 
-@transaction.atomic
+@atomic_core
 def transition_interaction_status(
     *,
     context: SecurityContext,
@@ -199,9 +198,7 @@ def transition_interaction_status(
         organisation=interaction.organisation,
         aggregate_type="interaction",
         aggregate_id=interaction.id,
-        event_type=STATUS_EVENT_TYPES.get(
-            target_status, "interaction.status_changed"
-        ),
+        event_type=STATUS_EVENT_TYPES.get(target_status, "interaction.status_changed"),
         payload={"status": target_status},
         occurred_at=now,
         correlation_id=interaction.correlation_id,
@@ -220,7 +217,7 @@ class CreateInitiatedInteractionService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> Interaction:
-        return await sync_to_async(create_initiated_interaction)(**self.fields)
+        return await create_initiated_interaction(**self.fields)
 
 
 class AppendInteractionEventService(BaseService):
@@ -228,7 +225,7 @@ class AppendInteractionEventService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> InteractionEvent:
-        return await sync_to_async(append_interaction_event)(**self.fields)
+        return await append_interaction_event(**self.fields)
 
 
 class TransitionInteractionStatusService(BaseService):
@@ -236,4 +233,4 @@ class TransitionInteractionStatusService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> Interaction:
-        return await sync_to_async(transition_interaction_status)(**self.fields)
+        return await transition_interaction_status(**self.fields)

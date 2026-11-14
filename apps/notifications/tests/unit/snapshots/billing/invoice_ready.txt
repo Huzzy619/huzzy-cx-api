@@ -1,0 +1,11 @@
+Hi Ada,
+
+Invoice KORA-2026-0112 for Northstar Financial is ready.
+Amount due: NGN 480,000.00
+Due date: 28 Nov 2026
+
+Pay invoice: https://checkout.paystack.com/preview
+
+--
+You are receiving this because you manage billing for Northstar Financial on Kora CX.
+© 2026 Kora CX · https://app.kora.test

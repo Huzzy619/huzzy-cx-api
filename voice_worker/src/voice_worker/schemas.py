@@ -73,6 +73,15 @@ class CallSecurityConfig(BaseModel):
     post_call_data_extraction: bool = False
 
 
+class SubAgentConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    system_prompt: str = ""
+    tools: list[str] = Field(default_factory=list)
+    knowledge_source_ids: list[str] = Field(default_factory=list)
+
+
 class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -82,8 +91,14 @@ class AgentConfig(BaseModel):
     temperature: float = 0.0
     voice: str | None = None
     system_prompt: str | None = None
+    mode: str = "voice"
     tools: list[str] = Field(default_factory=list)
+    integration_tools: list[str] = Field(default_factory=list)
+    knowledge_source_ids: list[str] = Field(default_factory=list)
+    sub_agents: list[SubAgentConfig] = Field(default_factory=list)
     max_call_seconds: int = 600
+    recording_required: bool = False
+    simulation_recording: bool = False
 
     welcome_config: WelcomeConfig | None = None
     transcription_config: TranscriptionConfig | None = None

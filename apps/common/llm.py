@@ -55,7 +55,7 @@ class PostCallSummarizer:
     def available(self) -> bool:
         return bool(self._base_url and self._model)
 
-    def summarize(
+    async def summarize(
         self,
         *,
         organisation_id,
@@ -80,20 +80,20 @@ class PostCallSummarizer:
             {"role": "user", "content": json.dumps(payload)},
         ]
         try:
-            response = httpx.post(
-                f"{self._base_url.rstrip('/')}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self._api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": self._model,
-                    "temperature": 0.2,
-                    "response_format": {"type": "json_object"},
-                    "messages": messages,
-                },
-                timeout=30.0,
-            )
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.post(
+                    f"{self._base_url.rstrip('/')}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self._api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": self._model,
+                        "temperature": 0.2,
+                        "response_format": {"type": "json_object"},
+                        "messages": messages,
+                    },
+                )
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
             structured = json.loads(content)

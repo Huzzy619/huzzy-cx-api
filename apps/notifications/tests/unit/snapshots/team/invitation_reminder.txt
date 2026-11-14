@@ -1,0 +1,10 @@
+Hi Tunde,
+
+Your invitation to join Northstar Financial as Supervisor is still open.
+It expires on 21 Nov 2026.
+
+Accept the invitation: http://localhost:3000/accept-invite?token=preview-token
+
+--
+You are receiving this because someone invited you to Kora CX.
+© 2026 Kora CX · https://app.kora.test

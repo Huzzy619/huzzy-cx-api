@@ -1,0 +1,17 @@
+{% load i18n unfold %}
+{# health: [{title, count, icon, href, variant}] — see metrics.overview.build_health #}
+<div class="mb-6">
+    {% component "unfold/components/card.html" with title=_("Platform health") description=_("Problems that need an operator. Each tile opens its console.") title_icon="monitor_heart" %}
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {% for item in health %}
+                <a href="{{ item.href }}" class="border border-base-200 flex flex-col gap-2 p-3 rounded-default transition-all hover:shadow-md dark:border-base-800">
+                    <div class="flex flex-row gap-2 items-center justify-between">
+                        <span class="material-symbols-outlined text-base-400">{{ item.icon }}</span>
+                        {% include "unfold/helpers/label.html" with text=item.count variant=item.variant size="md" %}
+                    </div>
+                    <span class="text-sm text-important">{{ item.title }}</span>
+                </a>
+            {% endfor %}
+        </div>
+    {% endcomponent %}
+</div>

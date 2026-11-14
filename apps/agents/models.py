@@ -48,3 +48,54 @@ class AgentQueueMembership(UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.agent_id}->{self.queue_id}"
+
+
+class WorkspaceClientSession(UUIDModel, TimestampedModel):
+    """One desk or supervisor browser connected to the workspace socket."""
+
+    class ClientType(models.TextChoices):
+        AGENT_DESKTOP = "agent_desktop", "Agent desktop"
+        SUPERVISOR_CONSOLE = "supervisor_console", "Supervisor console"
+
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.CASCADE,
+        related_name="workspace_sessions",
+    )
+    user = models.ForeignKey(
+        "identity.User",
+        on_delete=models.CASCADE,
+        related_name="workspace_sessions",
+    )
+    connection_id = models.CharField(max_length=128)
+    client_type = models.CharField(max_length=32, choices=ClientType.choices)
+    disconnected_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["organisation", "connection_id"],
+                name="ws_client_org_conn_idx",
+            ),
+        ]
+
+
+class SupervisorIntervention(UUIDModel, TimestampedModel):
+    """Audit row for a supervisor joining a room listen-only."""
+
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.CASCADE,
+        related_name="supervisor_interventions",
+    )
+    interaction = models.ForeignKey(
+        "interactions.Interaction",
+        on_delete=models.CASCADE,
+        related_name="supervisor_interventions",
+    )
+    supervisor = models.ForeignKey(
+        "identity.User",
+        on_delete=models.CASCADE,
+        related_name="supervisor_interventions",
+    )
+    action = models.CharField(max_length=32, default="listen")

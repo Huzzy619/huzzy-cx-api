@@ -5,12 +5,12 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from asgiref.sync import sync_to_async
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.http import Http404
 
 from apps.common.base_service import BaseService
+from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.common.tenancy import assert_same_organisation
 from apps.identity.models import OrganisationMembership
@@ -20,14 +20,14 @@ from apps.workforce.models import AgentProfile, Team
 from apps.workforce.repositories import agent_profile_repository, team_repository
 
 
-def _organisation(organisation_id):
+async def _organisation(organisation_id):
     try:
-        return organisation_repository.get(pk=organisation_id)
+        return await organisation_repository.aget(pk=organisation_id)
     except ObjectDoesNotExist as exc:
         raise Http404 from exc
 
 
-@transaction.atomic
+@atomic_core
 def create_team(*, organisation, name: str, description: str = "") -> Team:
     try:
         return team_repository.create(
@@ -39,7 +39,7 @@ def create_team(*, organisation, name: str, description: str = "") -> Team:
         raise ValidationError("A team with that name already exists.") from exc
 
 
-@transaction.atomic
+@atomic_core
 def create_agent_profile(
     *,
     organisation,
@@ -72,9 +72,7 @@ class ListTeamsService(BaseService):
         self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[Team]:
-        return await sync_to_async(team_repository.for_organisation)(
-            self.organisation_id
-        )
+        return await team_repository.for_organisation(self.organisation_id)
 
 
 class CreateTeamService(BaseService):
@@ -84,14 +82,11 @@ class CreateTeamService(BaseService):
         self.description = description
 
     async def process(self, *args: Any, **kwargs: Any) -> Team:
-        def _run():
-            return create_team(
-                organisation=_organisation(self.organisation_id),
-                name=self.name,
-                description=self.description,
-            )
-
-        return await sync_to_async(_run)()
+        return await create_team(
+            organisation=await _organisation(self.organisation_id),
+            name=self.name,
+            description=self.description,
+        )
 
 
 class ListAgentsService(BaseService):
@@ -99,9 +94,7 @@ class ListAgentsService(BaseService):
         self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[AgentProfile]:
-        return await sync_to_async(agent_profile_repository.for_organisation)(
-            self.organisation_id
-        )
+        return await agent_profile_repository.for_organisation(self.organisation_id)
 
 
 class GetAgentService(BaseService):
@@ -110,16 +103,13 @@ class GetAgentService(BaseService):
         self.profile_id = profile_id
 
     async def process(self, *args: Any, **kwargs: Any) -> AgentProfile:
-        def _run():
-            profile = agent_profile_repository.in_organisation(
-                organisation_id=self.organisation_id,
-                profile_id=self.profile_id,
-            )
-            if profile is None:
-                raise Http404
-            return profile
-
-        return await sync_to_async(_run)()
+        profile = await agent_profile_repository.in_organisation(
+            organisation_id=self.organisation_id,
+            profile_id=self.profile_id,
+        )
+        if profile is None:
+            raise Http404
+        return profile
 
 
 class CreateAgentService(BaseService):
@@ -132,25 +122,24 @@ class CreateAgentService(BaseService):
         self.max_concurrent_voice = max_concurrent_voice
 
     async def process(self, *args: Any, **kwargs: Any) -> AgentProfile:
-        def _run():
-            organisation = _organisation(self.organisation_id)
-            membership = membership_repository.filter_first(
-                organisation=organisation, id=self.membership_id
+        organisation = await _organisation(self.organisation_id)
+        membership = await membership_repository.afilter_first(
+            related_objects=["user"],
+            organisation=organisation,
+            id=self.membership_id,
+        )
+        if membership is None:
+            raise Http404
+        team = None
+        if self.team_id:
+            team = await team_repository.in_organisation(
+                organisation=organisation, team_id=self.team_id
             )
-            if membership is None:
+            if team is None:
                 raise Http404
-            team = None
-            if self.team_id:
-                team = team_repository.in_organisation(
-                    organisation=organisation, team_id=self.team_id
-                )
-                if team is None:
-                    raise Http404
-            return create_agent_profile(
-                organisation=organisation,
-                membership=membership,
-                team=team,
-                max_concurrent_voice=self.max_concurrent_voice,
-            )
-
-        return await sync_to_async(_run)()
+        return await create_agent_profile(
+            organisation=organisation,
+            membership=membership,
+            team=team,
+            max_concurrent_voice=self.max_concurrent_voice,
+        )

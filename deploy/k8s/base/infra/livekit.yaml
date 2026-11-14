@@ -1,0 +1,145 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: livekit-config
+  labels:
+    app.kubernetes.io/name: livekit
+data:
+  livekit.yaml.tmpl: |
+    port: 7880
+    bind_addresses:
+      - "0.0.0.0"
+    redis:
+      address: redis:6379
+    rtc:
+      tcp_port: 7881
+      port_range_start: 50000
+      port_range_end: 50020
+      use_external_ip: false
+    keys:
+      __API_KEY__: __API_SECRET__
+    webhook:
+      api_key: __API_KEY__
+      urls:
+        - http://api:8000/api/v1/webhooks/telephony/livekit
+    logging:
+      json: true
+      level: info
+    room:
+      auto_create: true
+      empty_timeout: 300
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit
+  labels:
+    app.kubernetes.io/name: livekit
+    app.kubernetes.io/component: telephony
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 7880
+      targetPort: 7880
+    - name: rtc-tcp
+      port: 7881
+      targetPort: 7881
+  selector:
+    app.kubernetes.io/name: livekit
+---
+# NodePort for signaling/RTC TCP. UDP media needs hostNetwork (local overlay)
+# or MetalLB + externalTrafficPolicy Local — see README.
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit-rtc
+  labels:
+    app.kubernetes.io/name: livekit
+    app.kubernetes.io/component: telephony
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  ports:
+    - name: http
+      port: 7880
+      targetPort: 7880
+      nodePort: 30780
+    - name: rtc-tcp
+      port: 7881
+      targetPort: 7881
+      nodePort: 30781
+  selector:
+    app.kubernetes.io/name: livekit
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit
+  labels:
+    app.kubernetes.io/name: livekit
+    app.kubernetes.io/component: telephony
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: livekit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: livekit
+        app.kubernetes.io/component: telephony
+    spec:
+      containers:
+        - name: livekit
+          image: livekit/livekit-server:v1.13.11
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              sed -e "s/__API_KEY__/${LIVEKIT_API_KEY}/g" \
+                  -e "s/__API_SECRET__/${LIVEKIT_API_SECRET}/g" \
+                  /etc/livekit.yaml.tmpl > /tmp/livekit.yaml
+              exec livekit-server --config /tmp/livekit.yaml
+          ports:
+            - containerPort: 7880
+              name: http
+            - containerPort: 7881
+              name: rtc-tcp
+          env:
+            - name: LIVEKIT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kora-infra
+                  key: LIVEKIT_API_KEY
+            - name: LIVEKIT_API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kora-infra
+                  key: LIVEKIT_API_SECRET
+          volumeMounts:
+            - name: config
+              mountPath: /etc/livekit.yaml.tmpl
+              subPath: livekit.yaml.tmpl
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 7880
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 7880
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: config
+          configMap:
+            name: livekit-config

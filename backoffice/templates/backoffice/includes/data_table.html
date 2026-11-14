@@ -1,0 +1,34 @@
+{% load i18n %}
+{# table: {headers, rows: [{cells: [{text, label, variant}], link}]} — see metrics.helpers.table #}
+<div class="overflow-x-auto -mx-6 -mb-6">
+    <table class="w-full border-separate" style="border-spacing: 0">
+        <thead>
+            <tr class="bg-base-50 dark:bg-white/[.02]">
+                {% for header in table.headers %}
+                    <th class="align-middle border-b border-base-200 font-semibold py-2 px-3 text-left text-important whitespace-nowrap first:pl-6 last:pr-6 dark:border-base-800">{{ header }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in table.rows %}
+                <tr>
+                    {% for cell in row.cells %}
+                        <td class="align-middle border-b border-base-200 px-3 py-2 text-left first:pl-6 last:pr-6 dark:border-base-800">
+                            {% if cell.label %}
+                                {% include "unfold/helpers/label.html" with text=cell.text variant=cell.variant %}
+                            {% elif forloop.first and row.link %}
+                                <a href="{{ row.link }}" class="text-primary-600 font-medium dark:text-primary-500">{{ cell.text }}</a>
+                            {% else %}
+                                {{ cell.text }}
+                            {% endif %}
+                        </td>
+                    {% endfor %}
+                </tr>
+            {% empty %}
+                <tr>
+                    <td colspan="{{ table.headers|length }}" class="px-6 py-6 text-center text-subtle">{% trans "Nothing to show" %}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

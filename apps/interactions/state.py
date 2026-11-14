@@ -16,7 +16,7 @@ S = Interaction.Status
 TERMINAL_STATES = frozenset({S.COMPLETED, S.FAILED, S.ABANDONED})
 
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
-    S.INITIATED: frozenset({S.IN_PROGRESS, S.FAILED, S.ABANDONED}),
+    S.INITIATED: frozenset({S.QUEUED, S.IN_PROGRESS, S.ENDED, S.FAILED, S.ABANDONED}),
     S.CREATED: frozenset({S.QUEUED, S.ROUTING, S.RINGING, S.ACTIVE, S.ENDED, S.FAILED}),
     S.QUEUED: frozenset(
         {
@@ -44,9 +44,7 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
             S.ABANDONED,
         }
     ),
-    S.IN_PROGRESS: frozenset(
-        {S.QUEUED, S.RINGING, S.WRAP_UP, S.FAILED, S.ABANDONED}
-    ),
+    S.IN_PROGRESS: frozenset({S.QUEUED, S.RINGING, S.WRAP_UP, S.FAILED, S.ABANDONED}),
     S.ACTIVE: frozenset({S.ON_HOLD, S.TRANSFERRING, S.ENDED, S.FAILED}),
     S.ON_HOLD: frozenset({S.ACTIVE, S.ENDED, S.FAILED}),
     S.TRANSFERRING: frozenset({S.ACTIVE, S.QUEUED, S.ENDED, S.FAILED}),

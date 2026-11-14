@@ -57,7 +57,7 @@ class HttpTransactionProvider:
         self._api_key = api_key
         self._timeout = timeout
 
-    def get_status(
+    async def get_status(
         self, *, organisation, customer, reference: str
     ) -> TransactionStatus:
         headers = {"Accept": "application/json"}
@@ -68,11 +68,11 @@ class HttpTransactionProvider:
         headers["X-Organisation-Id"] = str(organisation.id)
 
         try:
-            response = httpx.get(
-                f"{self._base_url}/transactions/{reference}",
-                headers=headers,
-                timeout=self._timeout,
-            )
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.get(
+                    f"{self._base_url}/transactions/{reference}",
+                    headers=headers,
+                )
         except httpx.HTTPError:
             return _unknown(reference)
 

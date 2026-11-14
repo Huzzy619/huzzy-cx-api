@@ -1,0 +1,14 @@
+{% load i18n unfold %}
+{# include with clear_url=… [org_query] [filtered_org]; extra GET params go in the `hidden` dict #}
+<form method="get" class="flex flex-row flex-wrap gap-2 items-center">
+    {% for name, value in hidden.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="text" name="org" value="{{ org_query }}" class="cr-input" placeholder="{% trans 'Organisation slug or uuid' %}" aria-label="{% trans 'Filter by organisation' %}">
+    {% component "unfold/components/button.html" with submit=1 variant="default" icon="filter_list" %}{% trans "Filter" %}{% endcomponent %}
+    {% if org_query %}
+        {% component "unfold/components/button.html" with href=clear_url variant="ghost" icon="close" %}{% trans "Clear" %}{% endcomponent %}
+    {% endif %}
+    {% if filtered_org %}
+        {% url 'dcr_org_console:detail' filtered_org.id as org_url %}
+        {% component "unfold/components/button.html" with href=org_url variant="ghost" icon="domain" %}{{ filtered_org.slug }}{% endcomponent %}
+    {% endif %}
+</form>

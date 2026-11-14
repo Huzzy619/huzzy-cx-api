@@ -13,10 +13,10 @@ import json
 import uuid
 from dataclasses import dataclass
 
-from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.models import record_audit_event
+from apps.common.db import atomic_core
 from apps.common.exceptions import KoraError, ValidationError
 from apps.integrations.services import get_support_case
 from apps.routing.services import request_human_handoff
@@ -48,23 +48,26 @@ def _digest(payload: dict) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def execute_voice_tool(
+async def execute_voice_tool(
     *,
     session: VoiceSession,
     tool_name: str,
     idempotency_key: str,
     payload: dict,
 ) -> VoiceToolResult:
+    session = await VoiceSession.objects.select_related(
+        "organisation", "interaction", "voice_agent_version", "verified_customer"
+    ).aget(pk=session.pk)
     allowed = allowed_tools_for_session(session)
     if tool_name not in allowed:
-        invocation = _record_invocation(
+        invocation = await _record_invocation(
             session=session,
             tool_name=tool_name,
             idempotency_key=idempotency_key,
             payload=payload,
         )
         if invocation.status == VoiceToolInvocation.Status.REQUESTED:
-            _finish(
+            await _finish(
                 invocation,
                 status=VoiceToolInvocation.Status.DENIED,
                 error_code="tool_not_enabled",
@@ -76,14 +79,14 @@ def execute_voice_tool(
         )
 
     if tool_name in VERIFICATION_REQUIRED_TOOLS and not session.is_verified():
-        invocation = _record_invocation(
+        invocation = await _record_invocation(
             session=session,
             tool_name=tool_name,
             idempotency_key=idempotency_key,
             payload=payload,
         )
         if invocation.status == VoiceToolInvocation.Status.REQUESTED:
-            _finish(
+            await _finish(
                 invocation,
                 status=VoiceToolInvocation.Status.DENIED,
                 error_code="identity_not_verified",
@@ -94,7 +97,7 @@ def execute_voice_tool(
             invocation_id=invocation.id,
         )
 
-    invocation = _record_invocation(
+    invocation = await _record_invocation(
         session=session,
         tool_name=tool_name,
         idempotency_key=idempotency_key,
@@ -117,11 +120,31 @@ def execute_voice_tool(
             invocation_id=invocation.id,
         )
 
-    handler = _HANDLERS[tool_name]
+    config = session.voice_agent_version.config or {}
+    handler = _HANDLERS.get(tool_name)
+    if handler is None and tool_name in (config.get("integration_tools") or []):
+        handler = _handle_integration_tool
+    if handler is None:
+        await _finish(
+            invocation,
+            status=VoiceToolInvocation.Status.FAILED,
+            error_code="unknown_tool",
+            result={"error": "unknown_tool"},
+        )
+        return VoiceToolResult(
+            status="failed",
+            output={"error": "unknown_tool"},
+            invocation_id=invocation.id,
+        )
     try:
-        output = handler(session=session, payload=payload)
+        if handler is _handle_integration_tool:
+            output = await handler(
+                session=session, payload=payload, tool_name=tool_name
+            )
+        else:
+            output = await handler(session=session, payload=payload)
     except KoraError as exc:
-        _finish(
+        await _finish(
             invocation,
             status=VoiceToolInvocation.Status.FAILED,
             error_code=exc.code,
@@ -133,25 +156,13 @@ def execute_voice_tool(
             invocation_id=invocation.id,
         )
 
-    _finish(
-        invocation,
-        status=VoiceToolInvocation.Status.SUCCEEDED,
-        result=output,
-    )
-    record_audit_event(
-        organisation=session.organisation,
-        actor_type="ai",
-        action="voice_tool.executed",
-        resource_type="voice_tool_invocation",
-        resource_id=str(invocation.id),
-        metadata={"tool_name": tool_name},
-    )
+    await _succeed(invocation, tool_name=tool_name, result=output)
     return VoiceToolResult(
         status="succeeded", output=output, invocation_id=invocation.id
     )
 
 
-@transaction.atomic
+@atomic_core
 def _record_invocation(
     *,
     session: VoiceSession,
@@ -177,6 +188,20 @@ def _record_invocation(
     )
 
 
+@atomic_core
+def _succeed(invocation: VoiceToolInvocation, *, tool_name: str, result: dict) -> None:
+    _finish.sync(invocation, status=VoiceToolInvocation.Status.SUCCEEDED, result=result)
+    record_audit_event(
+        organisation=invocation.organisation,
+        actor_type="ai",
+        action="voice_tool.executed",
+        resource_type="voice_tool_invocation",
+        resource_id=str(invocation.id),
+        metadata={"tool_name": tool_name},
+    )
+
+
+@atomic_core
 def _finish(
     invocation: VoiceToolInvocation,
     *,
@@ -204,12 +229,26 @@ def _finish(
 # ---------------------------------------------------------------------------
 
 
-def _handle_knowledge(*, session: VoiceSession, payload: dict) -> dict:
+async def _handle_knowledge(*, session: VoiceSession, payload: dict) -> dict:
     query = str(payload.get("query", ""))
     provider = get_knowledge_provider()
-    matches = provider.search(
-        organisation=session.organisation, query=query, limit=3
-    )
+    config = session.voice_agent_version.config or {}
+    source_ids = config.get("knowledge_source_ids") or []
+    kwargs = {"organisation": session.organisation, "query": query, "limit": 3}
+    # Providers that accept source scoping will use it; others ignore via Protocol.
+    try:
+        matches = await provider.search(**kwargs, source_ids=source_ids)  # type: ignore[call-arg]
+    except TypeError:
+        matches = await provider.search(**kwargs)
+    if source_ids:
+        allowed = {str(sid) for sid in source_ids}
+        matches = [
+            m
+            for m in matches
+            if getattr(m, "source_id", None) is None
+            or str(m.source_id) in allowed
+            or str(m.document_id) in allowed
+        ]
     return {
         "query": query,
         "matches": [
@@ -223,8 +262,49 @@ def _handle_knowledge(*, session: VoiceSession, payload: dict) -> dict:
     }
 
 
-def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> dict:
-    result = verify_caller_identity(
+async def _handle_integration_tool(
+    *, session: VoiceSession, payload: dict, tool_name: str
+) -> dict:
+    from apps.integrations.services.execute import execute_tool
+
+    parameters = {k: v for k, v in payload.items() if not str(k).startswith("_")}
+    key = str(payload.get("idempotency_key") or "").strip() or (
+        f"voice-int:{session.id}:{tool_name}:{uuid.uuid4().hex[:12]}"
+    )
+    result = await execute_tool(
+        organisation_id=session.organisation_id,
+        interaction_id=session.interaction_id,
+        tool_name=tool_name,
+        parameters=parameters,
+        idempotency_key=key,
+    )
+    return {
+        "status": result.status,
+        "result": result.structured_result,
+        "speech_hint": result.speech_hint,
+    }
+
+
+async def _handle_transfer_subagent(*, session: VoiceSession, payload: dict) -> dict:
+    """Swap instructions to a named sub-agent (same session)."""
+
+    name = str(payload.get("name") or "").strip()
+    config = VoiceAgentConfig.model_validate(session.voice_agent_version.config)
+    match = next((s for s in config.sub_agents if s.name == name), None)
+    if match is None:
+        raise ValidationError(f"Unknown sub-agent: {name}")
+    return {
+        "status": "transferred",
+        "sub_agent": match.name,
+        "system_prompt": match.system_prompt,
+        "tools": list(match.tools),
+        "knowledge_source_ids": [str(x) for x in match.knowledge_source_ids],
+        "message": f"Now handling as sub-agent '{match.name}'.",
+    }
+
+
+async def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> dict:
+    result = await verify_caller_identity(
         session=session,
         factor=str(payload.get("factor", "")),
         method=str(payload.get("method", "factor")),
@@ -232,9 +312,7 @@ def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> dict:
     messages = {
         "verified": "Identity verified.",
         "failed": "I couldn't verify those details.",
-        "locked_out": (
-            "I can't verify that here. Let me pass you to a colleague."
-        ),
+        "locked_out": ("I can't verify that here. Let me pass you to a colleague."),
     }
     return {
         "status": result.status,
@@ -243,12 +321,12 @@ def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> dict:
     }
 
 
-def _handle_transaction_status(*, session: VoiceSession, payload: dict) -> dict:
+async def _handle_transaction_status(*, session: VoiceSession, payload: dict) -> dict:
     reference = str(payload.get("transaction_reference", ""))
     if not reference:
         raise ValidationError("transaction_reference is required.")
     provider = get_transaction_provider()
-    result = provider.get_status(
+    result = await provider.get_status(
         organisation=session.organisation,
         customer=session.verified_customer,
         reference=reference,
@@ -262,9 +340,9 @@ def _handle_transaction_status(*, session: VoiceSession, payload: dict) -> dict:
     }
 
 
-def _handle_get_support_case(*, session: VoiceSession, payload: dict) -> dict:
+async def _handle_get_support_case(*, session: VoiceSession, payload: dict) -> dict:
     reference = str(payload.get("reference", ""))
-    case = get_support_case(
+    case = await get_support_case(
         organisation=session.organisation,
         customer=session.verified_customer,
         reference=reference,
@@ -279,11 +357,9 @@ def _handle_get_support_case(*, session: VoiceSession, payload: dict) -> dict:
     }
 
 
-def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
-    config = VoiceAgentConfig.model_validate(
-        session.voice_agent_version.config
-    )
-    outcome = request_human_handoff(
+async def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
+    config = VoiceAgentConfig.model_validate(session.voice_agent_version.config)
+    outcome = await request_human_handoff(
         interaction=session.interaction,
         queue_id=payload.get("queue_id"),
         default_queue_id=config.default_queue_id,
@@ -302,8 +378,8 @@ def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
     }
 
 
-def _handle_end_interaction(*, session: VoiceSession, payload: dict) -> dict:
-    end_voice_session(
+async def _handle_end_interaction(*, session: VoiceSession, payload: dict) -> dict:
+    await end_voice_session(
         session=session, reason=str(payload.get("reason", "voicebot_ended"))
     )
     return {"status": "ended"}
@@ -316,4 +392,5 @@ _HANDLERS = {
     "get_support_case": _handle_get_support_case,
     "request_human_handoff": _handle_handoff,
     "end_interaction": _handle_end_interaction,
+    "transfer_to_subagent": _handle_transfer_subagent,
 }

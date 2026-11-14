@@ -1,0 +1,277 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lago-api
+  labels:
+    app.kubernetes.io/name: lago-api
+    app.kubernetes.io/component: lago
+spec:
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+  selector:
+    app.kubernetes.io/name: lago-api
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lago-migrate
+  labels:
+    app.kubernetes.io/name: lago-migrate
+    app.kubernetes.io/component: lago
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lago-migrate
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: getlago/api:v1.57.0
+          command: ["./scripts/migrate.sh"]
+          envFrom:
+            - secretRef:
+                name: lago
+            - configMapRef:
+                name: lago
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lago-api
+  labels:
+    app.kubernetes.io/name: lago-api
+    app.kubernetes.io/component: lago
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lago-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lago-api
+        app.kubernetes.io/component: lago
+    spec:
+      containers:
+        - name: api
+          image: getlago/api:v1.57.0
+          command: ["./scripts/start.api.sh"]
+          ports:
+            - containerPort: 3000
+              name: http
+          envFrom:
+            - secretRef:
+                name: lago
+            - configMapRef:
+                name: lago
+          volumeMounts:
+            - name: storage
+              mountPath: /app/storage
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: storage
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lago-front
+  labels:
+    app.kubernetes.io/name: lago-front
+    app.kubernetes.io/component: lago
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lago-front
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lago-front
+        app.kubernetes.io/component: lago
+    spec:
+      containers:
+        - name: front
+          image: getlago/front:v1.57.0
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: lago
+                  key: LAGO_API_URL
+            - name: APP_ENV
+              value: production
+            - name: LAGO_FRONT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: lago
+                  key: LAGO_FRONT_URL
+            - name: LAGO_DISABLE_PDF_GENERATION
+              value: "false"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lago-front
+  labels:
+    app.kubernetes.io/name: lago-front
+    app.kubernetes.io/component: lago
+spec:
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: lago-front
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lago-worker
+  labels:
+    app.kubernetes.io/name: lago-worker
+    app.kubernetes.io/component: lago
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lago-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lago-worker
+        app.kubernetes.io/component: lago
+    spec:
+      containers:
+        - name: worker
+          image: getlago/api:v1.57.0
+          command: ["./scripts/start.worker.sh"]
+          envFrom:
+            - secretRef:
+                name: lago
+            - configMapRef:
+                name: lago
+          volumeMounts:
+            - name: storage
+              mountPath: /app/storage
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: storage
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lago-clock
+  labels:
+    app.kubernetes.io/name: lago-clock
+    app.kubernetes.io/component: lago
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lago-clock
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lago-clock
+        app.kubernetes.io/component: lago
+    spec:
+      containers:
+        - name: clock
+          image: getlago/api:v1.57.0
+          command: ["./scripts/start.clock.sh"]
+          envFrom:
+            - secretRef:
+                name: lago
+            - configMapRef:
+                name: lago
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lago-pdf
+  labels:
+    app.kubernetes.io/name: lago-pdf
+    app.kubernetes.io/component: lago
+spec:
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+  selector:
+    app.kubernetes.io/name: lago-pdf
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lago-pdf
+  labels:
+    app.kubernetes.io/name: lago-pdf
+    app.kubernetes.io/component: lago
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lago-pdf
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lago-pdf
+        app.kubernetes.io/component: lago
+    spec:
+      containers:
+        - name: pdf
+          image: ghcr.io/getlago/lago-gotenberg:8.39
+          ports:
+            - containerPort: 3000
+              name: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi

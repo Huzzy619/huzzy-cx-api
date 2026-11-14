@@ -27,6 +27,18 @@ class UserManager(BaseUserManager):
         user.save(using=self._db)
         return user
 
+    async def acreate_user(self, email, password=None, **extra_fields):
+        if not email:
+            raise ValueError("Email address is mandatory.")
+        email = self.normalize_email(email)
+        user = self.model(email=email, **extra_fields)
+        if password:
+            user.set_password(password)
+        else:
+            user.set_unusable_password()
+        await user.asave(using=self._db)
+        return user
+
     def create_superuser(self, email, password=None, **extra_fields):
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
@@ -44,8 +56,14 @@ class User(AbstractBaseUser, PermissionsMixin, UUIDModel, TimestampedModel):
     phone_number = models.CharField(max_length=32, blank=True, null=True)
     is_active = models.BooleanField(default=True, db_index=True)
     is_staff = models.BooleanField(default=False)
+    # True while the user has at least one confirmed MfaFactor.
     mfa_enabled = models.BooleanField(default=False)
+    # Legacy plaintext TOTP secret. Migrated into an encrypted MfaFactor.
     mfa_secret = models.CharField(max_length=64, blank=True, null=True)
+    mfa_prompt_snoozed_until = models.DateTimeField(null=True, blank=True)
+    mfa_prompt_skip_count = models.PositiveIntegerField(default=0)
+    mfa_prompt_last_shown_at = models.DateTimeField(null=True, blank=True)
+    email_verified_at = models.DateTimeField(null=True, blank=True)
     last_login_at = models.DateTimeField(null=True, blank=True)
 
     objects = UserManager()
@@ -122,6 +140,113 @@ class OrganisationMembership(UUIDModel, TimestampedModel):
     @property
     def is_active(self) -> bool:
         return self.status == self.Status.ACTIVE
+
+
+class MfaFactor(UUIDModel, TimestampedModel):
+    """A second sign-in step. Unconfirmed rows are pending enrollments."""
+
+    class Kind(models.TextChoices):
+        TOTP = "totp", "Authenticator app"
+        EMAIL = "email", "Email code"
+        SMS = "sms", "SMS code"
+        PASSKEY = "passkey", "Passkey"
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="mfa_factors"
+    )
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    is_default = models.BooleanField(default=False)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    # Fernet-encrypted TOTP secret.
+    secret_encrypted = models.TextField(blank=True, default="")
+    # Last accepted TOTP time step, for replay protection.
+    last_used_timecode = models.BigIntegerField(null=True, blank=True)
+    # Phone number for SMS factors.
+    destination = models.CharField(max_length=32, blank=True, default="")
+    credential = models.OneToOneField(
+        "WebAuthnCredential",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="factor",
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["user", "kind"], name="mfa_factor_user_kind_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user_id}:{self.kind}"
+
+    @property
+    def is_confirmed(self) -> bool:
+        return self.confirmed_at is not None
+
+
+class WebAuthnCredential(UUIDModel, TimestampedModel):
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="webauthn_credentials"
+    )
+    credential_id = models.CharField(max_length=1024, unique=True)
+    public_key = models.TextField()
+    sign_count = models.PositiveBigIntegerField(default=0)
+    transports = models.JSONField(default=list, blank=True)
+    name = models.CharField(max_length=80, default="Passkey")
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.user_id}:{self.name}"
+
+
+class OneTimeCode(UUIDModel, TimestampedModel):
+    """A hashed, single-use code sent by email or SMS."""
+
+    class Purpose(models.TextChoices):
+        VERIFY_EMAIL = "verify_email", "Verify email"
+        LOGIN = "login", "Sign-in challenge"
+        RESET_PASSWORD = "reset_password", "Reset password"
+        MFA_SETUP = "mfa_setup", "Confirm MFA method"
+
+    class Channel(models.TextChoices):
+        EMAIL = "email", "Email"
+        SMS = "sms", "SMS"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        CONSUMED = "consumed", "Consumed"
+        SUPERSEDED = "superseded", "Superseded"
+        LOCKED = "locked", "Locked"
+        EXPIRED = "expired", "Expired"
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="one_time_codes"
+    )
+    purpose = models.CharField(max_length=20, choices=Purpose.choices)
+    channel = models.CharField(max_length=8, choices=Channel.choices)
+    code_hash = models.CharField(max_length=64)
+    # Optional link token (password reset links), hashed the same way.
+    token_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    destination = models.CharField(max_length=255, blank=True, default="")
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.PENDING
+    )
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["user", "purpose", "status"],
+                name="otp_user_purpose_status_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user_id}:{self.purpose}:{self.status}"
 
 
 class RevokedAccessToken(models.Model):

@@ -1,0 +1,51 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: kora
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+resources:
+  - ../../base
+  - mockoon.yaml
+
+secretGenerator:
+  - name: kora-infra
+    behavior: create
+    envs:
+      - kora-infra.env
+    files:
+      - SIP_CONFIG_BODY=sip-config.yaml
+      - EGRESS_CONFIG_BODY=egress-config.yaml
+  - name: kora-app
+    behavior: create
+    envs:
+      - kora-app.env
+  - name: lago
+    behavior: create
+    envs:
+      - lago.env
+
+configMapGenerator:
+  - name: mockoon-core-banking
+    behavior: create
+    files:
+      - core-banking.json=core-banking.json
+
+patches:
+  - path: patches.yaml
+
+images:
+  - name: kora/api
+    newName: kora/api
+    newTag: local
+  - name: kora/temporal-worker
+    newName: kora/temporal-worker
+    newTag: local
+  - name: kora/voice-worker
+    newName: kora/voice-worker
+    newTag: local
+  - name: kora/web
+    newName: kora/web
+    newTag: local

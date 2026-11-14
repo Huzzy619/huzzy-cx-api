@@ -1,0 +1,10 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+Your Kora CX account is protected by a password only. Add a second step: an authenticator app, an email or SMS code, or a passkey.
+
+Set up two-factor: {{ setup_url }}
+
+--
+You are receiving this security email because of activity on your Kora CX account. We will never ask for your password or codes.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

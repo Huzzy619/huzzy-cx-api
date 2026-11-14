@@ -19,8 +19,12 @@ APPROVED_TOOL_NAMES: frozenset[str] = frozenset(
         "get_support_case",
         "request_human_handoff",
         "end_interaction",
+        "transfer_to_subagent",
     }
 )
+
+# Integration ToolDefinition names may be bound via `integration_tools` and are
+# validated against the org catalog at publish time (not this static set).
 
 # Tools that require a verified customer before they may run.
 VERIFICATION_REQUIRED_TOOLS: frozenset[str] = frozenset(
@@ -109,6 +113,15 @@ class CallSecurityConfig(BaseModel):
     post_call_data_extraction: bool = False
 
 
+class SubAgentConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=80)
+    system_prompt: str = Field(default="", max_length=8000)
+    tools: list[str] = Field(default_factory=list)
+    knowledge_source_ids: list[UUID] = Field(default_factory=list)
+
+
 class VoiceAgentConfig(BaseModel):
     """Validated voice-agent configuration.
 
@@ -125,9 +138,19 @@ class VoiceAgentConfig(BaseModel):
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     voice: str | None = Field(default=None, max_length=80)
     system_prompt: str | None = Field(default=None, max_length=8000)
+    # voice | text | both — Simulation UI and worker I/O follow this.
+    mode: Literal["voice", "text", "both"] = "voice"
     tools: list[str] = Field(default_factory=list)
+    # Named ToolDefinition bindings from apps.integrations (source-bound).
+    integration_tools: list[str] = Field(default_factory=list)
+    knowledge_source_ids: list[UUID] = Field(default_factory=list)
+    sub_agents: list[SubAgentConfig] = Field(default_factory=list)
     default_queue_id: UUID | None = None
     max_call_seconds: int = Field(default=600, ge=30, le=3600)
+    # When org requires recording, publish checklist enforces disclosure.
+    recording_required: bool = False
+    # Sim sessions: optional egress (default off to save storage).
+    simulation_recording: bool = False
 
     welcome_config: WelcomeConfig | None = None
     transcription_config: TranscriptionConfig | None = None
@@ -141,9 +164,7 @@ class VoiceAgentConfig(BaseModel):
     def validate_tools(self) -> None:
         unknown = set(self.tools) - APPROVED_TOOL_NAMES
         if unknown:
-            raise ValueError(
-                f"Unsupported tools: {sorted(unknown)}"
-            )
+            raise ValueError(f"Unsupported tools: {sorted(unknown)}")
 
 
 # ---------------------------------------------------------------------------
@@ -173,6 +194,112 @@ class VoiceAgentRead(Schema):
     name: str
     status: str
     active_version_id: UUID | None = None
+    contact_centre_id: UUID | None = None
+    # Hydrated in control._hydrate_agent_read (sync service) — do not query here
+    # (async views cannot run sync ORM in Schema resolvers).
+    latest_version_id: UUID | None = None
+    latest_config: dict | None = None
+
+
+class StartSimulationSessionInput(Schema):
+    version_id: UUID | None = None
+
+
+class StartSimulationSessionOutput(Schema):
+    token: str
+    room_name: str
+    livekit_url: str
+    voice_agent_version_id: UUID
+    provider_call_id: str
+
+
+class EndSimulationSessionInput(Schema):
+    provider_call_id: str = Field(min_length=1, max_length=255)
+    reason: str = Field(default="designer_ended", max_length=120)
+
+
+class EndSimulationSessionOutput(Schema):
+    status: str
+    voice_session_id: UUID | None = None
+    interaction_id: UUID | None = None
+
+
+class ChatTestInput(Schema):
+    message: str = Field(min_length=1, max_length=4000)
+    thread_id: str | None = Field(default=None, max_length=120)
+    version_id: UUID | None = None
+
+
+class ChatTestOutput(Schema):
+    thread_id: str
+    reply: str
+    messages: list[dict]
+    voice_agent_version_id: UUID
+    simulation: bool = True
+
+
+class ScenarioGroupCreateInput(Schema):
+    name: str = Field(min_length=1, max_length=120)
+    scenarios: list[dict]
+
+
+class ScenarioGroupRead(Schema):
+    id: UUID
+    name: str
+    scenarios: list[dict]
+    is_builtin: bool
+
+
+class CloudSimulationRunInput(Schema):
+    version_id: UUID | None = None
+    scenario_group_id: UUID | None = None
+    mode: str = Field(default="text", max_length=20)
+    samples: int = Field(default=1, ge=1, le=3)
+    idempotency_key: str = Field(min_length=1, max_length=255)
+
+
+class CloudSimulationRunRead(Schema):
+    id: UUID
+    status: str
+    mode: str
+    livekit_run_id: str = ""
+    credits_held: int
+    credits_settled: bool
+    summary: dict = Field(default_factory=dict)
+    error: str = ""
+    voice_agent_version_id: UUID
+    scenario_group_id: UUID | None = None
+
+
+class PublishChecklistInput(Schema):
+    config: dict
+
+
+class PublishChecklistOutput(Schema):
+    ready: bool
+    required: list[dict]
+    warnings: list[dict]
+
+
+class RefinePromptInput(Schema):
+    current_prompt: str = Field(default="", max_length=8000)
+    instruction: str = Field(min_length=1, max_length=2000)
+
+
+class RefinePromptOutput(Schema):
+    system_prompt: str
+    draft_only: bool = True
+    message: str = ""
+
+
+class DeriveScenarioInput(Schema):
+    interaction_id: UUID
+    name: str = Field(default="", max_length=120)
+
+
+class ScenariosExportOutput(Schema):
+    yaml: str
+    content_type: str = "application/x-yaml"
 
 
 # ---------------------------------------------------------------------------
@@ -185,6 +312,9 @@ class SessionInitializeInput(Schema):
     provider_call_id: str
     room_name: str = Field(min_length=1, max_length=255)
     language: str | None = None
+    voice_agent_version_id: UUID | None = None
+    voice_agent_id: UUID | None = None
+    simulation: bool = False
 
 
 class SessionInitializeOutput(Schema):
@@ -194,8 +324,13 @@ class SessionInitializeOutput(Schema):
     voice_agent_version_id: UUID
     config: dict
     allowed_tools: list[str]
+    unverified_tools: list[str]
+    verified_tools: list[str]
+    customer_verified: bool
     greeting: str
     language: str
+    model: str = ""
+    noise_cancellation: str = "BVCTelephony"
 
 
 class VerifyIdentityInput(BaseModel):
@@ -279,7 +414,7 @@ class HandoffInput(BaseModel):
 
 
 class HandoffOutput(Schema):
-    status: Literal["requested", "no_agent_available", "rejected"]
+    status: Literal["AGENT_RESERVED", "OVERFLOW", "rejected"]
     queue_id: UUID | None = None
     fallback_message: str = ""
     assignment_id: UUID | None = None
@@ -295,6 +430,20 @@ class SessionEventInput(BaseModel):
     payload: dict = Field(default_factory=dict)
 
 
+class TriageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    voice_session_id: UUID
+    transcript: str = Field(min_length=1, max_length=4000)
+    history: str = Field(default="", max_length=4000)
+
+
+class TriageOutput(Schema):
+    route: str
+    confidence: float
+    source: str
+
+
 class SessionEndInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -304,3 +453,12 @@ class SessionEndInput(BaseModel):
 class SessionEndOutput(Schema):
     voice_session_id: UUID
     status: str
+
+
+class VoiceToolRunInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    voice_session_id: UUID
+    tool_name: str = Field(min_length=1, max_length=120)
+    idempotency_key: str = Field(min_length=1, max_length=255)
+    payload: dict = Field(default_factory=dict)

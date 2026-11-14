@@ -15,3 +15,5 @@ class VoiceAgentContext:
     interaction_id: str
     config: AgentConfig
     client: KoraClient
+    verified_tools: tuple[str, ...] = ()
+    noise_cancellation: str = "BVCTelephony"

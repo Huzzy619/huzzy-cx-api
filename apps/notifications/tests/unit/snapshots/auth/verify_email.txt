@@ -1,0 +1,15 @@
+Hi Ada,
+
+Use this code to confirm that ada@northstar.ng is yours:
+
+    482913
+
+It expires in 10 minutes.
+
+Or open: http://localhost:3000/verify-email?email=ada%40northstar.ng
+
+If you did not create a Kora CX account, you can ignore this email.
+
+--
+You are receiving this security email because of activity on your Kora CX account. We will never ask for your password or codes.
+© 2026 Kora CX · https://app.kora.test

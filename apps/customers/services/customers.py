@@ -5,12 +5,12 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from asgiref.sync import sync_to_async
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.http import Http404
 
 from apps.common.base_service import BaseService
+from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.customers.models import Customer, CustomerIdentifier
 from apps.customers.repositories import (
@@ -27,14 +27,14 @@ def normalise_phone(value: str) -> str:
     return clean
 
 
-def _organisation(organisation_id):
+async def _organisation(organisation_id):
     try:
-        return organisation_repository.get(pk=organisation_id)
+        return await organisation_repository.aget(pk=organisation_id)
     except ObjectDoesNotExist as exc:
         raise Http404 from exc
 
 
-@transaction.atomic
+@atomic_core
 def create_customer(
     *,
     organisation,
@@ -69,9 +69,7 @@ class ListCustomersService(BaseService):
         self.q = q
 
     async def process(self, *args: Any, **kwargs: Any) -> list[Customer]:
-        return await sync_to_async(customer_repository.for_organisation)(
-            self.organisation_id, self.q
-        )
+        return await customer_repository.for_organisation(self.organisation_id, self.q)
 
 
 class GetCustomerService(BaseService):
@@ -80,16 +78,13 @@ class GetCustomerService(BaseService):
         self.customer_id = customer_id
 
     async def process(self, *args: Any, **kwargs: Any) -> Customer:
-        def _run():
-            customer = customer_repository.in_organisation(
-                organisation_id=self.organisation_id,
-                customer_id=self.customer_id,
-            )
-            if customer is None:
-                raise Http404
-            return customer
-
-        return await sync_to_async(_run)()
+        customer = await customer_repository.in_organisation(
+            organisation_id=self.organisation_id,
+            customer_id=self.customer_id,
+        )
+        if customer is None:
+            raise Http404
+        return customer
 
 
 class CreateCustomerService(BaseService):
@@ -98,10 +93,7 @@ class CreateCustomerService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> Customer:
-        def _run():
-            return create_customer(
-                organisation=_organisation(self.organisation_id),
-                **self.fields,
-            )
-
-        return await sync_to_async(_run)()
+        return await create_customer(
+            organisation=await _organisation(self.organisation_id),
+            **self.fields,
+        )

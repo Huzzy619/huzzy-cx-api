@@ -1,0 +1,9 @@
+Hi Ada,
+
+Authenticator app is now a sign-in method on your Kora CX account.
+
+Didn't do this? Review your security settings: https://app.kora.test/app/settings/security
+
+--
+You are receiving this security email because of activity on your Kora CX account. We will never ask for your password or codes.
+© 2026 Kora CX · https://app.kora.test

@@ -20,6 +20,10 @@ class Interaction(UUIDModel, TimestampedModel):
     class Channel(models.TextChoices):
         VOICE = "voice", "Voice"
         WHATSAPP = "whatsapp", "WhatsApp"
+        WEBCHAT = "webchat", "Web chat"
+        INSTAGRAM = "instagram", "Instagram"
+        DISCORD = "discord", "Discord"
+        TIKTOK = "tiktok", "TikTok"
 
     class Direction(models.TextChoices):
         INBOUND = "inbound", "Inbound"
@@ -104,6 +108,9 @@ class Interaction(UUIDModel, TimestampedModel):
     provider_call_id = models.CharField(max_length=255, blank=True, default="")
     customer_ref = models.CharField(max_length=255, blank=True, default="")
     metadata = models.JSONField(default=dict, blank=True)
+    customer_verified = models.BooleanField(default=False)
+    # Browser / designer test sessions (no PSTN). Still listed in History.
+    is_simulation = models.BooleanField(default=False)
     from_number = models.CharField(max_length=32, blank=True)
     to_number = models.CharField(max_length=32, blank=True)
 
@@ -180,9 +187,7 @@ class InteractionParticipant(UUIDModel, TimestampedModel):
         on_delete=models.CASCADE,
         related_name="participants",
     )
-    participant_type = models.CharField(
-        max_length=20, choices=ParticipantType.choices
-    )
+    participant_type = models.CharField(max_length=20, choices=ParticipantType.choices)
     participant_reference = models.CharField(max_length=255)
     joined_at = models.DateTimeField(null=True, blank=True)
     left_at = models.DateTimeField(null=True, blank=True)
@@ -314,6 +319,12 @@ class InteractionSummary(UUIDModel, TimestampedModel):
         FAILED = "failed", "Failed"
         REVIEWED = "reviewed", "Reviewed"
 
+    class ReviewStatus(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        ACCEPTED = "accepted", "Accepted"
+        EDITED = "edited", "Edited"
+        REJECTED = "rejected", "Rejected"
+
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.PROTECT,
@@ -340,6 +351,19 @@ class InteractionSummary(UUIDModel, TimestampedModel):
         related_name="kora_reviewed_summaries",
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    executive_summary = models.TextField(blank=True)
+    primary_intent = models.CharField(max_length=80, blank=True)
+    issue_category = models.CharField(max_length=80, blank=True)
+    disposition_draft = models.CharField(max_length=80, blank=True)
+    review_status = models.CharField(
+        max_length=20,
+        choices=ReviewStatus.choices,
+        default=ReviewStatus.DRAFT,
+    )
+    temporal_executive_summary = models.TextField(blank=True)
+    temporal_disposition = models.CharField(max_length=80, blank=True)
+    temporal_summary_hash = models.CharField(max_length=64, blank=True)
+    temporal_token_total = models.PositiveIntegerField(default=0)
 
     class Meta:
         constraints = [
@@ -351,6 +375,86 @@ class InteractionSummary(UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return f"summary:{self.interaction_id}:v{self.version}"
+
+
+class QualityEvaluation(UUIDModel, TimestampedModel):
+    """Thin Stage 2 grade. A stub rubric is enough until the QA studio."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.PROTECT,
+        related_name="quality_evaluations",
+    )
+    interaction = models.ForeignKey(
+        Interaction,
+        on_delete=models.CASCADE,
+        related_name="quality_evaluations",
+    )
+    rubric_key = models.CharField(max_length=64, default="stub")
+    total_score = models.FloatField(default=0)
+    score_breakdown = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.DRAFT
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["interaction", "rubric_key"],
+                name="uniq_qa_inter_rubric",
+            ),
+        ]
+
+
+class PostCallPipelineJob(UUIDModel, TimestampedModel):
+    """One enrichment stage. A completed core job is not billed again."""
+
+    class Source(models.TextChoices):
+        CELERY = "celery", "Celery"
+        TEMPORAL = "temporal", "Temporal"
+
+    class Stage(models.TextChoices):
+        REDACTED = "redacted", "Redacted"
+        CORE = "core", "Core"
+        DEEP = "deep", "Deep"
+        QA = "qa", "QA"
+        FINAL = "final", "Final"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.PROTECT,
+        related_name="postcall_jobs",
+    )
+    interaction = models.ForeignKey(
+        Interaction,
+        on_delete=models.CASCADE,
+        related_name="postcall_jobs",
+    )
+    source = models.CharField(max_length=20, choices=Source.choices)
+    stage = models.CharField(max_length=20, choices=Stage.choices)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    estimated_cost_usd = models.FloatField(default=0)
+    result = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["interaction", "source", "stage"],
+                name="uniq_postcall_stage",
+            ),
+        ]
 
 
 class CallRecording(UUIDModel, TimestampedModel):
@@ -440,3 +544,41 @@ class CallTranscript(UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return f"transcript:{self.interaction_id}:{self.format}"
+
+
+class VerificationChallenge(UUIDModel, TimestampedModel):
+    """One-time code issued before a protected tool lookup."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        VERIFIED = "verified", "Verified"
+        FAILED = "failed", "Failed"
+        EXPIRED = "expired", "Expired"
+
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.PROTECT,
+        related_name="verification_challenges",
+    )
+    interaction = models.ForeignKey(
+        Interaction,
+        on_delete=models.CASCADE,
+        related_name="verification_challenges",
+    )
+    code_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["interaction", "status"],
+                name="idv_challenge_status_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"challenge:{self.interaction_id}:{self.status}"

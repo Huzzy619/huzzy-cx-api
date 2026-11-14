@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import pytest
 
+from apps.common.exceptions import NotFoundError
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction, InteractionEvent
 from apps.interactions.services.events import ApplyOutcome
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services.events import ingest_provider_event
+from apps.telephony.services.events import (
+    ingest_provider_event,
+    ingest_provider_events,
+)
 from testkit import factories
 
 pytestmark = pytest.mark.integration
@@ -30,53 +34,71 @@ def _event(channel_connection, **overrides) -> CanonicalVoiceEvent:
     return CanonicalVoiceEvent(**defaults)
 
 
-def test_first_event_creates_interaction_and_outbox(db, channel_connection):
-    result = ingest_provider_event(event=_event(channel_connection))
+async def test_first_event_creates_interaction_and_outbox(db, channel_connection):
+    result = await ingest_provider_event(event=_event(channel_connection))
 
     assert result.interaction_created is True
     assert result.outcome is ApplyOutcome.IGNORED_OUT_OF_ORDER  # created == target
-    assert Interaction.objects.filter(
-        channel_connection=channel_connection,
-        provider_call_id="provider-call-1",
-    ).count() == 1
-    assert OutboxEvent.objects.filter(
+    assert (
+        await Interaction.objects.filter(
+            channel_connection=channel_connection,
+            provider_call_id="provider-call-1",
+        ).acount()
+        == 1
+    )
+    assert await OutboxEvent.objects.filter(
         event_type="interaction.created",
         aggregate_id=result.interaction.id,
-    ).exists()
+    ).aexists()
 
 
-def test_duplicate_provider_event_is_not_applied_twice(db, channel_connection):
+async def test_duplicate_provider_event_is_not_applied_twice(db, channel_connection):
     event = _event(channel_connection)
-    first = ingest_provider_event(event=event)
-    second = ingest_provider_event(event=event)
+    first = await ingest_provider_event(event=event)
+    second = await ingest_provider_event(event=event)
 
     assert first.duplicate is False
     assert second.duplicate is True
     assert second.outcome is ApplyOutcome.DUPLICATE
-    assert Interaction.objects.filter(
-        channel_connection=channel_connection,
-        provider_call_id=event.provider_call_id,
-    ).count() == 1
-    assert InteractionEvent.objects.filter(
-        source="provider",
-        source_event_id=event.provider_event_id,
-    ).count() == 1
+    assert (
+        await Interaction.objects.filter(
+            channel_connection=channel_connection,
+            provider_call_id=event.provider_call_id,
+        ).acount()
+        == 1
+    )
+    assert (
+        await InteractionEvent.objects.filter(
+            source="provider",
+            source_event_id=event.provider_event_id,
+        ).acount()
+        == 1
+    )
 
 
-def test_full_lifecycle_advances_state_and_emits_outbox(db, channel_connection):
-    for index, event_type in enumerate(
-        ["call.started", "call.queued", "call.ringing", "call.answered", "call.ended"]
-    ):
-        ingest_provider_event(
-            event=_event(
+async def test_full_lifecycle_advances_state_and_emits_outbox(db, channel_connection):
+    summary = await ingest_provider_events(
+        events=[
+            _event(
                 channel_connection,
                 provider_event_id=f"evt-{index}",
                 event_type=event_type,
                 occurred_at=f"2026-10-12T10:3{index}:00Z",
             )
-        )
+            for index, event_type in enumerate(
+                [
+                    "call.started",
+                    "call.queued",
+                    "call.ringing",
+                    "call.answered",
+                    "call.ended",
+                ]
+            )
+        ]
+    )
+    assert summary.duplicates == 0
 
-    interaction = Interaction.objects.get(
+    interaction = await Interaction.objects.aget(
         channel_connection=channel_connection,
         provider_call_id="provider-call-1",
     )
@@ -85,11 +107,12 @@ def test_full_lifecycle_advances_state_and_emits_outbox(db, channel_connection):
     assert interaction.ended_at is not None
     assert interaction.ended_at >= interaction.answered_at
 
-    emitted = set(
-        OutboxEvent.objects.filter(aggregate_id=interaction.id).values_list(
-            "event_type", flat=True
-        )
-    )
+    emitted = {
+        event_type
+        async for event_type in OutboxEvent.objects.filter(
+            aggregate_id=interaction.id
+        ).values_list("event_type", flat=True)
+    }
     assert {
         "interaction.created",
         "interaction.queued",
@@ -99,13 +122,11 @@ def test_full_lifecycle_advances_state_and_emits_outbox(db, channel_connection):
     }.issubset(emitted)
 
 
-def test_late_answered_event_does_not_resurrect_ended_interaction(
+async def test_late_answered_event_does_not_resurrect_ended_interaction(
     db, channel_connection
 ):
-    for index, event_type in enumerate(
-        ["call.started", "call.answered", "call.ended"]
-    ):
-        ingest_provider_event(
+    for index, event_type in enumerate(["call.started", "call.answered", "call.ended"]):
+        await ingest_provider_event(
             event=_event(
                 channel_connection,
                 provider_event_id=f"evt-{index}",
@@ -115,7 +136,7 @@ def test_late_answered_event_does_not_resurrect_ended_interaction(
         )
 
     # A late answered event arrives after the call has ended.
-    result = ingest_provider_event(
+    result = await ingest_provider_event(
         event=_event(
             channel_connection,
             provider_event_id="evt-late",
@@ -125,26 +146,26 @@ def test_late_answered_event_does_not_resurrect_ended_interaction(
     )
 
     assert result.outcome is ApplyOutcome.IGNORED_OUT_OF_ORDER
-    interaction = Interaction.objects.get(
+    interaction = await Interaction.objects.aget(
         channel_connection=channel_connection,
         provider_call_id="provider-call-1",
     )
     assert interaction.status == Interaction.Status.ENDED
 
 
-def test_event_from_unknown_connection_is_rejected(db):
-    other = factories.ChannelConnectionFactory(provider_account_id="unknown-account")
+async def test_event_from_unknown_connection_is_rejected(db):
+    other = await factories.ChannelConnectionFactory.create(
+        provider_account_id="unknown-account"
+    )
     event = _event(other, provider_connection_id="does-not-exist")
 
-    from apps.common.exceptions import NotFoundError
-
     with pytest.raises(NotFoundError):
-        ingest_provider_event(event=event)
+        await ingest_provider_event(event=event)
 
 
-def test_unknown_event_type_is_retained_not_failed(db, channel_connection):
-    ingest_provider_event(event=_event(channel_connection))
-    result = ingest_provider_event(
+async def test_unknown_event_type_is_retained_not_failed(db, channel_connection):
+    await ingest_provider_event(event=_event(channel_connection))
+    result = await ingest_provider_event(
         event=_event(
             channel_connection,
             provider_event_id="evt-unknown",
@@ -153,6 +174,6 @@ def test_unknown_event_type_is_retained_not_failed(db, channel_connection):
     )
 
     assert result.outcome is ApplyOutcome.IGNORED_UNKNOWN
-    assert InteractionEvent.objects.filter(
+    assert await InteractionEvent.objects.filter(
         source_event_id="evt-unknown"
-    ).exists()
+    ).aexists()

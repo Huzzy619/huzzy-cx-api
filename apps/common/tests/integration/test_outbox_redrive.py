@@ -53,18 +53,14 @@ def test_publish_ack_and_redrive_failed(db, organisation):
 def test_failed_send_goes_to_failed_with_backoff(db, organisation):
     event = _write_event(db, organisation)
 
-    with patch(
-        "config.celery.app.send_task", side_effect=RuntimeError("broker down")
-    ):
+    with patch("config.celery.app.send_task", side_effect=RuntimeError("broker down")):
         assert publish_outbox_events() == 0
 
     event.refresh_from_db()
     assert event.status == OutboxEvent.Status.FAILED
     assert event.attempts == 1
     assert event.last_error.startswith("RuntimeError")
-    expected = timezone.now() + timezone.timedelta(
-        seconds=outbox_backoff_seconds(1)
-    )
+    expected = timezone.now() + timezone.timedelta(seconds=outbox_backoff_seconds(1))
     assert abs((event.next_retry_at - expected).total_seconds()) < 2
 
 
