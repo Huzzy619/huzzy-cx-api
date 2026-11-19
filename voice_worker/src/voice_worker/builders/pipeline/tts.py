@@ -1,7 +1,5 @@
 """Text-to-speech pipeline builder with fallback."""
 
-from __future__ import annotations
-
 from livekit.agents import inference, tts
 
 from voice_worker.builders.pipeline.custom_providers import resolve_custom_tts
@@ -31,7 +29,5 @@ class TTSBuilder:
                 kwargs["voice"] = voice
             instances.append(inference.TTS(**kwargs))
 
-        instances.append(
-            inference.TTS.from_model_string(DEFAULT_TTS_MODEL)
-        )
+        instances.append(inference.TTS.from_model_string(DEFAULT_TTS_MODEL))
         return tts.FallbackAdapter(instances)

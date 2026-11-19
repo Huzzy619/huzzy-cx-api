@@ -1,7 +1,5 @@
 """Shared API response envelopes for django-ninja."""
 
-from __future__ import annotations
-
 from pydantic import BaseModel, ConfigDict
 
 codes_4xx = frozenset({400, 403, 404, 405, 422})

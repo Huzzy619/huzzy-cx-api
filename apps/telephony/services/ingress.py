@@ -5,16 +5,14 @@ records one Interaction per ``sip.callID`` and stores the room name LiveKit
 assigned. It does not rename the room.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from django.conf import settings
-from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError
 from apps.common.outbox import write_outbox_event
@@ -59,10 +57,38 @@ async def _ingest_one(event: CanonicalVoiceEvent) -> IngestOutcome:
     if event.event_type == "call.initiated":
         return await _open_call(event)
     if event.event_type == "call.ended":
-        return await _end_call(event)
+        outcome = await _end_call(event)
+        await _signal_workflow_agent_on_end(event)
+        return outcome
     if event.event_type == "recording.ready":
         return await _recording_ready(event)
     raise NotFoundError("Unsupported LiveKit telephony event.")
+
+
+async def _signal_workflow_agent_on_end(event: CanonicalVoiceEvent) -> None:
+    session = await (
+        VoiceSession.objects.filter(
+            engine_provider="livekit",
+            room_name=event.room_name,
+            workflow_run_id__isnull=False,
+        )
+        .order_by("-created_at")
+        .afirst()
+    )
+    if session is None:
+        return
+    from apps.workflows.services.agent_session import complete_agent_session
+
+    try:
+        await complete_agent_session(
+            organisation_id=session.organisation_id,
+            interaction_id=session.interaction_id,
+            workflow_run_id=session.workflow_run_id,
+            exit_reason="end_interaction",
+        )
+    except Exception:
+        # Hangup must still succeed if Temporal is down; outbox/reconcile later.
+        pass
 
 
 async def _recording_ready(event: CanonicalVoiceEvent) -> IngestOutcome:
@@ -165,10 +191,30 @@ class _OpenedCall:
     connection: ChannelConnection
     voice_agent_version_id: str
     start_egress: bool
+    did_id: object | None = None
+    workflow_definition_id: object | None = None
+    organisation_id: object | None = None
 
 
 async def _open_call(event: CanonicalVoiceEvent) -> IngestOutcome:
     opened = await _record_open_call(event)
+    if opened.workflow_definition_id and opened.organisation_id:
+        from uuid import UUID
+
+        from apps.workflows.services.ingress_bind import maybe_start_bound_run
+
+        wf_id = opened.workflow_definition_id
+        workflow_definition_id = (
+            wf_id if isinstance(wf_id, UUID) else UUID(str(wf_id)) if wf_id else None
+        )
+        await maybe_start_bound_run(
+            organisation_id=opened.organisation_id,
+            workflow_definition_id=workflow_definition_id,
+            has_simple_agent=bool(opened.voice_agent_version_id),
+            interaction_id=opened.outcome.interaction.id,
+            trigger_event="inbound.voice",
+            extra_state={"channel": "voice"},
+        )
     await _attach_hooks(opened=opened, room_name=event.room_name)
     return opened.outcome
 
@@ -182,6 +228,7 @@ def _record_open_call(event: CanonicalVoiceEvent) -> _OpenedCall:
             "channel_connection",
             "channel_connection__contact_centre",
             "voice_agent_version",
+            "workflow_definition",
         )
         .filter(
             e164=event.to_number or "",
@@ -234,6 +281,9 @@ def _record_open_call(event: CanonicalVoiceEvent) -> _OpenedCall:
         connection=connection,
         voice_agent_version_id=str(version_id) if version_id else "",
         start_egress=_should_start_egress(session=session, interaction=interaction),
+        did_id=did.id,
+        workflow_definition_id=did.workflow_definition_id,
+        organisation_id=did.organisation_id,
     )
 
 
@@ -373,7 +423,8 @@ def _should_start_egress(*, session: VoiceSession, interaction: Interaction) -> 
 
     config = {}
     if session.voice_agent_version_id:
-        config = session.voice_agent_version.config or {}
+        version = session.voice_agent_version
+        config = (version.config if version is not None else None) or {}
     if not isinstance(config, dict):
         config = {}
 

@@ -1,7 +1,5 @@
 """Integration API schemas. Secrets are accepted on write and never read back."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from ninja import Schema
@@ -19,6 +17,11 @@ class OpenApiSourceCreate(Schema):
 class McpSourceCreate(Schema):
     name: str
     mcp_server_url: str
+    auth_type: str = "none"
+    secret: dict | None = None
+
+
+class SourceCredentialsUpdate(Schema):
     auth_type: str = "none"
     secret: dict | None = None
 
@@ -46,6 +49,11 @@ class ToolRead(Schema):
     http_method: str
     http_path: str
     mcp_tool_name: str
+    hra_code: str = ""
+
+
+class ToolUpdate(Schema):
+    hra_code: str | None = None
 
 
 class ExecuteInput(Schema):
@@ -71,3 +79,72 @@ class VerifyIdentityOutput(Schema):
     challenge_id: UUID | None = None
     status: str
     customer_verified: bool
+
+
+class KnowledgeStatusRead(Schema):
+    configured: bool
+    collection: str
+    message: str
+
+
+class KnowledgeSourceCreate(Schema):
+    name: str
+    description: str = ""
+
+
+class KnowledgeSourceUpdate(Schema):
+    name: str | None = None
+    description: str | None = None
+
+
+class KnowledgeSourceRead(Schema):
+    id: UUID
+    name: str
+    description: str
+    status: str
+    last_error_class: str
+    document_count: int = 0
+    indexed_count: int = 0
+
+
+class KnowledgeDocumentCreate(Schema):
+    title: str
+    content: str
+
+
+class KnowledgeDocumentFromUrl(Schema):
+    url: str
+    title: str = ""
+
+
+class KnowledgeFormatRead(Schema):
+    key: str
+    label: str
+    extensions: list[str]
+    mime_types: list[str]
+    notes: str = ""
+    image: bool = False
+
+
+class KnowledgeFormatsResponse(Schema):
+    formats: list[KnowledgeFormatRead]
+    accept: str
+
+
+class KnowledgeDocumentRead(Schema):
+    id: UUID
+    source_id: UUID
+    title: str
+    status: str
+    chunk_count: int
+    last_error_class: str
+    content_hash: str
+    original_filename: str = ""
+    content_type: str = ""
+    size_bytes: int = 0
+    source_url: str = ""
+    created_at: str
+
+    @staticmethod
+    def resolve_created_at(obj) -> str:
+        return obj.created_at.isoformat()

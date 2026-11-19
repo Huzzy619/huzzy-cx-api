@@ -5,14 +5,18 @@ ticketing system, and this record holds the reference and status needed to
 support the caller.
 """
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
+
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
 
 
-class SupportCase(UUIDModel, TimestampedModel):
+class SupportCase(BaseModel):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
         PENDING = "pending", "Pending"
@@ -46,7 +50,7 @@ class SupportCase(UUIDModel, TimestampedModel):
         max_length=20, choices=CreatedVia.choices, default=CreatedVia.VOICE
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "reference"],
@@ -64,7 +68,7 @@ class SupportCase(UUIDModel, TimestampedModel):
         return self.reference
 
 
-class VaultSecret(UUIDModel, TimestampedModel):
+class VaultSecret(BaseModel):
     """Ciphertext for one tenant credential. The API never returns this row."""
 
     organisation = models.ForeignKey(
@@ -79,7 +83,11 @@ class VaultSecret(UUIDModel, TimestampedModel):
         return self.ref
 
 
-class IntegrationSource(UUIDModel, TimestampedModel):
+class IntegrationSource(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        tools: RelatedManager[ToolDefinition]
+
     class SourceType(models.TextChoices):
         OPENAPI = "openapi", "OpenAPI"
         MCP = "mcp", "MCP"
@@ -120,7 +128,7 @@ class IntegrationSource(UUIDModel, TimestampedModel):
     last_checked_at = models.DateTimeField(null=True, blank=True)
     last_error_class = models.CharField(max_length=80, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -132,7 +140,10 @@ class IntegrationSource(UUIDModel, TimestampedModel):
         return self.name
 
 
-class ToolDefinition(UUIDModel, TimestampedModel):
+class ToolDefinition(BaseModel):
+    if TYPE_CHECKING:
+        source_id: UUID
+
     class ActionTier(models.TextChoices):
         READ = "read", "Read"
         WRITE = "write", "Write"
@@ -175,8 +186,13 @@ class ToolDefinition(UUIDModel, TimestampedModel):
         max_length=16, choices=ProposedBy.choices, default=ProposedBy.ASSISTANT
     )
     speech_hint = models.CharField(max_length=240, blank=True)
+    hra_code = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text="HighRiskActionDefinition.code when action_tier is high_risk.",
+    )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -194,7 +210,98 @@ class ToolDefinition(UUIDModel, TimestampedModel):
         return self.name
 
 
-class ToolInvocation(UUIDModel, TimestampedModel):
+class KnowledgeSource(BaseModel):
+    if TYPE_CHECKING:
+        document_count: int
+        indexed_count: int
+        documents: RelatedManager[KnowledgeDocument]
+
+    """Named catalog of approved documents an agent may search."""
+
+    class Status(models.TextChoices):
+        READY = "ready", "Ready"
+        EMPTY = "empty", "Empty"
+        ERROR = "error", "Error"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="knowledge_sources",
+    )
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.EMPTY
+    )
+    last_error_class = models.CharField(max_length=80, blank=True)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organisation", "name"],
+                name="uniq_knowledge_source_name_per_org",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class KnowledgeDocument(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        source_id: UUID
+
+    """
+    Approved document (paste or Docling-extracted) 
+    indexed into Milvus when configured.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        INDEXED = "indexed", "Indexed"
+        FAILED = "failed", "Failed"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="knowledge_documents",
+    )
+    source = models.ForeignKey(
+        KnowledgeSource,
+        on_delete=models.CASCADE,
+        related_name="documents",
+    )
+    title = models.CharField(max_length=255)
+    content = models.TextField()
+    content_hash = models.CharField(max_length=64, blank=True)
+    chunk_count = models.PositiveIntegerField(default=0)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.PENDING
+    )
+    last_error_class = models.CharField(max_length=80, blank=True)
+    original_filename = models.CharField(max_length=255, blank=True)
+    content_type = models.CharField(max_length=128, blank=True)
+    size_bytes = models.PositiveIntegerField(default=0)
+    object_key = models.CharField(max_length=512, blank=True)
+    source_url = models.URLField(max_length=2048, blank=True)
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["organisation", "source", "-created_at"],
+                name="knowledge_doc_org_source_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.title
+
+
+class ToolInvocation(BaseModel):
+    if TYPE_CHECKING:
+        tool_id: UUID
+
     class Status(models.TextChoices):
         SUCCESS = "success", "Success"
         FAILED = "failed", "Failed"
@@ -227,7 +334,7 @@ class ToolInvocation(UUIDModel, TimestampedModel):
     error_code = models.CharField(max_length=64, blank=True)
     http_status_code = models.PositiveSmallIntegerField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "idempotency_key"],

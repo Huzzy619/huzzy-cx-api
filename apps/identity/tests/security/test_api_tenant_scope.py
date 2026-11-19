@@ -1,7 +1,5 @@
 """Security tests for tenant-scoped API access."""
 
-from __future__ import annotations
-
 import pytest
 from django.test import override_settings
 

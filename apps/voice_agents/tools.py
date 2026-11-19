@@ -6,12 +6,13 @@ customer-verification gates, tenant scope and idempotency, and records an
 invocation and audit trail.
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
+import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import cast
 
 from django.utils import timezone
 
@@ -21,19 +22,15 @@ from apps.common.exceptions import KoraError, ValidationError
 from apps.integrations.services import get_support_case
 from apps.routing.services import request_human_handoff
 from apps.voice_agents.models import VoiceSession, VoiceToolInvocation
-from apps.voice_agents.providers import (
-    get_knowledge_provider,
-    get_transaction_provider,
-)
-from apps.voice_agents.schemas import (
-    VERIFICATION_REQUIRED_TOOLS,
-    VoiceAgentConfig,
-)
+from apps.voice_agents.providers import get_knowledge_provider
+from apps.voice_agents.schemas import VERIFICATION_REQUIRED_TOOLS, VoiceAgentConfig
 from apps.voice_agents.services.sessions import (
     allowed_tools_for_session,
     end_voice_session,
     verify_caller_identity,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -67,7 +64,7 @@ async def execute_voice_tool(
             payload=payload,
         )
         if invocation.status == VoiceToolInvocation.Status.REQUESTED:
-            await _finish(
+            await _afinish(
                 invocation,
                 status=VoiceToolInvocation.Status.DENIED,
                 error_code="tool_not_enabled",
@@ -86,7 +83,7 @@ async def execute_voice_tool(
             payload=payload,
         )
         if invocation.status == VoiceToolInvocation.Status.REQUESTED:
-            await _finish(
+            await _afinish(
                 invocation,
                 status=VoiceToolInvocation.Status.DENIED,
                 error_code="identity_not_verified",
@@ -120,12 +117,25 @@ async def execute_voice_tool(
             invocation_id=invocation.id,
         )
 
-    config = session.voice_agent_version.config or {}
+    version = session.voice_agent_version
+    if version is None:
+        await _afinish(
+            invocation,
+            status=VoiceToolInvocation.Status.FAILED,
+            error_code="missing_agent_version",
+            result={"error": "missing_agent_version"},
+        )
+        return VoiceToolResult(
+            status="failed",
+            output={"error": "missing_agent_version"},
+            invocation_id=invocation.id,
+        )
+    config = version.config or {}
     handler = _HANDLERS.get(tool_name)
     if handler is None and tool_name in (config.get("integration_tools") or []):
         handler = _handle_integration_tool
     if handler is None:
-        await _finish(
+        await _afinish(
             invocation,
             status=VoiceToolInvocation.Status.FAILED,
             error_code="unknown_tool",
@@ -138,13 +148,16 @@ async def execute_voice_tool(
         )
     try:
         if handler is _handle_integration_tool:
-            output = await handler(
+            output = await _handle_integration_tool(
                 session=session, payload=payload, tool_name=tool_name
             )
+        elif handler is not None:
+            tool_handler = cast(Callable[..., Awaitable[dict]], handler)
+            output = await tool_handler(session=session, payload=payload)
         else:
-            output = await handler(session=session, payload=payload)
+            raise ValidationError("Tool handler missing.")
     except KoraError as exc:
-        await _finish(
+        await _afinish(
             invocation,
             status=VoiceToolInvocation.Status.FAILED,
             error_code=exc.code,
@@ -162,22 +175,21 @@ async def execute_voice_tool(
     )
 
 
-@atomic_core
-def _record_invocation(
+async def _record_invocation(
     *,
     session: VoiceSession,
     tool_name: str,
     idempotency_key: str,
     payload: dict,
 ) -> VoiceToolInvocation:
-    existing = VoiceToolInvocation.objects.filter(
+    existing = await VoiceToolInvocation.objects.filter(
         organisation=session.organisation,
         idempotency_key=idempotency_key,
-    ).first()
+    ).afirst()
     if existing is not None:
         return existing
 
-    return VoiceToolInvocation.objects.create(
+    return await VoiceToolInvocation.objects.acreate(
         organisation=session.organisation,
         voice_session=session,
         interaction=session.interaction,
@@ -190,7 +202,7 @@ def _record_invocation(
 
 @atomic_core
 def _succeed(invocation: VoiceToolInvocation, *, tool_name: str, result: dict) -> None:
-    _finish.sync(invocation, status=VoiceToolInvocation.Status.SUCCEEDED, result=result)
+    _finish(invocation, status=VoiceToolInvocation.Status.SUCCEEDED, result=result)
     record_audit_event(
         organisation=invocation.organisation,
         actor_type="ai",
@@ -201,8 +213,31 @@ def _succeed(invocation: VoiceToolInvocation, *, tool_name: str, result: dict) -
     )
 
 
-@atomic_core
 def _finish(
+    invocation: VoiceToolInvocation,
+    *,
+    status: str,
+    result: dict | None = None,
+    error_code: str = "",
+) -> None:
+    """Sync helper for nesting inside ``_succeed``."""
+
+    invocation.status = status
+    invocation.result = result or {}
+    invocation.error_code = error_code
+    invocation.completed_at = timezone.now()
+    invocation.save(
+        update_fields=[
+            "status",
+            "result",
+            "error_code",
+            "completed_at",
+            "updated_at",
+        ]
+    )
+
+
+async def _afinish(
     invocation: VoiceToolInvocation,
     *,
     status: str,
@@ -213,7 +248,7 @@ def _finish(
     invocation.result = result or {}
     invocation.error_code = error_code
     invocation.completed_at = timezone.now()
-    invocation.save(
+    await invocation.asave(
         update_fields=[
             "status",
             "result",
@@ -232,28 +267,21 @@ def _finish(
 async def _handle_knowledge(*, session: VoiceSession, payload: dict) -> dict:
     query = str(payload.get("query", ""))
     provider = get_knowledge_provider()
-    config = session.voice_agent_version.config or {}
-    source_ids = config.get("knowledge_source_ids") or []
-    kwargs = {"organisation": session.organisation, "query": query, "limit": 3}
-    # Providers that accept source scoping will use it; others ignore via Protocol.
-    try:
-        matches = await provider.search(**kwargs, source_ids=source_ids)  # type: ignore[call-arg]
-    except TypeError:
-        matches = await provider.search(**kwargs)
-    if source_ids:
-        allowed = {str(sid) for sid in source_ids}
-        matches = [
-            m
-            for m in matches
-            if getattr(m, "source_id", None) is None
-            or str(m.source_id) in allowed
-            or str(m.document_id) in allowed
-        ]
+    version = session.voice_agent_version
+    config = (version.config if version is not None else None) or {}
+    source_ids = [str(sid) for sid in (config.get("knowledge_source_ids") or []) if sid]
+    matches = await provider.search(
+        organisation=session.organisation,
+        query=query,
+        limit=3,
+        source_ids=source_ids or None,
+    )
     return {
         "query": query,
         "matches": [
             {
                 "document_id": match.document_id,
+                "source_id": match.source_id,
                 "title": match.title,
                 "snippet": match.snippet,
             }
@@ -288,15 +316,34 @@ async def _handle_integration_tool(
 async def _handle_transfer_subagent(*, session: VoiceSession, payload: dict) -> dict:
     """Swap instructions to a named sub-agent (same session)."""
 
+    from apps.voice_agents.prompting import compose_prompt
+
     name = str(payload.get("name") or "").strip()
-    config = VoiceAgentConfig.model_validate(session.voice_agent_version.config)
+    version = session.voice_agent_version
+    if version is None:
+        raise ValidationError("Voice session missing agent version.")
+    config = VoiceAgentConfig.model_validate(version.config)
     match = next((s for s in config.sub_agents if s.name == name), None)
     if match is None:
         raise ValidationError(f"Unknown sub-agent: {name}")
+
+    security = config.call_security_config
+    composed = compose_prompt(
+        system_prompt=match.system_prompt,
+        mode=config.mode,
+        language=config.language,
+        tools=list(match.tools) or list(config.tools),
+        escalation_config=config.escalation_config,
+        sensitive_data_masking=bool(
+            security.sensitive_data_masking if security else False
+        ),
+    )
     return {
         "status": "transferred",
         "sub_agent": match.name,
-        "system_prompt": match.system_prompt,
+        "system_prompt": composed.for_mode(config.mode),
+        "system_prompt_audio": composed.audio,
+        "system_prompt_text": composed.text,
         "tools": list(match.tools),
         "knowledge_source_ids": [str(x) for x in match.knowledge_source_ids],
         "message": f"Now handling as sub-agent '{match.name}'.",
@@ -321,25 +368,6 @@ async def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> di
     }
 
 
-async def _handle_transaction_status(*, session: VoiceSession, payload: dict) -> dict:
-    reference = str(payload.get("transaction_reference", ""))
-    if not reference:
-        raise ValidationError("transaction_reference is required.")
-    provider = get_transaction_provider()
-    result = await provider.get_status(
-        organisation=session.organisation,
-        customer=session.verified_customer,
-        reference=reference,
-    )
-    return {
-        "transaction_reference": result.reference,
-        "status": result.status,
-        "amount_display": result.amount_display,
-        "currency": result.currency,
-        "customer_message": result.customer_message,
-    }
-
-
 async def _handle_get_support_case(*, session: VoiceSession, payload: dict) -> dict:
     reference = str(payload.get("reference", ""))
     case = await get_support_case(
@@ -358,13 +386,17 @@ async def _handle_get_support_case(*, session: VoiceSession, payload: dict) -> d
 
 
 async def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
-    config = VoiceAgentConfig.model_validate(session.voice_agent_version.config)
+    version = session.voice_agent_version
+    if version is None:
+        raise ValidationError("Voice session missing agent version.")
+    config = VoiceAgentConfig.model_validate(version.config)
     outcome = await request_human_handoff(
         interaction=session.interaction,
         queue_id=payload.get("queue_id"),
         default_queue_id=config.default_queue_id,
         reason=str(payload.get("reason", "")),
     )
+    await _maybe_complete_workflow_agent(session=session, exit_reason="handoff")
     return {
         "status": outcome.status,
         "queue_id": str(outcome.queue_id) if outcome.queue_id else None,
@@ -382,13 +414,35 @@ async def _handle_end_interaction(*, session: VoiceSession, payload: dict) -> di
     await end_voice_session(
         session=session, reason=str(payload.get("reason", "voicebot_ended"))
     )
+    await _maybe_complete_workflow_agent(session=session, exit_reason="end_interaction")
     return {"status": "ended"}
+
+
+async def _maybe_complete_workflow_agent(
+    *, session: VoiceSession, exit_reason: str
+) -> None:
+    if not session.workflow_run_id:
+        return
+    from apps.workflows.services.agent_session import complete_agent_session
+
+    try:
+        await complete_agent_session(
+            organisation_id=session.organisation_id,
+            interaction_id=session.interaction_id,
+            workflow_run_id=session.workflow_run_id,
+            exit_reason=exit_reason,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception(
+            "workflow agent session signal failed session=%s reason=%s",
+            session.id,
+            exit_reason,
+        )
 
 
 _HANDLERS = {
     "search_approved_knowledge": _handle_knowledge,
     "verify_caller_identity": _handle_verify_identity,
-    "get_transaction_status": _handle_transaction_status,
     "get_support_case": _handle_get_support_case,
     "request_human_handoff": _handle_handoff,
     "end_interaction": _handle_end_interaction,

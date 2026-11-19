@@ -1,7 +1,5 @@
 """Team invitation email."""
 
-from __future__ import annotations
-
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -107,7 +105,7 @@ async def send_invitation_reminder(envelope: dict) -> None:
         ),
         bypass_preferences=True,
         dedupe_key=(
-            f"invite-reminder:{membership.id}:{membership.invitation_token[:12]}:"
+            f"invite-reminder:{membership.id}:{(membership.invitation_token or '')[:12]}:"  # noqa
             f"{payload.get('stage') or 'reminder'}"
         ),
     )

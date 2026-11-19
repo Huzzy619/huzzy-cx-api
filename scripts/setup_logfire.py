@@ -20,8 +20,6 @@ prints the existing slug and continues. Alerts are created only when no alert
 with the same name already exists.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import sys

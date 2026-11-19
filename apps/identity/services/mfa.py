@@ -1,7 +1,5 @@
 """Optional multi-factor sign-in: authenticator app, email, SMS and passkeys."""
 
-from __future__ import annotations
-
 import hmac
 from datetime import timedelta
 from urllib.parse import quote
@@ -13,15 +11,12 @@ from django.utils import timezone
 
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
+from apps.common.phone import require_phone
 from apps.identity.crypto import decrypt_secret, encrypt_secret
 from apps.identity.models import MfaFactor, OneTimeCode, User
 from apps.identity.services import otp as otp_service
 from apps.identity.services import throttle
-from apps.identity.services.events import (
-    DirectEvent,
-    publish_staged,
-    stage_user_event,
-)
+from apps.identity.services.events import DirectEvent, publish_staged, stage_user_event
 
 METHOD_ORDER = (
     MfaFactor.Kind.TOTP,
@@ -38,9 +33,12 @@ def _issuer() -> str:
 
 
 def snooze_options() -> list[int]:
-    return [int(day) for day in getattr(
-        settings, "AUTH_MFA_PROMPT_SNOOZE_OPTIONS_DAYS", [1, 3, 7, 14]
-    )]
+    return [
+        int(day)
+        for day in getattr(
+            settings, "AUTH_MFA_PROMPT_SNOOZE_OPTIONS_DAYS", [1, 3, 7, 14]
+        )
+    ]
 
 
 async def throttle_attempt(user: User, ip: str | None, scope: str) -> None:
@@ -81,9 +79,11 @@ async def challenge_methods(user: User) -> dict:
     return {
         "methods": methods,
         "default_method": default or (methods[0] if methods else None),
-        "masked_email": otp_service.mask_email(user.email)
-        if MfaFactor.Kind.EMAIL in kinds
-        else None,
+        "masked_email": (
+            otp_service.mask_email(user.email)
+            if MfaFactor.Kind.EMAIL in kinds
+            else None
+        ),
         "masked_phone": otp_service.mask_phone(sms.destination) if sms else None,
     }
 
@@ -124,7 +124,7 @@ def factor_label(factor: MfaFactor) -> str:
     """Needs ``credential`` and ``user`` already loaded on ``factor``."""
 
     if factor.kind == MfaFactor.Kind.PASSKEY and factor.credential_id:
-        return factor.credential.name
+        return factor.credential.name if factor.credential is not None else "Passkey"
     if factor.kind == MfaFactor.Kind.SMS:
         return otp_service.mask_phone(factor.destination)
     if factor.kind == MfaFactor.Kind.EMAIL:
@@ -146,9 +146,7 @@ def activate_factor(
 ) -> DirectEvent | None:
     """Confirm ``factor``. Runs inside a core; returns any event to publish."""
 
-    first = not MfaFactor.objects.filter(
-        user=user, confirmed_at__isnull=False
-    ).exists()
+    first = not MfaFactor.objects.filter(user=user, confirmed_at__isnull=False).exists()
     factor.confirmed_at = timezone.now()
     factor.is_default = first or factor.is_default
     factor.save()
@@ -303,13 +301,6 @@ async def confirm_totp(
 # --- Email and SMS codes -----------------------------------------------------
 
 
-def _normalise_phone(phone: str) -> str:
-    cleaned = "".join(ch for ch in (phone or "") if ch.isdigit() or ch == "+")
-    if len(cleaned.lstrip("+")) < 8:
-        raise ValidationError("Enter a valid phone number, including country code.")
-    return cleaned
-
-
 async def start_code_factor(
     user: User,
     kind: str,
@@ -322,7 +313,10 @@ async def start_code_factor(
         destination = user.email
         channel = OneTimeCode.Channel.EMAIL
     elif kind == MfaFactor.Kind.SMS:
-        destination = _normalise_phone(phone_number or user.phone_number or "")
+        destination = require_phone(
+            phone_number or user.phone_number or "",
+            "Enter a valid phone number, including country code.",
+        )
         channel = OneTimeCode.Channel.SMS
     else:
         raise ValidationError("Unsupported method.")
@@ -402,9 +396,7 @@ def _set_default(user: User, factor_id: str) -> MfaFactor:
     )
     if factor is None:
         raise NotFoundError("Not found.")
-    MfaFactor.objects.filter(user=user).exclude(pk=factor.pk).update(
-        is_default=False
-    )
+    MfaFactor.objects.filter(user=user).exclude(pk=factor.pk).update(is_default=False)
     factor.is_default = True
     factor.save(update_fields=["is_default", "updated_at"])
     return factor

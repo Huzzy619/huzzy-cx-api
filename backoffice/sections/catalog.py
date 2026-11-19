@@ -1,7 +1,5 @@
 """Section metadata, import-safe from settings (no models, no builders)."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from django.urls import reverse_lazy

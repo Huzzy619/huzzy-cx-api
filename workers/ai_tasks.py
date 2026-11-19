@@ -5,15 +5,12 @@ summary never blocks completion: the failed/pending state is tracked on the
 interaction and surfaced to supervisors rather than retrying forever.
 """
 
-from __future__ import annotations
-
 import logging
 
 from asgiref.sync import async_to_sync
-from celery import shared_task
-from django.utils import timezone
 
-from apps.common.llm import LlmUnavailable, PostCallSummarizer, deterministic_summary
+from apps.ai_core import LlmUnavailable, PostCallSummarizer, deterministic_summary
+from apps.common.tasks import shared_task
 from apps.interactions.models import (
     Interaction,
     InteractionAssignment,
@@ -178,11 +175,3 @@ def diff_postcall_shadow() -> int:
                 summary.interaction_id,
             )
     return mismatches
-
-
-@shared_task
-def mark_summary_failed(interaction_id: str) -> None:
-    Interaction.objects.filter(pk=interaction_id).update(
-        ai_enrichment_status=Interaction.AIEnrichmentStatus.FAILED,
-        updated_at=timezone.now(),
-    )

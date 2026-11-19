@@ -1,7 +1,5 @@
 """A software passkey for tests: ES256 key, "none" attestation."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 import os

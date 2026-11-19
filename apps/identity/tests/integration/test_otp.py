@@ -1,7 +1,5 @@
 """One-time codes: hashing, TTL, attempt limit, single use, supersede, throttling."""
 
-from __future__ import annotations
-
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta

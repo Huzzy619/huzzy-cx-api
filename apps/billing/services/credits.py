@@ -6,8 +6,6 @@ locks the organisation's wallet row before checking its idempotency key, so
 concurrent requests with the same key apply once.
 """
 
-from __future__ import annotations
-
 from django.conf import settings
 
 from apps.billing.models import CreditLedgerEntry, OrgCreditWallet
@@ -26,11 +24,8 @@ def cloud_simulations_platform_enabled() -> bool:
 
 def cloud_settings_for(organisation: Organisation) -> dict:
     meta = organisation.metadata if isinstance(organisation.metadata, dict) else {}
-    cloud = (
-        meta.get("cloud_simulations")
-        if isinstance(meta.get("cloud_simulations"), dict)
-        else {}
-    )
+    cloud_raw = meta.get("cloud_simulations")
+    cloud = cloud_raw if isinstance(cloud_raw, dict) else {}
     enabled = bool(cloud.get("enabled", False)) and cloud_simulations_platform_enabled()
     return {
         "enabled": enabled,
@@ -229,3 +224,59 @@ def price_for_mode(*, organisation: Organisation, mode: str) -> int:
     if mode == "audio":
         return cloud["credits_per_audio_run"]
     return cloud["credits_per_text_run"]
+
+
+REASON_LABELS = {
+    CreditLedgerEntry.Reason.TOP_UP: "Top up",
+    CreditLedgerEntry.Reason.GRANT: "Grant",
+    CreditLedgerEntry.Reason.CLOUD_SIM_HOLD: "Cloud simulation hold",
+    CreditLedgerEntry.Reason.CLOUD_SIM_SETTLE: "Cloud simulation settled",
+    CreditLedgerEntry.Reason.CLOUD_SIM_RELEASE: "Cloud simulation released",
+    CreditLedgerEntry.Reason.WHATSAPP_VOICE_HOLD: "WhatsApp voice hold",
+    CreditLedgerEntry.Reason.WHATSAPP_VOICE_SETTLE: "WhatsApp voice settled",
+    CreditLedgerEntry.Reason.WHATSAPP_VOICE_RELEASE: "WhatsApp voice released",
+}
+
+
+def ledger_entry_direction(delta: int) -> str:
+    if delta > 0:
+        return "credit"
+    if delta < 0:
+        return "debit"
+    return "neutral"
+
+
+def serialize_ledger_entry(entry: CreditLedgerEntry) -> dict:
+    return {
+        "id": str(entry.id),
+        "delta": entry.delta,
+        "balance_after": entry.balance_after,
+        "reason": entry.reason,
+        "reason_label": REASON_LABELS.get(
+            CreditLedgerEntry.Reason(entry.reason),
+            entry.reason.replace("_", " ").title(),
+        ),
+        "direction": ledger_entry_direction(entry.delta),
+        "ref_type": entry.ref_type or "",
+        "ref_id": entry.ref_id or "",
+        "created_at": entry.created_at.isoformat(),
+        "metadata": entry.metadata or {},
+    }
+
+
+def ledger_entries_queryset(
+    *,
+    organisation: Organisation,
+    reason: str | None = None,
+    direction: str | None = None,
+):
+    qs = CreditLedgerEntry.objects.filter(organisation=organisation)
+    if reason:
+        qs = qs.filter(reason=reason)
+    if direction == "credit":
+        qs = qs.filter(delta__gt=0)
+    elif direction == "debit":
+        qs = qs.filter(delta__lt=0)
+    elif direction == "neutral":
+        qs = qs.filter(delta=0)
+    return qs.order_by("-created_at", "-id")

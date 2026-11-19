@@ -1,7 +1,5 @@
 """Encrypt MFA secrets at rest with a Fernet key derived from ``SECRET_KEY``."""
 
-from __future__ import annotations
-
 import base64
 import hashlib
 

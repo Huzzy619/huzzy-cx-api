@@ -1,11 +1,10 @@
 """Factory Boy factories for Kora CX domain models."""
 
-from __future__ import annotations
-
-import factory
 from django.contrib.auth import get_user_model
+from factory.declarations import LazyFunction, SelfAttribute, Sequence, SubFactory
 
 from apps.agents.models import AgentQueueMembership
+from apps.billing.models import BillingCustomerLink
 from apps.campaigns.models import (
     CallbackRequest,
     CampaignAudience,
@@ -21,11 +20,7 @@ from apps.identity.models import OrganisationMembership
 from apps.integrations.models import SupportCase
 from apps.interactions.models import Interaction
 from apps.organisations.models import Organisation
-from apps.voice_agents.models import (
-    VoiceAgent,
-    VoiceAgentVersion,
-    VoiceSession,
-)
+from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion, VoiceSession
 from apps.workforce.models import AgentProfile, Team
 from testkit.async_factory import AsyncFactory
 
@@ -34,10 +29,16 @@ DEFAULT_VOICE_CONFIG = {
     "language": "en-NG",
     "model": "test-model",
     "temperature": 0.0,
+    "system_prompt": (
+        "You are a helpful contact-centre voice assistant for Kora CX.\n\n"
+        "# Goal\n\n"
+        "Help callers resolve their requests efficiently and correctly. "
+        "Escalate to a human when asked."
+    ),
     "tools": [
         "search_approved_knowledge",
         "verify_caller_identity",
-        "get_transaction_status",
+        "get_support_case",
         "request_human_handoff",
     ],
     "max_call_seconds": 600,
@@ -47,20 +48,30 @@ User = get_user_model()
 
 
 class OrganisationFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = Organisation
 
-    name = factory.Sequence(lambda n: f"Organisation {n}")
-    slug = factory.Sequence(lambda n: f"organisation-{n}")
+    name = Sequence(lambda n: f"Organisation {n}")
+    slug = Sequence(lambda n: f"organisation-{n}")
+
+
+class BillingCustomerLinkFactory(AsyncFactory):
+    class Meta:  # type: ignore[misc]
+        model = BillingCustomerLink
+
+    organisation = SubFactory(OrganisationFactory)
+    external_customer_id = Sequence(lambda n: f"customer-{n}")
+    external_subscription_id = Sequence(lambda n: f"subscription-{n}")
+    plan_code = "kora_business_monthly"
 
 
 class UserFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = User
         django_get_or_create = ("email",)
 
-    email = factory.Sequence(lambda n: f"user-{n}@example.com")
-    full_name = factory.Sequence(lambda n: f"User {n}")
+    email = Sequence(lambda n: f"user-{n}@example.com")
+    full_name = Sequence(lambda n: f"User {n}")
 
     @classmethod
     async def _create(cls, model_class, *args, **kwargs):
@@ -71,63 +82,63 @@ class UserFactory(AsyncFactory):
 class MembershipFactory(AsyncFactory):
     """Factory for OrganisationMembership (historical name kept for tests)."""
 
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = OrganisationMembership
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    user = factory.SubFactory(UserFactory)
+    organisation = SubFactory(OrganisationFactory)
+    user = SubFactory(UserFactory)
     role = OrganisationMembership.Role.AGENT
     status = OrganisationMembership.Status.ACTIVE
 
 
 class ContactCentreFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = ContactCentre
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    name = factory.Sequence(lambda n: f"Contact Centre {n}")
+    organisation = SubFactory(OrganisationFactory)
+    name = Sequence(lambda n: f"Contact Centre {n}")
 
 
 class TeamFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = Team
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    name = factory.Sequence(lambda n: f"Team {n}")
+    organisation = SubFactory(OrganisationFactory)
+    name = Sequence(lambda n: f"Team {n}")
 
 
 class QueueFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = Queue
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    contact_centre = factory.SubFactory(
-        ContactCentreFactory, organisation=factory.SelfAttribute("..organisation")
+    organisation = SubFactory(OrganisationFactory)
+    contact_centre = SubFactory(
+        ContactCentreFactory, organisation=SelfAttribute("..organisation")
     )
-    name = factory.Sequence(lambda n: f"Queue {n}")
+    name = Sequence(lambda n: f"Queue {n}")
 
 
 class ChannelConnectionFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = ChannelConnection
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    contact_centre = factory.SubFactory(
-        ContactCentreFactory, organisation=factory.SelfAttribute("..organisation")
+    organisation = SubFactory(OrganisationFactory)
+    contact_centre = SubFactory(
+        ContactCentreFactory, organisation=SelfAttribute("..organisation")
     )
     channel = ChannelConnection.Channel.VOICE
     provider = "mock"
-    provider_account_id = factory.Sequence(lambda n: f"account-{n}")
-    inbound_number = factory.Sequence(lambda n: f"+234800000{n:04d}")
+    provider_account_id = Sequence(lambda n: f"account-{n}")
+    inbound_number = Sequence(lambda n: f"+234800000{n:04d}")
     credential_reference = "secret://kora/telephony/mock"
     status = ChannelConnection.Status.ACTIVE
 
 
 class AgentProfileFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = AgentProfile
 
-    organisation = factory.SubFactory(OrganisationFactory)
+    organisation = SubFactory(OrganisationFactory)
     status = AgentProfile.Status.ACTIVE
 
     @classmethod
@@ -149,194 +160,188 @@ class AgentProfileFactory(AsyncFactory):
 
 
 class AgentQueueMembershipFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = AgentQueueMembership
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    agent = factory.SubFactory(
-        AgentProfileFactory, organisation=factory.SelfAttribute("..organisation")
+    organisation = SubFactory(OrganisationFactory)
+    agent = SubFactory(
+        AgentProfileFactory, organisation=SelfAttribute("..organisation")
     )
-    queue = factory.SubFactory(
-        QueueFactory, organisation=factory.SelfAttribute("..organisation")
-    )
+    queue = SubFactory(QueueFactory, organisation=SelfAttribute("..organisation"))
 
 
 class CustomerFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = Customer
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    display_name = factory.Sequence(lambda n: f"Customer {n}")
+    organisation = SubFactory(OrganisationFactory)
+    display_name = Sequence(lambda n: f"Customer {n}")
 
 
 class CustomerIdentifierFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = CustomerIdentifier
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    customer = factory.SubFactory(
-        CustomerFactory, organisation=factory.SelfAttribute("..organisation")
-    )
+    organisation = SubFactory(OrganisationFactory)
+    customer = SubFactory(CustomerFactory, organisation=SelfAttribute("..organisation"))
     identifier_type = CustomerIdentifier.Type.PHONE
-    normalized_value = factory.Sequence(lambda n: f"+23490000{n:04d}")
+    normalized_value = Sequence(lambda n: f"+23490000{n:04d}")
 
 
 class VoiceAgentFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = VoiceAgent
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    contact_centre = factory.SubFactory(
-        ContactCentreFactory, organisation=factory.SelfAttribute("..organisation")
+    organisation = SubFactory(OrganisationFactory)
+    contact_centre = SubFactory(
+        ContactCentreFactory, organisation=SelfAttribute("..organisation")
     )
-    name = factory.Sequence(lambda n: f"Voice Agent {n}")
+    name = Sequence(lambda n: f"Voice Agent {n}")
     status = VoiceAgent.Status.DRAFT
 
 
 class VoiceAgentVersionFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = VoiceAgentVersion
 
-    voice_agent = factory.SubFactory(VoiceAgentFactory)
-    version = factory.Sequence(lambda n: n + 1)
+    voice_agent = SubFactory(VoiceAgentFactory)
+    version = Sequence(lambda n: n + 1)
     status = VoiceAgentVersion.Status.DRAFT
-    config = factory.LazyFunction(lambda: dict(DEFAULT_VOICE_CONFIG))
+    config = LazyFunction(lambda: dict(DEFAULT_VOICE_CONFIG))
 
 
 class SupportCaseFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = SupportCase
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    customer = factory.SubFactory(
-        CustomerFactory, organisation=factory.SelfAttribute("..organisation")
-    )
-    reference = factory.Sequence(lambda n: f"CASE-{n:05d}")
+    organisation = SubFactory(OrganisationFactory)
+    customer = SubFactory(CustomerFactory, organisation=SelfAttribute("..organisation"))
+    reference = Sequence(lambda n: f"CASE-{n:05d}")
     subject = "Test case"
 
 
 class InteractionFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = Interaction
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    contact_centre = factory.SubFactory(
-        ContactCentreFactory, organisation=factory.SelfAttribute("..organisation")
+    organisation = SubFactory(OrganisationFactory)
+    contact_centre = SubFactory(
+        ContactCentreFactory, organisation=SelfAttribute("..organisation")
     )
-    channel_connection = factory.SubFactory(
+    channel_connection = SubFactory(
         ChannelConnectionFactory,
-        organisation=factory.SelfAttribute("..organisation"),
-        contact_centre=factory.SelfAttribute("..contact_centre"),
+        organisation=SelfAttribute("..organisation"),
+        contact_centre=SelfAttribute("..contact_centre"),
     )
     channel = Interaction.Channel.VOICE
     direction = Interaction.Direction.INBOUND
-    provider_call_id = factory.Sequence(lambda n: f"call-{n}")
+    provider_call_id = Sequence(lambda n: f"call-{n}")
     status = Interaction.Status.CREATED
 
 
 class VoiceSessionFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = VoiceSession
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    interaction = factory.SubFactory(
-        InteractionFactory, organisation=factory.SelfAttribute("..organisation")
+    organisation = SubFactory(OrganisationFactory)
+    interaction = SubFactory(
+        InteractionFactory, organisation=SelfAttribute("..organisation")
     )
-    voice_agent_version = factory.SubFactory(VoiceAgentVersionFactory)
+    voice_agent_version = SubFactory(VoiceAgentVersionFactory)
     status = VoiceSession.Status.INITIALIZING
     engine_provider = "livekit"
-    room_name = factory.Sequence(lambda n: f"room-{n}")
+    room_name = Sequence(lambda n: f"room-{n}")
     language = "en-NG"
 
 
 class OutboundCampaignFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = OutboundCampaign
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    contact_centre = factory.SubFactory(
-        ContactCentreFactory, organisation=factory.SelfAttribute("..organisation")
+    organisation = SubFactory(OrganisationFactory)
+    contact_centre = SubFactory(
+        ContactCentreFactory, organisation=SelfAttribute("..organisation")
     )
-    channel_connection = factory.SubFactory(
+    channel_connection = SubFactory(
         ChannelConnectionFactory,
-        organisation=factory.SelfAttribute("..organisation"),
-        contact_centre=factory.SelfAttribute("..contact_centre"),
+        organisation=SelfAttribute("..organisation"),
+        contact_centre=SelfAttribute("..contact_centre"),
     )
-    name = factory.Sequence(lambda n: f"Campaign {n}")
+    name = Sequence(lambda n: f"Campaign {n}")
     status = OutboundCampaign.Status.DRAFT
 
 
 class CampaignAudienceFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = CampaignAudience
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    campaign = factory.SubFactory(
+    organisation = SubFactory(OrganisationFactory)
+    campaign = SubFactory(
         OutboundCampaignFactory,
-        organisation=factory.SelfAttribute("..organisation"),
+        organisation=SelfAttribute("..organisation"),
     )
-    name = factory.Sequence(lambda n: f"Audience {n}")
+    name = Sequence(lambda n: f"Audience {n}")
     status = CampaignAudience.Status.READY
 
 
 class CampaignContactFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = CampaignContact
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    campaign = factory.SubFactory(
+    organisation = SubFactory(OrganisationFactory)
+    campaign = SubFactory(
         OutboundCampaignFactory,
-        organisation=factory.SelfAttribute("..organisation"),
+        organisation=SelfAttribute("..organisation"),
     )
-    audience = factory.SubFactory(
+    audience = SubFactory(
         CampaignAudienceFactory,
-        organisation=factory.SelfAttribute("..organisation"),
-        campaign=factory.SelfAttribute("..campaign"),
+        organisation=SelfAttribute("..organisation"),
+        campaign=SelfAttribute("..campaign"),
     )
-    phone_number = factory.Sequence(lambda n: f"+234701000{n:04d}")
+    phone_number = Sequence(lambda n: f"+234701000{n:04d}")
     status = CampaignContact.Status.PENDING
 
 
 class ContactPreferenceFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = ContactPreference
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    phone_number = factory.Sequence(lambda n: f"+234702000{n:04d}")
+    organisation = SubFactory(OrganisationFactory)
+    phone_number = Sequence(lambda n: f"+234702000{n:04d}")
     allow_calls = True
 
 
 class SuppressionEntryFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = SuppressionEntry
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    phone_number = factory.Sequence(lambda n: f"+234703000{n:04d}")
+    organisation = SubFactory(OrganisationFactory)
+    phone_number = Sequence(lambda n: f"+234703000{n:04d}")
     reason = "legal"
     is_active = True
 
 
 class CallbackRequestFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = CallbackRequest
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    contact_centre = factory.SubFactory(
-        ContactCentreFactory, organisation=factory.SelfAttribute("..organisation")
+    organisation = SubFactory(OrganisationFactory)
+    contact_centre = SubFactory(
+        ContactCentreFactory, organisation=SelfAttribute("..organisation")
     )
-    channel_connection = factory.SubFactory(
+    channel_connection = SubFactory(
         ChannelConnectionFactory,
-        organisation=factory.SelfAttribute("..organisation"),
-        contact_centre=factory.SelfAttribute("..contact_centre"),
+        organisation=SelfAttribute("..organisation"),
+        contact_centre=SelfAttribute("..contact_centre"),
     )
-    phone_number = factory.Sequence(lambda n: f"+234704000{n:04d}")
+    phone_number = Sequence(lambda n: f"+234704000{n:04d}")
     status = CallbackRequest.Status.REQUESTED
 
 
 class DialAttemptFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = DialAttempt
 
-    organisation = factory.SubFactory(OrganisationFactory)
-    provider_call_id = factory.Sequence(lambda n: f"dial-{n}")
+    organisation = SubFactory(OrganisationFactory)
+    provider_call_id = Sequence(lambda n: f"dial-{n}")
     status = DialAttempt.Status.REQUESTED

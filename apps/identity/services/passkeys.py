@@ -1,12 +1,9 @@
 """Passkey registration and sign-in with py_webauthn."""
 
-from __future__ import annotations
-
 import json
 import logging
 
 from django.conf import settings
-from django.core.cache import cache
 from django.utils import timezone
 from webauthn import (
     base64url_to_bytes,
@@ -24,6 +21,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.identity.models import MfaFactor, User, WebAuthnCredential
@@ -165,8 +163,13 @@ async def rename(user: User, factor_id: str, name: str) -> MfaFactor:
     label = (name or "").strip()[:80]
     if not label:
         raise ValidationError("Name is required.")
-    factor.credential.name = label
-    await factor.credential.asave(update_fields=["name", "updated_at"])
+    credential = factor.credential
+    if credential is None:
+        raise ValidationError("Only passkeys can be renamed.")
+    credential.name = label
+    from asgiref.sync import sync_to_async
+
+    await sync_to_async(credential.save)(update_fields=["name", "updated_at"])
     return factor
 
 

@@ -1,7 +1,5 @@
 """Svix dispatch, App Portal session, operational webhook and isolation."""
 
-from __future__ import annotations
-
 import base64
 import json
 import time
@@ -97,6 +95,15 @@ def test_dispatch_is_noop_when_svix_not_configured(db, organisation):
     with override_settings(SVIX_AUTH_TOKEN=""):
         assert svix_dispatch_message(envelope) is None
     assert WebhookSendAudit.objects.count() == 0
+
+
+def test_sync_public_event_types_upserts_catalog(fake_svix):
+    from apps.developer.catalog import PUBLIC_EVENT_NAMES
+    from apps.developer.services.event_types import sync_public_event_types
+
+    synced = sync_public_event_types(provider=fake_svix)
+    assert set(synced) == set(PUBLIC_EVENT_NAMES)
+    assert set(fake_svix.event_types) == set(PUBLIC_EVENT_NAMES)
 
 
 async def test_portal_session_returns_url_only(client, owner, fake_svix):

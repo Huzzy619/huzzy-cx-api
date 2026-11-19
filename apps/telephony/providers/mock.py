@@ -6,8 +6,6 @@ a small documented JSON payload. The real adapter will be implemented once a
 provider passes the capability proof of concept.
 """
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json
@@ -91,16 +89,14 @@ class MockTelephonyAdapter:
         """
         call_id = f"outbound-{uuid.uuid4().hex}"
         logger.info(
-            "mock outbound dial accepted",
-            provider_call_id=call_id,
-            target_number=target_number,
+            "mock outbound dial accepted %s -> %s",
+            call_id,
+            target_number,
         )
         return OutboundCallResult(
             status="accepted",
             provider_call_id=call_id,
-            provider_connection_id=getattr(
-                connection, "provider_account_id", ""
-            ),
+            provider_connection_id=getattr(connection, "provider_account_id", ""),
             target_number=target_number,
             raw={"metadata": metadata or {}},
         )
@@ -115,9 +111,7 @@ class MockTelephonyAdapter:
         return OutboundCallResult(
             status="accepted",
             provider_call_id=provider_call_id,
-            provider_connection_id=getattr(
-                connection, "provider_account_id", ""
-            ),
+            provider_connection_id=getattr(connection, "provider_account_id", ""),
             raw={"reason": reason},
         )
 

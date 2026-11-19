@@ -1,7 +1,7 @@
 [project]
 name = "kora-temporal-worker"
 version = "0.1.0"
-description = "Kora CX Temporal worker. Health ping and post-call enrichment."
+description = "Kora CX Temporal worker: health, post-call, digital, HRA, and canvas workflows."
 requires-python = ">=3.14"
 dependencies = [
     "httpx>=0.28.1",

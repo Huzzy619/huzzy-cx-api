@@ -5,8 +5,6 @@ and the rest of the platform. ``telephony.providers`` may depend on this
 contract but must not own interaction business rules.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 

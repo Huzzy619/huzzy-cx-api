@@ -1,7 +1,5 @@
 """Security tests for the internal voice worker API."""
 
-from __future__ import annotations
-
 import pytest
 from django.test import override_settings
 

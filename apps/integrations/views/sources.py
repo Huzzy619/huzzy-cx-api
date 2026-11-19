@@ -1,26 +1,36 @@
 """Org-scoped integration connect routes."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
-from ninja import Router
+from django.http import Http404
+from ninja import Query, Router
+from ninja.errors import HttpError
 from ninja.pagination import paginate
 
-from apps.common.exceptions import NotFoundError
+from apps.common.exceptions import KoraError, NotFoundError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
-from apps.common.security import UniversalAuthBearer
-from apps.integrations.models import IntegrationSource, ToolDefinition
+from apps.common.security import UniversalAuthBearer, require_permission
 from apps.integrations.schemas import (
     McpSourceCreate,
     OpenApiSourceCreate,
+    SourceCredentialsUpdate,
     SourceRead,
     ToolRead,
+    ToolUpdate,
 )
 from apps.integrations.services import connect
+from apps.integrations.services.sources import (
+    GetSourceService,
+    ListSourcesService,
+    ListSourceToolsService,
+)
 
 router = Router(tags=["integrations"], auth=UniversalAuthBearer())
+
+
+def _http(exc: KoraError) -> HttpError:
+    return HttpError(exc.http_status, exc.message)
 
 
 def _source(source) -> SourceRead:
@@ -49,103 +59,181 @@ def _tool(tool) -> ToolRead:
         http_method=tool.http_method,
         http_path=tool.http_path,
         mcp_tool_name=tool.mcp_tool_name,
+        hra_code=tool.hra_code or "",
     )
 
 
 @router.get("/sources", response=list[SourceRead])
 @paginate(PageEnvelope)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def list_sources(request):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-
-    rows = IntegrationSource.objects.filter(
-        organisation_id=request.auth.organisation_id
-    )
-    return [_source(source) async for source in rows]
-
-
-@router.get("/sources/{source_id}/tools", response=list[ToolRead])
-@paginate(PageEnvelope)
-async def list_source_tools(request, source_id: str):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-
-    source = await IntegrationSource.objects.filter(
-        id=source_id, organisation_id=request.auth.organisation_id
-    ).afirst()
-    if source is None:
-        raise NotFoundError("Not found.")
-    rows = ToolDefinition.objects.filter(source=source)
-    return [_tool(tool) async for tool in rows]
+    rows = await ListSourcesService(request.auth.organisation_id).process()
+    return [_source(source) for source in rows]
 
 
 @router.post("/sources/openapi", response={201: SourceRead})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_openapi(request, payload: OpenApiSourceCreate):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-    source = await connect.register_openapi(
-        organisation_id=request.auth.organisation_id,
-        name=payload.name,
-        base_url=payload.base_url,
-        spec=payload.spec,
-        spec_url=payload.spec_url,
-        auth_type=payload.auth_type,
-        secret=payload.secret,
-    )
+    try:
+        source = await connect.register_openapi(
+            organisation_id=request.auth.organisation_id,
+            name=payload.name,
+            base_url=payload.base_url,
+            spec=payload.spec,
+            spec_url=payload.spec_url,
+            auth_type=payload.auth_type,
+            secret=payload.secret,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
     return 201, _source(source)
 
 
 @router.post("/sources/mcp", response={201: SourceRead})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_mcp(request, payload: McpSourceCreate):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-    source = await connect.register_mcp(
-        organisation_id=request.auth.organisation_id,
-        name=payload.name,
-        mcp_server_url=payload.mcp_server_url,
-        auth_type=payload.auth_type,
-        secret=payload.secret,
-    )
+    try:
+        source = await connect.register_mcp(
+            organisation_id=request.auth.organisation_id,
+            name=payload.name,
+            mcp_server_url=payload.mcp_server_url,
+            auth_type=payload.auth_type,
+            secret=payload.secret,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
     return 201, _source(source)
 
 
-@router.post("/sources/{source_id}/test", response=SourceRead)
-async def post_test(request, source_id: UUID):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-    source = await connect.test_source(
-        organisation_id=request.auth.organisation_id,
-        source_id=source_id,
-    )
+@router.get("/sources/{source_id}", response=SourceRead)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def get_source(request, source_id: UUID):
+    try:
+        source = await GetSourceService(
+            request.auth.organisation_id, source_id
+        ).process()
+    except Http404 as exc:
+        raise HttpError(404, "Integration source not found.") from exc
     return _source(source)
 
 
+@router.get("/sources/{source_id}/tools", response=list[ToolRead])
+@paginate(PageEnvelope)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def list_source_tools(request, source_id: str):
+    try:
+        rows = await ListSourceToolsService(
+            request.auth.organisation_id, source_id
+        ).process()
+    except NotFoundError as exc:
+        raise _http(exc) from exc
+    return [_tool(tool) for tool in rows]
+
+
+@router.post("/sources/{source_id}/test", response=SourceRead)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def post_test(request, source_id: UUID):
+    try:
+        source = await connect.test_source(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return _source(source)
+
+
+@router.post("/sources/{source_id}/credentials", response=SourceRead)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def post_credentials(request, source_id: UUID, payload: SourceCredentialsUpdate):
+    try:
+        source = await connect.rotate_credentials(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+            auth_type=payload.auth_type,
+            secret=payload.secret,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return _source(source)
+
+
+@router.delete("/sources/{source_id}", response={204: None})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def delete_source(
+    request,
+    source_id: UUID,
+    force: bool = Query(False),  # type: ignore[misc]
+):
+    try:
+        await connect.delete_source(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+            force=force,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return 204, None
+
+
 @router.post("/sources/{source_id}/propose", response=list[ToolRead])
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_propose(request, source_id: UUID):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-    tools = await connect.propose_source(
-        organisation_id=request.auth.organisation_id,
-        source_id=source_id,
-    )
+    try:
+        tools = await connect.propose_source(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
     return [_tool(tool) for tool in tools]
 
 
 @router.post("/sources/{source_id}/rediscover", response=list[ToolRead])
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_rediscover(request, source_id: UUID):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-    tools = await connect.rediscover_source(
-        organisation_id=request.auth.organisation_id,
-        source_id=source_id,
-    )
+    try:
+        tools = await connect.rediscover_source(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
     return [_tool(tool) for tool in tools]
+
+
+@router.patch(
+    "/sources/{source_id}/tools/{tool_id}",
+    response=ToolRead,
+)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def patch_tool(request, source_id: UUID, tool_id: UUID, payload: ToolUpdate):
+    try:
+        tool = await connect.update_tool(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+            tool_id=tool_id,
+            hra_code=payload.hra_code,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return _tool(tool)
 
 
 @router.post(
     "/sources/{source_id}/tools/{tool_id}/accept",
     response=ToolRead,
 )
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_accept(request, source_id: UUID, tool_id: UUID):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-    tool = await connect.accept_tool(
-        organisation_id=request.auth.organisation_id,
-        source_id=source_id,
-        tool_id=tool_id,
-    )
+    try:
+        tool = await connect.accept_tool(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+            tool_id=tool_id,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
     return _tool(tool)
 
 
@@ -153,11 +241,14 @@ async def post_accept(request, source_id: UUID, tool_id: UUID):
     "/sources/{source_id}/tools/{tool_id}/disable",
     response=ToolRead,
 )
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_disable(request, source_id: UUID, tool_id: UUID):
-    request.auth.require(Permission.WORKFLOWS_PUBLISH)
-    tool = await connect.disable_tool(
-        organisation_id=request.auth.organisation_id,
-        source_id=source_id,
-        tool_id=tool_id,
-    )
+    try:
+        tool = await connect.disable_tool(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+            tool_id=tool_id,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
     return _tool(tool)

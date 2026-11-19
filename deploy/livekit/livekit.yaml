@@ -1,6 +1,9 @@
 # Local LiveKit server. The dev key is the documented name; v1.13+ rejects
 # secrets shorter than 32 characters, so this is not the --dev secret.
-# Not for production: no TURN, narrow UDP range for Docker Desktop.
+# Not for production: narrow UDP range for Docker Desktop, no TURN, no TLS.
+# The K8s tree renders the same config from deploy/k8s/base/infra/livekit.yaml
+# with per-overlay port ranges, external IP and optional TURN — see
+# deploy/k8s/README.md ("Networking caveats").
 port: 7880
 bind_addresses:
   - "0.0.0.0"

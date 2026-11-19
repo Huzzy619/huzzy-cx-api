@@ -1,7 +1,5 @@
 """Integration tests for agent presence API, assignment lifecycle and WebSocket."""
 
-from __future__ import annotations
-
 import pytest
 from channels.testing import WebsocketCommunicator
 from django.test import override_settings

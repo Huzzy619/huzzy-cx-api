@@ -2,16 +2,29 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+from uuid import UUID
+
 from django.conf import settings
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
+
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
 
 
-class WorkflowDefinition(UUIDModel, TimestampedModel):
+class WorkflowDefinition(BaseModel):
+    if TYPE_CHECKING:
+        versions: RelatedManager[WorkflowDefinitionVersion]
+
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         ACTIVE = "active", "Active"
+
+    if TYPE_CHECKING:
+        active_version_id: UUID | None
+        triggers: RelatedManager[WorkflowTriggerBinding]
 
     organisation = models.ForeignKey(
         "organisations.Organisation",
@@ -34,7 +47,7 @@ class WorkflowDefinition(UUIDModel, TimestampedModel):
         related_name="+",
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "status"],
@@ -43,7 +56,7 @@ class WorkflowDefinition(UUIDModel, TimestampedModel):
         ]
 
 
-class WorkflowDefinitionVersion(UUIDModel, TimestampedModel):
+class WorkflowDefinitionVersion(BaseModel):
     definition = models.ForeignKey(
         WorkflowDefinition,
         on_delete=models.CASCADE,
@@ -61,7 +74,7 @@ class WorkflowDefinitionVersion(UUIDModel, TimestampedModel):
         related_name="published_workflow_versions",
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["definition", "version_int"],
@@ -70,7 +83,10 @@ class WorkflowDefinitionVersion(UUIDModel, TimestampedModel):
         ]
 
 
-class WorkflowTriggerBinding(UUIDModel, TimestampedModel):
+class WorkflowTriggerBinding(BaseModel):
+    if TYPE_CHECKING:
+        definition_id: UUID
+
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.CASCADE,
@@ -84,7 +100,7 @@ class WorkflowTriggerBinding(UUIDModel, TimestampedModel):
     event_type = models.CharField(max_length=100)
     filter_expr = models.TextField(blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["definition"],
@@ -99,13 +115,21 @@ class WorkflowTriggerBinding(UUIDModel, TimestampedModel):
         ]
 
 
-class WorkflowRun(UUIDModel, TimestampedModel):
+class WorkflowRun(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         RUNNING = "running", "Running"
         SUCCEEDED = "succeeded", "Succeeded"
         FAILED = "failed", "Failed"
         REJECTED = "rejected", "Rejected"
+
+    if TYPE_CHECKING:
+        definition_id: UUID
+        dag_version_id: UUID
+        nodes: RelatedManager[WorkflowRunNode]
 
     organisation = models.ForeignKey(
         "organisations.Organisation",
@@ -132,7 +156,7 @@ class WorkflowRun(UUIDModel, TimestampedModel):
     snapshot = models.JSONField(default=dict, blank=True)
     correlation_id = models.UUIDField()
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "status"],
@@ -141,7 +165,7 @@ class WorkflowRun(UUIDModel, TimestampedModel):
         ]
 
 
-class WorkflowRunNode(UUIDModel, TimestampedModel):
+class WorkflowRunNode(BaseModel):
     class Status(models.TextChoices):
         RUNNING = "running", "Running"
         SUCCEEDED = "succeeded", "Succeeded"
@@ -164,7 +188,7 @@ class WorkflowRunNode(UUIDModel, TimestampedModel):
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["run", "node_id"],

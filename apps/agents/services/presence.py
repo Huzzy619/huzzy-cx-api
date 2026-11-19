@@ -1,7 +1,5 @@
 """Escalation-agent presence."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from django.conf import settings
@@ -47,67 +45,23 @@ async def presence_read(agent: AgentProfile) -> dict:
     }
 
 
-async def read_presence(*, organisation_id, user_id, role) -> dict:
-    return await presence_read(
-        await resolve_agent(organisation_id=organisation_id, user_id=user_id, role=role)
-    )
-
-
-async def update_presence(
-    *, organisation_id, user_id, role, status: str, ttl_seconds
-) -> dict:
-    agent = await resolve_agent(
-        organisation_id=organisation_id, user_id=user_id, role=role
-    )
-    try:
-        requested = PresenceStatus(status)
-    except ValueError as exc:
-        raise HttpError(422, "Invalid presence status.") from exc
-    effective = effective_status(requested=requested, agent_enabled=agent.is_active)
-    await set_presence(
-        organisation_id=agent.organisation_id,
-        agent_id=agent.id,
-        status=effective,
-        ttl_seconds=ttl_seconds,
-    )
-    from apps.agents.broadcast import broadcast_agent_event
-
-    await broadcast_agent_event(
-        organisation_id=agent.organisation_id,
-        agent_id=agent.id,
-        event_type="agent.presence_updated",
-        payload={
-            "status": effective.value,
-            "active_interactions": await get_active_interactions(
-                organisation_id=agent.organisation_id, agent_id=agent.id
-            ),
-        },
-    )
-    return await presence_read(agent)
-
-
-async def heartbeat(*, organisation_id, user_id, role) -> dict:
-    agent = await resolve_agent(
-        organisation_id=organisation_id, user_id=user_id, role=role
-    )
-    await touch_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
-    return await presence_read(agent)
-
-
 class _PrincipalService(BaseService):
     def __init__(self, *, organisation_id, user_id, role):
         self.organisation_id = organisation_id
         self.user_id = user_id
         self.role = role
 
-
-class GetPresenceService(_PrincipalService):
-    async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await read_presence(
+    async def agent(self) -> AgentProfile:
+        return await resolve_agent(
             organisation_id=self.organisation_id,
             user_id=self.user_id,
             role=self.role,
         )
+
+
+class GetPresenceService(_PrincipalService):
+    async def process(self, *args: Any, **kwargs: Any) -> dict:
+        return await presence_read(await self.agent())
 
 
 class UpdatePresenceService(_PrincipalService):
@@ -117,19 +71,36 @@ class UpdatePresenceService(_PrincipalService):
         self.ttl_seconds = ttl_seconds
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await update_presence(
-            organisation_id=self.organisation_id,
-            user_id=self.user_id,
-            role=self.role,
-            status=self.status,
+        agent = await self.agent()
+        try:
+            requested = PresenceStatus(self.status)
+        except ValueError as exc:
+            raise HttpError(422, "Invalid presence status.") from exc
+        effective = effective_status(requested=requested, agent_enabled=agent.is_active)
+        await set_presence(
+            organisation_id=agent.organisation_id,
+            agent_id=agent.id,
+            status=effective,
             ttl_seconds=self.ttl_seconds,
         )
+        from apps.agents.broadcast import broadcast_agent_event
+
+        await broadcast_agent_event(
+            organisation_id=agent.organisation_id,
+            agent_id=agent.id,
+            event_type="agent.presence_updated",
+            payload={
+                "status": effective.value,
+                "active_interactions": await get_active_interactions(
+                    organisation_id=agent.organisation_id, agent_id=agent.id
+                ),
+            },
+        )
+        return await presence_read(agent)
 
 
 class HeartbeatPresenceService(_PrincipalService):
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await heartbeat(
-            organisation_id=self.organisation_id,
-            user_id=self.user_id,
-            role=self.role,
-        )
+        agent = await self.agent()
+        await touch_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
+        return await presence_read(agent)

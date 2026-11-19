@@ -4,8 +4,6 @@ Must stay import-safe at settings time: no model imports, only lazy URLs and
 dotted-path / callable references.
 """
 
-from __future__ import annotations
-
 from django.templatetags.static import static
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _

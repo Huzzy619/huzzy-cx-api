@@ -1,7 +1,5 @@
 """Self-tests for the authenticated django-ninja test clients."""
 
-from __future__ import annotations
-
 import pytest
 
 from apps.identity.models import OrganisationMembership

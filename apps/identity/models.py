@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+from uuid import UUID
+
 from django.contrib.auth.models import (
     AbstractBaseUser,
     BaseUserManager,
@@ -10,7 +13,7 @@ from django.contrib.auth.models import (
 from django.db import models
 from django.utils import timezone
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 from apps.organisations.models import Organisation
 
 
@@ -50,7 +53,7 @@ class UserManager(BaseUserManager):
         return self.create_user(email, password, **extra_fields)
 
 
-class User(AbstractBaseUser, PermissionsMixin, UUIDModel, TimestampedModel):
+class User(AbstractBaseUser, PermissionsMixin, BaseModel):
     email = models.EmailField(unique=True, max_length=255, db_index=True)
     full_name = models.CharField(max_length=255)
     phone_number = models.CharField(max_length=32, blank=True, null=True)
@@ -74,8 +77,13 @@ class User(AbstractBaseUser, PermissionsMixin, UUIDModel, TimestampedModel):
     def __str__(self) -> str:
         return self.email
 
+    async def acheck_password(self, raw_password: str) -> bool:
+        from asgiref.sync import sync_to_async
 
-class OrganisationMembership(UUIDModel, TimestampedModel):
+        return await sync_to_async(self.check_password)(raw_password)
+
+
+class OrganisationMembership(BaseModel):
     class Role(models.TextChoices):
         OWNER = "owner", "Organisation Owner"
         ADMIN = "admin", "Contact Centre Administrator"
@@ -89,6 +97,10 @@ class OrganisationMembership(UUIDModel, TimestampedModel):
         ACTIVE = "active", "Active"
         SUSPENDED = "suspended", "Suspended"
         OFFBOARDED = "offboarded", "Offboarded"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        user_id: UUID
 
     organisation = models.ForeignKey(
         Organisation,
@@ -120,7 +132,7 @@ class OrganisationMembership(UUIDModel, TimestampedModel):
     invited_at = models.DateTimeField(null=True, blank=True)
     joined_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "user"],
@@ -142,7 +154,10 @@ class OrganisationMembership(UUIDModel, TimestampedModel):
         return self.status == self.Status.ACTIVE
 
 
-class MfaFactor(UUIDModel, TimestampedModel):
+class MfaFactor(BaseModel):
+    if TYPE_CHECKING:
+        credential_id: UUID | None
+
     """A second sign-in step. Unconfirmed rows are pending enrollments."""
 
     class Kind(models.TextChoices):
@@ -151,9 +166,10 @@ class MfaFactor(UUIDModel, TimestampedModel):
         SMS = "sms", "SMS code"
         PASSKEY = "passkey", "Passkey"
 
-    user = models.ForeignKey(
-        User, on_delete=models.CASCADE, related_name="mfa_factors"
-    )
+    if TYPE_CHECKING:
+        user_id: UUID
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="mfa_factors")
     kind = models.CharField(max_length=16, choices=Kind.choices)
     is_default = models.BooleanField(default=False)
     confirmed_at = models.DateTimeField(null=True, blank=True)
@@ -172,7 +188,7 @@ class MfaFactor(UUIDModel, TimestampedModel):
         related_name="factor",
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(fields=["user", "kind"], name="mfa_factor_user_kind_idx"),
         ]
@@ -185,7 +201,10 @@ class MfaFactor(UUIDModel, TimestampedModel):
         return self.confirmed_at is not None
 
 
-class WebAuthnCredential(UUIDModel, TimestampedModel):
+class WebAuthnCredential(BaseModel):
+    if TYPE_CHECKING:
+        user_id: UUID
+
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="webauthn_credentials"
     )
@@ -200,7 +219,7 @@ class WebAuthnCredential(UUIDModel, TimestampedModel):
         return f"{self.user_id}:{self.name}"
 
 
-class OneTimeCode(UUIDModel, TimestampedModel):
+class OneTimeCode(BaseModel):
     """A hashed, single-use code sent by email or SMS."""
 
     class Purpose(models.TextChoices):
@@ -220,6 +239,9 @@ class OneTimeCode(UUIDModel, TimestampedModel):
         LOCKED = "locked", "Locked"
         EXPIRED = "expired", "Expired"
 
+    if TYPE_CHECKING:
+        user_id: UUID
+
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="one_time_codes"
     )
@@ -237,7 +259,7 @@ class OneTimeCode(UUIDModel, TimestampedModel):
     consumed_at = models.DateTimeField(null=True, blank=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["user", "purpose", "status"],
@@ -260,13 +282,12 @@ class RevokedAccessToken(models.Model):
         return self.jti
 
 
-class UserSessionToken(UUIDModel, TimestampedModel):
-    user = models.ForeignKey(
-        User, on_delete=models.CASCADE, related_name="sessions"
-    )
-    refresh_token_hash = models.CharField(
-        max_length=64, unique=True, db_index=True
-    )
+class UserSessionToken(BaseModel):
+    if TYPE_CHECKING:
+        user_id: UUID
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="sessions")
+    refresh_token_hash = models.CharField(max_length=64, unique=True, db_index=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.TextField(blank=True)
     expires_at = models.DateTimeField(db_index=True)

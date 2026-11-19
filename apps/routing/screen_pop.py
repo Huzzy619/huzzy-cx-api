@@ -1,7 +1,5 @@
 """Screen-pop for the escalation desk. No secrets leave this payload."""
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 

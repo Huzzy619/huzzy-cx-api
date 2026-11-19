@@ -6,8 +6,6 @@ to exactly one method here. The client is async so it never blocks the LiveKit
 event loop.
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 
@@ -47,7 +45,7 @@ class KoraClient:
         if self._owns_client:
             await self._client.aclose()
 
-    async def __aenter__(self) -> KoraClient:
+    async def __aenter__(self) -> "KoraClient":
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
@@ -126,33 +124,6 @@ class KoraClient:
                 "idempotency_key": idempotency_key,
             },
         )
-
-    async def execute_tool(
-        self,
-        *,
-        interaction_id: str,
-        tool_name: str,
-        parameters: dict[str, Any],
-        idempotency_key: str,
-    ) -> dict[str, Any]:
-        response = await self._client.post(
-            self._scoped("/internal/tools/execute"),
-            json={
-                "interaction_id": interaction_id,
-                "tool_name": tool_name,
-                "parameters": parameters,
-                "idempotency_key": idempotency_key,
-            },
-        )
-        if response.status_code >= 400:
-            try:
-                body = response.json()
-            except ValueError:
-                raise KoraApiError(response.status_code, response.text) from None
-            if body.get("code") in {"idv_required", "tool_timeout"}:
-                return body
-            raise KoraApiError(response.status_code, response.text)
-        return response.json()
 
     async def triage(
         self,
@@ -250,12 +221,21 @@ class KoraClient:
         idempotency_key: str,
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return await self._post(
-            "/internal/voice/tools/run",
-            {
+        response = await self._client.post(
+            self._scoped("/internal/voice/tools/run"),
+            json={
                 "voice_session_id": voice_session_id,
                 "tool_name": tool_name,
                 "idempotency_key": idempotency_key,
                 "payload": payload or {},
             },
         )
+        if response.status_code >= 400:
+            try:
+                body = response.json()
+            except ValueError:
+                raise KoraApiError(response.status_code, response.text) from None
+            if body.get("code") in {"idv_required", "tool_timeout"}:
+                return body
+            raise KoraApiError(response.status_code, response.text)
+        return response.json()

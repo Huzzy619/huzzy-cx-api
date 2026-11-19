@@ -1,18 +1,12 @@
 """Outbox publish/ack/redrive and dead-lettering behaviour."""
 
-from __future__ import annotations
-
 from unittest.mock import patch
 
 import pytest
 from django.test import override_settings
 from django.utils import timezone
 
-from apps.common.outbox import (
-    OutboxEvent,
-    outbox_backoff_seconds,
-    write_outbox_event,
-)
+from apps.common.outbox import OutboxEvent, outbox_backoff_seconds, write_outbox_event
 from workers.outbox_tasks import (
     ack_outbox_delivered,
     publish_outbox_events,

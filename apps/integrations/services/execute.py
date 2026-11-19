@@ -1,16 +1,15 @@
 """Tool proxy. Workers call this instead of a tenant API or MCP server."""
 
-from __future__ import annotations
-
 import hashlib
 import json
 import time
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
 import httpx
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from jsonschema import Draft202012Validator
 
 from apps.common.db import atomic_core
@@ -20,11 +19,7 @@ from apps.common.exceptions import (
     PermissionDeniedError,
     ValidationError,
 )
-from apps.integrations.models import (
-    IntegrationSource,
-    ToolDefinition,
-    ToolInvocation,
-)
+from apps.integrations.models import IntegrationSource, ToolDefinition, ToolInvocation
 from apps.integrations.services.dispatch import call_mcp, call_openapi
 from apps.integrations.services.telemetry import (
     ProductEvent,
@@ -47,6 +42,12 @@ _SECRET_KEYS = frozenset(
 )
 _TIMEOUT_SPEECH = "I couldn't reach that system in time."
 _FAILED_SPEECH = "I couldn't complete that lookup."
+_CALLABLE_TIERS = frozenset(
+    {
+        ToolDefinition.ActionTier.READ,
+        ToolDefinition.ActionTier.WRITE,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,8 @@ async def execute_tool(
     tool_name: str,
     parameters: dict[str, Any] | None,
     idempotency_key: str,
+    user_id=None,
+    is_service: bool = True,
 ) -> ExecuteResult:
     parameters = parameters or {}
     interaction = await _interaction(organisation_id, interaction_id)
@@ -87,18 +90,21 @@ async def execute_tool(
         tool is not None
         and tool.status == ToolDefinition.Status.ENABLED
         and tool.action_tier == ToolDefinition.ActionTier.HIGH_RISK
+        and tool.source.status == IntegrationSource.Status.CONNECTED
     ):
-        invocation = await _blocked(**blocked, error_code="high_risk_requires_approval")
-        raise PermissionDeniedError(
-            "High-risk action requires approval.",
-            invocation_id=str(invocation.id),
-            error_code="high_risk_requires_approval",
+        return await _submit_high_risk(
+            interaction=interaction,
+            tool=tool,
+            parameters=parameters,
+            idempotency_key=idempotency_key,
+            user_id=user_id,
+            is_service=is_service,
         )
 
     if (
         tool is None
         or tool.status != ToolDefinition.Status.ENABLED
-        or tool.action_tier != ToolDefinition.ActionTier.READ
+        or tool.action_tier not in _CALLABLE_TIERS
         or tool.source.status != IntegrationSource.Status.CONNECTED
     ):
         invocation = await _blocked(**blocked, error_code="tool_not_enabled")
@@ -123,8 +129,10 @@ async def execute_tool(
             parameters=parameters,
             idempotency_key=idempotency_key,
         )
-    except IntegrityError:
+    except IntegrityError as exc:
         existing = await _invocation(interaction.organisation_id, idempotency_key)
+        if existing is None:
+            raise ValidationError("Tool invocation idempotency conflict.") from exc
         return _replay(existing)
 
     started = time.perf_counter()
@@ -180,6 +188,125 @@ async def execute_tool(
     )
 
 
+async def _submit_high_risk(
+    *,
+    interaction: Interaction,
+    tool: ToolDefinition,
+    parameters: dict[str, Any],
+    idempotency_key: str,
+    user_id,
+    is_service: bool,
+) -> ExecuteResult:
+    if tool.requires_idv and not interaction.customer_verified:
+        await _blocked(
+            interaction=interaction,
+            tool=tool,
+            tool_name=tool.name,
+            parameters=parameters,
+            idempotency_key=idempotency_key,
+            error_code="idv_required",
+        )
+        raise IdvRequiredError(
+            "Identity verification is required.",
+            tool_name=tool.name,
+        )
+    if not (tool.hra_code or "").strip():
+        await _blocked(
+            interaction=interaction,
+            tool=tool,
+            tool_name=tool.name,
+            parameters=parameters,
+            idempotency_key=idempotency_key,
+            error_code="high_risk_unlinked",
+        )
+        raise ValidationError(
+            "This high-risk tool is not linked to an action definition."
+        )
+    _validate_parameters(tool, parameters)
+    amount = _amount_from_parameters(parameters)
+    from apps.actions.models import ActionRequest
+    from apps.actions.services.submit import submit_action
+
+    try:
+        invocation = await _start_invocation(
+            interaction=interaction,
+            tool=tool,
+            parameters=parameters,
+            idempotency_key=idempotency_key,
+        )
+    except IntegrityError as exc:
+        existing = await _invocation(interaction.organisation_id, idempotency_key)
+        if existing is None:
+            raise ValidationError("Tool invocation idempotency conflict.") from exc
+        return _replay(existing)
+
+    started = time.perf_counter()
+    initiated_by = (
+        ActionRequest.Initiator.AI_AGENT if is_service else ActionRequest.Initiator.USER
+    )
+    try:
+        request = await submit_action(
+            organisation_id=interaction.organisation_id,
+            interaction_id=interaction.id,
+            code=tool.hra_code.strip(),
+            amount=amount,
+            payload=parameters,
+            user_id=user_id,
+            initiated_by=initiated_by,
+            is_service=is_service,
+        )
+    except Exception:
+        await invocation.adelete()
+        raise
+
+    roles = list((request.policy_snapshot or {}).get("roles") or [])
+    speech = (
+        f"I've submitted a {tool.hra_code} of {request.amount} {request.currency} "
+        f"for approval. Reference {request.id}."
+    )
+    summary = {
+        "status": "pending_approval",
+        "action_request_id": str(request.id),
+        "code": tool.hra_code,
+        "amount": str(request.amount),
+        "currency": request.currency,
+        "required_roles": roles,
+    }
+    latency_ms = _elapsed(started)
+    product = await _complete(
+        invocation,
+        interaction=interaction,
+        tool=tool,
+        status=ToolInvocation.Status.SUCCESS,
+        summary=summary,
+        latency_ms=latency_ms,
+        error_code="",
+        http_status_code=0,
+    )
+    await capture_product(product)
+    _audit(interaction, tool, latency_ms, ToolInvocation.Status.SUCCESS)
+    return ExecuteResult(
+        status="pending_approval",
+        structured_result=summary,
+        speech_hint=speech,
+        invocation_id=invocation.id,
+    )
+
+
+def _amount_from_parameters(parameters: dict[str, Any]) -> Decimal:
+    for key in ("amount", "value", "refund_amount"):
+        raw = parameters.get(key)
+        if raw is None or raw == "":
+            continue
+        try:
+            return Decimal(str(raw))
+        except (InvalidOperation, TypeError) as exc:
+            raise ValidationError("Amount must be a decimal number.") from exc
+    raise ValidationError(
+        "Amount is required for high-risk tools (pass amount, value, or refund_amount)."
+    )
+
+
 async def _settle_failure(
     interaction: Interaction,
     tool: ToolDefinition,
@@ -193,7 +320,7 @@ async def _settle_failure(
 ) -> ExecuteResult:
     latency_ms = _elapsed(started)
     summary = {"error": error_code}
-    await _finish(
+    await _afinish(
         invocation,
         status=status,
         summary=summary,
@@ -217,15 +344,14 @@ async def _invocation(organisation_id, idempotency_key: str) -> ToolInvocation |
     )
 
 
-@atomic_core
-def _start_invocation(
+async def _start_invocation(
     *,
     interaction: Interaction,
     tool: ToolDefinition,
     parameters: dict[str, Any],
     idempotency_key: str,
 ) -> ToolInvocation:
-    return ToolInvocation.objects.create(
+    return await ToolInvocation.objects.acreate(
         organisation_id=interaction.organisation_id,
         interaction=interaction,
         tool=tool,
@@ -250,7 +376,7 @@ def _complete(
     error_code: str,
     http_status_code: int,
 ) -> ProductEvent | None:
-    _finish.sync(
+    _finish(
         invocation,
         status=status,
         summary=summary,
@@ -298,8 +424,7 @@ def _validate_parameters(tool: ToolDefinition, parameters: dict[str, Any]) -> No
         raise ValidationError("Parameters do not match the tool schema.")
 
 
-@atomic_core
-def _blocked(
+async def _blocked(
     *,
     interaction: Interaction,
     tool: ToolDefinition | None,
@@ -309,20 +434,19 @@ def _blocked(
     error_code: str,
 ) -> ToolInvocation:
     try:
-        with transaction.atomic():
-            return ToolInvocation.objects.create(
-                organisation_id=interaction.organisation_id,
-                interaction=interaction,
-                tool=tool,
-                tool_name=tool_name,
-                args_hash=_digest(parameters),
-                result_summary={"error": error_code},
-                status=ToolInvocation.Status.BLOCKED_SECURITY,
-                idempotency_key=idempotency_key,
-                error_code=error_code,
-            )
+        return await ToolInvocation.objects.acreate(
+            organisation_id=interaction.organisation_id,
+            interaction=interaction,
+            tool=tool,
+            tool_name=tool_name,
+            args_hash=_digest(parameters),
+            result_summary={"error": error_code},
+            status=ToolInvocation.Status.BLOCKED_SECURITY,
+            idempotency_key=idempotency_key,
+            error_code=error_code,
+        )
     except IntegrityError:
-        return ToolInvocation.objects.get(
+        return await ToolInvocation.objects.aget(
             organisation_id=interaction.organisation_id,
             idempotency_key=idempotency_key,
         )
@@ -346,9 +470,25 @@ def _replay(invocation: ToolInvocation) -> ExecuteResult:
             invocation_id=invocation.id,
         )
     if invocation.status == ToolInvocation.Status.SUCCESS:
+        summary = invocation.result_summary or {}
+        if summary.get("status") == "pending_approval":
+            amount = summary.get("amount", "")
+            currency = summary.get("currency", "")
+            code = summary.get("code", "action")
+            request_id = summary.get("action_request_id", "")
+            speech = (
+                f"I've submitted a {code} of {amount} {currency} "
+                f"for approval. Reference {request_id}."
+            )
+            return ExecuteResult(
+                status="pending_approval",
+                structured_result=summary,
+                speech_hint=speech,
+                invocation_id=invocation.id,
+            )
         return ExecuteResult(
             status="succeeded",
-            structured_result=invocation.result_summary,
+            structured_result=summary,
             speech_hint=hint,
             invocation_id=invocation.id,
         )
@@ -360,8 +500,35 @@ def _replay(invocation: ToolInvocation) -> ExecuteResult:
     )
 
 
-@atomic_core
 def _finish(
+    invocation: ToolInvocation,
+    *,
+    status: str,
+    summary: dict[str, Any],
+    latency_ms: float,
+    error_code: str,
+    http_status_code: int | None = None,
+) -> None:
+    """Sync helper for nesting inside ``_complete`` / other cores."""
+
+    invocation.status = status
+    invocation.result_summary = summary
+    invocation.latency_ms = latency_ms
+    invocation.error_code = error_code
+    invocation.http_status_code = http_status_code
+    invocation.save(
+        update_fields=[
+            "status",
+            "result_summary",
+            "latency_ms",
+            "error_code",
+            "http_status_code",
+            "updated_at",
+        ]
+    )
+
+
+async def _afinish(
     invocation: ToolInvocation,
     *,
     status: str,
@@ -375,7 +542,7 @@ def _finish(
     invocation.latency_ms = latency_ms
     invocation.error_code = error_code
     invocation.http_status_code = http_status_code
-    invocation.save(
+    await invocation.asave(
         update_fields=[
             "status",
             "result_summary",

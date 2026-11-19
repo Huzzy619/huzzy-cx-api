@@ -1,7 +1,5 @@
 """One canvas node. Side effects stay in Django; the worker only waits."""
 
-from __future__ import annotations
-
 import logging
 from decimal import Decimal
 
@@ -42,9 +40,11 @@ async def apply_node(
     output: dict | None = None,
 ) -> dict:
     run = await load_run(organisation_id=organisation_id, run_id=run_id)
-    data = node.get("data") if isinstance(node.get("data"), dict) else {}
+    raw_data = node.get("data")
+    data: dict = raw_data if isinstance(raw_data, dict) else {}
     kind = str(data.get("kind") or "")
-    config = data.get("config") if isinstance(data.get("config"), dict) else {}
+    raw_config = data.get("config")
+    config: dict = raw_config if isinstance(raw_config, dict) else {}
     node_id = str(node.get("id") or "")
     state = dict(state or {})
     if phase == "finalize":
@@ -52,13 +52,13 @@ async def apply_node(
         await _finish(run.pk, node_id, status, output or {})
         return {"ok": True, "output": output or {}, "status": status}
     if phase == "mirror":
-        stored = _public(output or {})
+        stored = _as_dict(_public(output or {}))
         await _record(run.pk, node_id, stored, error="", phase="running")
         return {"ok": True, "output": stored}
     result = await _execute(run, node_id, kind, config, state)
     detail = result.get("error") or result.get("error_code") or ""
     error = "" if result.get("ok", True) else str(detail)
-    stored = _public(result)
+    stored = _as_dict(_public(result))
     terminal = kind == "end"
     await _record(
         run.pk,
@@ -85,9 +85,19 @@ async def _execute(
     if kind == "question":
         return {"ok": True, "prompt": config.get("prompt") or ""}
     if kind == "verify":
-        return {"ok": True, "method": config.get("method") or ""}
+        return {
+            "ok": True,
+            "method": config.get("method") or "",
+            "note": "prefer_agent_tools",
+        }
     if kind == "human":
-        return {"ok": True, "queue": config.get("queue") or ""}
+        return await _human(run, config, state)
+    if kind == "agent":
+        from apps.workflows.services.agent_session import start_agent_for_node
+
+        return await start_agent_for_node(
+            run=run, node_id=node_id, config=config, state=state
+        )
     if kind == "timer":
         return {"ok": True, "seconds": config.get("seconds") or "0"}
     if kind == "condition":
@@ -107,6 +117,44 @@ async def _execute(
     if kind == "approval":
         return await _approval(run.pk, node_id, config, state)
     return {"ok": False, "error": "Unknown node."}
+
+
+async def _human(run: WorkflowRun, config: dict, state: dict) -> dict:
+    from apps.interactions.models import Interaction
+    from apps.routing.services.escalate import escalate_interaction
+
+    interaction_id = state.get("interaction_id")
+    queue_raw = str(config.get("queue") or state.get("queue_id") or "").strip()
+    if not interaction_id:
+        return {"ok": False, "error_code": "interaction_required"}
+    if not queue_raw:
+        return {"ok": False, "error_code": "queue_required"}
+    try:
+        from uuid import UUID
+
+        queue_id = UUID(queue_raw)
+    except ValueError:
+        return {"ok": False, "error_code": "queue_invalid"}
+    interaction = await Interaction.objects.filter(
+        pk=interaction_id,
+        organisation_id=run.organisation_id,
+    ).afirst()
+    if interaction is None:
+        return {"ok": False, "error_code": "interaction_not_found"}
+    try:
+        outcome = await escalate_interaction(
+            interaction=interaction,
+            queue_id=queue_id,
+            reason="workflow_human_node",
+        )
+    except KoraError as exc:
+        return {"ok": False, "error_code": exc.code, "error": exc.message}
+    return {
+        "ok": True,
+        "queue": str(queue_id),
+        "status": getattr(outcome, "status", "escalated"),
+        "assignment_id": str(getattr(outcome, "assignment_id", "") or ""),
+    }
 
 
 async def _jev(prompt: str) -> dict:
@@ -192,7 +240,7 @@ def _finish(run_id, node_id: str, status: str, output: dict) -> None:
     run.snapshot = {"node_id": node_id, "phase": status}
     run.state_json = {**(run.state_json or {}), "outcome": output.get("outcome") or ""}
     run.save(update_fields=["status", "snapshot", "state_json", "updated_at"])
-    _write_node(run, node_id, _public(output), error="")
+    _write_node(run, node_id, _as_dict(_public(output)), error="")
 
 
 @atomic_core
@@ -270,3 +318,7 @@ def _public(value):
     if isinstance(value, str) and len(value) > 500:
         return value[:500]
     return value
+
+
+def _as_dict(value) -> dict:
+    return value if isinstance(value, dict) else {"value": value}

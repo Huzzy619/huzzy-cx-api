@@ -1,14 +1,12 @@
 """Canvas interpreter: tool once, approval signals, timer, and Jev fallback."""
 
-from __future__ import annotations
-
 import asyncio
 
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from temporal_worker.dag_activities import execute_dag_node
-from temporal_worker.dag_workflow import VisualDagInterpreterWorkflow
+from temporal_worker.dag.activities import execute_dag_node
+from temporal_worker.dag.workflow import VisualDagInterpreterWorkflow
 
 
 def _node(node_id, kind, **config):
@@ -51,7 +49,7 @@ def test_canvas_branches(monkeypatch):
             }
         return {"ok": True, "output": output}
 
-    monkeypatch.setattr("temporal_worker.dag_activities._post", _post)
+    monkeypatch.setattr("temporal_worker.dag.activities.activity_post", _post)
     asyncio.run(_run())
     action_executes = [
         item for item in calls if item.startswith("tool:") and ":execute:action" in item
@@ -170,3 +168,36 @@ async def _run() -> None:
             task_queue="kora.workflows",
         )
         assert (await missed.result())["node_id"] == "fallback"
+
+        agent = {
+            "schema_version": 1,
+            "nodes": [
+                _node("trigger", "trigger", event="inbound.voice"),
+                _node(
+                    "talk",
+                    "agent",
+                    agent_version_id="00000000-0000-0000-0000-000000000001",
+                    channel="voice",
+                    exit_on="end_interaction,handoff,fallback",
+                ),
+                _node("done", "end", outcome="done"),
+                _node("fallback", "end", outcome="fallback"),
+            ],
+            "edges": [
+                _edge("e1", "trigger", "talk"),
+                _edge("e2", "talk", "done", "end_interaction"),
+                _edge("e3", "talk", "fallback", "fallback"),
+            ],
+        }
+        agent_run = await env.client.start_workflow(
+            VisualDagInterpreterWorkflow.run,
+            args=["agent", "org", "corr", agent, {"interaction_id": "ix"}],
+            id="dagrun:agent",
+            task_queue="kora.workflows",
+        )
+        await _until_waiting(agent_run, "agent")
+        await agent_run.signal(
+            "agent.session.completed",
+            {"exit_reason": "end_interaction", "state_patch": {"ok": True}},
+        )
+        assert (await agent_run.result())["node_id"] == "done"

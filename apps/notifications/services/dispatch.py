@@ -4,15 +4,13 @@ A sent dispatch row is the guard. A second call returns that result and does
 not call the provider again.
 """
 
-from __future__ import annotations
-
 import logging
 from datetime import datetime
 
 from django.conf import settings
-from django.core.cache import cache
 from django.utils import timezone
 
+from apps.common.cache import cache
 from apps.common.exceptions import NotFoundError
 from apps.integrations.services.telemetry import capture_event
 from apps.notifications.messaging.context import frontend_url

@@ -1,7 +1,5 @@
 """Derive scenarios from sessions and export LiveKit-compatible YAML packs."""
 
-from __future__ import annotations
-
 from typing import Any
 from uuid import UUID
 
@@ -76,7 +74,7 @@ def derive_scenario_from_session(
 
     scenario = heuristic_scenario_from_interaction(interaction=interaction)
     group_name = (name or "").strip() or f"From session {str(interaction.id)[:8]}"
-    return create_scenario_group.sync(
+    return create_scenario_group(
         voice_agent=voice_agent,
         name=group_name,
         scenarios=[scenario],
@@ -116,4 +114,6 @@ def parse_exported_yaml(document: str) -> dict:
     data = yaml.safe_load(document) or {}
     if not isinstance(data, dict) or "scenario_groups" not in data:
         raise ValidationError("Invalid scenarios.yaml: missing scenario_groups")
+    return data
+    return data
     return data

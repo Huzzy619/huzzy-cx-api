@@ -1,7 +1,5 @@
 """SIP trunk provisioning: rows around LiveKit and Twilio calls."""
 
-from __future__ import annotations
-
 import pytest
 from asgiref.sync import async_to_sync
 

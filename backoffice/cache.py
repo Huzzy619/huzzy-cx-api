@@ -5,8 +5,6 @@ admin index cheap. Payloads must be JSON-serialisable. Cache failures fall back
 to building the payload directly so the dashboard never errors on Redis.
 """
 
-from __future__ import annotations
-
 import json
 import logging
 from collections.abc import Callable

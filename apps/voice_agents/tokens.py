@@ -7,8 +7,6 @@ carries ``token_kind=voice_worker`` so it can never be accepted by the public
 user API (see ``apps.common.security.UniversalAuthBearer``).
 """
 
-from __future__ import annotations
-
 from datetime import UTC, datetime, timedelta
 
 from django.conf import settings

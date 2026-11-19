@@ -1,7 +1,5 @@
 """Org console query helpers (kept out of views for unit testing)."""
 
-from __future__ import annotations
-
 from django.db.models import Q, QuerySet
 
 from apps.billing.models import BillingCustomerLink, OrgCreditWallet

@@ -1,7 +1,5 @@
 """Membership list, invite, accept, switch, and suspend."""
 
-from __future__ import annotations
-
 import secrets
 from datetime import timedelta
 from typing import Any
@@ -14,8 +12,11 @@ from ninja.errors import HttpError
 
 from apps.audit.models import SecurityAuditEvent
 from apps.audit.repositories import security_audit_event_repository
+from apps.billing.models import BillingCustomerLink
+from apps.billing.plan_catalog import plan_for_code
 from apps.common.base_service import BaseService
 from apps.common.db import atomic_core
+from apps.common.exceptions import InvalidTransitionError
 from apps.common.outbox import write_outbox_event
 from apps.identity.models import OrganisationMembership, User
 from apps.identity.repositories import (
@@ -59,10 +60,6 @@ async def _audit_membership(
     )
 
 
-async def list_user_organisations(*, user: User) -> list[OrganisationMembership]:
-    return await membership_repository.alist_active_for_user(user)
-
-
 async def switch_organisation(request, *, user: User, organisation_id: str) -> dict:
     membership = await membership_repository.aactive_for_user_and_org(
         user=user, organisation_id=organisation_id
@@ -99,6 +96,11 @@ def _accept_invitation(
         raise HttpError(410, "This invitation has expired. Ask for a new one.")
     if not membership.organisation.is_active:
         raise HttpError(401, "Organisation is not active.")
+    Organisation.objects.select_for_update().get(pk=membership.organisation_id)
+    _assert_seat_available(
+        organisation_id=membership.organisation_id,
+        excluding_membership_id=membership.id,
+    )
     user = membership.user
     user.password = password_hash
     if full_name and full_name.strip():
@@ -115,12 +117,13 @@ def _accept_invitation(
     membership.save(
         update_fields=["status", "joined_at", "invitation_token", "updated_at"]
     )
+    _write_seat_change_event(membership)
     if membership.role == OrganisationMembership.Role.AGENT:
         from apps.common.exceptions import ValidationError
         from apps.workforce.services.workforce import create_agent_profile
 
         try:
-            create_agent_profile.sync(
+            create_agent_profile(
                 organisation=membership.organisation,
                 membership=membership,
                 team=None,
@@ -155,13 +158,6 @@ async def load_user(user_id: str) -> User:
     return user
 
 
-async def load_organisation(organisation_id: str) -> Organisation:
-    try:
-        return await Organisation.objects.aget(pk=organisation_id)
-    except ObjectDoesNotExist as exc:
-        raise Http404 from exc
-
-
 def _write_invited_event(membership: OrganisationMembership, actor_id: str) -> None:
     write_outbox_event(
         organisation=membership.organisation_id,
@@ -175,6 +171,45 @@ def _write_invited_event(membership: OrganisationMembership, actor_id: str) -> N
     )
 
 
+def _assert_seat_available(*, organisation_id, excluding_membership_id=None) -> None:
+    plan_code = (
+        BillingCustomerLink.objects.filter(organisation_id=organisation_id)
+        .values_list("plan_code", flat=True)
+        .first()
+    )
+    limit = plan_for_code(plan_code).max_seats
+    if limit is None:
+        return
+    reserved_seats = OrganisationMembership.objects.filter(
+        organisation_id=organisation_id,
+        status__in=[
+            OrganisationMembership.Status.ACTIVE,
+            OrganisationMembership.Status.INVITED,
+        ],
+    )
+    if excluding_membership_id is not None:
+        reserved_seats = reserved_seats.exclude(pk=excluding_membership_id)
+    if reserved_seats.count() >= limit:
+        raise InvalidTransitionError(
+            "This plan has no available seats. Upgrade the plan or remove an "
+            "existing member invitation.",
+            max_seats=limit,
+        )
+
+
+def _write_seat_change_event(membership: OrganisationMembership) -> None:
+    write_outbox_event(
+        organisation=membership.organisation_id,
+        aggregate_type="OrganisationMembership",
+        aggregate_id=membership.id,
+        event_type="billing.seats_changed",
+        payload={
+            "membership_id": str(membership.id),
+            "membership_status": membership.status,
+        },
+    )
+
+
 @atomic_core
 def _invite_member(
     *,
@@ -184,6 +219,7 @@ def _invite_member(
     full_name: str,
     role: OrganisationMembership.Role,
 ) -> OrganisationMembership:
+    Organisation.objects.select_for_update().get(pk=organisation_id)
     user, _created = User.objects.get_or_create(
         email=email, defaults={"full_name": full_name}
     )
@@ -220,6 +256,10 @@ def _invite_member(
                 "updated_at",
             ]
         )
+    _assert_seat_available(
+        organisation_id=organisation_id,
+        excluding_membership_id=membership.id,
+    )
     _write_invited_event(membership, actor_id)
     return membership
 
@@ -296,10 +336,6 @@ async def resend_invitation(
     return membership
 
 
-async def list_members(*, organisation_id) -> list[OrganisationMembership]:
-    return await membership_repository.alist_for_organisation(organisation_id)
-
-
 @atomic_core
 def _suspend_member(*, organisation_id, membership_id: str) -> OrganisationMembership:
     membership = (
@@ -309,8 +345,11 @@ def _suspend_member(*, organisation_id, membership_id: str) -> OrganisationMembe
     )
     if membership is None:
         raise Http404
+    was_active = membership.status == OrganisationMembership.Status.ACTIVE
     membership.status = OrganisationMembership.Status.SUSPENDED
     membership.save(update_fields=["status", "updated_at"])
+    if was_active:
+        _write_seat_change_event(membership)
     session_token_repository.revoke_for_user_id(membership.user_id)
     return membership
 
@@ -335,7 +374,9 @@ class ListOrganisationsService(BaseService):
         self.user_id = user_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[OrganisationMembership]:
-        return await list_user_organisations(user=await load_user(self.user_id))
+        return await membership_repository.alist_active_for_user(
+            await load_user(self.user_id)
+        )
 
 
 class SwitchOrganisationService(BaseService):
@@ -381,7 +422,10 @@ class CurrentOrganisationService(BaseService):
         self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any) -> Organisation:
-        return await load_organisation(self.organisation_id)
+        try:
+            return await Organisation.objects.aget(pk=self.organisation_id)
+        except ObjectDoesNotExist as exc:
+            raise Http404 from exc
 
 
 class InviteMemberService(BaseService):
@@ -407,7 +451,7 @@ class ListMembersService(BaseService):
         self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any) -> list[OrganisationMembership]:
-        return await list_members(organisation_id=self.organisation_id)
+        return await membership_repository.alist_for_organisation(self.organisation_id)
 
 
 class SuspendMemberService(BaseService):

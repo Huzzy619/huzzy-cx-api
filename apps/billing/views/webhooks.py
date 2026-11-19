@@ -1,7 +1,5 @@
 """Public Lago webhook receiver — verify, log, enqueue Celery."""
 
-from __future__ import annotations
-
 import json
 import logging
 
@@ -18,7 +16,7 @@ logger = logging.getLogger(__name__)
 router = Router(tags=["lago-webhooks"])
 
 
-@router.post("/", response={200: dict}, auth=None)
+@router.post("", response={200: dict}, auth=None)
 async def receive_lago_webhook(request):
     body = request.body
     signature = (
@@ -27,6 +25,7 @@ async def receive_lago_webhook(request):
         or request.headers.get("Lago-Signature")
         or ""
     )
+
     if not verify_lago_signature(body=body, signature_header=signature):
         raise HttpError(401, "Invalid Lago webhook signature.")
 

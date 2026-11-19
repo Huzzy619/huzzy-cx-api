@@ -1,16 +1,15 @@
 """Daily reminder sweeps. Each send is idempotent through MessageLog dedupe keys."""
 
-from __future__ import annotations
-
 import logging
 import uuid
 from datetime import timedelta
 
 from asgiref.sync import async_to_sync
-from celery import shared_task
 from django.conf import settings
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
+
+from apps.common.tasks import shared_task
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +41,10 @@ def send_invitation_reminders() -> int:
     ).only("id", "organisation_id", "invited_at")
     sent = 0
     for membership in pending.iterator():
-        age = now - membership.invited_at
+        invited_at = membership.invited_at
+        if invited_at is None:
+            continue
+        age = now - invited_at
         stage = "expiring" if age >= ttl - timedelta(days=1) else "reminder"
         try:
             async_to_sync(identity_actions.send_invitation_reminder)(

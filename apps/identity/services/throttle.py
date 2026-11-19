@@ -1,9 +1,6 @@
 """Fixed-window counters and cooldowns on the Django cache (Redis in prod)."""
 
-from __future__ import annotations
-
-from django.core.cache import cache
-
+from apps.common.cache import cache
 from apps.common.exceptions import RateLimitedError
 
 

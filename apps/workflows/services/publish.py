@@ -1,7 +1,5 @@
 """Drafts stay mutable. Publish freezes a copy the interpreter will walk."""
 
-from __future__ import annotations
-
 from django.utils import timezone
 
 from apps.common.db import atomic_core
@@ -125,7 +123,7 @@ def publish_definition(*, organisation_id, definition_id, user_id) -> dict:
         filter_expr=str(config.get("filter") or ""),
     )
     definition.status = WorkflowDefinition.Status.ACTIVE
-    definition.active_version = version
+    definition.active_version_id = version.id
     definition.save(update_fields=["status", "active_version", "updated_at"])
     return {
         "ok": True,

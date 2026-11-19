@@ -92,3 +92,51 @@ def provision_org(request, org_id):
     except Exception as exc:  # noqa: BLE001
         messages.error(request, f"Provisioning failed: {exc}")
     return redirect(f"{reverse('dcr_billing_ops:index')}?org={organisation.slug}")
+
+
+@require_POST
+@panel_config.permission_required("billing_provision")
+def grant_credits(request):
+    """Staff credit grant (demo/discount/compensation). Audited on the ledger."""
+
+    org_query = (request.POST.get("org") or "").strip()
+    organisation = services.resolve_org(org_query)
+    if organisation is None:
+        messages.error(request, "Unknown organisation. Use the exact slug or UUID.")
+        return redirect(reverse("dcr_billing_ops:index"))
+
+    try:
+        amount = int(request.POST.get("amount") or 0)
+    except TypeError, ValueError:
+        messages.error(request, "Amount must be a whole number of credits.")
+        return redirect(f"{reverse('dcr_billing_ops:index')}?org={org_query}")
+
+    reason = (request.POST.get("reason") or "").strip()
+    idempotency_key = (request.POST.get("idempotency_key") or "").strip()
+    try:
+        balance = services.grant_credits(
+            organisation=organisation,
+            amount=amount,
+            reason=reason,
+            idempotency_key=idempotency_key,
+        )
+        record_staff_ops_action(
+            request=request,
+            action="billing.credits.grant",
+            resource_type="organisation",
+            resource_id=str(organisation.id),
+            organisation=organisation,
+            metadata={
+                "amount": amount,
+                "reason": reason,
+                "idempotency_key": idempotency_key,
+                "balance": balance,
+            },
+        )
+        messages.success(
+            request,
+            f"Granted {amount} credits to {organisation.slug} (balance {balance}).",
+        )
+    except Exception as exc:  # noqa: BLE001
+        messages.error(request, f"Grant failed: {exc}")
+    return redirect(f"{reverse('dcr_billing_ops:index')}?org={organisation.slug}")

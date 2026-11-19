@@ -1,7 +1,5 @@
 """Unit tests for the canonical interaction state machine."""
 
-from __future__ import annotations
-
 import pytest
 
 from apps.common.exceptions import InvalidTransitionError

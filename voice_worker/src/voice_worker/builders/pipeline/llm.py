@@ -4,8 +4,6 @@ Every spoken turn uses LiveKit Inference, or one approved OpenAI-compatible
 endpoint from the published version.
 """
 
-from __future__ import annotations
-
 from livekit.agents import inference, llm
 
 from voice_worker.builders.context import VoiceAgentContext
@@ -25,15 +23,16 @@ class LLMBuilder:
         if settings.custom_llm_model and primary_model == settings.custom_llm_model:
             from livekit.plugins import openai as openai_plugin
 
-            primary: llm.LLM = openai_plugin.LLM(
-                model=primary_model,
-                base_url=settings.custom_llm_base_url or None,
-                api_key=settings.custom_llm_api_key or None,
-                temperature=self._config.temperature,
-            )
+            llm_kwargs: dict = {
+                "model": primary_model,
+                "temperature": self._config.temperature,
+            }
+            if settings.custom_llm_base_url:
+                llm_kwargs["base_url"] = settings.custom_llm_base_url
+            if settings.custom_llm_api_key:
+                llm_kwargs["api_key"] = settings.custom_llm_api_key
+            primary: llm.LLM = openai_plugin.LLM(**llm_kwargs)
         else:
             primary = inference.LLM(model=primary_model)
 
-        return llm.FallbackAdapter(
-            [primary, inference.LLM(model=DEFAULT_LLM_FALLBACK)]
-        )
+        return llm.FallbackAdapter([primary, inference.LLM(model=DEFAULT_LLM_FALLBACK)])

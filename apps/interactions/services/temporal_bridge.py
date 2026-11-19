@@ -1,7 +1,5 @@
 """Operator bridge. Organisation is checked before any Temporal client call."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from django.conf import settings
@@ -9,10 +7,19 @@ from django.conf import settings
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.interactions.models import Interaction
 
-SIGNAL_NAMES = frozenset({"approval.granted", "dial.disposed", "message.received"})
+# Postcall is a fixed enrichment pipeline; signals/updates are not accepted.
+POSTCALL_SIGNAL_NAMES: frozenset[str] = frozenset()
+POSTCALL_UPDATE_NAMES: frozenset[str] = frozenset()
+# Back-compat alias (empty); prefer POSTCALL_SIGNAL_NAMES.
+SIGNAL_NAMES = POSTCALL_SIGNAL_NAMES
 HRA_SIGNAL_NAMES = frozenset({"approval.granted", "approval.rejected"})
 DAG_SIGNAL_NAMES = frozenset(
-    {"approval.granted", "approval.rejected", "message.received"}
+    {
+        "approval.granted",
+        "approval.rejected",
+        "message.received",
+        "agent.session.completed",
+    }
 )
 DIGITAL_SIGNAL_NAMES = frozenset(
     {"message.received", "approval.granted", "approval.rejected"}
@@ -94,7 +101,7 @@ async def signal_workflow(
     elif kind == "digital":
         allowed = DIGITAL_SIGNAL_NAMES
     else:
-        allowed = SIGNAL_NAMES
+        allowed = POSTCALL_SIGNAL_NAMES
     if name not in allowed:
         raise ValidationError("Signal is not allowed.")
 
@@ -125,7 +132,7 @@ async def update_workflow(
     *, workflow_id: str, name: str, organisation_id, text: str
 ) -> dict:
     kind = await _resolve(workflow_id=workflow_id, organisation_id=organisation_id)
-    if kind != "postcall" or name != UPDATE_NAME:
+    if kind != "postcall" or name not in POSTCALL_UPDATE_NAMES:
         raise ValidationError("Update is not allowed.")
 
     handle = await _handle(workflow_id)

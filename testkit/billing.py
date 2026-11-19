@@ -1,7 +1,5 @@
 """Test doubles for the async billing clients."""
 
-from __future__ import annotations
-
 from unittest.mock import AsyncMock, MagicMock
 
 from apps.billing.payment_gateways.base import VerifiedTransaction

@@ -1,7 +1,5 @@
 """Org-scoped SIP trunk routes."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from ninja import Router
@@ -11,10 +9,11 @@ from ninja.pagination import paginate
 from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
-from apps.common.security import UniversalAuthBearer
+from apps.common.security import UniversalAuthBearer, require_permission
 from apps.interactions.models import Interaction
 from apps.telephony.schemas import (
     DidBind,
+    DidOrchestrationPatch,
     DidRead,
     SipTrunkCreate,
     SipTrunkRead,
@@ -38,14 +37,14 @@ def _http(exc: KoraError) -> HttpError:
 
 @router.get("/trunks", response=list[SipTrunkRead])
 @paginate(PageEnvelope)
+@require_permission(Permission.ROUTING_READ)
 async def list_trunks(request):
-    request.auth.require(Permission.ROUTING_READ)
     return await provision.list_trunks(organisation_id=request.auth.organisation_id)
 
 
 @router.post("/trunks", response={201: SipTrunkRead})
+@require_permission(Permission.ROUTING_MANAGE)
 async def post_trunk(request, payload: SipTrunkCreate):
-    request.auth.require(Permission.ROUTING_MANAGE)
     try:
         trunk = await provision.create_trunk(
             organisation_id=request.auth.organisation_id,
@@ -62,8 +61,8 @@ async def post_trunk(request, payload: SipTrunkCreate):
 
 
 @router.post("/twilio/connect", response={201: SipTrunkRead})
+@require_permission(Permission.ROUTING_MANAGE)
 async def connect_twilio(request, payload: TwilioConnectRequest):
-    request.auth.require(Permission.ROUTING_MANAGE)
     try:
         trunk = await provision.connect_twilio(
             organisation_id=request.auth.organisation_id,
@@ -80,8 +79,8 @@ async def connect_twilio(request, payload: TwilioConnectRequest):
 
 
 @router.post("/twilio/numbers", response=list[TwilioNumberRead])
+@require_permission(Permission.ROUTING_MANAGE)
 async def list_twilio_numbers(request, payload: TwilioNumbersRequest):
-    request.auth.require(Permission.ROUTING_MANAGE)
     try:
         numbers = await provision.list_twilio_numbers(
             organisation_id=request.auth.organisation_id,
@@ -94,8 +93,8 @@ async def list_twilio_numbers(request, payload: TwilioNumbersRequest):
 
 
 @router.get("/config", response=dict)
+@require_permission(Permission.ROUTING_READ)
 async def telephony_config(request):
-    request.auth.require(Permission.ROUTING_READ)
     from apps.organisations.models import Organisation
     from apps.telephony.services.capabilities import telephony_capabilities
 
@@ -113,8 +112,8 @@ async def telephony_config(request):
 
 
 @router.get("/whatsapp/status", response=WhatsAppConnectorStatus)
+@require_permission(Permission.ROUTING_READ)
 async def whatsapp_status(request):
-    request.auth.require(Permission.ROUTING_READ)
     from apps.organisations.models import Organisation
     from apps.telephony.services.capabilities import whatsapp_voice_settings_for
 
@@ -126,14 +125,14 @@ async def whatsapp_status(request):
 
 @router.get("/whatsapp/connections", response=list[WhatsAppConnectionRead])
 @paginate(PageEnvelope)
+@require_permission(Permission.ROUTING_READ)
 async def list_whatsapp_connections(request):
-    request.auth.require(Permission.ROUTING_READ)
     return await whatsapp.list_connections(organisation_id=request.auth.organisation_id)
 
 
 @router.post("/whatsapp/connect", response={201: WhatsAppConnectionRead})
+@require_permission(Permission.ROUTING_MANAGE)
 async def connect_whatsapp(request, payload: WhatsAppConnectRequest):
-    request.auth.require(Permission.ROUTING_MANAGE)
     try:
         connection = await whatsapp.connect_whatsapp(
             organisation_id=request.auth.organisation_id,
@@ -151,8 +150,8 @@ async def connect_whatsapp(request, payload: WhatsAppConnectRequest):
 
 
 @router.post("/trunks/{trunk_id}/disable", response=SipTrunkRead)
+@require_permission(Permission.ROUTING_MANAGE)
 async def disable_trunk(request, trunk_id: UUID):
-    request.auth.require(Permission.ROUTING_MANAGE)
     try:
         trunk = await provision.disable_trunk(
             organisation_id=request.auth.organisation_id,
@@ -164,8 +163,8 @@ async def disable_trunk(request, trunk_id: UUID):
 
 
 @router.post("/trunks/{trunk_id}/dids", response={201: DidRead})
+@require_permission(Permission.ROUTING_MANAGE)
 async def post_did(request, trunk_id: UUID, payload: DidBind):
-    request.auth.require(Permission.ROUTING_MANAGE)
     try:
         did = await provision.bind_did(
             organisation_id=request.auth.organisation_id,
@@ -174,17 +173,54 @@ async def post_did(request, trunk_id: UUID, payload: DidBind):
             voice_agent_version_id=payload.voice_agent_version_id,
             auth_password=payload.auth_password,
         )
+        if payload.workflow_definition_id is not None:
+            from apps.workflows.services.binds import patch_inbound_did
+
+            did = await patch_inbound_did(
+                organisation_id=request.auth.organisation_id,
+                did_id=did.id,
+                workflow_definition_id=payload.workflow_definition_id,
+            )
     except KoraError as exc:
         raise _http(exc) from exc
     return 201, did
+
+
+@router.patch("/dids/{did_id}", response=DidRead)
+@require_permission(Permission.ROUTING_MANAGE)
+async def patch_did(request, did_id: UUID, payload: DidOrchestrationPatch):
+    """
+    Set Simple (agent) and/or Orchestrated (workflow) binds.
+    Clearing workflow restores simple path.
+    """
+    from apps.workflows.services.binds import patch_inbound_did
+
+    try:
+        did = await patch_inbound_did(
+            organisation_id=request.auth.organisation_id,
+            did_id=did_id,
+            voice_agent_version_id=payload.voice_agent_version_id,
+            workflow_definition_id=payload.workflow_definition_id,
+            clear_workflow=payload.clear_workflow,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return {
+        "id": did.id,
+        "e164": did.e164,
+        "status": did.status,
+        "trunk_id": did.trunk_id,
+        "voice_agent_version_id": did.voice_agent_version_id,
+        "workflow_definition_id": did.workflow_definition_id,
+    }
 
 
 @router.post(
     "/interactions/{interaction_id}/transfer",
     response={501: TransferResult},
 )
+@require_permission(Permission.INTERACTIONS_TRANSFER)
 async def transfer_interaction(request, interaction_id: UUID, payload: TransferRequest):
-    request.auth.require(Permission.INTERACTIONS_TRANSFER)
     exists = await Interaction.objects.filter(
         pk=interaction_id,
         organisation_id=request.auth.organisation_id,

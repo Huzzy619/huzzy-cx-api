@@ -1,7 +1,5 @@
 """Public API keys: issue, scope, revoke, expire, rate limit, tenant isolation."""
 
-from __future__ import annotations
-
 from datetime import timedelta
 
 import pytest

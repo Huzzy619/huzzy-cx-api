@@ -122,3 +122,34 @@ spec:
       ports:
         - protocol: TCP
           port: 8000
+
+---
+# Browsers, mobile clients and carriers are untrusted sources, so the media
+# edge admits them explicitly instead of relying on the app/telephony selectors
+# above. Keep these ports in sync with LIVEKIT_RTC_PORT_START/_END and the TURN
+# listener in livekit-config.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-livekit-rtc-ingress
+  labels:
+    app.kubernetes.io/name: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: livekit
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 7880
+        - protocol: TCP
+          port: 7881
+        - protocol: TCP
+          port: 5349
+        - protocol: UDP
+          port: 3478
+        - protocol: UDP
+          port: 50000
+          endPort: 60000

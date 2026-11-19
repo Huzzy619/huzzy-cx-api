@@ -1,6 +1,4 @@
-"""Agent presence request/response schemas."""
-
-from __future__ import annotations
+"""Agent presence and workspace request/response schemas."""
 
 from ninja import Schema
 from pydantic import Field
@@ -16,3 +14,16 @@ class PresenceRead(Schema):
     active_interactions: int
     within_capacity: bool
     ttl_seconds: int
+
+
+class PresenceInput(Schema):
+    ttl_seconds: int = 30
+
+
+class RejectInput(Schema):
+    reason: str = ""
+
+
+class WrapUpInput(Schema):
+    code: str
+    notes: str = ""

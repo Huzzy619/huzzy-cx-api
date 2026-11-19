@@ -1,7 +1,5 @@
 """Session-bound voice worker credentials."""
 
-from __future__ import annotations
-
 from datetime import UTC, datetime, timedelta
 
 import pytest

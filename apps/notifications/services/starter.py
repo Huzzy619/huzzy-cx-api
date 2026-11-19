@@ -4,8 +4,6 @@ Celery is the default. Temporal is used only when TEMPORAL_JOBS_NOTIFY is
 temporal, and the client is not constructed otherwise.
 """
 
-from __future__ import annotations
-
 import logging
 from datetime import timedelta
 
@@ -70,4 +68,6 @@ async def _start(*, inbox_item_id: str, organisation_id: str) -> str:
             logger.info("notification activity exists id=%s", activity_id)
             return "exists"
         raise
+    return "started"
+    return "started"
     return "started"

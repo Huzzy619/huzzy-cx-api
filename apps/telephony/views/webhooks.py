@@ -1,7 +1,5 @@
 """Telephony webhook routes."""
 
-from __future__ import annotations
-
 import json
 
 from ninja import Router

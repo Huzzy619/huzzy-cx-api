@@ -1,7 +1,5 @@
 """Apply a triage result without blocking the reply already underway."""
 
-from __future__ import annotations
-
 import inspect
 from collections.abc import Awaitable, Callable
 

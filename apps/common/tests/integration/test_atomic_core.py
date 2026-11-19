@@ -1,7 +1,5 @@
 """atomic_core runs a sync unit of work in one transaction from async code."""
 
-from __future__ import annotations
-
 import pytest
 from asgiref.sync import async_to_sync
 from django.db import connection, transaction

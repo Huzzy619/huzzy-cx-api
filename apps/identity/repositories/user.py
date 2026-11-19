@@ -4,8 +4,6 @@
 locks and only run inside an ``atomic_core``.
 """
 
-from __future__ import annotations
-
 from apps.common.base_repository import BaseRepository
 from apps.identity.models import (
     OrganisationMembership,
@@ -37,9 +35,7 @@ class MembershipRepository(BaseRepository[OrganisationMembership]):
     def _with_org(self):
         return self.model.objects.select_related("organisation")
 
-    async def afirst_active_for_user(
-        self, user: User
-    ) -> OrganisationMembership | None:
+    async def afirst_active_for_user(self, user: User) -> OrganisationMembership | None:
         return await (
             self._with_org()
             .filter(user=user, status=OrganisationMembership.Status.ACTIVE)
@@ -58,11 +54,15 @@ class MembershipRepository(BaseRepository[OrganisationMembership]):
     async def aactive_for_user_and_org(
         self, *, user: User, organisation_id
     ) -> OrganisationMembership | None:
-        return await self._with_org().filter(
-            user=user,
-            organisation_id=organisation_id,
-            status=OrganisationMembership.Status.ACTIVE,
-        ).afirst()
+        return (
+            await self._with_org()
+            .filter(
+                user=user,
+                organisation_id=organisation_id,
+                status=OrganisationMembership.Status.ACTIVE,
+            )
+            .afirst()
+        )
 
     async def aby_id(self, membership_id) -> OrganisationMembership | None:
         return await self.model.objects.filter(id=membership_id).afirst()
@@ -70,11 +70,15 @@ class MembershipRepository(BaseRepository[OrganisationMembership]):
     async def aactive_for_user(
         self, *, membership_id, user: User
     ) -> OrganisationMembership | None:
-        return await self._with_org().filter(
-            id=membership_id,
-            user=user,
-            status=OrganisationMembership.Status.ACTIVE,
-        ).afirst()
+        return (
+            await self._with_org()
+            .filter(
+                id=membership_id,
+                user=user,
+                status=OrganisationMembership.Status.ACTIVE,
+            )
+            .afirst()
+        )
 
     async def aby_invitation_token(self, token: str) -> OrganisationMembership | None:
         return await (

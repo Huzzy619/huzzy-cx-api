@@ -4,14 +4,18 @@ Desk offer rings stay on the workspace socket. These rows are the durable
 toast inbox and the offline SMS and email cascade.
 """
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 
 
-class NotificationRule(UUIDModel, TimestampedModel):
+class NotificationRule(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     class Severity(models.TextChoices):
         LOW = "low", "Low"
         NORMAL = "normal", "Normal"
@@ -38,7 +42,7 @@ class NotificationRule(UUIDModel, TimestampedModel):
     body_template = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "is_active"],
@@ -47,7 +51,11 @@ class NotificationRule(UUIDModel, TimestampedModel):
         ]
 
 
-class NotificationInboxItem(UUIDModel, TimestampedModel):
+class NotificationInboxItem(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        user_id: UUID
+
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.CASCADE,
@@ -71,7 +79,7 @@ class NotificationInboxItem(UUIDModel, TimestampedModel):
     read_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField()
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["user", "read_at", "created_at"],
@@ -80,7 +88,7 @@ class NotificationInboxItem(UUIDModel, TimestampedModel):
         ]
 
 
-class NotificationDispatch(UUIDModel, TimestampedModel):
+class NotificationDispatch(BaseModel):
     class Channel(models.TextChoices):
         SMS = "sms", "SMS"
         EMAIL = "email", "Email"
@@ -106,7 +114,7 @@ class NotificationDispatch(UUIDModel, TimestampedModel):
     provider = models.CharField(max_length=40, blank=True)
     provider_message_id = models.CharField(max_length=120, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["inbox_item", "channel"],
@@ -115,7 +123,7 @@ class NotificationDispatch(UUIDModel, TimestampedModel):
         ]
 
 
-class MessageLog(UUIDModel, TimestampedModel):
+class MessageLog(BaseModel):
     """One transactional message on one channel.
 
     Rendered bodies and template context are never stored: they can carry
@@ -162,7 +170,7 @@ class MessageLog(UUIDModel, TimestampedModel):
     dedupe_key = models.CharField(max_length=200, blank=True, db_index=True)
     sent_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["user", "template", "created_at"],
@@ -174,7 +182,7 @@ class MessageLog(UUIDModel, TimestampedModel):
         return f"{self.channel}:{self.template}:{self.status}"
 
 
-class NotificationPreference(UUIDModel, TimestampedModel):
+class NotificationPreference(BaseModel):
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.CASCADE,
@@ -190,7 +198,7 @@ class NotificationPreference(UUIDModel, TimestampedModel):
     quiet_start = models.TimeField(null=True, blank=True)
     quiet_end = models.TimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "user"],

@@ -1,7 +1,5 @@
 """Render and redact notification text. Digit runs of eight or more stay masked."""
 
-from __future__ import annotations
-
 import re
 
 _DIGITS = re.compile(r"\d{8,}")

@@ -1,7 +1,5 @@
 """Generic webhook adapter — any chat system with inbound HMAC + outbound HTTP."""
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json
@@ -102,7 +100,12 @@ class GenericWebhookMessagingAdapter:
                 timestamp_ms = int(ts_raw) if ts_raw is not None else None
             except TypeError, ValueError:
                 timestamp_ms = None
-            media = item.get("media") if isinstance(item.get("media"), list) else []
+            media_raw = item.get("media")
+            media = (
+                [entry for entry in media_raw if isinstance(entry, dict)]
+                if isinstance(media_raw, list)
+                else []
+            )
             out.append(
                 CanonicalInboundMessage(
                     provider_message_id=mid,
@@ -135,7 +138,7 @@ class GenericWebhookMessagingAdapter:
                 headers[auth_header] = access_token
             else:
                 headers["Authorization"] = f"Bearer {access_token}"
-        body = {
+        body: dict[str, Any] = {
             "to": message.to,
             "text": message.body,
             "idempotency_key": message.idempotency_key,

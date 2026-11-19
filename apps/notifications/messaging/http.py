@@ -1,7 +1,5 @@
 """Small HTTP helpers shared by the SMS, WhatsApp and push providers."""
 
-from __future__ import annotations
-
 import logging
 
 import httpx
@@ -48,9 +46,14 @@ async def apost(
 ) -> httpx.Response:
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-            response = await client.post(
-                url, headers=headers or {}, json=json, data=data, auth=auth
-            )
+            request_kwargs: dict = {
+                "headers": headers or {},
+                "json": json,
+                "data": data,
+            }
+            if auth is not None:
+                request_kwargs["auth"] = auth
+            response = await client.post(url, **request_kwargs)
     except httpx.HTTPError as exc:
         logger.error("provider transport failed provider=%s", provider)
         raise ProviderError(str(exc)) from exc

@@ -3,15 +3,19 @@
 Dual ledger: Lago rates and invoices; OrgCreditWallet is request-path for Cloud sims.
 """
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 from apps.organisations.models import Organisation
 
 
-class OrgCreditWallet(UUIDModel, TimestampedModel):
+class OrgCreditWallet(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     organisation = models.OneToOneField(
         Organisation,
         on_delete=models.CASCADE,
@@ -23,7 +27,7 @@ class OrgCreditWallet(UUIDModel, TimestampedModel):
         return f"{self.organisation_id}:{self.balance}"
 
 
-class CreditLedgerEntry(UUIDModel, TimestampedModel):
+class CreditLedgerEntry(BaseModel):
     class Reason(models.TextChoices):
         CLOUD_SIM_HOLD = "cloud_sim_hold", "Cloud sim hold"
         CLOUD_SIM_SETTLE = "cloud_sim_settle", "Cloud sim settle"
@@ -47,7 +51,7 @@ class CreditLedgerEntry(UUIDModel, TimestampedModel):
     ref_id = models.CharField(max_length=120, blank=True, default="")
     metadata = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "idempotency_key"],
@@ -62,7 +66,10 @@ class CreditLedgerEntry(UUIDModel, TimestampedModel):
         ]
 
 
-class BillingCustomerLink(UUIDModel, TimestampedModel):
+class BillingCustomerLink(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     """Maps a Kora organisation to Lago customer / subscription / wallet."""
 
     organisation = models.OneToOneField(
@@ -77,6 +84,15 @@ class BillingCustomerLink(UUIDModel, TimestampedModel):
     lago_wallet_id = models.CharField(max_length=64, blank=True, default="")
     wallet_code = models.CharField(max_length=80, default="kora_prepaid")
     plan_code = models.CharField(max_length=80, default="kora_default")
+    subscription_status = models.CharField(max_length=32, default="active")
+    pending_subscription_external_id = models.CharField(
+        max_length=120, blank=True, default=""
+    )
+    pending_plan_code = models.CharField(max_length=80, blank=True, default="")
+    pending_change_key = models.CharField(max_length=255, blank=True, default="")
+    pending_effective_at = models.DateTimeField(null=True, blank=True)
+    pending_change_status = models.CharField(max_length=20, blank=True, default="")
+    cancel_at_period_end = models.BooleanField(default=False)
     currency = models.CharField(max_length=8, default="NGN")
     profile = models.JSONField(
         default=dict,
@@ -88,7 +104,7 @@ class BillingCustomerLink(UUIDModel, TimestampedModel):
         return f"{self.organisation_id}:{self.external_customer_id}"
 
 
-class UsageEmissionAudit(UUIDModel, TimestampedModel):
+class UsageEmissionAudit(BaseModel):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         ACCEPTED = "accepted", "Accepted"
@@ -109,7 +125,7 @@ class UsageEmissionAudit(UUIDModel, TimestampedModel):
     lago_accepted_at = models.DateTimeField(null=True, blank=True)
     last_error = models.TextField(blank=True, default="")
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "idempotency_key"],
@@ -124,7 +140,7 @@ class UsageEmissionAudit(UUIDModel, TimestampedModel):
         ]
 
 
-class PaymentMethodRef(UUIDModel, TimestampedModel):
+class PaymentMethodRef(BaseModel):
     class Gateway(models.TextChoices):
         PAYSTACK = "paystack", "Paystack"
         STRIPE = "stripe", "Stripe"
@@ -139,7 +155,7 @@ class PaymentMethodRef(UUIDModel, TimestampedModel):
     is_default = models.BooleanField(default=False)
     metadata = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "gateway", "external_id"],
@@ -148,7 +164,10 @@ class PaymentMethodRef(UUIDModel, TimestampedModel):
         ]
 
 
-class BillingPaymentIntent(UUIDModel, TimestampedModel):
+class BillingPaymentIntent(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     """Tracks a PSP checkout for a Lago invoice (Paystack NGN path)."""
 
     class Gateway(models.TextChoices):
@@ -189,7 +208,7 @@ class BillingPaymentIntent(UUIDModel, TimestampedModel):
     provider_payload = models.JSONField(default=dict, blank=True)
     idempotency_key = models.CharField(max_length=255, blank=True, default="")
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "-created_at"],

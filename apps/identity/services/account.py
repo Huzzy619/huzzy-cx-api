@@ -1,7 +1,5 @@
 """Profile and password changes for the signed-in person."""
 
-from __future__ import annotations
-
 from django.utils import timezone
 
 from apps.audit.models import SecurityAuditEvent

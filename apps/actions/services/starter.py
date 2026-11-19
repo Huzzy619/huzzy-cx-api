@@ -3,8 +3,6 @@
 The client is constructed only when TEMPORAL_HRA is temporal.
 """
 
-from __future__ import annotations
-
 import logging
 
 from django.conf import settings

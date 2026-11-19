@@ -4,17 +4,15 @@ This runs in the outbox consumer, after the domain transaction has committed.
 It does not start Temporal. Offline delivery is a new outbox row.
 """
 
-from __future__ import annotations
-
 import logging
 import uuid
 from datetime import timedelta
 
-from django.core.cache import cache
 from django.utils import timezone
 
 from apps.agents.models import WorkspaceClientSession
 from apps.agents.presence import PresenceStatus, get_presence
+from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.outbox import write_outbox_event
 from apps.identity.models import OrganisationMembership
@@ -126,10 +124,10 @@ async def _fan_out(rule: NotificationRule, envelope: dict, values: dict) -> int:
     memberships = await _recipients(rule, rule.organisation_id)
     if not memberships:
         return 0
-    title = render_template(rule.title_template, values)[:255]
-    body = render_template(rule.body_template, values)
-    title = redact(title)
-    body = redact(body)
+    title = str(render_template(rule.title_template, values))[:255]
+    body = str(render_template(rule.body_template, values))
+    title = str(redact(title))
+    body = str(redact(body))
     payload = redact(envelope.get("payload") or {})
     organisation = await Organisation.objects.aget(pk=rule.organisation_id)
     written = 0

@@ -1,14 +1,14 @@
 """Internal APIs for DigitalAgentWorkflow Activities."""
 
-from __future__ import annotations
-
 from ninja import Router
 from ninja.errors import HttpError
 
+from apps.ai_core.decisions import decide_content_guardrails, decide_digital_route
 from apps.common.exceptions import KoraError
 from apps.common.org_path import require_body_matches_path
 from apps.interactions.permissions import TemporalWorkerAuth
 from apps.messaging.schemas import (
+    DigitalDecideInput,
     DigitalEscalateInput,
     DigitalReplyInput,
     DigitalTraceInput,
@@ -20,6 +20,36 @@ router = Router(tags=["messaging-internal"], auth=TemporalWorkerAuth())
 
 def _http(exc: KoraError) -> HttpError:
     return HttpError(exc.http_status, exc.message)
+
+
+@router.post("/decide-guardrails", response={200: dict})
+async def decide_guardrails(request, payload: DigitalDecideInput):
+    require_body_matches_path(request, payload.organisation_id)
+    decision = await decide_content_guardrails(body=payload.body)
+    return {
+        "blocked": decision.blocked,
+        "reason": decision.reason,
+        "source": decision.source,
+        "confidence": decision.confidence,
+        "trace": decision.trace,
+        "reply": (
+            "I can’t help with that. A teammate can assist if you need."
+            if decision.blocked and decision.reason == "policy"
+            else ""
+        ),
+    }
+
+
+@router.post("/decide-route", response={200: dict})
+async def decide_route(request, payload: DigitalDecideInput):
+    require_body_matches_path(request, payload.organisation_id)
+    decision = await decide_digital_route(body=payload.body)
+    return {
+        "route": decision.route,
+        "confidence": decision.confidence,
+        "source": decision.source,
+        "trace": decision.trace,
+    }
 
 
 @router.post("/reply", response={200: dict})

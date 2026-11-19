@@ -1,7 +1,5 @@
 """Customer reads and creation."""
 
-from __future__ import annotations
-
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +10,7 @@ from django.http import Http404
 from apps.common.base_service import BaseService
 from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
+from apps.common.phone import require_phone
 from apps.customers.models import Customer, CustomerIdentifier
 from apps.customers.repositories import (
     customer_identifier_repository,
@@ -20,22 +19,8 @@ from apps.customers.repositories import (
 from apps.organisations.repositories import organisation_repository
 
 
-def normalise_phone(value: str) -> str:
-    clean = "".join(ch for ch in (value or "") if ch.isdigit() or ch == "+")
-    if clean and not clean.startswith("+"):
-        clean = f"+{clean}"
-    return clean
-
-
-async def _organisation(organisation_id):
-    try:
-        return await organisation_repository.aget(pk=organisation_id)
-    except ObjectDoesNotExist as exc:
-        raise Http404 from exc
-
-
 @atomic_core
-def create_customer(
+def _create_customer(
     *,
     organisation,
     display_name: str = "",
@@ -47,8 +32,10 @@ def create_customer(
         display_name=display_name,
         external_reference=external_reference,
     )
-    normalised = normalise_phone(phone)
-    if normalised:
+    if phone.strip():
+        normalised = require_phone(
+            phone, "Enter a valid phone number, including country code."
+        )
         try:
             customer_identifier_repository.create(
                 organisation=organisation,
@@ -93,7 +80,8 @@ class CreateCustomerService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> Customer:
-        return await create_customer(
-            organisation=await _organisation(self.organisation_id),
-            **self.fields,
-        )
+        try:
+            organisation = await organisation_repository.aget(pk=self.organisation_id)
+        except ObjectDoesNotExist as exc:
+            raise Http404 from exc
+        return await _create_customer(organisation=organisation, **self.fields)

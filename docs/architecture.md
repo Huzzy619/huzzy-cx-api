@@ -26,7 +26,7 @@ Operators upload an audience; the campaign runner paces contacts; each attempt i
 
 ## Layering
 
-See `.cursor/rules.md`. Shared: `apps.common.base_service`, `base_repository`, `responses`.
+See [`.cursor/rules.md`](../.cursor/rules.md) for Murya layout and **do's / don'ts** (thin Ninja → `BaseService` → repository → `@atomic_core`; no ORM in views; no nested `transaction.atomic` inside cores; services take DTOs, not `HttpRequest`). Shared: `apps.common.base_service`, `base_repository`, `db.atomic_core`, `responses`.
 
 ## Async conventions
 
@@ -51,6 +51,8 @@ flowchart LR
 ### Transactions: `@atomic_core`
 
 Django has no async transaction API, so a transactional unit of work is a short sync function decorated with `apps.common.db.atomic_core`. Awaiting it runs the whole function in one transaction on the thread-sensitive executor.
+
+**When to use it:** multi-row commits, `select_for_update` then write, state change + outbox/audit together, or `other_core.sync(...)` nesting. **When not to:** read-only queries, previews/lists, or a single `acreate`/`asave` — use the async ORM instead (see docstring on `apps.common.db.atomic_core`).
 
 - `transaction.atomic` and `on_commit` never appear inside an `async def` *(checked)*. Nested sync helpers defined inside one are fine.
 - Inside a core, use the plain sync ORM. Lock rows that are read and then written with `select_for_update()`; when the query joins nullable foreign keys, use `select_for_update(of=("self",))`. Lock several rows in sorted primary-key order.

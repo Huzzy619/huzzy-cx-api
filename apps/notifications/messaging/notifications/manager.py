@@ -4,8 +4,6 @@ Each allowed channel gets a ``MessageLog`` row and a Celery delivery task. The
 task carries the template context; the log row never does.
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 from uuid import UUID

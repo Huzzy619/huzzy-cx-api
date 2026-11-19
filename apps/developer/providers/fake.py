@@ -1,10 +1,10 @@
 """In-memory webhook dispatcher for tests and local development."""
 
-from __future__ import annotations
-
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from apps.developer.catalog import WebhookEventType
 from apps.developer.ports import PortalSession, SentMessage
 
 
@@ -24,6 +24,7 @@ class FakeSvixProvider:
 
     applications: dict[str, str] = field(default_factory=dict)
     messages: list[RecordedMessage] = field(default_factory=list)
+    event_types: list[str] = field(default_factory=list)
     create_calls: int = 0
     portal_calls: list[str] = field(default_factory=list)
     fail_next_creates: int = 0
@@ -31,6 +32,11 @@ class FakeSvixProvider:
 
     def ensure_application(self, *, uid: str, name: str) -> str:
         return self.applications.setdefault(uid, f"app_fake_{len(self.applications)}")
+
+    def ensure_event_types(self, event_types: Iterable[WebhookEventType]) -> list[str]:
+        synced = [event.name for event in event_types]
+        self.event_types = synced
+        return synced
 
     def create_message(
         self,

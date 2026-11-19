@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+from uuid import UUID
+
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
+
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
 
 
-class HighRiskActionDefinition(UUIDModel, TimestampedModel):
+class HighRiskActionDefinition(BaseModel):
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.CASCADE,
@@ -25,7 +31,7 @@ class HighRiskActionDefinition(UUIDModel, TimestampedModel):
     approval_sla_hours = models.PositiveIntegerField(default=24)
     is_active = models.BooleanField(default=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "code"],
@@ -46,7 +52,7 @@ class HighRiskActionDefinition(UUIDModel, TimestampedModel):
         super().save(*args, **kwargs)
 
 
-class ActionRequest(UUIDModel, TimestampedModel):
+class ActionRequest(BaseModel):
     class Status(models.TextChoices):
         PENDING_APPROVAL = "pending_approval", "Pending approval"
         APPROVED = "approved", "Approved"
@@ -59,6 +65,14 @@ class ActionRequest(UUIDModel, TimestampedModel):
     class Initiator(models.TextChoices):
         USER = "user", "User"
         AI_AGENT = "ai_agent", "AI agent"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        interaction_id: UUID
+        definition_id: UUID
+        initiator_user_id: UUID | None
+        decisions: RelatedManager[ApprovalDecision]
+        attempts: RelatedManager[ExecutionAttempt]
 
     organisation = models.ForeignKey(
         "organisations.Organisation",
@@ -99,7 +113,7 @@ class ActionRequest(UUIDModel, TimestampedModel):
     correlation_id = models.UUIDField()
     workflow_run_id = models.UUIDField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "status"],
@@ -108,10 +122,14 @@ class ActionRequest(UUIDModel, TimestampedModel):
         ]
 
 
-class ApprovalDecision(UUIDModel, TimestampedModel):
+class ApprovalDecision(BaseModel):
     class Decision(models.TextChoices):
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
+
+    if TYPE_CHECKING:
+        request_id: UUID
+        approver_id: UUID
 
     request = models.ForeignKey(
         ActionRequest,
@@ -127,7 +145,7 @@ class ApprovalDecision(UUIDModel, TimestampedModel):
     decision = models.CharField(max_length=16, choices=Decision.choices)
     decided_at = models.DateTimeField()
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["request", "approver"],
@@ -136,7 +154,7 @@ class ApprovalDecision(UUIDModel, TimestampedModel):
         ]
 
 
-class ExecutionAttempt(UUIDModel, TimestampedModel):
+class ExecutionAttempt(BaseModel):
     class Outcome(models.TextChoices):
         SUCCEEDED = "succeeded", "Succeeded"
         FAILED = "failed", "Failed"
@@ -154,7 +172,7 @@ class ExecutionAttempt(UUIDModel, TimestampedModel):
     reconcile_result = models.CharField(max_length=32, blank=True)
     summary = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["request", "index"],

@@ -4,13 +4,11 @@ Each event is an ``atomic_core``: ``await`` it from async code, or call
 ``.sync`` from the core whose state change it records.
 """
 
-from __future__ import annotations
-
 from django.conf import settings
-from django.core.cache import cache
 from django.utils import timezone
 
 from apps.billing.models import BillingCustomerLink, BillingPaymentIntent
+from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.outbox import write_outbox_event
 

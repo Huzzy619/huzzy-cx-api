@@ -7,15 +7,13 @@ DialAttempt only reaches connected/failed/abandoned/completed on a provider
 outcome.
 """
 
-from __future__ import annotations
-
 from asgiref.sync import async_to_sync
-from celery import shared_task
 
 from apps.campaigns.services.dialler import (
     drive_dialling,
     reconcile_dial_for_interaction,
 )
+from apps.common.tasks import shared_task
 
 
 @shared_task(

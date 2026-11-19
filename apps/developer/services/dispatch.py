@@ -6,13 +6,13 @@ outbox event (publisher republish, Celery retry, duplicate drain) is collapsed
 both locally (``WebhookSendAudit``) and by Svix.
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 
 from asgiref.sync import sync_to_async
 
+from apps.billing.models import BillingCustomerLink
+from apps.billing.services.entitlements import plan_allows
 from apps.developer.catalog import public_event_type, public_payload
 from apps.developer.models import WebhookSendAudit
 from apps.developer.ports import WebhookDispatcher
@@ -64,6 +64,18 @@ def dispatch_envelope(
         return None
 
     event_id = str(envelope["event_id"])
+    plan_code = (
+        BillingCustomerLink.objects.filter(organisation_id=envelope["organisation_id"])
+        .values_list("plan_code", flat=True)
+        .first()
+    )
+    if not plan_allows(plan_code=plan_code, entitlement="webhooks"):
+        logger.info(
+            "Skipping customer webhook for plan without entitlement organisation_id=%s",
+            envelope["organisation_id"],
+        )
+        return None
+
     existing = WebhookSendAudit.objects.filter(outbox_id=event_id).first()
     if existing is not None and existing.status == WebhookSendAudit.Status.SENT:
         return existing

@@ -1,7 +1,5 @@
 """Async Paystack HTTP client (Teeket-shaped API surface)."""
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import logging
@@ -26,8 +24,15 @@ class PaystackNotConfiguredError(RuntimeError):
 
 
 class PaystackError(RuntimeError):
-    def __init__(self, message: str, *, body: Any = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        body: Any = None,
+    ):
         super().__init__(message)
+        self.status_code = status_code
         self.body = body
 
 
@@ -75,7 +80,8 @@ class PaystackGateway:
             raise PaystackNotConfiguredError("PAYSTACK_SECRET_KEY is not set.")
 
         payload: dict[str, Any] = {
-            "email": email or "billing@localhost",
+            "email": email
+            or getattr(settings, "DEFAULT_FROM_EMAIL", "no-reply@kora.cx"),
             "amount": amount_cents,
             "currency": currency,
             "reference": reference,
@@ -85,22 +91,47 @@ class PaystackGateway:
         if callback_url:
             payload["callback_url"] = callback_url
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{BASE_URL}/transaction/initialize",
-                headers=_headers(),
-                json=payload,
-            )
-        body = response.json() if response.content else {}
-        if response.status_code >= 400 or not body.get("status"):
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.post(
+                    f"{BASE_URL}/transaction/initialize",
+                    headers=_headers(),
+                    json=payload,
+                )
+        except httpx.TimeoutException as exc:
             raise PaystackError(
-                f"Paystack initialize failed ({response.status_code})", body=body
+                "Paystack initialize timed out.", status_code=504
+            ) from exc
+        except httpx.TransportError as exc:
+            raise PaystackError(
+                "Paystack initialize is unavailable.", status_code=503
+            ) from exc
+        try:
+            body = response.json() if response.content else {}
+        except ValueError as exc:
+            raise PaystackError(
+                "Paystack initialize returned an invalid response.",
+                status_code=response.status_code,
+            ) from exc
+        if response.status_code >= 400 or not body.get("status"):
+            provider_message = body.get("message")
+            detail = (
+                f": {provider_message[:300]}"
+                if isinstance(provider_message, str)
+                else ""
+            )
+            raise PaystackError(
+                f"Paystack initialize failed ({response.status_code}){detail}",
+                status_code=response.status_code,
+                body=body,
             )
         parsed = PaystackTransaction.model_validate(body)
         data = parsed.data
         if data is None or not data.authorization_url or not data.reference:
             raise PaystackError(
-                "Paystack initialize missing authorization_url", body=body
+                "Paystack initialize missing authorization_url",
+                status_code=response.status_code,
+                body=body,
             )
         return CheckoutSession(
             reference=data.reference,
@@ -121,20 +152,41 @@ class PaystackGateway:
                 )
             raise PaystackNotConfiguredError("PAYSTACK_SECRET_KEY is not set.")
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.get(
-                f"{BASE_URL}/transaction/verify/{reference}",
-                headers=_headers(),
-            )
-        body = response.json() if response.content else {}
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.get(
+                    f"{BASE_URL}/transaction/verify/{reference}",
+                    headers=_headers(),
+                )
+        except httpx.TimeoutException as exc:
+            raise PaystackError(
+                "Paystack verification timed out.", status_code=504
+            ) from exc
+        except httpx.TransportError as exc:
+            raise PaystackError(
+                "Paystack verification is unavailable.", status_code=503
+            ) from exc
+        try:
+            body = response.json() if response.content else {}
+        except ValueError as exc:
+            raise PaystackError(
+                "Paystack verification returned an invalid response.",
+                status_code=response.status_code,
+            ) from exc
         if response.status_code >= 400 or not body.get("status"):
             raise PaystackError(
-                f"Paystack verify failed ({response.status_code})", body=body
+                f"Paystack verify failed ({response.status_code})",
+                status_code=response.status_code,
+                body=body,
             )
         parsed = PaystackTransactionVerify.model_validate(body)
         data = parsed.data
         if data is None:
-            raise PaystackError("Paystack verify missing data", body=body)
+            raise PaystackError(
+                "Paystack verify missing data",
+                status_code=response.status_code,
+                body=body,
+            )
         return VerifiedTransaction(
             reference=data.reference or reference,
             status=str(data.status or ""),

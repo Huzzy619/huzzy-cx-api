@@ -1,15 +1,15 @@
 """Internal routes the post-call workflow calls. No public workflow start."""
 
-from __future__ import annotations
+from collections.abc import Awaitable, Callable
+from typing import Any
 
-from uuid import UUID
-
-from ninja import Router, Schema
-from ninja.errors import HttpError
+from ninja import Router
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.org_path import require_body_matches_path
 from apps.interactions.permissions import TemporalWorkerAuth
+from apps.interactions.schemas import PostcallIn
 from apps.interactions.services.postcall import (
     ensure_transcript_redacted,
     extract_core_wrapup,
@@ -22,17 +22,11 @@ from apps.interactions.services.postcall import (
 router = Router(tags=["postcall-internal"], auth=TemporalWorkerAuth())
 
 
-class PostcallIn(Schema):
-    interaction_id: UUID
-    organisation_id: UUID
-    correlation_id: str = ""
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
-
-
-async def _run(request, func, payload: PostcallIn) -> dict:
+async def _run(
+    request: Any,
+    func: Callable[..., Awaitable[dict]],
+    payload: PostcallIn,
+) -> dict:
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await func(
@@ -40,7 +34,7 @@ async def _run(request, func, payload: PostcallIn) -> dict:
             organisation_id=payload.organisation_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/redact", response={200: dict})

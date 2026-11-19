@@ -1,7 +1,5 @@
 """S08 messaging plane: ingest, window, generic round-trip, outbound idempotency."""
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json

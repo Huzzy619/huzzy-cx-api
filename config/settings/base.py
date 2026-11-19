@@ -6,6 +6,7 @@ same image can run in every environment.
 """
 
 from pathlib import Path
+from typing import Any, cast
 
 import environ
 
@@ -17,9 +18,23 @@ env = environ.Env()
 # and secrets always come from the platform secret manager in production.
 environ.Env.read_env(BASE_DIR / ".env")
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", default="insecure-development-key")
+
+def env_list(name: str, *, default: list[str]) -> list[str]:
+    """Read a comma-separated list, falling back to ``default`` when unset."""
+    value = env.str(name, default="")
+    if not value:
+        return default
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def env_db(name: str, *, default: str) -> dict[str, Any]:
+    """Read a database URL into Django's connection dictionary."""
+    return cast(dict[str, Any], env.db_url_config(env.str(name, default=default)))
+
+
+SECRET_KEY = env.str("DJANGO_SECRET_KEY", default="insecure-development-key")
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
-ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 INSTALLED_APPS = [
     # Backoffice first so its admin/index.html wins over Unfold's.
@@ -36,6 +51,7 @@ INSTALLED_APPS = [
     "django.contrib.postgres",
     # Third party
     "channels",
+    "corsheaders",
     # Django Control Room (base → panels → hub last)
     "dj_control_room_base",
     "dj_redis_panel",
@@ -73,7 +89,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "apps.common.middleware.CorsMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "apps.common.middleware.CorrelationIdMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -108,7 +124,7 @@ ASGI_APPLICATION = "config.asgi.application"
 # Database
 # ---------------------------------------------------------------------------
 DATABASES = {
-    "default": env.db(
+    "default": env_db(
         "DATABASE_URL",
         default="postgresql://kora:kora@localhost:5432/kora",
     ),
@@ -133,13 +149,13 @@ AUTH_PASSWORD_VALIDATORS = [
 # ---------------------------------------------------------------------------
 # API authentication (bearer access JWT + HttpOnly refresh cookie)
 # ---------------------------------------------------------------------------
-AUTH_JWT_ALGORITHM = env("AUTH_JWT_ALGORITHM", default="HS256")
-AUTH_JWT_SECRET = env(
+AUTH_JWT_ALGORITHM = env.str("AUTH_JWT_ALGORITHM", default="HS256")
+AUTH_JWT_SECRET = env.str(
     "AUTH_JWT_SECRET",
-    default=env("AUTH_TOKEN_SECRET", default="dev-auth-jwt-secret-change-me"),
+    default=env.str("AUTH_TOKEN_SECRET", default="dev-auth-jwt-secret-change-me"),
 )
-AUTH_JWT_PRIVATE_KEY = env("AUTH_JWT_PRIVATE_KEY", default="")
-AUTH_JWT_PUBLIC_KEY = env("AUTH_JWT_PUBLIC_KEY", default="")
+AUTH_JWT_PRIVATE_KEY = env.str("AUTH_JWT_PRIVATE_KEY", default="")
+AUTH_JWT_PUBLIC_KEY = env.str("AUTH_JWT_PUBLIC_KEY", default="")
 AUTH_ACCESS_TOKEN_TTL_SECONDS = env.int("AUTH_ACCESS_TOKEN_TTL_SECONDS", default=900)
 AUTH_REFRESH_TOKEN_TTL_SECONDS = env.int(
     "AUTH_REFRESH_TOKEN_TTL_SECONDS", default=60 * 60 * 24 * 7
@@ -147,14 +163,13 @@ AUTH_REFRESH_TOKEN_TTL_SECONDS = env.int(
 AUTH_MFA_TEMP_TOKEN_TTL_SECONDS = env.int(
     "AUTH_MFA_TEMP_TOKEN_TTL_SECONDS", default=300
 )
-AUTH_REFRESH_COOKIE_NAME = env("AUTH_REFRESH_COOKIE_NAME", default="kora_refresh")
+AUTH_REFRESH_COOKIE_NAME = env.str("AUTH_REFRESH_COOKIE_NAME", default="kora_refresh")
 AUTH_TOKEN_LEEWAY_SECONDS = env.int("AUTH_TOKEN_LEEWAY_SECONDS", default=10)
 # Backward-compatible aliases used by older worker credential helpers/tests.
 AUTH_TOKEN_SECRET = AUTH_JWT_SECRET
 AUTH_TOKEN_ALGORITHM = AUTH_JWT_ALGORITHM
 AUTH_TOKEN_MAX_LIFETIME_SECONDS = AUTH_ACCESS_TOKEN_TTL_SECONDS
-AUTH_TOKEN_ISSUER = env("AUTH_TOKEN_ISSUER", default="")
-AUTH_TOKEN_AUDIENCE = env("AUTH_TOKEN_AUDIENCE", default="")
+
 
 # ---------------------------------------------------------------------------
 # Internationalisation
@@ -181,7 +196,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # ---------------------------------------------------------------------------
 # Cache / Redis
 # ---------------------------------------------------------------------------
-REDIS_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+REDIS_URL = env.str("REDIS_URL", default="redis://localhost:6379/0")
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
@@ -202,8 +217,12 @@ CHANNEL_LAYERS = {
 # ---------------------------------------------------------------------------
 # Celery
 # ---------------------------------------------------------------------------
-CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="amqp://guest:guest@localhost:5672//")
-CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="redis://localhost:6379/1")
+CELERY_BROKER_URL = env.str(
+    "CELERY_BROKER_URL", default="amqp://guest:guest@localhost:5672//"
+)
+CELERY_RESULT_BACKEND = env.str(
+    "CELERY_RESULT_BACKEND", default="redis://localhost:6379/1"
+)
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_TASK_DEFAULT_QUEUE = "default"
@@ -221,19 +240,38 @@ CELERY_TASK_SOFT_TIME_LIMIT = env.int("CELERY_TASK_SOFT_TIME_LIMIT", default=270
 # ---------------------------------------------------------------------------
 # CORS / CSRF
 # ---------------------------------------------------------------------------
-CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
-CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", default=[])
+CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", default=[])
+# The browser console authenticates against the API directly, so the refresh
+# cookie must travel on credentialed cross-origin requests.
+CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = [
+    "accept",
+    "authorization",
+    "content-type",
+    "user-agent",
+    "x-csrftoken",
+    "x-requested-with",
+    "x-correlation-id",
+    "idempotency-key",
+]
+CORS_EXPOSE_HEADERS = ["X-Correlation-Id"]
+CORS_PREFLIGHT_MAX_AGE = 600
+# Region used when a caller supplies a national-format phone number.
+PHONENUMBER_DEFAULT_REGION = env.str("PHONENUMBER_DEFAULT_REGION", default="NG")
 # The API's routes never end in a slash, so never redirect to add one.
 APPEND_SLASH = False
 
 # ---------------------------------------------------------------------------
 # Platform configuration
 # ---------------------------------------------------------------------------
-PUBLIC_API_BASE_URL = env("PUBLIC_API_BASE_URL", default="http://localhost:8000")
-PUBLIC_WEBHOOK_BASE_URL = env("PUBLIC_WEBHOOK_BASE_URL", default="http://localhost:8000")
+PUBLIC_API_BASE_URL = env.str("PUBLIC_API_BASE_URL", default="http://localhost:8000")
+PUBLIC_WEBHOOK_BASE_URL = env.str(
+    "PUBLIC_WEBHOOK_BASE_URL", default="http://localhost:8000"
+)
 
-TELEPHONY_PROVIDER = env("TELEPHONY_PROVIDER", default="mock")
-TELEPHONY_WEBHOOK_SECRET = env(
+TELEPHONY_PROVIDER = env.str("TELEPHONY_PROVIDER", default="mock")
+TELEPHONY_WEBHOOK_SECRET = env.str(
     "TELEPHONY_WEBHOOK_SECRET", default="mock-webhook-secret"
 )
 # Maximum accepted age of a signed webhook, to bound replay.
@@ -243,55 +281,56 @@ TELEPHONY_WEBHOOK_TOLERANCE_SECONDS = env.int(
 
 # LiveKit SIP/room path. The worker dispatches into rooms created by inbound
 # SIP calls; these are also used to verify LiveKit webhooks.
-LIVEKIT_API_KEY = env("LIVEKIT_API_KEY", default="")
-LIVEKIT_API_SECRET = env("LIVEKIT_API_SECRET", default="")
-LIVEKIT_HOST = env("LIVEKIT_HOST", default="")
+LIVEKIT_API_KEY = env.str("LIVEKIT_API_KEY", default="")
+LIVEKIT_API_SECRET = env.str("LIVEKIT_API_SECRET", default="")
+LIVEKIT_HOST = env.str("LIVEKIT_HOST", default="")
 # Public SIP URI Twilio Origination must reach
 # (e.g. sip:sip.example.com:5060;transport=tcp).
-LIVEKIT_SIP_URI = env("LIVEKIT_SIP_URI", default="")
-VOICE_AGENT_NAME = env("VOICE_AGENT_NAME", default="kora-voice-agent")
+LIVEKIT_SIP_URI = env.str("LIVEKIT_SIP_URI", default="")
+VOICE_AGENT_NAME = env.str("VOICE_AGENT_NAME", default="kora-voice-agent")
 
 # LiveKit Cloud Agent Simulations (S15). Off by default; first-party tests stay free.
 CLOUD_SIMULATIONS_PLATFORM_ENABLED = env.bool(
     "CLOUD_SIMULATIONS_PLATFORM_ENABLED", default=False
 )
-LIVEKIT_CLOUD_URL = env(
+LIVEKIT_CLOUD_URL = env.str(
     "LIVEKIT_CLOUD_URL", default="https://agents-api.livekit.io"
 )
-LIVEKIT_CLOUD_PROJECT_ID = env("LIVEKIT_CLOUD_PROJECT_ID", default="")
-LIVEKIT_CLOUD_API_KEY = env("LIVEKIT_CLOUD_API_KEY", default="")
-LIVEKIT_CLOUD_API_SECRET = env("LIVEKIT_CLOUD_API_SECRET", default="")
+LIVEKIT_CLOUD_PROJECT_ID = env.str("LIVEKIT_CLOUD_PROJECT_ID", default="")
+LIVEKIT_CLOUD_API_KEY = env.str("LIVEKIT_CLOUD_API_KEY", default="")
+LIVEKIT_CLOUD_API_SECRET = env.str("LIVEKIT_CLOUD_API_SECRET", default="")
 # Cloud project ws/http URL for Connector APIs (WhatsApp). Distinct from agents-api.
-LIVEKIT_CLOUD_PROJECT_URL = env("LIVEKIT_CLOUD_PROJECT_URL", default="")
+LIVEKIT_CLOUD_PROJECT_URL = env.str("LIVEKIT_CLOUD_PROJECT_URL", default="")
 # Optional Meta app secret for X-Hub-Signature-256 on WhatsApp call webhooks.
-META_APP_SECRET = env("META_APP_SECRET", default="")
+META_APP_SECRET = env.str("META_APP_SECRET", default="")
 # WhatsApp voice (Cloud Connector): platform kill-switch + flat credit price.
 WHATSAPP_VOICE_PLATFORM_ENABLED = env.bool(
     "WHATSAPP_VOICE_PLATFORM_ENABLED", default=True
 )
-WHATSAPP_VOICE_CREDITS_PER_CALL = env.int(
-    "WHATSAPP_VOICE_CREDITS_PER_CALL", default=40
-)
+WHATSAPP_VOICE_CREDITS_PER_CALL = env.int("WHATSAPP_VOICE_CREDITS_PER_CALL", default=40)
 CLOUD_SIM_CREDITS_PER_TEXT = env.int("CLOUD_SIM_CREDITS_PER_TEXT", default=25)
 CLOUD_SIM_CREDITS_PER_AUDIO = env.int("CLOUD_SIM_CREDITS_PER_AUDIO", default=80)
-OPENAI_API_KEY = env("OPENAI_API_KEY", default="")
+# LangChain init_chat_model reads these directly from the environment.
+OPENAI_API_KEY = env.str("OPENAI_API_KEY", default="")
+ANTHROPIC_API_KEY = env.str("ANTHROPIC_API_KEY", default="")
+GOOGLE_API_KEY = env.str("GOOGLE_API_KEY", default="")
 
 # ---------------------------------------------------------------------------
 # Lago (S13 self-hosted) — commercial rating; OrgCreditWallet stays request-path
 # ---------------------------------------------------------------------------
-LAGO_API_URL = env("LAGO_API_URL", default="")
-LAGO_API_KEY = env("LAGO_API_KEY", default="")
-LAGO_WEBHOOK_SECRET = env("LAGO_WEBHOOK_SECRET", default="")
-LAGO_PLAN_CODE = env("LAGO_PLAN_CODE", default="kora_default")
-LAGO_WALLET_CODE = env("LAGO_WALLET_CODE", default="kora_prepaid")
-LAGO_WALLET_RATE_AMOUNT = env("LAGO_WALLET_RATE_AMOUNT", default="1")
-LAGO_DEFAULT_CURRENCY = env("LAGO_DEFAULT_CURRENCY", default="NGN")
+LAGO_API_URL = env.str("LAGO_API_URL", default="")
+LAGO_API_KEY = env.str("LAGO_API_KEY", default="")
+LAGO_WEBHOOK_SECRET = env.str("LAGO_WEBHOOK_SECRET", default="")
+LAGO_PLAN_CODE = env.str("LAGO_PLAN_CODE", default="kora_default")
+LAGO_WALLET_CODE = env.str("LAGO_WALLET_CODE", default="kora_prepaid")
+LAGO_WALLET_RATE_AMOUNT = env.str("LAGO_WALLET_RATE_AMOUNT", default="1")
+LAGO_DEFAULT_CURRENCY = env.str("LAGO_DEFAULT_CURRENCY", default="NGN")
 # When True, mark Lago invoice paid right after Paystack initialize (dev only).
 LAGO_MARK_INVOICE_PAID_ON_INIT = env.bool(
     "LAGO_MARK_INVOICE_PAID_ON_INIT", default=False
 )
-PAYSTACK_SECRET_KEY = env("PAYSTACK_SECRET_KEY", default="")
-PAYSTACK_PUBLIC_KEY = env("PAYSTACK_PUBLIC_KEY", default="")
+PAYSTACK_SECRET_KEY = env.str("PAYSTACK_SECRET_KEY", default="")
+PAYSTACK_PUBLIC_KEY = env.str("PAYSTACK_PUBLIC_KEY", default="")
 
 # ---------------------------------------------------------------------------
 # Outbound dialling (campaigns and callbacks)
@@ -299,56 +338,40 @@ PAYSTACK_PUBLIC_KEY = env("PAYSTACK_PUBLIC_KEY", default="")
 # The drive tick is idempotent and row-locked; these knobs bound how much one
 # tick may place and how long an unanswered dial stays "dialing" before it is
 # reconciled to "unknown".
-CAMPAIGN_DRIVE_BATCH_SIZE = env.int(
-    "CAMPAIGN_DRIVE_BATCH_SIZE", default=100
-)
-CAMPAIGN_DIAL_TIMEOUT_SECONDS = env.int(
-    "CAMPAIGN_DIAL_TIMEOUT_SECONDS", default=120
-)
-CALLBACK_MAX_CONCURRENT_CALLS = env.int(
-    "CALLBACK_MAX_CONCURRENT_CALLS", default=25
-)
+CAMPAIGN_DRIVE_BATCH_SIZE = env.int("CAMPAIGN_DRIVE_BATCH_SIZE", default=100)
+CAMPAIGN_DIAL_TIMEOUT_SECONDS = env.int("CAMPAIGN_DIAL_TIMEOUT_SECONDS", default=120)
+CALLBACK_MAX_CONCURRENT_CALLS = env.int("CALLBACK_MAX_CONCURRENT_CALLS", default=25)
 CALLBACK_MAX_ATTEMPTS = env.int("CALLBACK_MAX_ATTEMPTS", default=3)
-CALLBACK_RETRY_AFTER_SECONDS = env.int(
-    "CALLBACK_RETRY_AFTER_SECONDS", default=60
-)
+CALLBACK_RETRY_AFTER_SECONDS = env.int("CALLBACK_RETRY_AFTER_SECONDS", default=60)
 
 # ---------------------------------------------------------------------------
-# Fintech / knowledge integrations
+# Knowledge integrations
 # ---------------------------------------------------------------------------
-# When unset, the transaction adapter reports "unknown" and the knowledge
-# provider returns no documents, so the voicebot never invents an answer.
-FINTECH_TRANSACTION_BASE_URL = env("FINTECH_TRANSACTION_BASE_URL", default="")
-FINTECH_TRANSACTION_API_KEY = env("FINTECH_TRANSACTION_API_KEY", default="")
-FINTECH_TRANSACTION_TIMEOUT = env.float("FINTECH_TRANSACTION_TIMEOUT", default=5.0)
-
-MILVUS_URI = env("MILVUS_URI", default="")
-MILVUS_TOKEN = env("MILVUS_TOKEN", default="")
-MILVUS_KNOWLEDGE_COLLECTION = env(
+# When unset, the knowledge provider returns no documents, so the voicebot
+# never invents an answer.
+MILVUS_URI = env.str("MILVUS_URI", default="")
+MILVUS_TOKEN = env.str("MILVUS_TOKEN", default="")
+MILVUS_KNOWLEDGE_COLLECTION = env.str(
     "MILVUS_KNOWLEDGE_COLLECTION", default="kora_knowledge"
 )
-EMBEDDING_BASE_URL = env("EMBEDDING_BASE_URL", default="")
-EMBEDDING_API_KEY = env("EMBEDDING_API_KEY", default="")
-EMBEDDING_MODEL = env("EMBEDDING_MODEL", default="text-embedding-3-small")
+EMBEDDING_BASE_URL = env.str("EMBEDDING_BASE_URL", default="")
+EMBEDDING_API_KEY = env.str("EMBEDDING_API_KEY", default="")
+EMBEDDING_MODEL = env.str("EMBEDDING_MODEL", default="text-embedding-3-small")
 EMBEDDING_TIMEOUT = env.float("EMBEDDING_TIMEOUT", default=5.0)
 
 # Identity verification. The demo factor lets a caller be verified in
 # development/tests; empty in production, where a real fintech verification
 # provider must be configured.
-IDENTITY_VERIFICATION_DEMO_CODE = env(
-    "IDENTITY_VERIFICATION_DEMO_CODE", default=""
-)
+IDENTITY_VERIFICATION_DEMO_CODE = env.str("IDENTITY_VERIFICATION_DEMO_CODE", default="")
 IDENTITY_VERIFICATION_MAX_ATTEMPTS = env.int(
     "IDENTITY_VERIFICATION_MAX_ATTEMPTS", default=3
 )
 
-AI_PROVIDER = env("AI_PROVIDER", default="")
-AI_MODEL = env("AI_MODEL", default="")
-# OpenAI-compatible chat endpoint and key used for post-call AI enrichment.
-# When unset, summaries fall back to a deterministic rule-based result.
-AI_BASE_URL = env("AI_BASE_URL", default="")
-AI_API_KEY = env("AI_API_KEY", default="")
-AI_SUMMARY_PROMPT_VERSION = env("AI_SUMMARY_PROMPT_VERSION", default="v1")
+# Chat model selection for API-side LLM calls (post-call summary, chat test,
+# prompt refine). Use the LangChain "provider:model" form, e.g.
+# "openai:gpt-4o-mini" / "anthropic:claude-sonnet-4-5".
+# Keys come from OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY above.
+AI_MODEL = env.str("AI_MODEL", default="")
 
 CELERY_BEAT_SCHEDULE = {
     "publish-outbox-events": {
@@ -392,73 +415,61 @@ CELERY_BEAT_SCHEDULE = {
 # Service-to-service credential for the LiveKit voice worker. In production
 # this is replaced by workload identity / short-lived credentials rather than a
 # single long-lived shared secret.
-VOICE_WORKER_TOKEN = env("VOICE_WORKER_TOKEN", default="dev-voice-worker-token")
+VOICE_WORKER_TOKEN = env.str("VOICE_WORKER_TOKEN", default="dev-voice-worker-token")
 # Lifetime of session-bound worker credentials minted for the LiveKit worker.
-VOICE_WORKER_TOKEN_TTL_SECONDS = int(
-    env("VOICE_WORKER_TOKEN_TTL_SECONDS", default="900")
-)
-VOICE_ENGINE_PROVIDER = env("VOICE_ENGINE_PROVIDER", default="livekit")
-
-OBJECT_STORAGE_BUCKET = env("OBJECT_STORAGE_BUCKET", default="")
-OBJECT_STORAGE_REGION = env("OBJECT_STORAGE_REGION", default="")
+VOICE_WORKER_TOKEN_TTL_SECONDS = env.int("VOICE_WORKER_TOKEN_TTL_SECONDS", default=900)
 
 # Local platform (S02). Mockoon and Temporal are wired here; the tool proxy
 # and workflow starter land in later sprints. Empty Svix values stay off the
 # voice worker.
 USE_ENTERPRISE_MOCK = env.bool("USE_ENTERPRISE_MOCK", default=False)
-ENTERPRISE_MOCK_BASE_URL = env("ENTERPRISE_MOCK_BASE_URL", default="")
-VAULT_FERNET_KEY = env("VAULT_FERNET_KEY", default="")
-POSTHOG_API_KEY = env("POSTHOG_API_KEY", default="")
-POSTHOG_HOST = env("POSTHOG_HOST", default="https://us.i.posthog.com")
+ENTERPRISE_MOCK_BASE_URL = env.str("ENTERPRISE_MOCK_BASE_URL", default="")
+VAULT_FERNET_KEY = env.str("VAULT_FERNET_KEY", default="")
+POSTHOG_API_KEY = env.str("POSTHOG_API_KEY", default="")
+POSTHOG_HOST = env.str("POSTHOG_HOST", default="https://us.i.posthog.com")
 JEV_ENABLED = env.bool("JEV_ENABLED", default=False)
 JEV_CONFIDENCE_THRESHOLD = env.float("JEV_CONFIDENCE_THRESHOLD", default=0.7)
-JEV_MODEL = env("JEV_MODEL", default="jev-latest")
-TYPESAFE_API_KEY = env("TYPESAFE_API_KEY", default="")
-TEMPORAL_ADDRESS = env("TEMPORAL_ADDRESS", default="localhost:7233")
-TEMPORAL_NAMESPACE = env("TEMPORAL_NAMESPACE", default="default")
-TEMPORAL_TASK_QUEUE = env("TEMPORAL_TASK_QUEUE", default="kora.health")
-TEMPORAL_POSTCALL = env("TEMPORAL_POSTCALL", default="off")
-TEMPORAL_JOBS_NOTIFY = env("TEMPORAL_JOBS_NOTIFY", default="celery")
-TEMPORAL_HRA = env("TEMPORAL_HRA", default="temporal")
-TEMPORAL_WORKFLOWS = env("TEMPORAL_WORKFLOWS", default="temporal")
-HRA_LEDGER_BASE_URL = env(
+JEV_MODEL = env.str("JEV_MODEL", default="jev-latest")
+TYPESAFE_API_KEY = env.str("TYPESAFE_API_KEY", default="")
+TEMPORAL_ADDRESS = env.str("TEMPORAL_ADDRESS", default="localhost:7233")
+TEMPORAL_NAMESPACE = env.str("TEMPORAL_NAMESPACE", default="default")
+TEMPORAL_TASK_QUEUE = env.str("TEMPORAL_TASK_QUEUE", default="kora.health")
+TEMPORAL_POSTCALL = env.str("TEMPORAL_POSTCALL", default="off")
+TEMPORAL_JOBS_NOTIFY = env.str("TEMPORAL_JOBS_NOTIFY", default="celery")
+TEMPORAL_HRA = env.str("TEMPORAL_HRA", default="temporal")
+TEMPORAL_WORKFLOWS = env.str("TEMPORAL_WORKFLOWS", default="temporal")
+HRA_LEDGER_BASE_URL = env.str(
     "HRA_LEDGER_BASE_URL", default="http://mockoon:3001/actions/refund"
 )
-HRA_RECONCILE_URL = env(
+HRA_RECONCILE_URL = env.str(
     "HRA_RECONCILE_URL", default="http://mockoon:3001/actions/status"
 )
-NOTIFY_SMS_BASE_URL = env(
-    "NOTIFY_SMS_BASE_URL", default="http://mockoon:3001/notify/sms"
-)
-NOTIFY_EMAIL_BASE_URL = env(
-    "NOTIFY_EMAIL_BASE_URL", default="http://mockoon:3001/notify/email"
-)
 NOTIFY_SMS_DAILY_CAP = env.int("NOTIFY_SMS_DAILY_CAP", default=1000)
-TERMII_API_KEY = env("TERMII_API_KEY", default="")
-TERMII_SENDER = env("TERMII_SENDER", default="Kora")
-TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID", default="")
-TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN", default="")
-TWILIO_FROM = env("TWILIO_FROM", default="")
-TWILIO_WHATSAPP_NUMBER = env("TWILIO_WHATSAPP_NUMBER", default="")
+TERMII_API_KEY = env.str("TERMII_API_KEY", default="")
+TERMII_SENDER = env.str("TERMII_SENDER", default="Kora")
+TWILIO_ACCOUNT_SID = env.str("TWILIO_ACCOUNT_SID", default="")
+TWILIO_AUTH_TOKEN = env.str("TWILIO_AUTH_TOKEN", default="")
+TWILIO_FROM = env.str("TWILIO_FROM", default="")
+TWILIO_WHATSAPP_NUMBER = env.str("TWILIO_WHATSAPP_NUMBER", default="")
 
 # ---------------------------------------------------------------------------
 # Transactional messaging (apps.notifications.messaging)
 # ---------------------------------------------------------------------------
 # console logs messages instead of sending them; use it for local stacks.
-EMAIL_PROVIDER = env("EMAIL_PROVIDER", default="console")
-SMS_PROVIDER = env("SMS_PROVIDER", default="auto")
-WHATSAPP_PROVIDER = env("WHATSAPP_PROVIDER", default="auto")
-PUSH_PROVIDER = env("PUSH_PROVIDER", default="auto")
-DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@kora.cx")
-DEFAULT_FROM_NAME = env("DEFAULT_FROM_NAME", default="Kora CX")
-DEFAULT_REPLY_TO_EMAIL = env("DEFAULT_REPLY_TO_EMAIL", default="")
-ZEPTO_API_KEY = env("ZEPTO_API_KEY", default="")
-MAILERSEND_API_KEY = env("MAILERSEND_API_KEY", default="")
-RESEND_API_KEY = env("RESEND_API_KEY", default="")
-EMAIL_PASSWORD = env("EMAIL_PASSWORD", default="")
-FCM_JSON_STR = env("FCM_JSON_STR", default="")
-FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:3000")
-BRAND_LOGO_URL = env("BRAND_LOGO_URL", default="")
+EMAIL_PROVIDER = env.str("EMAIL_PROVIDER", default="console")
+SMS_PROVIDER = env.str("SMS_PROVIDER", default="auto")
+WHATSAPP_PROVIDER = env.str("WHATSAPP_PROVIDER", default="auto")
+PUSH_PROVIDER = env.str("PUSH_PROVIDER", default="auto")
+DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="no-reply@kora.cx")
+DEFAULT_FROM_NAME = env.str("DEFAULT_FROM_NAME", default="Kora CX")
+DEFAULT_REPLY_TO_EMAIL = env.str("DEFAULT_REPLY_TO_EMAIL", default="")
+ZEPTO_API_KEY = env.str("ZEPTO_API_KEY", default="")
+MAILERSEND_API_KEY = env.str("MAILERSEND_API_KEY", default="")
+RESEND_API_KEY = env.str("RESEND_API_KEY", default="")
+EMAIL_PASSWORD = env.str("EMAIL_PASSWORD", default="")
+FCM_JSON_STR = env.str("FCM_JSON_STR", default="")
+FRONTEND_URL = env.str("FRONTEND_URL", default="http://localhost:3000")
+BRAND_LOGO_URL = env.str("BRAND_LOGO_URL", default="")
 MESSAGING_MAX_RETRIES = env.int("MESSAGING_MAX_RETRIES", default=5)
 
 OTP_TTL_SECONDS = env.int("OTP_TTL_SECONDS", default=600)
@@ -471,69 +482,59 @@ AUTH_MFA_ATTEMPT_LIMIT = env.int("AUTH_MFA_ATTEMPT_LIMIT", default=10)
 AUTH_MFA_ATTEMPT_WINDOW_SECONDS = env.int(
     "AUTH_MFA_ATTEMPT_WINDOW_SECONDS", default=900
 )
-AUTH_MFA_ISSUER = env("AUTH_MFA_ISSUER", default="Kora CX")
+AUTH_MFA_ISSUER = env.str("AUTH_MFA_ISSUER", default="Kora CX")
 AUTH_MFA_PROMPT_SNOOZE_OPTIONS_DAYS = [
     int(value)
-    for value in env.list(
+    for value in env_list(
         "AUTH_MFA_PROMPT_SNOOZE_OPTIONS_DAYS", default=["1", "3", "7", "14"]
     )
 ]
-WEBAUTHN_RP_ID = env("WEBAUTHN_RP_ID", default="localhost")
-WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="Kora CX")
-WEBAUTHN_ORIGINS = env.list("WEBAUTHN_ORIGINS", default=["http://localhost:3000"])
+WEBAUTHN_RP_ID = env.str("WEBAUTHN_RP_ID", default="localhost")
+WEBAUTHN_RP_NAME = env.str("WEBAUTHN_RP_NAME", default="Kora CX")
+WEBAUTHN_ORIGINS = env_list("WEBAUTHN_ORIGINS", default=["http://localhost:3000"])
 INVITATION_TTL_DAYS = env.int("INVITATION_TTL_DAYS", default=7)
 BILLING_LOW_BALANCE_THRESHOLD = env.int("BILLING_LOW_BALANCE_THRESHOLD", default=100)
-TEMPORAL_WORKER_TOKEN = env(
+TEMPORAL_WORKER_TOKEN = env.str(
     "TEMPORAL_WORKER_TOKEN", default="dev-temporal-worker-token"
 )
 LANGSMITH_TRACING = env.bool("LANGSMITH_TRACING", default=False)
-LANGSMITH_API_KEY = env("LANGSMITH_API_KEY", default="")
-LANGSMITH_PROJECT = env("LANGSMITH_PROJECT", default="koracx-postcall")
-LANGSMITH_ENDPOINT = env(
+LANGSMITH_API_KEY = env.str("LANGSMITH_API_KEY", default="")
+LANGSMITH_PROJECT = env.str("LANGSMITH_PROJECT", default="koracx-postcall")
+LANGSMITH_ENDPOINT = env.str(
     "LANGSMITH_ENDPOINT", default="https://api.smith.langchain.com"
 )
-SVIX_AUTH_TOKEN = env("SVIX_AUTH_TOKEN", default="")
-SVIX_OPERATIONAL_WEBHOOK_SECRET = env(
-    "SVIX_OPERATIONAL_WEBHOOK_SECRET", default=""
-)
+SVIX_AUTH_TOKEN = env.str("SVIX_AUTH_TOKEN", default="")
+SVIX_OPERATIONAL_WEBHOOK_SECRET = env.str("SVIX_OPERATIONAL_WEBHOOK_SECRET", default="")
 # Optional: set for a regional or self-hosted Svix. Empty derives from the token.
-SVIX_SERVER_URL = env("SVIX_SERVER_URL", default="")
-# Operational webhook timestamp tolerance (Standard Webhooks default is 5 min).
-SVIX_OPERATIONAL_TOLERANCE_SECONDS = env.int(
-    "SVIX_OPERATIONAL_TOLERANCE_SECONDS", default=300
-)
+SVIX_SERVER_URL = env.str("SVIX_SERVER_URL", default="")
 # Public API (API key) rate limit: fixed window per key.
 PUBLIC_API_RATE_LIMIT = env.int("PUBLIC_API_RATE_LIMIT", default=600)
-PUBLIC_API_RATE_WINDOW_SECONDS = env.int(
-    "PUBLIC_API_RATE_WINDOW_SECONDS", default=60
-)
-LIVEKIT_URL = env("LIVEKIT_URL", default="")
-LIVEKIT_PUBLIC_URL = env("LIVEKIT_PUBLIC_URL", default="ws://127.0.0.1:7880")
-RECORDINGS_BUCKET = env("RECORDINGS_BUCKET", default="recordings")
+PUBLIC_API_RATE_WINDOW_SECONDS = env.int("PUBLIC_API_RATE_WINDOW_SECONDS", default=60)
+LIVEKIT_URL = env.str("LIVEKIT_URL", default="")
+LIVEKIT_PUBLIC_URL = env.str("LIVEKIT_PUBLIC_URL", default="ws://127.0.0.1:7880")
+RECORDINGS_BUCKET = env.str("RECORDINGS_BUCKET", default="recordings")
 TELEPHONY_WEBHOOK_IDEMPOTENCY_TTL_SECONDS = env.int(
     "TELEPHONY_WEBHOOK_IDEMPOTENCY_TTL_SECONDS", default=86400
 )
-AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL", default="")
+AWS_S3_ENDPOINT_URL = env.str("AWS_S3_ENDPOINT_URL", default="")
 # Browser-facing MinIO/S3 URL for presigned playback (defaults to internal endpoint).
-AWS_S3_PUBLIC_ENDPOINT_URL = env("AWS_S3_PUBLIC_ENDPOINT_URL", default="")
-AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", default="")
-AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", default="")
-MINIO_ROOT_USER = env("MINIO_ROOT_USER", default="")
-MINIO_ROOT_PASSWORD = env("MINIO_ROOT_PASSWORD", default="")
+AWS_S3_PUBLIC_ENDPOINT_URL = env.str("AWS_S3_PUBLIC_ENDPOINT_URL", default="")
+AWS_ACCESS_KEY_ID = env.str("AWS_ACCESS_KEY_ID", default="")
+AWS_SECRET_ACCESS_KEY = env.str("AWS_SECRET_ACCESS_KEY", default="")
 # Pydantic Logfire — traces/logs/metrics. Export only when a write token (or
 # local .logfire credential) is present unless LOGFIRE_SEND_TO_LOGFIRE overrides.
-LOGFIRE_TOKEN = env("LOGFIRE_TOKEN", default="")
+LOGFIRE_TOKEN = env.str("LOGFIRE_TOKEN", default="")
 LOGFIRE_ENABLED = env.bool("LOGFIRE_ENABLED", default=True)
-LOGFIRE_SEND_TO_LOGFIRE = env("LOGFIRE_SEND_TO_LOGFIRE", default="if-token-present")
-LOGFIRE_SERVICE_NAME = env("LOGFIRE_SERVICE_NAME", default="huzzy-cx-api")
-LOGFIRE_CELERY_SERVICE_NAME = env(
+LOGFIRE_SEND_TO_LOGFIRE = env.str("LOGFIRE_SEND_TO_LOGFIRE", default="if-token-present")
+LOGFIRE_SERVICE_NAME = env.str("LOGFIRE_SERVICE_NAME", default="huzzy-cx-api")
+LOGFIRE_CELERY_SERVICE_NAME = env.str(
     "LOGFIRE_CELERY_SERVICE_NAME", default="huzzy-cx-celery"
 )
-LOGFIRE_SERVICE_VERSION = env("LOGFIRE_SERVICE_VERSION", default="0.1.0")
+LOGFIRE_SERVICE_VERSION = env.str("LOGFIRE_SERVICE_VERSION", default="0.1.0")
 # Empty → resolved at configure time from DEBUG (dev vs prod settings modules).
-LOGFIRE_ENVIRONMENT = env("LOGFIRE_ENVIRONMENT", default="")
+LOGFIRE_ENVIRONMENT = env.str("LOGFIRE_ENVIRONMENT", default="")
 # EU cloud: https://logfire-eu.pydantic.dev — leave empty to use SDK default (US).
-LOGFIRE_BASE_URL = env("LOGFIRE_BASE_URL", default="")
+LOGFIRE_BASE_URL = env.str("LOGFIRE_BASE_URL", default="")
 LOGFIRE_SYSTEM_METRICS = env.bool("LOGFIRE_SYSTEM_METRICS", default=True)
 
 # Presence leases expire so an abandoned browser cannot leave an agent
@@ -549,8 +550,8 @@ AGENT_PRESENCE_TTL_SECONDS = env.int("AGENT_PRESENCE_TTL_SECONDS", default=60)
 # ---------------------------------------------------------------------------
 DJ_CONTROL_ROOM_SETTINGS = {
     "MCP_ENABLED": env.bool("DCR_MCP_ENABLED", default=False),
-    "MCP_TOKEN": env("DCR_MCP_TOKEN", default=""),
-    "MCP_USERNAME": env("DCR_MCP_USERNAME", default="mcp-agent"),
+    "MCP_TOKEN": env.str("DCR_MCP_TOKEN", default=""),
+    "MCP_USERNAME": env.str("DCR_MCP_USERNAME", default="mcp-agent"),
 }
 
 _DCR_SUPERUSER_SCOPE = {"REQUIRE_SUPERUSER": True}
@@ -615,7 +616,7 @@ DJ_REDIS_PANEL_SETTINGS = {
 # Backoffice (django-unfold admin)
 # ---------------------------------------------------------------------------
 # Badge shown in the admin header: production, staging, development or empty.
-ADMIN_ENVIRONMENT = env("ADMIN_ENVIRONMENT", default="") or LOGFIRE_ENVIRONMENT
+ADMIN_ENVIRONMENT = env.str("ADMIN_ENVIRONMENT", default="") or LOGFIRE_ENVIRONMENT
 BACKOFFICE_CACHE_TTL_SECONDS = env.int("BACKOFFICE_CACHE_TTL_SECONDS", default=900)
 
 from backoffice.unfold_settings import UNFOLD  # noqa: E402, F401

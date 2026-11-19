@@ -1,7 +1,5 @@
 """Escalation teams and agent profiles."""
 
-from __future__ import annotations
-
 from typing import Any
 from uuid import UUID
 
@@ -10,7 +8,6 @@ from django.db import IntegrityError
 from django.http import Http404
 
 from apps.common.base_service import BaseService
-from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.common.tenancy import assert_same_organisation
 from apps.identity.models import OrganisationMembership
@@ -27,19 +24,6 @@ async def _organisation(organisation_id):
         raise Http404 from exc
 
 
-@atomic_core
-def create_team(*, organisation, name: str, description: str = "") -> Team:
-    try:
-        return team_repository.create(
-            organisation=organisation,
-            name=name,
-            description=description,
-        )
-    except IntegrityError as exc:
-        raise ValidationError("A team with that name already exists.") from exc
-
-
-@atomic_core
 def create_agent_profile(
     *,
     organisation,
@@ -47,6 +31,8 @@ def create_agent_profile(
     team: Team | None,
     max_concurrent_voice: int,
 ) -> AgentProfile:
+    """Sync helper for nesting inside another ``@atomic_core`` (invite accept)."""
+
     if membership.role != OrganisationMembership.Role.AGENT:
         raise ValidationError(
             "Escalation profiles can only be created for the agent role."
@@ -82,11 +68,14 @@ class CreateTeamService(BaseService):
         self.description = description
 
     async def process(self, *args: Any, **kwargs: Any) -> Team:
-        return await create_team(
-            organisation=await _organisation(self.organisation_id),
-            name=self.name,
-            description=self.description,
-        )
+        try:
+            return await team_repository.acreate(
+                organisation=await _organisation(self.organisation_id),
+                name=self.name,
+                description=self.description,
+            )
+        except IntegrityError as exc:
+            raise ValidationError("A team with that name already exists.") from exc
 
 
 class ListAgentsService(BaseService):
@@ -137,9 +126,23 @@ class CreateAgentService(BaseService):
             )
             if team is None:
                 raise Http404
-        return await create_agent_profile(
+        if membership.role != OrganisationMembership.Role.AGENT:
+            raise ValidationError(
+                "Escalation profiles can only be created for the agent role."
+            )
+        assert_same_organisation(
             organisation=organisation,
-            membership=membership,
-            team=team,
-            max_concurrent_voice=self.max_concurrent_voice,
+            objects=[("membership", membership), ("team", team)],
         )
+        try:
+            return await agent_profile_repository.acreate(
+                organisation=organisation,
+                membership=membership,
+                team=team,
+                preferred_delivery=AgentProfile.DeliveryChannel.WEBRTC,
+                max_concurrent_voice=self.max_concurrent_voice,
+            )
+        except IntegrityError as exc:
+            raise ValidationError(
+                "This member already has an escalation profile."
+            ) from exc

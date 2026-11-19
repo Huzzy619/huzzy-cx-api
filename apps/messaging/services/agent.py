@@ -1,7 +1,5 @@
 """Digital agent helpers used by Temporal Activities via internal HTTP."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from apps.common.db import atomic_core
@@ -60,6 +58,17 @@ async def escalate(
         queue_id=queue_id,
         reason=reason or "digital_agent_handoff",
     )
+    meta = dict(interaction.metadata or {})
+    workflow_run_id = meta.get("workflow_run_id")
+    if workflow_run_id:
+        from apps.workflows.services.agent_session import complete_agent_session
+
+        await complete_agent_session(
+            organisation_id=organisation_id,
+            interaction_id=interaction_id,
+            workflow_run_id=workflow_run_id,
+            exit_reason="handoff",
+        )
     return {
         "status": outcome.status,
         "queue_id": str(outcome.queue_id) if outcome.queue_id else None,

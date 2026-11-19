@@ -1,7 +1,5 @@
 """Which published tools are available before the caller is verified."""
 
-from __future__ import annotations
-
 from apps.voice_agents.schemas import VERIFICATION_REQUIRED_TOOLS
 
 

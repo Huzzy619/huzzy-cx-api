@@ -1,7 +1,5 @@
 """Backoffice section dashboards (plain sync admin views, like the DCR panels)."""
 
-from __future__ import annotations
-
 from django.contrib import admin, messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import PermissionDenied

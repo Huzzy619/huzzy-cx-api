@@ -1,7 +1,5 @@
 """Public messaging webhooks (separate from telephony WhatsApp voice)."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from django.http import HttpResponse

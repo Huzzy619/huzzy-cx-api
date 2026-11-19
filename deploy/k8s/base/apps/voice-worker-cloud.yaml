@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voice-worker-cloud
+  labels:
+    app.kubernetes.io/name: voice-worker-cloud
+    app.kubernetes.io/component: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: voice-worker-cloud
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: voice-worker-cloud
+        app.kubernetes.io/component: app
+    spec:
+      # WhatsApp calls drain the same way as PSTN ones: let LiveKit finish
+      # running jobs on SIGTERM instead of cutting the caller off.
+      terminationGracePeriodSeconds: 1800
+      containers:
+        # Same agent image as voice-worker, registered against LiveKit Cloud so
+        # WhatsApp Connector rooms get dispatched to our own infrastructure.
+        - name: voice-cloud
+          image: kora/voice-worker:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: KORA_API_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: KORA_API_BASE_URL
+            - name: VOICE_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: VOICE_WORKER_TOKEN
+            - name: VOICE_AGENT_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: VOICE_AGENT_NAME
+            # Cloud plane: LIVEKIT_URL and the API key pair come from the Cloud
+            # project, not the self-hosted livekit Service.
+            - name: LIVEKIT_URL
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: LIVEKIT_CLOUD_PROJECT_URL
+            - name: LIVEKIT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: LIVEKIT_CLOUD_API_KEY
+            - name: LIVEKIT_API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: LIVEKIT_CLOUD_API_SECRET
+            # LiveKit pre-warms one process per node CPU by default.
+            - name: NUM_IDLE_PROCESSES
+              value: "2"
+          # `start` mode serves the agent HTTP status endpoint on 8081.
+          startupProbe:
+            httpGet:
+              path: /
+              port: 8081
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8081
+            periodSeconds: 30
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 2Gi

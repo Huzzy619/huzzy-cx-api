@@ -1,7 +1,5 @@
 """One observer per channel. Each sends through its factory's provider."""
 
-from __future__ import annotations
-
 from typing import Any, Protocol
 
 from django.template import engines

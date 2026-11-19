@@ -5,15 +5,25 @@ versioned, immutable configuration records rather than deploying code. Tenant
 users never submit executable graph definitions or arbitrary tool code.
 """
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.conf import settings
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
+
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
 
 
-class VoiceAgent(UUIDModel, TimestampedModel):
+class VoiceAgent(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        contact_centre_id: UUID | None
+        active_version_id: UUID | None
+        versions: RelatedManager[VoiceAgentVersion]
+
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         ACTIVE = "active", "Active"
@@ -42,7 +52,7 @@ class VoiceAgent(UUIDModel, TimestampedModel):
         related_name="+",
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -60,7 +70,11 @@ class VoiceAgent(UUIDModel, TimestampedModel):
         return self.name
 
 
-class VoiceAgentVersion(UUIDModel, TimestampedModel):
+class VoiceAgentVersion(BaseModel):
+    if TYPE_CHECKING:
+        voice_agent_id: UUID
+        published_by_id: UUID | None
+
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         PUBLISHED = "published", "Published"
@@ -86,7 +100,7 @@ class VoiceAgentVersion(UUIDModel, TimestampedModel):
         related_name="kora_published_voice_versions",
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["voice_agent", "version"],
@@ -108,7 +122,14 @@ class VoiceAgentVersion(UUIDModel, TimestampedModel):
         return self.status == self.Status.PUBLISHED
 
 
-class VoiceSession(UUIDModel, TimestampedModel):
+class VoiceSession(BaseModel):
+    if TYPE_CHECKING:
+        interaction_id: UUID
+        organisation_id: UUID
+        voice_agent_version_id: UUID | None
+        verified_customer_id: UUID | None
+        workflow_run_id: UUID | None
+
     """One real-time execution of an interaction through the voice engine.
 
     An ``Interaction`` is the durable contact-centre record; a ``VoiceSession``
@@ -147,6 +168,15 @@ class VoiceSession(UUIDModel, TimestampedModel):
         null=True,
         blank=True,
     )
+    # Set when an orchestrated Agent canvas node owns this session.
+    workflow_run = models.ForeignKey(
+        "workflows.WorkflowRun",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="voice_sessions",
+    )
+    workflow_node_id = models.CharField(max_length=64, blank=True, default="")
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.INITIALIZING
     )
@@ -177,7 +207,7 @@ class VoiceSession(UUIDModel, TimestampedModel):
     hook_error = models.TextField(blank=True)
     decision_trace = models.JSONField(default=list, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["engine_provider", "room_name"],
@@ -206,7 +236,10 @@ class VoiceSession(UUIDModel, TimestampedModel):
         )
 
 
-class IdentityVerificationAttempt(UUIDModel, TimestampedModel):
+class IdentityVerificationAttempt(BaseModel):
+    if TYPE_CHECKING:
+        voice_session_id: UUID
+
     """Audit and rate-limit record for a caller identity-verification attempt.
 
     Verification factors (an OTP, a date of birth, a PIN) are never persisted;
@@ -241,7 +274,7 @@ class IdentityVerificationAttempt(UUIDModel, TimestampedModel):
         related_name="verification_attempts",
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["voice_session", "created_at"],
@@ -253,7 +286,7 @@ class IdentityVerificationAttempt(UUIDModel, TimestampedModel):
         return f"verify:{self.voice_session_id}:{self.status}"
 
 
-class VoiceToolInvocation(UUIDModel, TimestampedModel):
+class VoiceToolInvocation(BaseModel):
     """Lifecycle record of a voicebot tool call.
 
     ``input_digest`` is a hash for correlation; raw sensitive arguments are
@@ -298,7 +331,7 @@ class VoiceToolInvocation(UUIDModel, TimestampedModel):
     error_code = models.CharField(max_length=80, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "idempotency_key"],
@@ -316,7 +349,7 @@ class VoiceToolInvocation(UUIDModel, TimestampedModel):
         return f"{self.tool_name}:{self.status}"
 
 
-class VoiceAgentScenarioGroup(UUIDModel, TimestampedModel):
+class VoiceAgentScenarioGroup(BaseModel):
     """Org-scoped scenario pack for Cloud graded simulations."""
 
     organisation = models.ForeignKey(
@@ -334,7 +367,7 @@ class VoiceAgentScenarioGroup(UUIDModel, TimestampedModel):
     scenarios = models.JSONField(default=list, blank=True)
     is_builtin = models.BooleanField(default=False)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "voice_agent"],
@@ -346,7 +379,12 @@ class VoiceAgentScenarioGroup(UUIDModel, TimestampedModel):
         return self.name
 
 
-class CloudSimulationRun(UUIDModel, TimestampedModel):
+class CloudSimulationRun(BaseModel):
+    if TYPE_CHECKING:
+        voice_agent_id: UUID
+        voice_agent_version_id: UUID
+        scenario_group_id: UUID | None
+
     class Mode(models.TextChoices):
         TEXT = "text", "Text"
         AUDIO = "audio", "Audio"
@@ -393,7 +431,7 @@ class CloudSimulationRun(UUIDModel, TimestampedModel):
     created_by_id = models.UUIDField(null=True, blank=True)
     idempotency_key = models.CharField(max_length=255, blank=True, default="")
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "-created_at"],
@@ -405,7 +443,10 @@ class CloudSimulationRun(UUIDModel, TimestampedModel):
         return f"{self.voice_agent_id}:{self.status}"
 
 
-class ChatTestThread(UUIDModel, TimestampedModel):
+class ChatTestThread(BaseModel):
+    if TYPE_CHECKING:
+        voice_agent_version_id: UUID
+
     """Included text Simulation thread (no LiveKit, no credits)."""
 
     organisation = models.ForeignKey(
@@ -426,7 +467,7 @@ class ChatTestThread(UUIDModel, TimestampedModel):
     thread_key = models.CharField(max_length=120)
     messages = models.JSONField(default=list, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "voice_agent", "thread_key"],

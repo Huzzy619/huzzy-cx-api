@@ -33,7 +33,7 @@ class UserCreationForm(UnfoldUserCreationForm):
 
 
 class UserChangeForm(UnfoldUserChangeForm):
-    class Meta(UnfoldUserChangeForm.Meta):
+    class Meta(UnfoldUserChangeForm.Meta):  # type: ignore[misc]
         model = User
         fields = "__all__"
 

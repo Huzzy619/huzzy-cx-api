@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from django.urls import reverse
 
 from apps.messaging.models import ConversationSession, Message, MessagingChannel

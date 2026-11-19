@@ -1,6 +1,6 @@
 """Publish checklist for voice agent configuration."""
 
-from __future__ import annotations
+from apps.voice_agents.prompting import prompt_structure_warnings
 
 
 async def evaluate_publish_checklist(
@@ -23,17 +23,16 @@ async def evaluate_publish_checklist(
         bool(str(config.get("system_prompt") or "").strip()),
         "System prompt",
     )
+    for item in prompt_structure_warnings(config.get("system_prompt")):
+        warn(item["key"], False, item["label"])
     mode = str(config.get("mode") or "voice").lower()
     warn("mode", mode in {"voice", "text", "both"}, f"Mode: {mode}")
     warn("voice", bool(str(config.get("voice") or "").strip()), "Voice")
     tools = config.get("tools") or []
     warn("tools", isinstance(tools, list) and len(tools) > 0, "Tools selected")
 
-    speech = (
-        config.get("speech_config")
-        if isinstance(config.get("speech_config"), dict)
-        else {}
-    )
+    speech_raw = config.get("speech_config")
+    speech = speech_raw if isinstance(speech_raw, dict) else {}
     warn(
         "ambient_sound",
         True,

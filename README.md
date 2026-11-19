@@ -105,19 +105,21 @@ docker compose exec api python manage.py createsuperuser
 | LiveKit | http://localhost:7880 | key `devkey`, secret `secret_dev_key_koracx_32chars_min` |
 | LiveKit SIP | `localhost:5060` (UDP/TCP), RTP `10000-10020/udp` | same key; local range is narrower than production `10000-20000` |
 
-`SVIX_AUTH_TOKEN` is empty in `.env.example` and is not passed to the voice worker or the SIP service. The voice worker is behind the Compose profile `voice` (`docker compose --profile voice up`). Room recording uses the `egress` profile (`docker compose --profile egress up`), which uploads audio to the MinIO bucket `recordings`. Inbound calls are accepted without that profile; a failed recording is stored on the voice session.
+`SVIX_AUTH_TOKEN` is empty in `.env.example` and is not passed to the voice worker or the SIP service. The PSTN voice worker is behind the Compose profile `voice` (`docker compose --profile voice up`). The LiveKit Cloud worker for WhatsApp Connector rooms is behind `voice-cloud` (`docker compose --profile voice-cloud up`) and needs `LIVEKIT_CLOUD_PROJECT_URL`, `LIVEKIT_CLOUD_API_KEY`, and `LIVEKIT_CLOUD_API_SECRET`; both register the same `VOICE_AGENT_NAME`. Room recording uses the `egress` profile (`docker compose --profile egress up`), which uploads audio to the MinIO bucket `recordings`. Inbound calls are accepted without that profile; a failed recording is stored on the voice session.
+
+This Compose file merges the LiveKit server, SIP, and agent guides for **development**: it runs one LiveKit server on shared Redis with a narrow UDP range, no TURN, and no public TLS. Anything reachable from carriers or browsers should follow [`deploy/k8s/README.md`](deploy/k8s/README.md), which wires TURN/TLS, RTC `50000-60000`, SIP RTP `10000-20000`, external IP discovery, and agent drain/scaling.
 
 Run one health ping (prints `pong:local`):
 
 ```bash
-docker compose exec temporal-worker python -m temporal_worker.ping
+docker compose exec temporal-worker python -m temporal_worker.health.ping
 ```
 
 To check that a killed worker recovers the same workflow, start a ping that sleeps in the activity, kill the worker, then start it again:
 
 ```bash
 docker compose run --rm --no-deps temporal-worker \
-  python -m temporal_worker.ping --delay-seconds 15 --workflow-id health-ping-chaos
+  python -m temporal_worker.health.ping --delay-seconds 15 --workflow-id health-ping-chaos
 # other shell, while that command is waiting. Kill only the worker
 # container. `docker compose kill temporal-worker` also kills the client.
 docker kill huzzy-cx-temporal-worker

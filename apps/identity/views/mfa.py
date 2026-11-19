@@ -1,7 +1,5 @@
 """Manage the signed-in user's MFA methods, mounted at ``/auth/me/mfa``."""
 
-from __future__ import annotations
-
 from ninja import Router
 from ninja.errors import HttpError
 
@@ -198,7 +196,7 @@ async def snooze(request, payload: SnoozeInput):
         payload={"days": payload.days, "skip_count": user.mfa_prompt_skip_count},
     )
     return SnoozeOut(
-        snoozed_until=user.mfa_prompt_snoozed_until.isoformat(),
+        snoozed_until=_iso(user.mfa_prompt_snoozed_until) or "",
         skip_count=user.mfa_prompt_skip_count,
     )
 

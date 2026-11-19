@@ -1,13 +1,7 @@
-from __future__ import annotations
-
 from django.conf import settings
 
-from apps.notifications.messaging.whatsapp.handlers.console import (
-    ConsoleWhatsAppSender,
-)
-from apps.notifications.messaging.whatsapp.handlers.twilio import (
-    TwilioWhatsAppSender,
-)
+from apps.notifications.messaging.whatsapp.handlers.console import ConsoleWhatsAppSender
+from apps.notifications.messaging.whatsapp.handlers.twilio import TwilioWhatsAppSender
 
 
 class WhatsAppSenderFactory:

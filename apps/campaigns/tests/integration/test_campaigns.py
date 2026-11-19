@@ -6,9 +6,8 @@ an outcome: a dial is ``accepted`` and the DialAttempt only moves to
 ``connected``/``failed``/``abandoned``/``completed`` through reconciliation.
 """
 
-from __future__ import annotations
-
-from datetime import timedelta
+from datetime import UTC, datetime, time, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -23,7 +22,10 @@ from apps.campaigns.models import (
     OutboundCampaign,
     SuppressionEntry,
 )
+from apps.campaigns.schemas import AudienceRead, CampaignPreviewRead
+from apps.campaigns.services.board import ImportAudienceService
 from apps.campaigns.services.dialler import (
+    _in_contact_hours,
     add_suppression,
     approve_campaign,
     campaign_metric,
@@ -33,6 +35,7 @@ from apps.campaigns.services.dialler import (
     import_campaign_audience,
     lift_suppression,
     normalise_phone,
+    preview_campaign,
     reconcile_dial_for_interaction,
     register_opt_out,
     schedule_campaign,
@@ -44,8 +47,44 @@ from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction
 from apps.telephony.ports import CanonicalVoiceEvent, OutboundCallResult
 from apps.telephony.services.events import ingest_provider_event
+from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
+from testkit import factories
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def voice_agent_version(db, organisation, contact_centre):
+    agent = async_to_sync(factories.VoiceAgentFactory.create)(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        status=VoiceAgent.Status.ACTIVE,
+    )
+    version = async_to_sync(factories.VoiceAgentVersionFactory.create)(
+        voice_agent=agent,
+        status=VoiceAgentVersion.Status.PUBLISHED,
+        published_at=timezone.now(),
+    )
+    agent.active_version = version
+    async_to_sync(agent.asave)(update_fields=["active_version"])
+    return version
+
+
+@pytest.fixture
+def campaign_actor(db):
+    user = async_to_sync(factories.UserFactory.create)()
+    return SimpleNamespace(user_id=str(user.id))
+
+
+def _consented_contact(phone_number: str, priority: int, consent_ref: str) -> dict:
+    return {
+        "phone_number": phone_number,
+        "priority": priority,
+        "consent_ref": consent_ref,
+        "consent_at": timezone.now() - timedelta(days=1),
+        "consent_purpose": OutboundCampaign.Purpose.SERVICE,
+        "time_zone": "Africa/Lagos",
+    }
 
 
 async def _outbound_event(attempt_id, event_type: str, provider_event_id: str):
@@ -85,7 +124,9 @@ def campaign(db, organisation, contact_centre, channel_connection, voice_agent_v
     )
 
 
-async def _run_campaign(organisation, contact_centre, channel_connection, voice_agent):
+async def _run_campaign(
+    organisation, contact_centre, channel_connection, voice_agent, actor
+):
     from datetime import time
 
     campaign = await create_campaign(
@@ -98,11 +139,14 @@ async def _run_campaign(organisation, contact_centre, channel_connection, voice_
         retry_after_seconds=60,
     )
     await import_campaign_audience(
-        campaign=campaign,
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
         name="Segment A",
+        consent_attested=True,
+        actor=actor,
         contacts=[
-            {"phone_number": "+2347010000001", "priority": 1},
-            {"phone_number": "+2347010000002", "priority": 2},
+            _consented_contact("+2347010000001", 1, "crm:consent-0001"),
+            _consented_contact("+2347010000002", 2, "crm:consent-0002"),
         ],
     )
     campaign = await approve_campaign(campaign=campaign)
@@ -134,13 +178,18 @@ async def test_approval_requires_ready_audience(db, campaign):
         await approve_campaign(campaign=campaign)
 
 
-async def test_audience_import_is_idempotent_per_campaign(db, campaign, contact_centre):
+async def test_audience_import_is_idempotent_per_campaign(
+    db, campaign, campaign_actor, contact_centre
+):
     audience = await import_campaign_audience(
-        campaign=campaign,
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
         name="Segment A",
+        consent_attested=True,
+        actor=campaign_actor,
         contacts=[
-            {"phone_number": "+2347010000001", "priority": 1},
-            {"phone_number": "2347010000001", "priority": 3},
+            _consented_contact("+2347010000001", 1, "crm:consent-0001"),
+            _consented_contact("2347010000001", 3, "crm:consent-0001"),
         ],
     )
     assert audience.total_contacts == 1
@@ -148,14 +197,174 @@ async def test_audience_import_is_idempotent_per_campaign(db, campaign, contact_
     assert await CampaignContact.objects.filter(campaign=campaign).acount() == 1
 
 
+async def test_audience_import_rejects_contacts_without_consent_evidence(
+    db, campaign, campaign_actor
+):
+    audience = await import_campaign_audience(
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
+        name="Unverified segment",
+        consent_attested=True,
+        actor=campaign_actor,
+        contacts=[{"phone_number": "+2347010000001", "priority": 1}],
+    )
+
+    assert audience.total_contacts == 0
+    assert audience.invalid_contacts == 1
+    assert not await CampaignContact.objects.filter(campaign=campaign).aexists()
+
+
+async def test_audience_import_requires_operator_attestation(
+    db, campaign, campaign_actor
+):
+    with pytest.raises(ValidationError, match="attestation"):
+        await import_campaign_audience(
+            organisation_id=campaign.organisation_id,
+            campaign_id=campaign.id,
+            name="Unattested segment",
+            actor=campaign_actor,
+            contacts=[],
+        )
+    with pytest.raises(ValidationError, match="signed-in operator"):
+        await import_campaign_audience(
+            organisation_id=campaign.organisation_id,
+            campaign_id=campaign.id,
+            name="Unidentified attestation",
+            consent_attested=True,
+            contacts=[],
+        )
+
+
+async def test_preview_reports_eligible_contacts_and_forecast(
+    db, campaign, campaign_actor
+):
+    mismatched = _consented_contact("+2347010000003", 2, "crm:consent-0003")
+    mismatched["consent_purpose"] = OutboundCampaign.Purpose.COLLECTIONS
+    audience = await import_campaign_audience(
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
+        name="Review segment",
+        consent_attested=True,
+        actor=campaign_actor,
+        contacts=[
+            _consented_contact("+2347010000001", 1, "crm:consent-0001"),
+            mismatched,
+        ],
+    )
+
+    preview = await preview_campaign(campaign=campaign)
+
+    assert audience.total_contacts == 1
+    assert audience.invalid_contacts == 1
+    assert audience.consent_attested is True
+    assert str(audience.consent_attested_by_id) == campaign_actor.user_id
+    assert audience.consent_attested_at is not None
+    assert preview["can_approve"] is True
+    assert preview["total_contacts"] == 1
+    assert preview["eligible_contacts"] == 1
+    assert preview["blocked_contacts"] == 0
+    assert preview["invalid_contacts"] == 1
+    assert preview["expected_charge_credits"] == 30
+    assert preview["retry_ceiling_credits"] == 60
+    assert preview["pricing_status"] == "provisional"
+    assert "No credits are reserved or charged" in preview["pricing_note"]
+    assert CampaignPreviewRead.model_validate(preview).can_approve
+    assert AudienceRead.model_validate(audience).consent_attested
+
+
+async def test_start_revalidates_consent_after_approval(db, campaign, campaign_actor):
+    await import_campaign_audience(
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
+        name="Review segment",
+        consent_attested=True,
+        actor=campaign_actor,
+        contacts=[_consented_contact("+2347010000001", 1, "crm:consent-0001")],
+    )
+    approved = await approve_campaign(campaign=campaign)
+    await CampaignContact.objects.filter(campaign=campaign).aupdate(
+        consent_purpose=OutboundCampaign.Purpose.COLLECTIONS
+    )
+
+    with pytest.raises(ValidationError):
+        await start_campaign(campaign=approved)
+
+    await campaign.arefresh_from_db()
+    assert campaign.status == OutboundCampaign.Status.APPROVED
+
+
+async def test_board_audience_import_forwards_consent_evidence(
+    db, campaign, campaign_actor
+):
+    consent_at = timezone.now() - timedelta(days=1)
+    contact = SimpleNamespace(
+        phone_number="+2347010000001",
+        priority=1,
+        consent_ref="crm:consent-0001",
+        consent_at=consent_at,
+        consent_purpose="service",
+        time_zone="Africa/Lagos",
+    )
+    payload = SimpleNamespace(
+        name="Board import",
+        source_reference="crm:export-1",
+        consent_attested=True,
+        contacts=[contact],
+    )
+    expected = AsyncMock()
+    with patch(
+        "apps.campaigns.services.board.dialler.import_campaign_audience",
+        new=expected,
+    ):
+        await ImportAudienceService(
+            organisation_id=campaign.organisation_id,
+            campaign_id=campaign.id,
+            payload=payload,
+            actor=campaign_actor,
+        ).process()
+
+    assert expected.await_args.kwargs["organisation_id"] == campaign.organisation_id
+    assert expected.await_args.kwargs["campaign_id"] == campaign.id
+    assert expected.await_args.kwargs["contacts"] == [
+        {
+            "phone_number": contact.phone_number,
+            "priority": contact.priority,
+            "consent_ref": contact.consent_ref,
+            "consent_at": consent_at,
+            "consent_purpose": contact.consent_purpose,
+            "time_zone": contact.time_zone,
+        }
+    ]
+    assert expected.await_args.kwargs["consent_attested"] is True
+
+
+def test_contact_hours_use_contact_local_time_and_fail_closed(campaign):
+    campaign.contact_hours_start = time(9, 0)
+    campaign.contact_hours_end = time(17, 0)
+    now = datetime(2026, 1, 15, 17, 0, tzinfo=UTC)
+    new_york_contact = CampaignContact(time_zone="America/New_York")
+    lagos_contact = CampaignContact(time_zone="Africa/Lagos")
+    invalid_contact = CampaignContact(time_zone="Not/A_Zone")
+
+    assert _in_contact_hours(campaign, now, contact=new_york_contact)
+    assert not _in_contact_hours(campaign, now, contact=lagos_contact)
+    assert not _in_contact_hours(campaign, now, contact=invalid_contact)
+
+
 async def test_full_campaign_lifecycle_to_completion(
-    db, organisation, contact_centre, channel_connection, voice_agent_version
+    db,
+    organisation,
+    contact_centre,
+    channel_connection,
+    voice_agent_version,
+    campaign_actor,
 ):
     campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
+        campaign_actor,
     )
     assert campaign.status == OutboundCampaign.Status.RUNNING
 
@@ -207,13 +416,19 @@ async def test_full_campaign_lifecycle_to_completion(
 
 
 async def test_abandoned_dial_retries_then_exhausts_attempts(
-    db, organisation, contact_centre, channel_connection, voice_agent_version
+    db,
+    organisation,
+    contact_centre,
+    channel_connection,
+    voice_agent_version,
+    campaign_actor,
 ):
     campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
+        campaign_actor,
     )
 
     assert (await drive_dialling(batch_size=100)).campaign_dials == 2
@@ -253,11 +468,25 @@ async def test_abandoned_dial_retries_then_exhausts_attempts(
     assert contact.finished_reason == "attempts_exhausted"
 
 
-async def test_opt_out_finishes_pending_contacts(db, organisation, campaign):
+async def test_opt_out_finishes_pending_contacts(
+    db, organisation, campaign, campaign_actor
+):
     await import_campaign_audience(
-        campaign=campaign,
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
         name="Segment A",
-        contacts=[{"phone_number": "+2347010000033", "priority": 1}],
+        consent_attested=True,
+        actor=campaign_actor,
+        contacts=[
+            {
+                "phone_number": "+2347010000033",
+                "priority": 1,
+                "consent_ref": "crm:consent-0033",
+                "consent_at": timezone.now() - timedelta(days=1),
+                "consent_purpose": OutboundCampaign.Purpose.SERVICE,
+                "time_zone": "Africa/Lagos",
+            }
+        ],
     )
     await approve_campaign(campaign=campaign)
     await schedule_campaign(campaign=campaign)
@@ -280,14 +509,55 @@ async def test_opt_out_finishes_pending_contacts(db, organisation, campaign):
     assert not await DialAttempt.objects.filter(campaign=campaign).aexists()
 
 
-async def test_suppression_blocks_dialling_and_can_be_lifted(
-    db, organisation, contact_centre, channel_connection, voice_agent_version
+async def test_persisted_contact_without_consent_evidence_is_never_dialled(
+    db,
+    organisation,
+    contact_centre,
+    channel_connection,
+    voice_agent_version,
+    campaign_actor,
 ):
     campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
+        campaign_actor,
+    )
+    await CampaignContact.objects.filter(campaign=campaign).aupdate(consent_ref="")
+
+    summary = await drive_dialling(batch_size=100)
+
+    assert summary.campaign_dials == 0
+    assert not await DialAttempt.objects.filter(campaign=campaign).aexists()
+    contacts = [
+        contact async for contact in CampaignContact.objects.filter(campaign=campaign)
+    ]
+    assert all(
+        contact.status == CampaignContact.Status.FINISHED
+        and contact.finished_reason == "consent_invalid"
+        for contact in contacts
+    )
+    assert await OutboxEvent.objects.filter(
+        aggregate_id__in=[contact.id for contact in contacts],
+        event_type="campaign_contact.compliance_blocked",
+    ).acount() == len(contacts)
+
+
+async def test_suppression_blocks_dialling_and_can_be_lifted(
+    db,
+    organisation,
+    contact_centre,
+    channel_connection,
+    voice_agent_version,
+    campaign_actor,
+):
+    campaign = await _run_campaign(
+        organisation,
+        contact_centre,
+        channel_connection,
+        voice_agent_version.voice_agent,
+        campaign_actor,
     )
     contact = await _first_contact(campaign)
 
@@ -344,13 +614,19 @@ async def test_callback_request_dials_and_completes(
 
 
 async def test_drive_dialling_reconciles_stale_dials_to_unknown(
-    db, organisation, contact_centre, channel_connection, voice_agent_version
+    db,
+    organisation,
+    contact_centre,
+    channel_connection,
+    voice_agent_version,
+    campaign_actor,
 ):
     campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
+        campaign_actor,
     )
     assert (await drive_dialling(batch_size=100)).campaign_dials == 2
     attempt = await DialAttempt.objects.filter(campaign=campaign).afirst()
@@ -387,19 +663,26 @@ async def test_drive_dialling_reconciles_stale_dials_to_unknown(
 
 
 async def test_drive_dialling_reconciles_orphaned_reservations_to_unknown(
-    db, organisation, contact_centre, channel_connection, voice_agent_version
+    db,
+    organisation,
+    contact_centre,
+    channel_connection,
+    voice_agent_version,
+    campaign_actor,
 ):
     campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
+        campaign_actor,
     )
     contact = await _first_contact(campaign)
     # A worker reserved the dial, then died before recording the provider outcome.
     attempt = await DialAttempt.objects.acreate(
         organisation=organisation,
-        campaign=campaign,
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
         campaign_contact=contact,
         status=S.REQUESTED,
     )
@@ -418,13 +701,19 @@ async def test_drive_dialling_reconciles_orphaned_reservations_to_unknown(
 
 
 async def test_rejected_dial_records_a_failed_attempt(
-    db, organisation, contact_centre, channel_connection, voice_agent_version
+    db,
+    organisation,
+    contact_centre,
+    channel_connection,
+    voice_agent_version,
+    campaign_actor,
 ):
     campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
+        campaign_actor,
     )
     adapter = AsyncMock()
     adapter.place_call.return_value = OutboundCallResult(
@@ -432,7 +721,7 @@ async def test_rejected_dial_records_a_failed_attempt(
     )
 
     with patch(
-        "apps.campaigns.services.dialler._adapter_for_connection",
+        "apps.campaigns.services.dialler_engine._adapter_for_connection",
         return_value=adapter,
     ):
         summary = await drive_dialling(batch_size=100)
@@ -449,13 +738,19 @@ async def test_rejected_dial_records_a_failed_attempt(
 
 
 async def test_metrics_are_denormalised(
-    db, organisation, contact_centre, channel_connection, voice_agent_version
+    db,
+    organisation,
+    contact_centre,
+    channel_connection,
+    voice_agent_version,
+    campaign_actor,
 ):
     campaign = await _run_campaign(
         organisation,
         contact_centre,
         channel_connection,
         voice_agent_version.voice_agent,
+        campaign_actor,
     )
     await drive_dialling(batch_size=100)
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from apps.common.base_repository import BaseRepository
 from apps.voice_agents.models import (
     IdentityVerificationAttempt,
@@ -54,8 +52,9 @@ class VoiceAgentVersionRepository(BaseRepository[VoiceAgentVersion]):
         if draft is not None:
             return draft
         if agent.active_version_id:
-            if VoiceAgent.active_version.is_cached(agent):
-                return agent.active_version
+            cached = agent.active_version
+            if cached is not None:
+                return cached
             return await self.filter(pk=agent.active_version_id).afirst()
         return await (
             self.filter(voice_agent=agent)

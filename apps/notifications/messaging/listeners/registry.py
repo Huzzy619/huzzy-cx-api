@@ -4,8 +4,6 @@ Outbox events arrive through ``workers.outbox_tasks.handle_domain_event``.
 Events that carry secrets use ``apublish_direct`` and skip the outbox table.
 """
 
-from __future__ import annotations
-
 import logging
 import uuid
 from collections.abc import Awaitable, Callable

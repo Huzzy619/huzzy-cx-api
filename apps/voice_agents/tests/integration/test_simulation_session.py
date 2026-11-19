@@ -1,7 +1,5 @@
 """Simulation start-session and draft-version initialize."""
 
-from __future__ import annotations
-
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -67,7 +65,7 @@ async def test_start_simulation_session_dispatches_and_returns_token(
 
     control = AsyncMock()
     with patch(
-        "apps.voice_agents.services.sessions.get_livekit_control",
+        "apps.voice_agents.services.session_simulation.get_livekit_control",
         return_value=control,
     ):
         result = await start_simulation_session(

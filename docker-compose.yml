@@ -29,6 +29,8 @@ x-app: &app
       required: false
   volumes:
     - .:/app
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   logging: *logging
 
 x-app-env: &app-env
@@ -62,6 +64,10 @@ x-app-env: &app-env
   AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
   MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
   MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+  # Lago runs on the host (deploy/lago), not in this Compose project. Inside a
+  # container "localhost" is the container itself, so .env's host value is
+  # overridden here. `extra_hosts` on x-app makes the name work on Linux too.
+  LAGO_API_URL: ${LAGO_API_URL_DOCKER:-http://host.docker.internal:3010}
   USE_ENTERPRISE_MOCK: ${USE_ENTERPRISE_MOCK:-true}
   ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
   TEMPORAL_ADDRESS: temporal:7233
@@ -74,8 +80,6 @@ x-app-env: &app-env
   HRA_LEDGER_BASE_URL: http://mockoon:3001/actions/refund
   HRA_RECONCILE_URL: http://mockoon:3001/actions/status
   TEMPORAL_WORKER_TOKEN: ${TEMPORAL_WORKER_TOKEN:-dev-temporal-worker-token}
-  NOTIFY_SMS_BASE_URL: http://mockoon:3001/notify/sms
-  NOTIFY_EMAIL_BASE_URL: http://mockoon:3001/notify/email
   SVIX_AUTH_TOKEN: ${SVIX_AUTH_TOKEN:-}
   SVIX_OPERATIONAL_WEBHOOK_SECRET: ${SVIX_OPERATIONAL_WEBHOOK_SECRET:-}
   SVIX_SERVER_URL: ${SVIX_SERVER_URL:-}

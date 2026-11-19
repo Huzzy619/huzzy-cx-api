@@ -1,7 +1,5 @@
 """Contact-centre configuration."""
 
-from __future__ import annotations
-
 from typing import Any
 from uuid import UUID
 
@@ -10,7 +8,6 @@ from django.db import IntegrityError
 from django.http import Http404
 
 from apps.common.base_service import BaseService
-from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.common.tenancy import assert_same_organisation
 from apps.contact_centres.models import ChannelConnection, ContactCentre, Queue
@@ -38,8 +35,9 @@ async def _centre(organisation_id, centre_id: UUID) -> ContactCentre:
     return centre
 
 
-@atomic_core
 def create_contact_centre(*, organisation, name: str, timezone: str) -> ContactCentre:
+    """Sync helper for nesting inside another ``@atomic_core`` (registration)."""
+
     try:
         return contact_centre_repository.create(
             organisation=organisation,
@@ -52,7 +50,21 @@ def create_contact_centre(*, organisation, name: str, timezone: str) -> ContactC
         ) from exc
 
 
-@atomic_core
+async def acreate_contact_centre(
+    *, organisation, name: str, timezone: str
+) -> ContactCentre:
+    try:
+        return await contact_centre_repository.acreate(
+            organisation=organisation,
+            name=name,
+            timezone=timezone or "Africa/Lagos",
+        )
+    except IntegrityError as exc:
+        raise ValidationError(
+            "A contact centre with that name already exists."
+        ) from exc
+
+
 def create_queue(
     *,
     organisation,
@@ -61,6 +73,8 @@ def create_queue(
     routing_strategy: str,
     max_wait_seconds: int,
 ) -> Queue:
+    """Sync helper for nesting inside another ``@atomic_core`` (registration)."""
+
     assert_same_organisation(
         organisation=organisation,
         objects=[("contact_centre", contact_centre)],
@@ -80,8 +94,34 @@ def create_queue(
         raise ValidationError("A queue with that name already exists.") from exc
 
 
-@atomic_core
-def create_channel_connection(
+async def acreate_queue(
+    *,
+    organisation,
+    contact_centre: ContactCentre,
+    name: str,
+    routing_strategy: str,
+    max_wait_seconds: int,
+) -> Queue:
+    assert_same_organisation(
+        organisation=organisation,
+        objects=[("contact_centre", contact_centre)],
+    )
+    allowed = {choice for choice, _ in Queue.RoutingStrategy.choices}
+    if routing_strategy not in allowed:
+        raise ValidationError("Unknown routing strategy.")
+    try:
+        return await queue_repository.acreate(
+            organisation=organisation,
+            contact_centre=contact_centre,
+            name=name,
+            routing_strategy=routing_strategy,
+            max_wait_seconds=max_wait_seconds,
+        )
+    except IntegrityError as exc:
+        raise ValidationError("A queue with that name already exists.") from exc
+
+
+async def create_channel_connection(
     *,
     organisation,
     contact_centre: ContactCentre,
@@ -98,7 +138,7 @@ def create_channel_connection(
     if channel != ChannelConnection.Channel.VOICE:
         raise ValidationError("Only the voice channel is available in this release.")
     try:
-        return channel_connection_repository.create(
+        return await channel_connection_repository.acreate(
             organisation=organisation,
             contact_centre=contact_centre,
             channel=channel,
@@ -137,7 +177,7 @@ class CreateContactCentreService(BaseService):
         self.timezone = timezone
 
     async def process(self, *args: Any, **kwargs: Any) -> ContactCentre:
-        return await create_contact_centre(
+        return await acreate_contact_centre(
             organisation=await _organisation(self.organisation_id),
             name=self.name,
             timezone=self.timezone,
@@ -162,7 +202,7 @@ class CreateQueueService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> Queue:
         centre = await _centre(self.organisation_id, self.centre_id)
-        return await create_queue(
+        return await acreate_queue(
             organisation=centre.organisation,
             contact_centre=centre,
             **self.fields,

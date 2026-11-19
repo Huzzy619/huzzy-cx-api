@@ -11,8 +11,6 @@ provider is asked; ``dialing`` means the provider accepted the dial. A
 ``unknown``, since the provider may have dialled.
 """
 
-from __future__ import annotations
-
 from apps.campaigns.models import DialAttempt
 
 S = DialAttempt.Status

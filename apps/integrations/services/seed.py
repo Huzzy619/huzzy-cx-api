@@ -1,7 +1,5 @@
 """Seed the local Mockoon OpenAPI source for an organisation."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from django.conf import settings

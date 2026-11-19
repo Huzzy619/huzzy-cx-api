@@ -4,8 +4,6 @@ LiveKit and Twilio calls run outside database transactions; the rows they
 depend on are written by short ``@atomic_core`` units before and after.
 """
 
-from __future__ import annotations
-
 import secrets
 import uuid
 from uuid import UUID
@@ -21,10 +19,7 @@ from apps.integrations.services.vault import store_secret
 from apps.organisations.models import Organisation
 from apps.telephony.models import InboundDid, SipTrunk
 from apps.telephony.providers.twilio_trunking import TwilioTrunkingClient
-from apps.telephony.services.livekit_control import (
-    get_livekit_control,
-    livekit_sip_uri,
-)
+from apps.telephony.services.livekit_control import get_livekit_control, livekit_sip_uri
 from apps.voice_agents.models import VoiceAgentVersion
 
 
@@ -34,10 +29,7 @@ async def list_trunks(*, organisation_id: UUID) -> list[dict]:
         .prefetch_related("dids")
         .order_by("name")
     )
-    return [
-        _trunk_payload(trunk, [did.e164 for did in trunk.dids.all()])
-        async for trunk in trunks
-    ]
+    return [_trunk_payload(trunk, list(trunk.dids.all())) async for trunk in trunks]
 
 
 async def create_trunk(
@@ -514,11 +506,23 @@ async def _reject_foreign_numbers(
 
 
 async def _trunk_read(trunk: SipTrunk) -> dict:
-    dids = [e164 async for e164 in trunk.dids.values_list("e164", flat=True)]
+    dids = [did async for did in trunk.dids.all()]
     return _trunk_payload(trunk, dids)
 
 
-def _trunk_payload(trunk: SipTrunk, dids: list[str]) -> dict:
+def _did_summary(did: InboundDid) -> dict:
+    return {
+        "id": did.id,
+        "e164": did.e164,
+        "status": did.status,
+        "voice_agent_version_id": did.voice_agent_version_id,
+        "workflow_definition_id": did.workflow_definition_id,
+    }
+
+
+def _trunk_payload(trunk: SipTrunk, dids) -> dict:
+    records = [_did_summary(did) if not isinstance(did, str) else None for did in dids]
+    e164s = [did if isinstance(did, str) else did.e164 for did in dids]
     return {
         "id": trunk.id,
         "name": trunk.name,
@@ -532,7 +536,8 @@ def _trunk_payload(trunk: SipTrunk, dids: list[str]) -> dict:
         "connection_status": trunk.connection_status or trunk.status,
         "last_error": trunk.last_error,
         "sip_uri": livekit_sip_uri(),
-        "dids": dids,
+        "dids": e164s,
+        "did_records": [row for row in records if row is not None],
     }
 
 

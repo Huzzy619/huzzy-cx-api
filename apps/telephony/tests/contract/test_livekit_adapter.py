@@ -5,8 +5,6 @@ webhooks, normalise provider payloads into canonical events and declare its
 capabilities. A real carrier sandbox must pass the identical tests.
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import hmac
@@ -41,9 +39,7 @@ def _webhook_token(body: bytes, *, secret: str = API_SECRET) -> str:
             {
                 "iss": API_KEY,
                 "exp": int(time.time()) + 300,
-                "sha256": base64.b64encode(
-                    hashlib.sha256(body).digest()
-                ).decode(),
+                "sha256": base64.b64encode(hashlib.sha256(body).digest()).decode(),
             }
         ).encode()
     )
@@ -98,9 +94,7 @@ def test_expired_token_is_rejected(adapter):
     signature = hmac.new(API_SECRET.encode(), signing_input, hashlib.sha256).digest()
     token = f"{header}.{payload}.{_b64url(signature)}"
     assert (
-        adapter.verify_webhook(
-            headers={"authorization": f"Bearer {token}"}, body=body
-        )
+        adapter.verify_webhook(headers={"authorization": f"Bearer {token}"}, body=body)
         is False
     )
 
@@ -207,4 +201,6 @@ def test_registry_selects_livekit_adapter():
 def test_registry_rejects_unknown_provider():
     assert is_supported_provider("nope") is False
     with pytest.raises(RuntimeError):
+        get_telephony_adapter("nope")
+        get_telephony_adapter("nope")
         get_telephony_adapter("nope")

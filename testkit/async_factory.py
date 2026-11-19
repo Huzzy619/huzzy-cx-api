@@ -10,16 +10,15 @@ for factory-boy 3.3:
   running event loop raises, which is the signal to ``await .create()``.
 """
 
-from __future__ import annotations
-
 import inspect
+from typing import Any, cast
 
 import factory
 from asgiref.sync import async_to_sync
 from django.db import IntegrityError
 from factory import enums, errors
 from factory.base import FactoryMetaClass
-from factory.builder import BuildStep, StepBuilder, parse_declarations
+from factory.builder import BuildStep, Resolver, StepBuilder, parse_declarations
 
 
 def _use_postgeneration_results(self, step, instance, results):
@@ -35,40 +34,44 @@ factory.base.FactoryOptions.use_postgeneration_results = _use_postgeneration_res
 
 class AsyncFactoryMetaClass(FactoryMetaClass):
     def __call__(cls, **kwargs):
-        if cls._meta.strategy == enums.BUILD_STRATEGY:
-            return async_to_sync(cls.build)(**kwargs)
-        if cls._meta.strategy == enums.CREATE_STRATEGY:
-            return async_to_sync(cls.create)(**kwargs)
+        meta = cast(Any, cls)._meta
+        if meta.strategy == enums.BUILD_STRATEGY:
+            return async_to_sync(cast(Any, cls).build)(**kwargs)
+        if meta.strategy == enums.CREATE_STRATEGY:
+            return async_to_sync(cast(Any, cls).create)(**kwargs)
         return super().__call__(**kwargs)
 
 
 class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMetaClass):
-    class Meta:
+    class Meta(factory.django.DjangoModelFactory.Meta):  # type: ignore[misc]
         abstract = True
 
     @classmethod
     async def _generate(cls, strategy, params):
-        if cls._meta.abstract:
+        meta = cast(Any, cls)._meta
+        if meta.abstract:
             raise errors.FactoryError(
                 f"Cannot generate instances of abstract factory {cls.__name__}; "
                 f"Ensure {cls.__name__}.Meta.model is set and "
                 f"{cls.__name__}.Meta.abstract is either not set or False."
             )
         cls._original_params = params
-        step = AsyncStepBuilder(cls._meta, params, strategy)
+        step = AsyncStepBuilder(meta, params, strategy)
         return await step.build()
 
     @classmethod
     async def _get_or_create(cls, model_class, *args, **kwargs):
         manager = cls._get_manager(model_class)
+        meta = cast(Any, cls)._meta
+        django_get_or_create: tuple[str, ...] = meta.django_get_or_create
 
-        assert "defaults" not in cls._meta.django_get_or_create, (
+        assert "defaults" not in django_get_or_create, (
             "'defaults' is a reserved keyword for get_or_create "
-            f"(in {cls}._meta.django_get_or_create={cls._meta.django_get_or_create!r})"
+            f"(in {cls}._meta.django_get_or_create={django_get_or_create!r})"
         )
 
         key_fields = {}
-        for field in cls._meta.django_get_or_create:
+        for field in django_get_or_create:
             if field not in kwargs:
                 raise errors.FactoryError(
                     "django_get_or_create - Unable to find initialization value "
@@ -83,7 +86,7 @@ class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMeta
             get_or_create_params = {
                 lookup: value
                 for lookup, value in (cls._original_params or {}).items()
-                if lookup in cls._meta.django_get_or_create
+                if lookup in django_get_or_create
             }
             if not get_or_create_params:
                 raise e
@@ -95,7 +98,8 @@ class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMeta
 
     @classmethod
     async def _create(cls, model_class, *args, **kwargs):
-        if cls._meta.django_get_or_create:
+        meta = cast(Any, cls)._meta
+        if meta.django_get_or_create:
             return await cls._get_or_create(model_class, *args, **kwargs)
         manager = cls._get_manager(model_class)
         return await manager.acreate(*args, **kwargs)
@@ -109,22 +113,23 @@ class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMeta
         return await cls._generate(enums.BUILD_STRATEGY, kwargs)
 
     @classmethod
-    async def create_batch(cls, size, **kwargs):
+    async def create_batch(cls, size, **kwargs):  # type: ignore[override]
         return [await cls.create(**kwargs) for _ in range(size)]
 
     @classmethod
-    async def build_batch(cls, size, **kwargs):
+    async def build_batch(cls, size, **kwargs):  # type: ignore[override]
         return [await cls.build(**kwargs) for _ in range(size)]
 
     @classmethod
-    async def _after_postgeneration(cls, instance, create, results=None):
-        if create and results and not cls._meta.skip_postgeneration_save:
+    async def _after_postgeneration(cls, instance, create, results=None):  # type: ignore[override]
+        meta = cast(Any, cls)._meta
+        if create and results and not meta.skip_postgeneration_save:
             await instance.asave()
 
 
 class AsyncBuildStep(BuildStep):
-    async def resolve(self, declarations):
-        self.stub = factory.builder.Resolver(
+    async def resolve(self, declarations):  # type: ignore[override]
+        self.stub = Resolver(
             declarations=declarations,
             step=self,
             sequence=self.sequence,

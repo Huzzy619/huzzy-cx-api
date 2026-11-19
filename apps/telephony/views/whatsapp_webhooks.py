@@ -1,7 +1,5 @@
 """Public Meta webhooks for WhatsApp Business voice calls."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from django.http import HttpResponse

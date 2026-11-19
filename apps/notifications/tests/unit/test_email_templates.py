@@ -3,8 +3,6 @@
 Run with ``UPDATE_SNAPSHOTS=1`` to rewrite snapshots after an intended change.
 """
 
-from __future__ import annotations
-
 import os
 import re
 from pathlib import Path
@@ -98,4 +96,6 @@ def test_sms_templates_render_short_messages(template):
         text = render_sms(SMSConfig(template=template), SMS_FIXTURES[template])
     assert SMS_FIXTURES[template]["code"] in text
     assert not UNRENDERED.search(text)
+    assert len(text) <= 160
+    assert len(text) <= 160
     assert len(text) <= 160

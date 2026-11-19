@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from django.conf import settings
 
 from apps.notifications.messaging.email.handlers.base_sender import BaseEmailSender
@@ -7,9 +5,7 @@ from apps.notifications.messaging.email.handlers.console_sender import (
     ConsoleEmailSender,
 )
 from apps.notifications.messaging.email.handlers.gmail_sender import GmailSender
-from apps.notifications.messaging.email.handlers.mailersend_sender import (
-    MailerSender,
-)
+from apps.notifications.messaging.email.handlers.mailersend_sender import MailerSender
 from apps.notifications.messaging.email.handlers.resend_sender import ResendSender
 from apps.notifications.messaging.email.handlers.zepto_sender import ZeptoSender
 

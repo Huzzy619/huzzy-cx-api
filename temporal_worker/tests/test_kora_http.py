@@ -1,7 +1,5 @@
 """The control-plane client is non-blocking and scopes paths by organisation."""
 
-from __future__ import annotations
-
 import asyncio
 import json
 import time
@@ -9,7 +7,8 @@ import time
 import httpx
 import pytest
 
-from temporal_worker import kora_http, postcall_activities
+from temporal_worker.common import kora_http
+from temporal_worker.postcall import activities as postcall_activities
 
 
 def _install(monkeypatch, handler) -> None:

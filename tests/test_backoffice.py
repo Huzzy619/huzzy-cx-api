@@ -1,7 +1,5 @@
 """Smoke tests for the Unfold backoffice dashboards and admin actions."""
 
-from __future__ import annotations
-
 import pytest
 from django.http import HttpRequest
 from django.test import RequestFactory

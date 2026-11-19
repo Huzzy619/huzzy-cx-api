@@ -4,8 +4,6 @@ These exercise real PostgreSQL constraints (uniqueness, row locking) and the
 transactional outbox.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from apps.common.exceptions import NotFoundError
@@ -13,10 +11,7 @@ from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction, InteractionEvent
 from apps.interactions.services.events import ApplyOutcome
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services.events import (
-    ingest_provider_event,
-    ingest_provider_events,
-)
+from apps.telephony.services.events import ingest_provider_event, ingest_provider_events
 from testkit import factories
 
 pytestmark = pytest.mark.integration

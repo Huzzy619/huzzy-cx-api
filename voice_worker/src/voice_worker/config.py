@@ -8,26 +8,29 @@ Self-hosted speech endpoints are configured here, by model id, so tenant
 configuration only ever references an approved model id.
 """
 
-from __future__ import annotations
-
 import json
-from typing import Any
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class CustomSpeechEndpoint(BaseSettings):
+class CustomSpeechEndpoint(BaseModel):
     """A self-hosted STT/TTS endpoint keyed by an approved model id."""
 
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore")
 
-    model: str
+    model: str = ""
     base_url: str
     transport: str = "openai_compatible"
     api_key: str | None = None
     language: str | None = None
     voice: str | None = None
+    response_text_key: str = "text"
+    content_type: str = "audio/wav"
+    request_text_key: str = "inputs"
+    request_format: str = "json"
+    response_audio_key: str | None = None
+    response_format: str = "wav"
 
 
 class WorkerSettings(BaseSettings):
@@ -39,8 +42,6 @@ class WorkerSettings(BaseSettings):
 
     kora_api_base_url: str = "http://localhost:8000/api/v1"
     voice_worker_token: str = ""
-    voice_engine: str = "livekit"
-    default_language: str = "en-NG"
 
     livekit_url: str = ""
     livekit_api_key: str = ""
@@ -63,12 +64,23 @@ class WorkerSettings(BaseSettings):
     #   {"ncair1/yoruba-asr": {"base_url": "...", "transport": "raw_audio"}}
     custom_speech_endpoints: str = Field(default="{}")
 
-    def speech_endpoints(self) -> dict[str, dict[str, Any]]:
+    def speech_endpoints(self) -> dict[str, CustomSpeechEndpoint]:
         try:
             parsed = json.loads(self.custom_speech_endpoints or "{}")
         except json.JSONDecodeError:
             return {}
-        return parsed if isinstance(parsed, dict) else {}
+        if not isinstance(parsed, dict):
+            return {}
+        endpoints: dict[str, CustomSpeechEndpoint] = {}
+        for model_id, raw in parsed.items():
+            if not isinstance(raw, dict) or not raw.get("base_url"):
+                continue
+            payload = {**raw, "model": str(raw.get("model") or model_id)}
+            try:
+                endpoints[str(model_id)] = CustomSpeechEndpoint.model_validate(payload)
+            except Exception:
+                continue
+        return endpoints
 
 
 _settings: WorkerSettings | None = None

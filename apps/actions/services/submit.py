@@ -1,7 +1,5 @@
 """Submit a request and the outbox event in one transaction. No Temporal client here."""
 
-from __future__ import annotations
-
 from decimal import Decimal
 
 from jsonschema import Draft202012Validator

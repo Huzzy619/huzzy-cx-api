@@ -1,7 +1,5 @@
 """Webhook provider resolution (real Svix, or a test double)."""
 
-from __future__ import annotations
-
 from apps.developer.ports import WebhookDispatcher
 
 _override: WebhookDispatcher | None = None

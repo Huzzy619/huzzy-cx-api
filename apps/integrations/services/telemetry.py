@@ -1,7 +1,5 @@
 """Outbox and optional PostHog events. Payloads never include secrets."""
 
-from __future__ import annotations
-
 import logging
 import uuid
 from dataclasses import dataclass

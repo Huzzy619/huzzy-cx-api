@@ -5,8 +5,6 @@ routes the interaction, and that a declined or timed-out offer retries the next
 candidate rather than claiming a transfer that never happened.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from apps.agents.presence import PresenceStatus, set_presence

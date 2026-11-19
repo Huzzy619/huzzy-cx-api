@@ -5,8 +5,6 @@ session-end callback. They survive because ``JobProcess.userdata`` returns the
 underlying dict, which is mutated in place.
 """
 
-from __future__ import annotations
-
 from typing import Any, TypedDict
 
 from livekit.agents import JobContext
@@ -36,7 +34,3 @@ def get_session_flags(ctx: JobContext) -> SessionFlags:
         flags = {}
         userdata[_SESSION_FLAGS_KEY] = flags
     return flags  # type: ignore[return-value]
-
-
-def session_flags_as_dict(flags: SessionFlags) -> dict[str, Any]:
-    return dict(flags)

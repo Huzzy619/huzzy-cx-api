@@ -1,13 +1,11 @@
 """Immutable log of one handoff decision."""
 
-from __future__ import annotations
-
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 
 
-class RoutingAttempt(UUIDModel, TimestampedModel):
+class RoutingAttempt(BaseModel):
     class Outcome(models.TextChoices):
         RESERVED = "reserved", "Reserved"
         REJECTED = "rejected", "Rejected"
@@ -42,7 +40,7 @@ class RoutingAttempt(UUIDModel, TimestampedModel):
     evaluation_latency_ms = models.FloatField(default=0)
     correlation_id = models.UUIDField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["interaction", "created_at"],

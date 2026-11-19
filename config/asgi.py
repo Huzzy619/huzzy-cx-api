@@ -5,6 +5,7 @@ The Django app is initialised first so consumer imports can safely load models.
 """
 
 import os
+from typing import Any, cast
 
 from django.core.asgi import get_asgi_application
 
@@ -19,8 +20,8 @@ from apps.agents.consumers import AgentOpsConsumer  # noqa: E402
 from apps.agents.consumers_workspace import WorkspaceConsumer  # noqa: E402
 
 websocket_urlpatterns = [
-    path("ws/agents/", AgentOpsConsumer.as_asgi()),
-    path("ws/v1/workspace", WorkspaceConsumer.as_asgi()),
+    path("ws/agents/", cast(Any, AgentOpsConsumer.as_asgi())),
+    path("ws/v1/workspace", cast(Any, WorkspaceConsumer.as_asgi())),
 ]
 
 application = ProtocolTypeRouter(

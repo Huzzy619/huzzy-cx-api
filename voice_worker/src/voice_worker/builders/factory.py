@@ -1,6 +1,6 @@
 """Facade that wires context, session, agent, and room builders."""
 
-from __future__ import annotations
+from typing import Self
 
 from livekit.agents import Agent, AgentSession, room_io
 
@@ -33,5 +33,5 @@ class VoiceAgentFactory:
         ).build()
 
     @classmethod
-    def from_context(cls, ctx: VoiceAgentContext) -> VoiceAgentFactory:
+    def from_context(cls, ctx: VoiceAgentContext) -> Self:
         return cls(ctx)

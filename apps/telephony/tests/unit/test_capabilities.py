@@ -1,7 +1,5 @@
 """Telephony capability map."""
 
-from __future__ import annotations
-
 import pytest
 from django.test import override_settings
 

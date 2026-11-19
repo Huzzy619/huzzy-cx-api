@@ -1,13 +1,12 @@
 """Celery delivery for notifications and transactional messages."""
 
-from __future__ import annotations
-
 import logging
 
 from asgiref.sync import async_to_sync
-from celery import shared_task
 from django.conf import settings
 from django.utils import timezone
+
+from apps.common.tasks import shared_task
 
 logger = logging.getLogger(__name__)
 

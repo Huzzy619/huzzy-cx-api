@@ -1,14 +1,18 @@
 """Contact centre, queue and channel connection models."""
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 from apps.organisations.models import Organisation
 
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
 
-class ContactCentre(UUIDModel, TimestampedModel):
+
+class ContactCentre(BaseModel):
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.PROTECT,
@@ -18,7 +22,7 @@ class ContactCentre(UUIDModel, TimestampedModel):
     timezone = models.CharField(max_length=64, default="Africa/Lagos")
     is_active = models.BooleanField(default=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -30,7 +34,11 @@ class ContactCentre(UUIDModel, TimestampedModel):
         return self.name
 
 
-class Queue(UUIDModel, TimestampedModel):
+class Queue(BaseModel):
+    if TYPE_CHECKING:
+        contact_centre_id: UUID
+        requirements: RelatedManager[QueueRequirement]
+
     class RoutingStrategy(models.TextChoices):
         ROUND_ROBIN = "round_robin", "Round robin"
         LONGEST_IDLE = "longest_idle", "Longest idle"
@@ -73,7 +81,7 @@ class Queue(UUIDModel, TimestampedModel):
     business_hours = models.JSONField(default=dict, blank=True)
     is_active = models.BooleanField(default=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -96,7 +104,11 @@ class Queue(UUIDModel, TimestampedModel):
         return self.name
 
 
-class QueueRequirement(UUIDModel, TimestampedModel):
+class QueueRequirement(BaseModel):
+    if TYPE_CHECKING:
+        queue_id: UUID
+        skill_id: UUID
+
     """Optional skill gate. A queue with no rows accepts any member."""
 
     queue = models.ForeignKey(
@@ -111,7 +123,7 @@ class QueueRequirement(UUIDModel, TimestampedModel):
     )
     min_proficiency = models.PositiveSmallIntegerField(default=1)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["queue", "skill"],
@@ -123,7 +135,10 @@ class QueueRequirement(UUIDModel, TimestampedModel):
         return f"{self.queue_id}:{self.skill_id}"
 
 
-class ChannelConnection(UUIDModel, TimestampedModel):
+class ChannelConnection(BaseModel):
+    if TYPE_CHECKING:
+        contact_centre_id: UUID
+
     class Channel(models.TextChoices):
         VOICE = "voice", "Voice"
         WHATSAPP = "whatsapp", "WhatsApp"
@@ -156,7 +171,7 @@ class ChannelConnection(UUIDModel, TimestampedModel):
         max_length=20, choices=Status.choices, default=Status.ACTIVE
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["provider", "provider_account_id", "inbound_number"],

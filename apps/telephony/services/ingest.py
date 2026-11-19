@@ -1,14 +1,9 @@
 """BaseService wrappers for telephony ingress."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from apps.common.base_service import BaseService
-from apps.telephony.services.events import (
-    ingest_provider_event,
-    ingest_provider_events,
-)
+from apps.telephony.services.events import ingest_provider_event, ingest_provider_events
 
 
 class IngestProviderEventService(BaseService):

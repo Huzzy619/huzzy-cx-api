@@ -7,8 +7,6 @@ outside the database transaction: the agent is reserved first, the offer is
 then committed in a short ``atomic_core``, and the push follows the commit.
 """
 
-from __future__ import annotations
-
 import logging
 import time
 import uuid
@@ -103,7 +101,7 @@ def _step(interaction: Interaction, target: str) -> None:
 
 
 def _enter_ringing(interaction: Interaction, queue: Queue) -> None:
-    interaction.queue = queue
+    interaction.queue_id = queue.id
     interaction.save(update_fields=["queue", "updated_at"])
     _step(interaction, Interaction.Status.QUEUED)
     _step(interaction, Interaction.Status.RINGING)

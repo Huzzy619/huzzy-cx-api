@@ -1,7 +1,5 @@
 """S06: Lua reservation, same-room softphone, screen-pop, wrap-up."""
 
-from __future__ import annotations
-
 import asyncio
 from unittest.mock import AsyncMock, patch
 

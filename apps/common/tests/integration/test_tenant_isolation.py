@@ -1,7 +1,5 @@
 """Tenant isolation tests."""
 
-from __future__ import annotations
-
 import pytest
 
 from apps.common.exceptions import TenantIsolationError, ValidationError

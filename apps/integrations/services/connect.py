@@ -1,17 +1,11 @@
 """Register, test, propose, accept, and rediscover tenant sources."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from django.utils import timezone
 
 from apps.common.db import atomic_core
-from apps.common.exceptions import (
-    NotFoundError,
-    PermissionDeniedError,
-    ValidationError,
-)
+from apps.common.exceptions import NotFoundError, PermissionDeniedError, ValidationError
 from apps.integrations.models import IntegrationSource, ToolDefinition
 from apps.integrations.services.assistant import (
     discover_mcp,
@@ -31,7 +25,7 @@ from apps.integrations.services.telemetry import (
     emit,
     log_source_failure,
 )
-from apps.integrations.services.vault import store_secret
+from apps.integrations.services.vault import delete_secret, store_secret
 from apps.organisations.models import Organisation
 
 
@@ -187,11 +181,16 @@ def _rediscover(*, organisation_id, source_id, spec):
 @atomic_core
 def accept_tool(*, organisation_id, source_id, tool_id) -> ToolDefinition:
     tool = _tool(organisation_id, source_id, tool_id)
-    if (
-        tool.action_tier != ToolDefinition.ActionTier.READ
-        or tool.status != ToolDefinition.Status.PROPOSED
-    ):
-        raise PermissionDeniedError("Only a proposed read tool can be accepted.")
+    if tool.status != ToolDefinition.Status.PROPOSED:
+        raise PermissionDeniedError("Only a proposed tool can be accepted.")
+    if tool.action_tier == ToolDefinition.ActionTier.READ:
+        pass
+    elif tool.action_tier == ToolDefinition.ActionTier.WRITE:
+        pass
+    elif tool.action_tier == ToolDefinition.ActionTier.HIGH_RISK:
+        _require_hra_link(organisation_id, tool.hra_code)
+    else:
+        raise PermissionDeniedError("This tool tier cannot be accepted.")
     tool.status = ToolDefinition.Status.ENABLED
     tool.save(update_fields=["status", "updated_at"])
     emit(
@@ -203,6 +202,8 @@ def accept_tool(*, organisation_id, source_id, tool_id) -> ToolDefinition:
             "tool_id": str(tool.id),
             "source_id": str(tool.source_id),
             "name": tool.name,
+            "action_tier": tool.action_tier,
+            "hra_code": tool.hra_code,
         },
         product_event=None,
     )
@@ -210,11 +211,109 @@ def accept_tool(*, organisation_id, source_id, tool_id) -> ToolDefinition:
 
 
 @atomic_core
-def disable_tool(*, organisation_id, source_id, tool_id) -> ToolDefinition:
+def update_tool(
+    *, organisation_id, source_id, tool_id, hra_code: str | None = None
+) -> ToolDefinition:
     tool = _tool(organisation_id, source_id, tool_id)
-    tool.status = ToolDefinition.Status.DISABLED
-    tool.save(update_fields=["status", "updated_at"])
+    fields: list[str] = []
+    if hra_code is not None:
+        cleaned = (hra_code or "").strip()
+        if cleaned:
+            _require_hra_link(organisation_id, cleaned)
+        tool.hra_code = cleaned
+        fields.append("hra_code")
+    if not fields:
+        return tool
+    fields.append("updated_at")
+    tool.save(update_fields=fields)
     return tool
+
+
+def _require_hra_link(organisation_id, code: str) -> None:
+    from apps.actions.models import HighRiskActionDefinition
+
+    cleaned = (code or "").strip()
+    if not cleaned:
+        raise ValidationError("Link a high-risk action code before enabling this tool.")
+    exists = HighRiskActionDefinition.objects.filter(
+        organisation_id=organisation_id,
+        code=cleaned,
+        is_active=True,
+    ).exists()
+    if not exists:
+        raise ValidationError(
+            f"No active high-risk action definition found for code '{cleaned}'."
+        )
+
+
+async def disable_tool(*, organisation_id, source_id, tool_id) -> ToolDefinition:
+    tool = (
+        await ToolDefinition.objects.select_related("organisation", "source")
+        .filter(
+            pk=tool_id,
+            source_id=source_id,
+            organisation_id=organisation_id,
+        )
+        .afirst()
+    )
+    if tool is None:
+        raise NotFoundError("Tool not found.")
+    tool.status = ToolDefinition.Status.DISABLED
+    await tool.asave(update_fields=["status", "updated_at"])
+    return tool
+
+
+@atomic_core
+def rotate_credentials(
+    *,
+    organisation_id,
+    source_id,
+    auth_type: str,
+    secret: dict[str, Any] | None,
+) -> IntegrationSource:
+    source = _locked_source(organisation_id, source_id)
+    if auth_type not in IntegrationSource.AuthType.values:
+        raise ValidationError("Unsupported auth type.")
+    payload = _secret_payload(auth_type, secret)
+    old_ref = source.vault_secret_ref
+    source.auth_type = auth_type
+    if payload is None:
+        source.vault_secret_ref = ""
+    else:
+        source.vault_secret_ref = store_secret(
+            organisation=source.organisation, payload=payload
+        )
+    source.status = IntegrationSource.Status.DRAFT
+    source.last_error_class = ""
+    source.save(
+        update_fields=[
+            "auth_type",
+            "vault_secret_ref",
+            "status",
+            "last_error_class",
+            "updated_at",
+        ]
+    )
+    if old_ref and old_ref != source.vault_secret_ref:
+        delete_secret(organisation_id=organisation_id, ref=old_ref)
+    return source
+
+
+@atomic_core
+def delete_source(*, organisation_id, source_id, force: bool = False) -> None:
+    source = _locked_source(organisation_id, source_id)
+    enabled = source.tools.filter(status=ToolDefinition.Status.ENABLED)
+    if enabled.exists() and not force:
+        raise ValidationError(
+            "Disable or force-delete this source before removing enabled tools."
+        )
+    if force:
+        enabled.update(status=ToolDefinition.Status.DISABLED)
+    vault_ref = source.vault_secret_ref
+    source.tools.all().delete()
+    source.delete()
+    if vault_ref:
+        delete_secret(organisation_id=organisation_id, ref=vault_ref)
 
 
 @atomic_core

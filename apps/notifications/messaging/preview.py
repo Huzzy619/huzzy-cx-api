@@ -1,7 +1,5 @@
 """Fixture context for every template, used by the preview view and tests."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from apps.notifications.messaging.context import frontend_url

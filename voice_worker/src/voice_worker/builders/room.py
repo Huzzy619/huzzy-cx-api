@@ -1,7 +1,5 @@
 """Room I/O options builder (noise cancellation)."""
 
-from __future__ import annotations
-
 from livekit.agents import room_io
 from livekit.plugins import noise_cancellation
 

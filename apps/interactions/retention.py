@@ -6,8 +6,6 @@ holds no storage credentials in the database); the DB row is marked ``purged``
 and its key is cleared so a leaked row can never reference real data.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 from django.utils import timezone

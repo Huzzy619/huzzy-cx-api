@@ -40,7 +40,7 @@ class DcrBillingOpsPanel(PanelPlugin):
         },
     ]
 
-    def get_config(self):
+    def get_config(self):  # type: ignore[override]
         from .conf import panel_config
 
         return panel_config

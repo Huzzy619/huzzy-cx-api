@@ -1,7 +1,5 @@
 """LiveKit Cloud Agent Simulations client (injectable for tests)."""
 
-from __future__ import annotations
-
 import logging
 import uuid
 from typing import Any, Protocol

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from django.db.models import Avg, Count, F, Q
 from django.urls import reverse
 

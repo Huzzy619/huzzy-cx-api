@@ -1,7 +1,5 @@
 """Telephony API schemas."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from ninja import Schema
@@ -14,6 +12,14 @@ class SipTrunkCreate(Schema):
     allowed_addresses: list[str] = []
     auth_username: str = ""
     auth_password: str = ""
+
+
+class DidSummary(Schema):
+    id: UUID
+    e164: str
+    status: str
+    voice_agent_version_id: UUID | None = None
+    workflow_definition_id: UUID | None = None
 
 
 class SipTrunkRead(Schema):
@@ -30,11 +36,13 @@ class SipTrunkRead(Schema):
     last_error: str = ""
     sip_uri: str = ""
     dids: list[str]
+    did_records: list[DidSummary] = []
 
 
 class DidBind(Schema):
     e164: str
     voice_agent_version_id: UUID | None = None
+    workflow_definition_id: UUID | None = None
     auth_password: str = ""
 
 
@@ -43,6 +51,14 @@ class DidRead(Schema):
     e164: str
     status: str
     trunk_id: UUID
+    voice_agent_version_id: UUID | None = None
+    workflow_definition_id: UUID | None = None
+
+
+class DidOrchestrationPatch(Schema):
+    voice_agent_version_id: UUID | None = None
+    workflow_definition_id: UUID | None = None
+    clear_workflow: bool = False
 
 
 class TransferRequest(Schema):

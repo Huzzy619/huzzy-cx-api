@@ -1,7 +1,5 @@
 """Billing receipts, invoices and wallet alerts."""
 
-from __future__ import annotations
-
 from apps.notifications.messaging.context import frontend_url
 from apps.notifications.messaging.listeners.actions.common import (
     first_name,
@@ -72,7 +70,7 @@ async def _send(
         return
     for user_id, email, name in await billing_recipients(organisation):
         await send_notification(
-            user_id=user_id,
+            user_id=user_id,  # type: ignore[arg-type]
             contact=email,
             organisation_id=organisation.id,
             data={
@@ -95,9 +93,9 @@ async def send_payment_success(envelope: dict) -> None:
         subject=f"Payment received: {amount}",
         data={
             "amount": amount,
-            "description": "Credit top-up"
-            if purpose == "wallet_top_up"
-            else "Invoice payment",
+            "description": (
+                "Credit top-up" if purpose == "wallet_top_up" else "Invoice payment"
+            ),
             "reference": payload.get("reference") or "",
             "paid_at": format_date(payload.get("paid_at")),
             "payment_method": payload.get("payment_method") or "",

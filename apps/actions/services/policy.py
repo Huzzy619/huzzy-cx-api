@@ -1,7 +1,5 @@
 """Default NGN tiers. At or under 10000 needs a supervisor. Above that, finance too."""
 
-from __future__ import annotations
-
 from decimal import Decimal
 
 from apps.actions.models import HighRiskActionDefinition

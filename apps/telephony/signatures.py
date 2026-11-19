@@ -5,8 +5,6 @@ the raw body. LiveKit webhooks are verified with ``livekit.api.WebhookReceiver``
 in the LiveKit adapter, not here.
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import hmac

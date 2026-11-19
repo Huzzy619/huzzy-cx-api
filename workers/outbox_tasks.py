@@ -6,42 +6,28 @@ events idempotently: delivery is at-least-once. Lifecycle:
 ``PENDING`` -> ``PUBLISHED`` (accepted by the broker) -> ``DELIVERED`` (acked
 by the consumer). Failed sends move to ``FAILED`` with exponential backoff and
 are re-driven by ``redrive_failed_outbox_events``; rows that exhaust retries are
-marked ``DEAD`` and surfaced through the alert hook. ``PUBLISHED`` rows that are
+marked ``DEAD`` and logged. ``PUBLISHED`` rows that are
 never acked within the delivery tolerance are republished so storms cannot
 silently swallow events.
 """
 
-from __future__ import annotations
-
 import logging
-from collections.abc import Callable
 from typing import Any
 
 from asgiref.sync import async_to_sync
-from celery import shared_task
 from django.db import models, transaction
 from django.utils import timezone
 
 from apps.common.outbox import OutboxEvent, outbox_backoff_seconds, outbox_max_attempts
+from apps.common.tasks import shared_task
 from apps.developer.ports import SvixNotConfiguredError
 
 logger = logging.getLogger(__name__)
-
-_outbox_alerter: Callable[[dict[str, Any]], None] | None = None
-
-
-def set_outbox_alerter(alerter: Callable[[dict[str, Any]], None] | None) -> None:
-    """Register an external alert sink (email, webhook, Slack...)."""
-
-    global _outbox_alerter
-    _outbox_alerter = alerter
 
 
 def _alert(**details: Any) -> None:
     message = f"Outbox event {details.get('event_id')} {details.get('message')}"
     logger.error(message)
-    if _outbox_alerter is not None:
-        _outbox_alerter(details)
 
 
 @shared_task
@@ -193,7 +179,9 @@ def handle_domain_event(envelope: dict) -> None:
     }
     event_type = envelope.get("event_type", "")
     _enqueue_webhook_dispatch(envelope)
-    if event_type == "billing.usage_recorded":
+    if event_type == "billing.seats_changed":
+        _on_billing_seats_changed(envelope)
+    elif event_type == "billing.usage_recorded":
         _on_billing_usage_recorded(envelope)
     elif event_type == "notification.dispatch_requested":
         _on_notification_dispatch(envelope)
@@ -384,16 +372,29 @@ def _on_billing_usage_recorded(envelope: dict) -> None:
 
     from apps.billing.services.usage import push_usage_metric
 
-    payload = (
-        envelope.get("payload") if isinstance(envelope.get("payload"), dict) else {}
-    )
+    payload_raw = envelope.get("payload")
+    payload = payload_raw if isinstance(payload_raw, dict) else {}
     async_to_sync(push_usage_metric)(
         organisation_id=str(envelope.get("organisation_id") or ""),
         payload=payload,
     )
 
 
+def _on_billing_seats_changed(envelope: dict) -> None:
+    """Keep the Lago recurring seat charge in sync with active memberships."""
+
+    from apps.billing.services.subscriptions import sync_subscription_seats
+
+    async_to_sync(sync_subscription_seats)(
+        organisation_id=str(envelope.get("organisation_id") or "")
+    )
+
+
 def _on_workflow_triggers(envelope: dict) -> None:
     from apps.workflows.services.runs import start_bound_runs
+
+    async_to_sync(start_bound_runs)(envelope)
+
+    async_to_sync(start_bound_runs)(envelope)
 
     async_to_sync(start_bound_runs)(envelope)

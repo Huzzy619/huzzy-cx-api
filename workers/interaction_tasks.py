@@ -4,10 +4,9 @@ These tasks are dispatched by the outbox publisher after the transaction that
 wrote the domain event commits, never directly from the request path.
 """
 
-from __future__ import annotations
-
 from asgiref.sync import async_to_sync
-from celery import shared_task
+
+from apps.common.tasks import shared_task
 
 
 @shared_task(

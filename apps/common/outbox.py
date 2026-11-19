@@ -7,9 +7,9 @@ where the database commits a change but the process crashes before the event is
 published.
 """
 
-from __future__ import annotations
-
 import uuid
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
@@ -17,6 +17,9 @@ from apps.common.models import UUIDModel
 
 
 class OutboxEvent(UUIDModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     """A durable domain event awaiting publication.
 
     The event envelope is assembled when the event is published so that the
@@ -53,7 +56,7 @@ class OutboxEvent(UUIDModel):
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     published_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(UUIDModel.Meta):  # type: ignore[misc]
         indexes = [
             models.Index(
                 fields=["status", "created_at"],

@@ -1,7 +1,5 @@
 """S04 tool proxy: connect, ID&V, and read-only execution."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -141,7 +139,7 @@ async def test_connect_from_spec_returns_reversed(db, organisation, interaction)
     assert result.structured_result["status"] == "REVERSED"
 
 
-async def test_mcp_read_tool_executes_and_write_stays_disabled(
+async def test_mcp_read_tool_executes_and_high_risk_needs_link(
     db, organisation, interaction
 ):
     calls = {"n": 0}
@@ -212,14 +210,14 @@ async def test_mcp_read_tool_executes_and_write_stays_disabled(
         )
         read_tool = next(tool for tool in tools if tool.name == "getTransaction")
         write_tool = next(tool for tool in tools if tool.name == "refundPayment")
-        assert write_tool.status == ToolDefinition.Status.DISABLED
+        assert write_tool.status == ToolDefinition.Status.PROPOSED
         assert write_tool.action_tier == ToolDefinition.ActionTier.HIGH_RISK
         await connect.accept_tool(
             organisation_id=organisation.id,
             source_id=source.id,
             tool_id=read_tool.id,
         )
-        with pytest.raises(PermissionDeniedError):
+        with pytest.raises(ValidationError):
             await connect.accept_tool(
                 organisation_id=organisation.id,
                 source_id=source.id,
@@ -243,6 +241,60 @@ async def test_mcp_read_tool_executes_and_write_stays_disabled(
     assert result.structured_result["status"] == "REVERSED"
     assert again.invocation_id == result.invocation_id
     assert calls["n"] == 1
+
+
+@override_settings(ENTERPRISE_MOCK_BASE_URL=MOCK, USE_ENTERPRISE_MOCK=True)
+async def test_write_tool_accept_and_execute(db, organisation, interaction):
+    source = await connect.register_openapi(
+        organisation_id=organisation.id,
+        name="Notes API",
+        base_url=MOCK,
+        spec={
+            "openapi": "3.0.0",
+            "info": {"title": "Notes", "version": "1"},
+            "paths": {
+                "/notes": {
+                    "post": {
+                        "operationId": "createNote",
+                        "summary": "Create a note",
+                        "requestBody": {
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {"text": {"type": "string"}},
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {"200": {"description": "ok"}},
+                    }
+                }
+            },
+        },
+        auth_type="none",
+    )
+    with respx.mock:
+        respx.get(f"{MOCK}/health").mock(
+            return_value=httpx.Response(200, json={"ok": True})
+        )
+        await connect.test_source(organisation_id=organisation.id, source_id=source.id)
+    tools = await connect.propose_source(
+        organisation_id=organisation.id, source_id=source.id
+    )
+    write = next(tool for tool in tools if tool.name == "createNote")
+    assert write.action_tier == ToolDefinition.ActionTier.WRITE
+    assert write.status == ToolDefinition.Status.PROPOSED
+    await connect.accept_tool(
+        organisation_id=organisation.id, source_id=source.id, tool_id=write.id
+    )
+    with respx.mock:
+        respx.post(f"{MOCK}/notes").mock(
+            return_value=httpx.Response(200, json={"id": "n1", "ok": True})
+        )
+        result = await _execute(interaction, "createNote", {"text": "hello"}, "write-1")
+    assert result.status == "succeeded"
+    assert result.structured_result["ok"] is True
 
 
 @override_settings(ENTERPRISE_MOCK_BASE_URL=MOCK, USE_ENTERPRISE_MOCK=True)
@@ -453,6 +505,8 @@ def test_voice_worker_package_has_no_tenant_coordinates():
         "metadata.google.internal",
     )
     for path in root.rglob("*.py"):
+        if any(part in {".venv", "__pycache__"} for part in path.parts):
+            continue
         text = path.read_text(encoding="utf-8")
         for needle in banned:
             assert needle not in text, f"{needle} found in {path}"

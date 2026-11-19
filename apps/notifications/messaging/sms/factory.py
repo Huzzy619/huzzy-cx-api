@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from django.conf import settings
 
 from apps.notifications.messaging.sms.handlers.base_sender import BaseSMSSender

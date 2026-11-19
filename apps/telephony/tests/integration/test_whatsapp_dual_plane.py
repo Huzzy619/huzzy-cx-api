@@ -1,7 +1,5 @@
 """WhatsApp voice dual-plane: credits, resolve, accept metadata."""
 
-from __future__ import annotations
-
 import json
 from unittest.mock import AsyncMock
 

@@ -46,3 +46,17 @@ LOGGING_CONFIG = None
 
 # Do not initialise exporters or instrumentors under pytest.
 LOGFIRE_ENABLED = False
+
+# Billing is linked to Lago automatically at signup and on top-up. Tests run
+# Celery eagerly, so leaving the real credentials visible here would make every
+# signup call the developer's local Lago. Individual billing tests opt in with
+# ``override_settings`` and fake clients.
+LAGO_API_URL = ""
+LAGO_API_KEY = ""
+
+# Chat-model calls are mocked or explicitly configured per test. Never let a
+# developer's .env make the suite call a real provider.
+AI_MODEL = ""
+OPENAI_API_KEY = ""
+ANTHROPIC_API_KEY = ""
+GOOGLE_API_KEY = ""

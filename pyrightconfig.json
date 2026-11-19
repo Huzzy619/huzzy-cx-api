@@ -1,0 +1,45 @@
+{
+  "include": [
+    "./**/*.py"
+  ],
+
+  "exclude": [
+    "dump*",
+    ".venv/",
+    "voice_worker/.venv/",
+    "**/migrations/",
+    "**/tests/",
+    "sample_admin/"
+  ],
+
+  "ignore": [],
+
+  "defineConstant": {
+    "DEBUG": true
+  },
+
+  "reportMissingImports": "error",
+  "reportMissingTypeStubs": false,
+  "reportIncompatibleMethodOverride": "warning",
+  "reportIncompatibleVariableOverride": "warning",
+
+  "pythonVersion": "3.14",
+  "pythonPlatform": "All",
+  "venvPath": ".",
+  "venv": ".venv",
+
+  "executionEnvironments": [
+    {
+      "root": "voice_worker",
+      "pythonVersion": "3.12",
+      "pythonPlatform": "All",
+      "extraPaths": [
+        "voice_worker/src",
+        "voice_worker/.venv/lib/python3.12/site-packages"
+      ]
+    },
+    {
+      "root": "."
+    }
+  ]
+}

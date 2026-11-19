@@ -6,8 +6,6 @@ new code for the same purpose supersedes the previous one. Requests and
 verifies are throttled per user and per IP.
 """
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import secrets
@@ -219,6 +217,8 @@ async def verify_otp(
     )
     if error is not None:
         raise error
+    if record is None:
+        raise ValidationError("Invalid or expired code.")
     return record
 
 

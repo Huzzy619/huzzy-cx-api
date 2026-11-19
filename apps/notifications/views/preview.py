@@ -1,7 +1,5 @@
 """Staff-only preview of transactional templates with fixture data."""
 
-from __future__ import annotations
-
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import Http404, HttpResponse
 from django.utils.html import escape
@@ -44,4 +42,6 @@ def preview_template(request, template: str) -> HttpResponse:
     html, text = render_email(template, spec["context"])
     if request.GET.get("format") == "txt":
         return HttpResponse(text, content_type="text/plain; charset=utf-8")
+    return HttpResponse(html)
+    return HttpResponse(html)
     return HttpResponse(html)

@@ -1,32 +1,15 @@
 """End-of-session callback: close the platform session and record a report."""
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 
 from livekit.agents import JobContext
 
-from voice_worker.session_flags import (
-    SessionFlags,
-    get_session_flags,
-    session_flags_as_dict,
-)
+from voice_worker.session_flags import get_session_flags
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["SessionFlags", "get_session_flags", "merge_job_metadata", "on_session_end"]
-
-
-def merge_job_metadata(ctx: JobContext) -> dict[str, Any]:
-    import json
-
-    try:
-        metadata = json.loads(ctx.job.metadata or "{}")
-    except json.JSONDecodeError:
-        metadata = {}
-    metadata.update(session_flags_as_dict(get_session_flags(ctx)))
-    return metadata
+__all__ = ["on_session_end"]
 
 
 async def on_session_end(ctx: JobContext) -> None:

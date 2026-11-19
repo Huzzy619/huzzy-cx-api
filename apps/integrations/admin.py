@@ -1,3 +1,5 @@
+from typing import Any, cast
+
 from django.contrib import admin, messages
 from django.shortcuts import get_object_or_404
 from unfold.decorators import action
@@ -97,10 +99,13 @@ class IntegrationSourceAdmin(BaseAdmin):
         icon="sync",
         url_path="rediscover",
         permissions=["superuser_ops"],
-        dialog=confirm_dialog(
-            "Rediscover tools",
-            "Re-reads the OpenAPI spec or MCP server and refreshes proposed tools.",
-            "Rediscover",
+        dialog=cast(
+            Any,
+            confirm_dialog(
+                "Rediscover tools",
+                "Re-reads the OpenAPI spec or MCP server and refreshes proposed tools.",
+                "Rediscover",
+            ),
         ),
     )
     def rediscover_tools(self, request, form, object_id):

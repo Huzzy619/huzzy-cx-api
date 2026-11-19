@@ -1,15 +1,20 @@
 """Included HTTP chat test against a draft or published voice agent version."""
 
-from __future__ import annotations
-
+import logging
 import uuid
 
-from django.conf import settings
-
+from apps.ai_core import (
+    build_chat_model,
+    chat_model_configured,
+    message_text,
+    to_langchain_messages,
+)
 from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.voice_agents.models import ChatTestThread, VoiceAgent
 from apps.voice_agents.services.sessions import resolve_version_for_simulation
+
+logger = logging.getLogger(__name__)
 
 
 def _stub_reply(*, config: dict, user_message: str) -> str:
@@ -30,36 +35,27 @@ def _stub_reply(*, config: dict, user_message: str) -> str:
     )
 
 
-async def _openai_reply(*, config: dict, messages: list[dict]) -> str | None:
-    api_key = getattr(settings, "OPENAI_API_KEY", "") or ""
-    if not api_key:
-        return None
-    try:
-        import httpx
-    except ImportError:
+async def _llm_reply(*, config: dict, messages: list[dict]) -> str | None:
+    model = str(config.get("model") or "").strip() or None
+    if not chat_model_configured(model=model):
         return None
 
-    system = (
-        config.get("system_prompt")
-        or config.get("greeting")
-        or "You are a helpful assistant."
-    )
-    model = str(config.get("model") or "gpt-4o-mini")
-    payload = {
-        "model": model,
-        "messages": [{"role": "system", "content": system}, *messages],
-        "temperature": float(config.get("temperature") or 0.2),
-    }
+    from apps.voice_agents.prompting import compose_prompt_from_config
+
+    composed = compose_prompt_from_config(config)
+    # Chat test is text modality even when the agent is voice-capable.
+    system = composed.for_mode("text")
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json=payload,
-            )
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
-    except Exception:
+        llm = build_chat_model(
+            model=model,
+            temperature=float(config.get("temperature") or 0.2),
+            timeout=30,
+        )
+        response = await llm.ainvoke(to_langchain_messages(messages, system=system))
+        text = message_text(response)
+        return text or None
+    except Exception:  # noqa: BLE001
+        logger.exception("Chat test LLM reply failed")
         return None
 
 
@@ -79,12 +75,12 @@ async def run_chat_test(
         version_id=version_id,
     )
     turn = {"role": "user", "content": message.strip()}
-    openai_messages = [
+    history_messages = [
         {"role": row["role"], "content": row["content"]}
         for row in [*history, turn]
         if row.get("role") in {"user", "assistant"} and row.get("content")
     ]
-    reply = await _openai_reply(config=version.config, messages=openai_messages)
+    reply = await _llm_reply(config=version.config, messages=history_messages)
     if not reply:
         reply = _stub_reply(config=version.config, user_message=message.strip())
 

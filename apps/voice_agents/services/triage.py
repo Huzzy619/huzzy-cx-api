@@ -1,10 +1,23 @@
 """Record a Jev route decision against the live voice session."""
 
-from __future__ import annotations
+from typing import Any
 
-from apps.ai_core.decisions import decide_choice
+from apps.ai_core.decisions import decide_choice, decide_escalation
 from apps.common.db import atomic_core
 from apps.voice_agents.models import VoiceSession
+
+
+def _escalation_from_session(session: VoiceSession) -> tuple[bool, dict[str, Any]]:
+    config = getattr(session.voice_agent_version, "config", None) or {}
+    if not isinstance(config, dict):
+        return False, {}
+    escalation = config.get("escalation_config")
+    if not isinstance(escalation, dict):
+        return False, {}
+    enabled = bool(escalation.get("enable_escalation", False))
+    conditions = escalation.get("trigger_conditions")
+    triggers = conditions if isinstance(conditions, dict) else {}
+    return enabled, triggers
 
 
 async def triage_voice_turn(
@@ -13,12 +26,23 @@ async def triage_voice_turn(
     transcript: str,
     history: str = "",
 ) -> dict:
-    decision = await decide_choice(transcript=transcript, history=history)
+    enable_escalation, triggers = _escalation_from_session(session)
+    if enable_escalation:
+        decision = await decide_escalation(
+            transcript=transcript,
+            history=history,
+            enable_escalation=True,
+            trigger_conditions=triggers or None,
+        )
+    else:
+        # S05 default: still triage explicit ask-for-human without full trigger set.
+        decision = await decide_choice(transcript=transcript, history=history)
     await _append_trace(session_id=session.pk, trace_entry=decision.trace)
     return {
         "route": decision.route,
         "confidence": decision.confidence,
         "source": decision.source,
+        "signals": decision.signals,
     }
 
 

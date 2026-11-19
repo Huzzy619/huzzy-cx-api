@@ -1,14 +1,12 @@
 """S05: tool unlock, DTMF, Jev fail-open, and the published version pin."""
 
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 
 import pytest
 from django.test import override_settings
 
-from apps.ai_core.decisions import decide_choice
+from apps.ai_core.decisions import decide_choice, decide_escalation
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction
 from apps.voice_agents.models import VoiceSession
@@ -33,28 +31,47 @@ pytestmark = pytest.mark.integration
 _ALLOWLIST = [
     "search_approved_knowledge",
     "verify_caller_identity",
-    "get_transaction_status",
     "get_support_case",
     "request_human_handoff",
     "end_interaction",
 ]
 
 
-class _Answer:
+class _ChoiceAnswer:
     def __init__(self, choice: str, confidence: float) -> None:
         self.choice = choice
         self.confidence = confidence
 
 
+class _NoulAnswer:
+    def __init__(self, noul: float) -> None:
+        self.noul = noul
+
+
+class _ScoreAnswer:
+    def __init__(self, score: float, confidence: float) -> None:
+        self.score = score
+        self.confidence = confidence
+
+
 class _Response:
-    def __init__(self, choice: str, confidence: float) -> None:
-        self.answers = {"route": _Answer(choice, confidence)}
+    def __init__(self, answers: dict) -> None:
+        self.answers = answers
 
 
 class _Client:
-    def __init__(self, choice: str, confidence: float) -> None:
+    def __init__(
+        self,
+        choice: str,
+        confidence: float,
+        *,
+        nouls: dict[str, float] | None = None,
+        scores: dict[str, tuple[float, float]] | None = None,
+    ) -> None:
         self._choice = choice
         self._confidence = confidence
+        self._nouls = nouls or {}
+        self._scores = scores or {}
 
     async def __aenter__(self):
         return self
@@ -63,7 +80,21 @@ class _Client:
         return None
 
     async def system_one(self, **kwargs):
-        return _Response(self._choice, self._confidence)
+        questions = kwargs.get("questions") or {}
+        answers: dict = {}
+        for qid in questions:
+            if qid == "route" or qid == "digital_route":
+                answers[qid] = _ChoiceAnswer(self._choice, self._confidence)
+            elif qid in self._scores:
+                score, conf = self._scores[qid]
+                answers[qid] = _ScoreAnswer(score, conf)
+            elif qid in self._nouls:
+                answers[qid] = _NoulAnswer(self._nouls[qid])
+            else:
+                # Default Noul stay low; Choice confidence drives handoff in
+                # the classic tests unless a test injects explicit nouls.
+                answers[qid] = _NoulAnswer(0.05)
+        return _Response(answers)
 
 
 class _Agent:
@@ -91,7 +122,6 @@ def _calls():
 
 def test_unverified_allowlist_omits_protected_tools():
     unverified, verified = split_tool_allowlist(_ALLOWLIST)
-    assert "get_transaction_status" not in unverified
     assert "get_support_case" not in unverified
     assert "verify_caller_identity" in unverified
     assert verified == _ALLOWLIST
@@ -99,7 +129,7 @@ def test_unverified_allowlist_omits_protected_tools():
 
 async def test_verified_result_replaces_the_tool_list():
     agent = _Agent()
-    tools = ["verify_caller_identity", "get_transaction_status"]
+    tools = ["verify_caller_identity", "get_support_case"]
     unlocked = await unlock_verified_tools(agent, tools)
     assert unlocked is True
     assert agent.tools == tools
@@ -287,3 +317,69 @@ async def test_triage_appends_a_decision_trace(voice_session):
     assert result["route"] == "continue"
     assert voice_session.decision_trace[-1]["source"] == "disabled"
     assert voice_session.decision_trace[-1]["node"] == "route"
+
+
+@override_settings(
+    JEV_ENABLED=True,
+    TYPESAFE_API_KEY="present",
+    JEV_CONFIDENCE_THRESHOLD=0.7,
+)
+async def test_escalation_noul_trigger_can_handoff_without_choice(monkeypatch):
+    monkeypatch.setattr(
+        "apps.ai_core.decisions.get_jev_client",
+        lambda: _Client(
+            "continue",
+            0.9,
+            nouls={"payment_dispute_raised": 0.92},
+        ),
+    )
+    decision = await decide_escalation(
+        transcript="This charge is wrong and I dispute it",
+        trigger_conditions={
+            "customer_asks_for_human": False,
+            "payment_dispute_raised": True,
+        },
+    )
+    assert decision.route == "handoff"
+    assert decision.source == "jev"
+    assert decision.signals["payment_dispute_raised"] >= 0.9
+
+
+@override_settings(
+    JEV_ENABLED=True,
+    TYPESAFE_API_KEY="present",
+    JEV_CONFIDENCE_THRESHOLD=0.7,
+)
+async def test_escalation_disabled_is_continue(monkeypatch):
+    monkeypatch.setattr(
+        "apps.ai_core.decisions.get_jev_client",
+        lambda: _Client("handoff", 0.99),
+    )
+    decision = await decide_escalation(
+        transcript="Get me a person",
+        enable_escalation=False,
+    )
+    assert decision.route == "continue"
+    assert decision.source == "disabled"
+
+
+@override_settings(
+    JEV_ENABLED=True,
+    TYPESAFE_API_KEY="present",
+    JEV_CONFIDENCE_THRESHOLD=0.7,
+)
+async def test_frustration_score_can_handoff(monkeypatch):
+    monkeypatch.setattr(
+        "apps.ai_core.decisions.get_jev_client",
+        lambda: _Client(
+            "continue",
+            0.8,
+            scores={"anger_or_frustration_detected": (2.0, 0.88)},
+        ),
+    )
+    decision = await decide_escalation(
+        transcript="This is ridiculous, I am furious",
+        trigger_conditions={"anger_or_frustration_detected": True},
+    )
+    assert decision.route == "handoff"
+    assert decision.signals["anger_or_frustration_detected"] >= 1.5

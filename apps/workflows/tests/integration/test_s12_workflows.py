@@ -1,7 +1,5 @@
 """S12: the published canvas is immutable, and one run posts a tool once."""
 
-from __future__ import annotations
-
 from unittest.mock import AsyncMock, patch
 
 import pytest

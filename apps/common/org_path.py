@@ -1,7 +1,5 @@
 """Organisation id in the URL must match the caller's organisation."""
 
-from __future__ import annotations
-
 import re
 
 from apps.common.exceptions import NotFoundError

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from django.conf import settings
 from django.db.models import Count, Sum
 from django.urls import reverse

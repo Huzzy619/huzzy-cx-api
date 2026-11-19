@@ -1,7 +1,5 @@
 """Unit tests for voice-agent configuration validation."""
 
-from __future__ import annotations
-
 import pytest
 
 from apps.voice_agents.schemas import VoiceAgentConfig

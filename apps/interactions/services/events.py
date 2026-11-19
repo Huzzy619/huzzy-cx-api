@@ -6,8 +6,6 @@ race is handled by catching that constraint rather than trusting a preliminary
 existence check.
 """
 
-from __future__ import annotations
-
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -18,10 +16,7 @@ from django.db import IntegrityError, transaction
 from apps.common.db import atomic_core
 from apps.common.outbox import write_outbox_event
 from apps.interactions.models import Interaction, InteractionEvent
-from apps.interactions.state import (
-    TERMINAL_STATES,
-    is_transition_allowed,
-)
+from apps.interactions.state import TERMINAL_STATES, is_transition_allowed
 
 
 @dataclass(frozen=True)

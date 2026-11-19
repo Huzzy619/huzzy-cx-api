@@ -1,7 +1,5 @@
 """Service-account token route."""
 
-from __future__ import annotations
-
 from ninja import Router
 
 from apps.identity.schemas import WorkerTokenInput, WorkerTokenOut

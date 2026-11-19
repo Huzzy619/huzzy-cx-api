@@ -1,13 +1,11 @@
 """LiveKit Agents worker entrypoint for Kora CX voice sessions."""
 
-from __future__ import annotations
-
-import json
 import logging
 
 from livekit.agents import AgentServer, JobContext, cli
 
 from voice_worker.config import get_settings
+from voice_worker.job_metadata import parse_job_metadata
 from voice_worker.runtime import run_voice_job
 from voice_worker.session_end import on_session_end
 
@@ -26,10 +24,7 @@ server = (
     on_session_end=on_session_end,
 )
 async def entrypoint(ctx: JobContext) -> None:
-    try:
-        metadata = json.loads(ctx.job.metadata or "{}")
-    except json.JSONDecodeError:
-        metadata = {}
+    metadata = parse_job_metadata(ctx.job.metadata)
     await run_voice_job(ctx, metadata)
 
 

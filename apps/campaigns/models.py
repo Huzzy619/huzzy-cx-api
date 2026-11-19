@@ -10,17 +10,20 @@ event; an ambiguous outcome is stored as ``unknown`` and reconciled later
 before the number is dialled again (see ``apps.campaigns.state``).
 """
 
-from __future__ import annotations
-
 from datetime import time
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.conf import settings
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
+
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
 
 
-class ContactPreference(UUIDModel, TimestampedModel):
+class ContactPreference(BaseModel):
     """A customer's standing consent to receive calls.
 
     ``allow_calls=False`` is a durable opt-out. Suppression entries capture
@@ -46,7 +49,7 @@ class ContactPreference(UUIDModel, TimestampedModel):
     opt_out_source = models.CharField(max_length=40, blank=True)
     opt_out_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "phone_number"],
@@ -64,7 +67,7 @@ class ContactPreference(UUIDModel, TimestampedModel):
         return f"pref:{self.phone_number}:{'allow' if self.allow_calls else 'optout'}"
 
 
-class SuppressionEntry(UUIDModel, TimestampedModel):
+class SuppressionEntry(BaseModel):
     """A number-level block that is not driven by the customer's own choice."""
 
     organisation = models.ForeignKey(
@@ -85,7 +88,7 @@ class SuppressionEntry(UUIDModel, TimestampedModel):
     is_active = models.BooleanField(default=True)
     expires_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "phone_number"],
@@ -103,7 +106,17 @@ class SuppressionEntry(UUIDModel, TimestampedModel):
         return f"suppress:{self.phone_number}"
 
 
-class OutboundCampaign(UUIDModel, TimestampedModel):
+class OutboundCampaign(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        contact_centre_id: UUID
+        voice_agent_id: UUID | None
+        voice_agent_version_id: UUID | None
+        workflow_definition_id: UUID | None
+        approved_by_id: UUID | None
+        contacts: RelatedManager[CampaignContact]
+        audiences: RelatedManager[CampaignAudience]
+
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         APPROVED = "approved", "Approved"
@@ -112,6 +125,11 @@ class OutboundCampaign(UUIDModel, TimestampedModel):
         PAUSED = "paused", "Paused"
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
+
+    class Purpose(models.TextChoices):
+        SERVICE = "service", "Service"
+        OPERATIONAL = "operational", "Operational"
+        COLLECTIONS = "collections", "Collections"
 
     organisation = models.ForeignKey(
         "organisations.Organisation",
@@ -135,8 +153,26 @@ class OutboundCampaign(UUIDModel, TimestampedModel):
         blank=True,
         related_name="outbound_campaigns",
     )
+    voice_agent_version = models.ForeignKey(
+        "voice_agents.VoiceAgentVersion",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="outbound_campaigns",
+    )
+    # Optional orchestration. Unset → agent-direct dial (simple path forever).
+    workflow_definition = models.ForeignKey(
+        "workflows.WorkflowDefinition",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="outbound_campaigns",
+    )
     name = models.CharField(max_length=150)
     description = models.TextField(blank=True)
+    purpose = models.CharField(
+        max_length=24, choices=Purpose.choices, blank=True, default=""
+    )
 
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.DRAFT
@@ -150,6 +186,7 @@ class OutboundCampaign(UUIDModel, TimestampedModel):
     max_concurrent_calls = models.PositiveIntegerField(default=25)
     attempt_cap = models.PositiveSmallIntegerField(default=3)
     retry_after_seconds = models.PositiveIntegerField(default=300)
+    estimated_minutes_per_attempt = models.PositiveSmallIntegerField(default=3)
 
     approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -164,7 +201,7 @@ class OutboundCampaign(UUIDModel, TimestampedModel):
     pause_reason = models.CharField(max_length=120, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.CheckConstraint(
                 condition=(
@@ -202,7 +239,7 @@ class OutboundCampaign(UUIDModel, TimestampedModel):
         return self.status == self.Status.RUNNING
 
 
-class CampaignAudience(UUIDModel, TimestampedModel):
+class CampaignAudience(BaseModel):
     """One staged batch of contacts for a campaign.
 
     ``staging`` while contacts are being imported; ``ready`` once the load is
@@ -228,10 +265,19 @@ class CampaignAudience(UUIDModel, TimestampedModel):
         max_length=20, choices=Status.choices, default=Status.STAGING
     )
     source_reference = models.CharField(max_length=200, blank=True)
+    consent_attested = models.BooleanField(default=False)
+    consent_attested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="kora_campaign_audience_attestations",
+    )
+    consent_attested_at = models.DateTimeField(null=True, blank=True)
     total_contacts = models.PositiveIntegerField(default=0)
     invalid_contacts = models.PositiveIntegerField(default=0)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["campaign", "status"],
@@ -243,7 +289,10 @@ class CampaignAudience(UUIDModel, TimestampedModel):
         return self.name
 
 
-class CampaignContact(UUIDModel, TimestampedModel):
+class CampaignContact(BaseModel):
+    if TYPE_CHECKING:
+        campaign_id: UUID
+
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         DIALING = "dialing", "Dialing"
@@ -275,6 +324,10 @@ class CampaignContact(UUIDModel, TimestampedModel):
     )
     phone_number = models.CharField(max_length=32)
     priority = models.PositiveSmallIntegerField(default=100)
+    consent_ref = models.CharField(max_length=255, blank=True)
+    consent_at = models.DateTimeField(null=True, blank=True)
+    consent_purpose = models.CharField(max_length=24, blank=True)
+    time_zone = models.CharField(max_length=64, blank=True)
 
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.PENDING
@@ -284,7 +337,7 @@ class CampaignContact(UUIDModel, TimestampedModel):
     next_available_at = models.DateTimeField(null=True, blank=True)
     finished_reason = models.CharField(max_length=80, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["campaign", "phone_number"],
@@ -306,7 +359,10 @@ class CampaignContact(UUIDModel, TimestampedModel):
         return f"{self.campaign_id}:{self.phone_number}:{self.status}"
 
 
-class CallbackRequest(UUIDModel, TimestampedModel):
+class CallbackRequest(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     """A customer-initiated promise to call a number back.
 
     Callbacks are the first outbound use case and share the dialling engine.
@@ -381,7 +437,7 @@ class CallbackRequest(UUIDModel, TimestampedModel):
     cancel_reason = models.CharField(max_length=120, blank=True)
     fail_reason = models.CharField(max_length=120, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "status", "preferred_at"],
@@ -405,7 +461,14 @@ class CallbackRequest(UUIDModel, TimestampedModel):
         }
 
 
-class DialAttempt(UUIDModel, TimestampedModel):
+class DialAttempt(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        interaction_id: UUID | None
+        campaign_id: UUID | None
+        campaign_contact_id: UUID | None
+        callback_request_id: UUID | None
+
     class Status(models.TextChoices):
         REQUESTED = "requested", "Requested"
         DIALING = "dialing", "Dialing"
@@ -463,7 +526,7 @@ class DialAttempt(UUIDModel, TimestampedModel):
     ended_at = models.DateTimeField(null=True, blank=True)
     reconciled_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "status", "created_at"],
@@ -505,7 +568,10 @@ class DialAttempt(UUIDModel, TimestampedModel):
         }
 
 
-class CampaignMetric(UUIDModel, TimestampedModel):
+class CampaignMetric(BaseModel):
+    if TYPE_CHECKING:
+        campaign_id: UUID
+
     """Denormalised counters for one campaign over one period.
 
     ``connected`` counts attempts that were answered (status ``connected`` or
@@ -533,7 +599,7 @@ class CampaignMetric(UUIDModel, TimestampedModel):
     unknown_count = models.PositiveIntegerField(default=0)
     opted_out_count = models.PositiveIntegerField(default=0)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["campaign", "period_start"],

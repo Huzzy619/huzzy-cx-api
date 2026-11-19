@@ -1,3 +1,5 @@
+from typing import Any, cast
+
 from django.contrib import admin, messages
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -92,11 +94,14 @@ class OrganisationAdmin(BaseAdmin):
         icon="account_balance_wallet",
         url_path="provision-billing",
         permissions=["superuser_ops"],
-        dialog=confirm_dialog(
-            "Provision Lago billing",
-            "Creates or repairs the Lago customer, subscription and wallet "
-            "for this organisation. Safe to re-run.",
-            "Provision",
+        dialog=cast(
+            Any,
+            confirm_dialog(
+                "Provision Lago billing",
+                "Creates or repairs the Lago customer, subscription and wallet "
+                "for this organisation. Safe to re-run.",
+                "Provision",
+            ),
         ),
     )
     def provision_lago_billing(self, request, form, object_id):

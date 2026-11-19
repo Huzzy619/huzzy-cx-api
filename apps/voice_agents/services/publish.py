@@ -1,7 +1,5 @@
 """BaseService wrappers for voice agent control-plane operations."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from apps.common.base_service import BaseService

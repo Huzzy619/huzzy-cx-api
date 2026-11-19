@@ -1,7 +1,5 @@
 """Organisation bootstrap for a new owner."""
 
-from __future__ import annotations
-
 import logging
 import re
 from typing import Any
@@ -79,6 +77,7 @@ def _bootstrap_organisation(
         slug=_unique_slug(organisation_name),
         country_code=country,
         status=Organisation.Status.ACTIVE,
+        billing_email=email,
     )
     membership = OrganisationMembership.objects.create(
         organisation=organisation,
@@ -89,18 +88,29 @@ def _bootstrap_organisation(
     )
     # Seed a default centre + queue so telephony, agents and campaigns
     # are usable without a separate API call.
-    centre = create_contact_centre.sync(
+    centre = create_contact_centre(
         organisation=organisation,
         name="Main contact centre",
         timezone=organisation.default_timezone or "Africa/Lagos",
     )
-    create_queue.sync(
+    create_queue(
         organisation=organisation,
         contact_centre=centre,
         name="General",
         routing_strategy="round_robin",
         max_wait_seconds=60,
     )
+    # Local/CI only: seed Mockoon OpenAPI when enterprise mock is enabled.
+    try:
+        from apps.integrations.services.seed import seed_demo_openapi_source
+
+        seed_demo_openapi_source(organisation)
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "demo integration seed failed org=%s",
+            organisation.id,
+            exc_info=True,
+        )
     return user, membership
 
 
@@ -117,7 +127,9 @@ async def register_organisation(
     require_strong_password(password)
     if not full_name.strip() or not organisation_name.strip():
         raise HttpError(422, "Name is required.")
-    normalised = User.objects.normalize_email(email).lower()
+    from apps.identity.models import UserManager
+
+    normalised = UserManager().normalize_email(email).lower()
     if await user_repository.aemail_taken(normalised):
         raise HttpError(409, "An account with this email already exists.")
     country = (country_code or "NG").upper()[:2]
@@ -134,6 +146,24 @@ async def register_organisation(
         )
     except IntegrityError as exc:
         raise HttpError(409, "An account with this email already exists.") from exc
+
+    # Link Lago billing in the background so the owner never has to press
+    # "provision": the wallet exists before their first top-up. A broker or
+    # Lago outage must not fail signup — top-up retries via
+    # ``ensure_billing_link``.
+    try:
+        from workers.billing_tasks import provision_billing_link
+
+        await sync_to_async(provision_billing_link.delay, thread_sensitive=False)(
+            str(membership.organisation_id)
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "billing provisioning not enqueued org=%s",
+            membership.organisation_id,
+            exc_info=True,
+        )
+
     from apps.identity.services.recovery import send_email_verification
 
     try:
@@ -149,4 +179,6 @@ class RegisterOrganisationService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
+        return await register_organisation(self.request, **self.fields)
+        return await register_organisation(self.request, **self.fields)
         return await register_organisation(self.request, **self.fields)

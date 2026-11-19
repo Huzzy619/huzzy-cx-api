@@ -25,13 +25,20 @@ data:
   LIVEKIT_URL: ws://livekit:7880
   LIVEKIT_PUBLIC_URL: ws://livekit.kora.local:7880
   LIVEKIT_SIP_URI: "sip:livekit-sip.kora.local:5060;transport=tcp"
+  # Rendered into the livekit-config template. Base values are dev-safe; the
+  # staging/prod overlays widen the range and enable external IP discovery.
+  LIVEKIT_RTC_PORT_START: "50000"
+  LIVEKIT_RTC_PORT_END: "50020"
+  LIVEKIT_RTC_USE_EXTERNAL_IP: "false"
+  LIVEKIT_RTC_NODE_IP: ""
+  # TURN is opt-in: set LIVEKIT_TURN_DOMAIN to enable it (see k8s README).
+  LIVEKIT_TURN_DOMAIN: ""
+  LIVEKIT_TURN_TLS_PORT: "5349"
+  LIVEKIT_TURN_UDP_PORT: "3478"
   VOICE_AGENT_NAME: kora-voice-agent
-  VOICE_ENGINE_PROVIDER: livekit
   RECORDINGS_BUCKET: recordings
   AWS_S3_ENDPOINT_URL: http://minio:9000
   AWS_S3_PUBLIC_ENDPOINT_URL: https://minio.kora.local
-  OBJECT_STORAGE_BUCKET: recordings
-  OBJECT_STORAGE_REGION: us-east-1
   USE_ENTERPRISE_MOCK: "false"
   ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
   LAGO_API_URL: http://lago-api:3000

@@ -1,14 +1,12 @@
 """In-process HealthPingWorkflow. Does not need a Compose Temporal server."""
 
-from __future__ import annotations
-
 import asyncio
 
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from temporal_worker.activities import ping
-from temporal_worker.workflows import HealthPingWorkflow
+from temporal_worker.health.activities import ping
+from temporal_worker.health.workflow import HealthPingWorkflow
 
 
 def test_health_ping_returns_pong():

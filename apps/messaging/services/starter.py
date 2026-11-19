@@ -1,7 +1,5 @@
 """Start or signal DigitalAgentWorkflow for an interaction."""
 
-from __future__ import annotations
-
 import logging
 
 from django.conf import settings

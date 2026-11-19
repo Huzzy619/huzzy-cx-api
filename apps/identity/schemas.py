@@ -1,7 +1,5 @@
 """Identity API schemas."""
 
-from __future__ import annotations
-
 from ninja import Schema
 from pydantic import Field
 
@@ -236,3 +234,10 @@ class MembershipOut(Schema):
 
 class LogoutOut(Schema):
     status: str
+
+
+class OrganisationUpdate(Schema):
+    name: str | None = None
+    country_code: str | None = None
+    default_timezone: str | None = None
+    billing_email: str | None = None

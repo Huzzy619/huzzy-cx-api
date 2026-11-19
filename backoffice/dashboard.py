@@ -1,7 +1,5 @@
 """Unfold DASHBOARD_CALLBACK and ENVIRONMENT callbacks."""
 
-from __future__ import annotations
-
 from django.conf import settings
 from django.http import HttpRequest
 from django.urls import reverse

@@ -1,7 +1,5 @@
 """Context shared by every rendered message."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from django.conf import settings

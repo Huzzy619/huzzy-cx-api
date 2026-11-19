@@ -6,16 +6,14 @@ heartbeat and treated as ``offline`` once it lapses. Durable assignments and
 configuration remain in PostgreSQL.
 """
 
-from __future__ import annotations
-
 import time
 from dataclasses import dataclass
 from enum import StrEnum
 
 from django.conf import settings
-from django.core.cache import cache
 from django.utils import timezone
 
+from apps.common.cache import cache
 from apps.common.db import atomic_core
 
 

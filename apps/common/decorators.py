@@ -1,10 +1,10 @@
 """Authorization decorators for Django Ninja routes."""
 
-from __future__ import annotations
-
 import functools
 import inspect
 import logging
+from collections.abc import Sequence
+from typing import Any, cast
 
 from ninja.errors import HttpError
 
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 def authorize(
-    roles: list[str | OrganisationMembership.Role] | None = None,
+    roles: Sequence[str | OrganisationMembership.Role] | None = None,
     permissions: list[str] | None = None,
     require_mfa: bool = False,
     allow_service_accounts: bool = True,
@@ -65,8 +65,9 @@ def authorize(
         )
         # Preserve the original signature/annotations so Django Ninja can resolve
         # body schemas (wrappers that only expose *args/**kwargs break this).
-        wrapper.__signature__ = signature
-        wrapper.__annotations__ = dict(getattr(view_func, "__annotations__", {}))
+        mutable = cast(Any, wrapper)
+        mutable.__signature__ = signature
+        mutable.__annotations__ = dict(getattr(view_func, "__annotations__", {}))
         return wrapper
 
     return decorator
@@ -79,7 +80,7 @@ def _normalise_roles(roles) -> list[str]:
 def enforce_authorize(
     request,
     *,
-    roles: list[str | OrganisationMembership.Role] | None = None,
+    roles: Sequence[str | OrganisationMembership.Role] | None = None,
     permissions: list[str] | None = None,
     require_mfa: bool = False,
     allow_service_accounts: bool = True,
@@ -99,7 +100,7 @@ def enforce_authorize(
 async def aenforce_authorize(
     request,
     *,
-    roles: list[str | OrganisationMembership.Role] | None = None,
+    roles: Sequence[str | OrganisationMembership.Role] | None = None,
     permissions: list[str] | None = None,
     require_mfa: bool = False,
     allow_service_accounts: bool = True,
@@ -224,52 +225,3 @@ async def _alog_authorization_failure(context: SecurityContext, request, reason:
         )
     except Exception:  # noqa: BLE001 - never block the response on audit failure
         logger.exception("authorization_audit_failed")
-
-
-def require_separation_of_duties(action_entity_id_param: str):
-    """Prevent the initiator of a financial action from approving it."""
-
-    def decorator(view_func):
-        signature = inspect.signature(view_func)
-
-        @functools.wraps(view_func)
-        def wrapper(*args, **kwargs):
-            from django.shortcuts import get_object_or_404
-
-            bound = signature.bind_partial(*args, **kwargs)
-            request = bound.arguments.get("request") or (args[0] if args else None)
-            context: SecurityContext = getattr(
-                request, "security_context", None
-            ) or request.auth
-            action_id = kwargs.get(action_entity_id_param)
-            try:
-                from apps.approvals.models import FinancialActionRequest
-            except ImportError as exc:
-                raise HttpError(
-                    501,
-                    "Approvals module is not installed.",
-                ) from exc
-
-            action_request = get_object_or_404(
-                FinancialActionRequest,
-                id=action_id,
-                organisation_id=context.organisation_id,
-            )
-            if str(action_request.initiated_by_id) == str(context.user_id):
-                _log_authorization_failure(
-                    context,
-                    request,
-                    reason=(
-                        "Separation of duties violation: "
-                        "Initiator cannot approve own request."
-                    ),
-                )
-                raise HttpError(
-                    403, "Forbidden: You cannot approve an action you initiated."
-                )
-            return view_func(*args, **kwargs)
-
-        wrapper.__signature__ = signature
-        return wrapper
-
-    return decorator

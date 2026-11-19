@@ -5,8 +5,6 @@ exercised here; the real adapter must pass the identical tests against its
 sandbox.
 """
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json
@@ -37,9 +35,7 @@ def test_valid_signature_is_accepted(adapter):
 
 def test_invalid_signature_is_rejected(adapter):
     body = json.dumps({"events": []}).encode()
-    is_valid = adapter.verify_webhook(
-        headers={"x-mock-signature": "nope"}, body=body
-    )
+    is_valid = adapter.verify_webhook(headers={"x-mock-signature": "nope"}, body=body)
     assert is_valid is False
     assert adapter.verify_webhook(headers={}, body=body) is False
 

@@ -6,8 +6,6 @@ tenant connection, creates or reconciles the interaction and delegates state
 changes to ``apps.interactions.services``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction

@@ -1,20 +1,18 @@
 """Approval wait takes the granted branch and the rejected branch."""
 
-from __future__ import annotations
-
 import asyncio
 
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from temporal_worker.hra_activities import (
+from temporal_worker.hra.activities import (
     execute_ledger,
     open_approvals,
     reconcile_ledger,
     reject_action,
     validate_policy,
 )
-from temporal_worker.hra_workflow import HighRiskActionWorkflow
+from temporal_worker.hra.workflow import HighRiskActionWorkflow
 
 
 def test_approval_wait_branches(monkeypatch):
@@ -28,7 +26,7 @@ def test_approval_wait_branches(monkeypatch):
             return {"outcome": "succeeded"}
         return {"ok": True, "status": "rejected"}
 
-    monkeypatch.setattr("temporal_worker.hra_activities._post", _post)
+    monkeypatch.setattr("temporal_worker.hra.activities.activity_post", _post)
     asyncio.run(_run())
     assert "approve:/internal/actions/execute" in calls
     assert "reject:/internal/actions/execute" not in calls

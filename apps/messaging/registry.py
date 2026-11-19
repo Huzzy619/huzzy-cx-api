@@ -1,7 +1,5 @@
 """Messaging adapter registry."""
 
-from __future__ import annotations
-
 from apps.common.exceptions import ValidationError
 from apps.messaging.adapters.generic_webhook import GenericWebhookMessagingAdapter
 from apps.messaging.adapters.meta_cloud import MetaCloudMessagingAdapter
@@ -32,4 +30,6 @@ def assert_connectable(provider_type: str) -> None:
         label = provider_type.replace("_", " ").title()
         raise ValidationError(f"{label} messaging is coming soon.")
     if provider_type not in CONNECTABLE_PROVIDERS:
+        raise ValidationError(f"Unknown messaging provider: {provider_type}")
+        raise ValidationError(f"Unknown messaging provider: {provider_type}")
         raise ValidationError(f"Unknown messaging provider: {provider_type}")

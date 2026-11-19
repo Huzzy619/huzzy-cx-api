@@ -1,7 +1,5 @@
 """Self-tests for testkit.async_factory against the pinned factory-boy."""
 
-from __future__ import annotations
-
 import pytest
 
 from apps.contact_centres.models import ContactCentre
@@ -13,7 +11,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.django_db]
 
 
 class SlugOrganisationFactory(AsyncFactory):
-    class Meta:
+    class Meta:  # type: ignore[misc]
         model = Organisation
         django_get_or_create = ("slug",)
 

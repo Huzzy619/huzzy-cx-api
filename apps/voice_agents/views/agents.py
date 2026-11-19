@@ -1,7 +1,5 @@
 """Public voice-agent configuration routes."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from ninja import Router
@@ -11,7 +9,7 @@ from ninja.pagination import paginate
 from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
-from apps.common.security import UniversalAuthBearer
+from apps.common.security import UniversalAuthBearer, require_permission
 from apps.voice_agents.schemas import (
     ChatTestInput,
     ChatTestOutput,
@@ -62,16 +60,16 @@ def _http(exc: KoraError) -> HttpError:
 
 @router.get("", response=list[VoiceAgentRead])
 @paginate(PageEnvelope)
+@require_permission(Permission.VOICE_AGENTS_READ)
 async def list_agents(request):
-    request.auth.require(Permission.VOICE_AGENTS_READ)
     return await ListVoiceAgentsService(
         organisation_id=request.auth.organisation_id
     ).process()
 
 
 @router.post("", response={201: VoiceAgentRead})
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def create_agent(request, payload: VoiceAgentCreateInput):
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         agent = await CreateVoiceAgentService(
             organisation_id=request.auth.organisation_id, payload=payload
@@ -82,18 +80,18 @@ async def create_agent(request, payload: VoiceAgentCreateInput):
 
 
 @router.get("/{agent_id}", response=VoiceAgentRead)
+@require_permission(Permission.VOICE_AGENTS_READ)
 async def get_agent(request, agent_id: UUID):
-    request.auth.require(Permission.VOICE_AGENTS_READ)
     return await GetVoiceAgentService(
         organisation_id=request.auth.organisation_id, agent_id=agent_id
     ).process()
 
 
 @router.post("/{agent_id}/versions", response={201: VoiceAgentVersionRead})
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def create_version(
     request, agent_id: UUID, payload: VoiceAgentVersionCreateInput
 ):
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         version = await CreateVoiceAgentVersionService(
             organisation_id=request.auth.organisation_id,
@@ -106,10 +104,10 @@ async def create_version(
 
 
 @router.get("/{agent_id}/versions/latest", response=VoiceAgentVersionRead)
+@require_permission(Permission.VOICE_AGENTS_READ)
 async def latest_version(request, agent_id: UUID):
     """Return newest draft config, else the active published version."""
 
-    request.auth.require(Permission.VOICE_AGENTS_READ)
     from apps.voice_agents.repositories.voice_agent import (
         voice_agent_version_repository,
     )
@@ -124,8 +122,8 @@ async def latest_version(request, agent_id: UUID):
 
 
 @router.post("/{agent_id}/publish", response=VoiceAgentVersionRead)
+@require_permission(Permission.VOICE_AGENTS_PUBLISH)
 async def publish_version(request, agent_id: UUID, version_id: UUID | None = None):
-    request.auth.require(Permission.VOICE_AGENTS_PUBLISH)
     try:
         return await PublishVoiceAgentService(
             organisation_id=request.auth.organisation_id,
@@ -141,6 +139,7 @@ async def publish_version(request, agent_id: UUID, version_id: UUID | None = Non
     "/{agent_id}/start-session",
     response=StartSimulationSessionOutput,
 )
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def start_session(
     request,
     agent_id: UUID,
@@ -148,7 +147,6 @@ async def start_session(
 ):
     """Browser test call: dispatch worker + mint LiveKit join token."""
 
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         result = await StartSimulationSessionService(
             organisation_id=request.auth.organisation_id,
@@ -171,6 +169,7 @@ async def start_session(
     "/{agent_id}/end-session",
     response=EndSimulationSessionOutput,
 )
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def end_session(
     request,
     agent_id: UUID,
@@ -178,7 +177,6 @@ async def end_session(
 ):
     """End an included Kora browser test call started via start-session."""
 
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         result = await EndSimulationSessionService(
             organisation_id=request.auth.organisation_id,
@@ -191,8 +189,8 @@ async def end_session(
 
 
 @router.post("/{agent_id}/test-chat", response=ChatTestOutput)
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def test_chat(request, agent_id: UUID, payload: ChatTestInput):
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         result = await ChatTestService(
             organisation_id=request.auth.organisation_id,
@@ -205,8 +203,8 @@ async def test_chat(request, agent_id: UUID, payload: ChatTestInput):
 
 
 @router.post("/{agent_id}/publish-checklist", response=PublishChecklistOutput)
+@require_permission(Permission.VOICE_AGENTS_READ)
 async def publish_checklist(request, agent_id: UUID, payload: PublishChecklistInput):
-    request.auth.require(Permission.VOICE_AGENTS_READ)
     try:
         result = await PublishChecklistService(
             organisation_id=request.auth.organisation_id,
@@ -219,8 +217,8 @@ async def publish_checklist(request, agent_id: UUID, payload: PublishChecklistIn
 
 
 @router.post("/{agent_id}/refine-prompt", response=RefinePromptOutput)
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def refine_prompt(request, agent_id: UUID, payload: RefinePromptInput):
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         result = await RefinePromptService(
             organisation_id=request.auth.organisation_id,
@@ -233,8 +231,8 @@ async def refine_prompt(request, agent_id: UUID, payload: RefinePromptInput):
 
 
 @router.get("/{agent_id}/scenarios", response=list[ScenarioGroupRead])
+@require_permission(Permission.VOICE_AGENTS_READ)
 async def list_scenarios(request, agent_id: UUID):
-    request.auth.require(Permission.VOICE_AGENTS_READ)
     rows = await ListScenarioGroupsService(
         organisation_id=request.auth.organisation_id, agent_id=agent_id
     ).process()
@@ -250,8 +248,8 @@ async def list_scenarios(request, agent_id: UUID):
 
 
 @router.post("/{agent_id}/scenarios", response={201: ScenarioGroupRead})
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def create_scenario(request, agent_id: UUID, payload: ScenarioGroupCreateInput):
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         row = await CreateScenarioGroupService(
             organisation_id=request.auth.organisation_id,
@@ -269,8 +267,8 @@ async def create_scenario(request, agent_id: UUID, payload: ScenarioGroupCreateI
 
 
 @router.post("/{agent_id}/scenarios/derive", response={201: ScenarioGroupRead})
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def derive_scenario(request, agent_id: UUID, payload: DeriveScenarioInput):
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         row = await DeriveScenarioService(
             organisation_id=request.auth.organisation_id,
@@ -288,8 +286,8 @@ async def derive_scenario(request, agent_id: UUID, payload: DeriveScenarioInput)
 
 
 @router.get("/{agent_id}/scenarios/export", response=ScenariosExportOutput)
+@require_permission(Permission.VOICE_AGENTS_READ)
 async def export_scenarios(request, agent_id: UUID):
-    request.auth.require(Permission.VOICE_AGENTS_READ)
     try:
         result = await ExportScenariosService(
             organisation_id=request.auth.organisation_id, agent_id=agent_id
@@ -303,8 +301,8 @@ async def export_scenarios(request, agent_id: UUID):
     "/{agent_id}/simulations/runs",
     response=CloudSimulationRunRead,
 )
+@require_permission(Permission.VOICE_AGENTS_EDIT)
 async def start_cloud_run(request, agent_id: UUID, payload: CloudSimulationRunInput):
-    request.auth.require(Permission.VOICE_AGENTS_EDIT)
     try:
         run = await StartCloudSimulationRunService(
             organisation_id=request.auth.organisation_id,
@@ -332,8 +330,8 @@ async def start_cloud_run(request, agent_id: UUID, payload: CloudSimulationRunIn
     "/{agent_id}/simulations/runs/{run_id}",
     response=CloudSimulationRunRead,
 )
+@require_permission(Permission.VOICE_AGENTS_READ)
 async def get_cloud_run(request, agent_id: UUID, run_id: UUID):
-    request.auth.require(Permission.VOICE_AGENTS_READ)
     try:
         run = await GetCloudSimulationRunService(
             organisation_id=request.auth.organisation_id, run_id=run_id

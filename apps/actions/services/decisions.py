@@ -1,7 +1,5 @@
 """Separation of duties runs here, before any Temporal signal."""
 
-from __future__ import annotations
-
 import logging
 
 from django.conf import settings
@@ -97,6 +95,9 @@ def _record_decision(*, request_id, user_id, role: str, decision: str):
     if decision == ApprovalDecision.Decision.REJECTED:
         request.status = ActionRequest.Status.REJECTED
         request.save(update_fields=["status", "updated_at"])
+        from apps.actions.services.events import emit_terminal
+
+        emit_terminal(request)
     quorum = set(required).issubset(granted | {role})
     return request.status, quorum
 

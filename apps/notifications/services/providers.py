@@ -5,8 +5,6 @@ Both go through the messaging factories, so the provider is picked by
 subscription exists.
 """
 
-from __future__ import annotations
-
 from apps.notifications.messaging.email.mail import EmailSenderFactory
 from apps.notifications.messaging.exceptions import ProviderError
 from apps.notifications.messaging.sms.factory import SMSProviderFactory

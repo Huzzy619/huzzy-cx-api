@@ -44,6 +44,16 @@ data:
   PUBLIC_API_BASE_URL: https://api.staging.kora.example
   PUBLIC_WEBHOOK_BASE_URL: https://api.staging.kora.example
   LIVEKIT_PUBLIC_URL: wss://livekit.staging.kora.example
+  # Widen RTC UDP to the documented self-hosting range; the node firewall and
+  # the LB must forward it. Set LIVEKIT_RTC_NODE_IP to the LB IP when the node
+  # is behind NAT.
+  LIVEKIT_RTC_PORT_START: "50000"
+  LIVEKIT_RTC_PORT_END: "60000"
+  LIVEKIT_RTC_USE_EXTERNAL_IP: "true"
+  LIVEKIT_RTC_NODE_IP: ""
+  # TURN stays off until a public turn.<domain> exists and the LB can
+  # forward 3478/udp + 5349/tcp; see "TURN / TLS" in deploy/k8s/README.md.
+  LIVEKIT_TURN_DOMAIN: ""
   NEXT_PUBLIC_API_BASE_URL: https://api.staging.kora.example
   USE_ENTERPRISE_MOCK: "false"
 ---

@@ -21,4 +21,9 @@ urlpatterns = [
         views.provision_org,
         name="provision_org",
     ),
+    path(
+        "credits/grant/",
+        views.grant_credits,
+        name="grant_credits",
+    ),
 ]

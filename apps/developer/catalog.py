@@ -5,8 +5,6 @@ here are ever delivered to customer endpoints, and each is given a stable public
 name that survives internal renames.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,6 +59,26 @@ PUBLIC_EVENT_TYPES: tuple[WebhookEventType, ...] = (
         "high_risk_action.pending_approval",
         "high_risk_action",
         "A high-risk action is waiting for human approval.",
+    ),
+    WebhookEventType(
+        "high_risk_action.succeeded",
+        "high_risk_action",
+        "A high-risk action completed successfully on the enterprise ledger.",
+    ),
+    WebhookEventType(
+        "high_risk_action.failed",
+        "high_risk_action",
+        "A high-risk action failed on the enterprise ledger.",
+    ),
+    WebhookEventType(
+        "high_risk_action.unknown",
+        "high_risk_action",
+        "A high-risk action ended in an unknown ledger state and needs reconcile.",
+    ),
+    WebhookEventType(
+        "high_risk_action.rejected",
+        "high_risk_action",
+        "A high-risk action was rejected by an approver.",
     ),
 )
 

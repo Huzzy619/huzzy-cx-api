@@ -1,7 +1,5 @@
 """S01 auth, membership, and session revocation."""
 
-from __future__ import annotations
-
 from urllib.parse import parse_qs, urlparse
 
 import pyotp
@@ -74,6 +72,7 @@ async def test_register_invite_accept_and_admin_mfa(db):
     )
     assert confirmed_totp.status_code == 200
     organisation = await Organisation.objects.aget(name="Northstar Financial")
+    await factories.BillingCustomerLinkFactory.create(organisation=organisation)
 
     invite = await client.post(
         f"/api/v1/{organisation.id}/organisations/me/users/invite",

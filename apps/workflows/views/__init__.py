@@ -1,17 +1,15 @@
 """Designer routes. The body is the xyflow document."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
-from ninja import Router, Schema
-from ninja.errors import HttpError
+from ninja import Router
 from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.security import UniversalAuthBearer
-from apps.workflows.models import WorkflowDefinition, WorkflowRun
+from apps.workflows.schemas import DefinitionIn, DraftIn, RunIn
 from apps.workflows.services.publish import (
     create_definition,
     list_definitions,
@@ -21,78 +19,16 @@ from apps.workflows.services.publish import (
     validate_draft,
 )
 from apps.workflows.services.runs import create_run, list_runs, load_run
+from apps.workflows.utils import definition_body, run_body
 
 router = Router(tags=["workflows"], auth=UniversalAuthBearer())
-
-
-class DefinitionIn(Schema):
-    name: str
-    channel_scope: str = "any"
-
-
-class DraftIn(Schema):
-    schema_version: int = 1
-    nodes: list[dict]
-    edges: list[dict]
-
-
-class RunIn(Schema):
-    interaction_id: UUID | None = None
-    state: dict = {}
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
-
-
-async def _definition_body(row: WorkflowDefinition) -> dict:
-    bindings = [binding async for binding in row.triggers.all()]
-    trigger = bindings[0].event_type if bindings else ""
-    version = row.active_version.version_int if row.active_version_id else None
-    return {
-        "id": str(row.id),
-        "name": row.name,
-        "status": row.status,
-        "channel_scope": row.channel_scope,
-        "draft": row.draft_json or {"schema_version": 1, "nodes": [], "edges": []},
-        "published_version": version,
-        "trigger": trigger,
-        "updated_at": row.updated_at.isoformat(),
-    }
-
-
-async def _run_body(row: WorkflowRun, *, detail: bool = False) -> dict:
-    snapshot = row.snapshot or {"node_id": None, "phase": row.status}
-    body = {
-        "id": str(row.id),
-        "definition_id": str(row.definition_id),
-        "status": row.status,
-        "version": row.dag_version.version_int,
-        "version_id": str(row.dag_version_id),
-        "node_id": snapshot.get("node_id"),
-        "phase": snapshot.get("phase") or row.status,
-        "snapshot": snapshot,
-        "created_at": row.created_at.isoformat(),
-    }
-    if detail:
-        body["nodes"] = [
-            {
-                "node_id": item.node_id,
-                "status": item.status,
-                "output": item.output_summary,
-                "error": item.error,
-            }
-            async for item in row.nodes.all()
-        ]
-        body["state"] = row.state_json or {}
-    return body
 
 
 @router.get("/definitions", response=list[dict])
 @paginate(PageEnvelope)
 async def get_definitions(request):
     rows = await list_definitions(organisation_id=request.auth.organisation_id)
-    return [await _definition_body(row) for row in rows]
+    return [await definition_body(row) for row in rows]
 
 
 @router.post("/definitions", response={200: dict})
@@ -104,8 +40,8 @@ async def post_definition(request, payload: DefinitionIn):
             channel_scope=payload.channel_scope,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
-    return await _definition_body(row)
+        raise kora_http(exc) from exc
+    return await definition_body(row)
 
 
 @router.get("/definitions/{definition_id}", response={200: dict})
@@ -116,8 +52,8 @@ async def get_definition(request, definition_id: UUID):
             definition_id=definition_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
-    return await _definition_body(row)
+        raise kora_http(exc) from exc
+    return await definition_body(row)
 
 
 @router.put("/definitions/{definition_id}/draft", response={200: dict})
@@ -133,8 +69,8 @@ async def put_draft(request, definition_id: UUID, payload: DraftIn):
             },
         )
     except KoraError as exc:
-        raise _http(exc) from exc
-    return await _definition_body(row)
+        raise kora_http(exc) from exc
+    return await definition_body(row)
 
 
 @router.post("/definitions/{definition_id}/validate", response={200: dict})
@@ -145,7 +81,7 @@ async def post_validate(request, definition_id: UUID):
             definition_id=definition_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/definitions/{definition_id}/publish", response={200: dict})
@@ -157,7 +93,7 @@ async def post_publish(request, definition_id: UUID):
             user_id=request.auth.user_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.get("/definitions/{definition_id}/runs", response=list[dict])
@@ -169,8 +105,8 @@ async def get_definition_runs(request, definition_id: str):
             definition_id=definition_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
-    return [await _run_body(row) for row in rows]
+        raise kora_http(exc) from exc
+    return [await run_body(row) for row in rows]
 
 
 @router.post("/definitions/{definition_id}/runs", response={200: dict})
@@ -183,8 +119,8 @@ async def post_run(request, definition_id: UUID, payload: RunIn):
             interaction_id=payload.interaction_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
-    return await _run_body(row)
+        raise kora_http(exc) from exc
+    return await run_body(row)
 
 
 @router.get("/runs/{run_id}", response={200: dict})
@@ -195,5 +131,5 @@ async def get_run(request, run_id: UUID):
             run_id=run_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
-    return await _run_body(row, detail=True)
+        raise kora_http(exc) from exc
+    return await run_body(row, detail=True)

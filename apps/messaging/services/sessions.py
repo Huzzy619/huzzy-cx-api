@@ -1,7 +1,5 @@
 """Conversation session window (24h Meta CS window)."""
 
-from __future__ import annotations
-
 from datetime import timedelta
 
 from django.utils import timezone

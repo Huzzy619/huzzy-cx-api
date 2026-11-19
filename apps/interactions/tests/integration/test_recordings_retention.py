@@ -1,17 +1,11 @@
 """Retention, transcripts/recordings read and summary review."""
 
-from __future__ import annotations
-
 import pytest
 from django.test import override_settings
 from django.utils import timezone
 
 from apps.identity.models import OrganisationMembership
-from apps.interactions.models import (
-    CallRecording,
-    CallTranscript,
-    InteractionSummary,
-)
+from apps.interactions.models import CallRecording, CallTranscript, InteractionSummary
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token

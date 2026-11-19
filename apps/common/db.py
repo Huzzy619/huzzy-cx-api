@@ -6,6 +6,20 @@ thread and connection. A transactional unit of work is therefore a short
 *sync* function, run whole on the thread-sensitive executor so every query in
 it shares one connection and one transaction.
 
+Use ``@atomic_core`` only when you need a real transaction, for example:
+
+- Several rows that must commit or roll back together
+- ``select_for_update`` then write
+- State change + outbox (or audit) in one commit
+- Nesting via ``other_core.sync(...)`` so two cores share one transaction
+
+Do **not** wrap:
+
+- Read-only queries / aggregations (use async ORM: ``aget``, ``async for``, …)
+- A single ``acreate`` / ``asave`` / ``aupdate`` with no related writes
+- “I need sync ORM from async” — that is not a transaction; use async ORM
+  (or a plain sync helper called with ``.sync`` only from another core)
+
 Rules for an ``@atomic_core`` function:
 
 - Plain sync ORM only; no ``await``, no network I/O.
@@ -16,16 +30,23 @@ Rules for an ``@atomic_core`` function:
   them in the async caller after the core returns.
 """
 
-from __future__ import annotations
-
 from collections.abc import Awaitable, Callable
 from functools import wraps
+from typing import Protocol, cast
 
 from asgiref.sync import sync_to_async
 from django.db import transaction
 
 
-def atomic_core[**P, R](fn: Callable[P, R]) -> Callable[P, Awaitable[R]]:
+class AtomicCore[**P, R](Protocol):
+    """An async transactional core with a synchronous same-transaction entry."""
+
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> Awaitable[R]: ...
+
+    def sync(self, *args: P.args, **kwargs: P.kwargs) -> R: ...
+
+
+def atomic_core[**P, R](fn: Callable[P, R]) -> AtomicCore[P, R]:
     """Turn a sync function into an awaitable that runs it in one transaction.
 
     The undecorated, transaction-wrapped function stays reachable as
@@ -40,4 +61,4 @@ def atomic_core[**P, R](fn: Callable[P, R]) -> Callable[P, Awaitable[R]]:
         return await sync_to_async(atomic_fn, thread_sensitive=True)(*args, **kwargs)
 
     runner.sync = atomic_fn  # type: ignore[attr-defined]
-    return runner
+    return cast(AtomicCore[P, R], runner)

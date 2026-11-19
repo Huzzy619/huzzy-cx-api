@@ -1,28 +1,13 @@
 """Platform health metrics and outbox helpers."""
 
-from __future__ import annotations
-
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from apps.campaigns.models import DialAttempt
 from apps.common.outbox import OutboxEvent
 from apps.developer.models import WebhookHealth, WebhookSendAudit
 from apps.organisations.models import Organisation
-
-
-def resolve_org(org_query: str = "") -> Organisation | None:
-    org_query = (org_query or "").strip()
-    if not org_query:
-        return None
-    filters = Q(slug__iexact=org_query) | Q(slug__icontains=org_query)
-    try:
-        from uuid import UUID
-
-        filters |= Q(pk=UUID(org_query))
-    except ValueError, TypeError:
-        pass
-    return Organisation.objects.filter(filters).order_by("slug").first()
+from backoffice.control_room.org_lookup import resolve_org as resolve_org
 
 
 def health_metrics(*, org: Organisation | None = None) -> dict:

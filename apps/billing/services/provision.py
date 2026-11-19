@@ -1,7 +1,5 @@
 """Provision Lago customer / subscription / wallet for an organisation."""
 
-from __future__ import annotations
-
 import logging
 
 from django.conf import settings
@@ -45,11 +43,12 @@ async def provision_organisation_billing(
     if existing is not None and existing.lago_wallet_id:
         return existing
 
-    currency = (
+    resolved_currency = (
         currency
         or (existing.currency if existing else None)
         or getattr(settings, "LAGO_DEFAULT_CURRENCY", "NGN")
     )
+    billing_currency: str = resolved_currency or "NGN"
     plan_code = getattr(settings, "LAGO_PLAN_CODE", "kora_default")
     wallet_code = getattr(settings, "LAGO_WALLET_CODE", "kora_prepaid")
     rate_amount = str(getattr(settings, "LAGO_WALLET_RATE_AMOUNT", "1"))
@@ -59,13 +58,23 @@ async def provision_organisation_billing(
     owns = client is None
     client = client or LagoClient()
     try:
-        customer_resp = await client.create_customer(
-            external_id=ext_customer,
-            name=organisation.name or ext_customer,
-            email=email,
-            currency=currency,
-        )
-        customer = customer_resp.get("customer") or {}
+        try:
+            customer_resp = await client.create_customer(
+                external_id=ext_customer,
+                name=organisation.name or ext_customer,
+                email=email or getattr(organisation, "billing_email", "") or "",
+                currency=billing_currency,
+            )
+            customer = customer_resp.get("customer") or {}
+        except LagoAPIError as exc:
+            # Signup provisioning is retried; a previous attempt may already
+            # have created the customer.
+            if exc.status_code not in {422, 409}:
+                raise
+            logger.info(
+                "Lago customer %s may already exist: %s", ext_customer, exc.body
+            )
+            customer = await _fetch_customer(client, ext_customer)
 
         try:
             sub_resp = await client.create_subscription(
@@ -83,15 +92,25 @@ async def provision_organisation_billing(
 
         lago_wallet_id = existing.lago_wallet_id if existing else ""
         if not lago_wallet_id:
-            wallet_resp = await client.create_wallet(
-                external_customer_id=ext_customer,
-                rate_amount=rate_amount,
-                currency=currency,
-                code=wallet_code,
-                granted_credits="0",
-            )
-            wallet = wallet_resp.get("wallet") or {}
-            lago_wallet_id = str(wallet.get("lago_id") or "")
+            try:
+                wallet_resp = await client.create_wallet(
+                    external_customer_id=ext_customer,
+                    rate_amount=rate_amount,
+                    currency=billing_currency,
+                    code=wallet_code,
+                    granted_credits="0",
+                )
+                wallet = wallet_resp.get("wallet") or {}
+                lago_wallet_id = str(wallet.get("lago_id") or "")
+            except LagoAPIError as exc:
+                if exc.status_code not in {422, 409}:
+                    raise
+                logger.info(
+                    "Lago wallet %s may already exist: %s", wallet_code, exc.body
+                )
+                lago_wallet_id = await _fetch_wallet_id(
+                    client, ext_customer, wallet_code
+                )
     finally:
         if owns:
             await client.aclose()
@@ -105,7 +124,65 @@ async def provision_organisation_billing(
         lago_wallet_id=lago_wallet_id,
         wallet_code=wallet_code,
         plan_code=plan_code,
-        currency=currency,
+        currency=billing_currency,
+    )
+
+
+async def _fetch_customer(client: LagoClient, external_customer_id: str) -> dict:
+    """Best-effort lookup of a customer a previous attempt already created."""
+
+    try:
+        payload = await client.get_customer(external_customer_id=external_customer_id)
+    except LagoAPIError as exc:
+        logger.warning(
+            "Could not fetch existing Lago customer %s: %s",
+            external_customer_id,
+            exc.status_code,
+        )
+        return {}
+    return payload.get("customer") or payload
+
+
+async def _fetch_wallet_id(
+    client: LagoClient, external_customer_id: str, wallet_code: str
+) -> str:
+    """Find the wallet a previous attempt already created for this customer."""
+
+    try:
+        payload = await client.list_wallets(external_customer_id=external_customer_id)
+    except LagoAPIError as exc:
+        logger.warning(
+            "Could not list Lago wallets for %s: %s",
+            external_customer_id,
+            exc.status_code,
+        )
+        return ""
+    wallets = payload.get("wallets") or []
+    for wallet in wallets:
+        if str(wallet.get("code") or "") == wallet_code:
+            return str(wallet.get("lago_id") or wallet.get("id") or "")
+    if wallets:
+        return str(wallets[0].get("lago_id") or wallets[0].get("id") or "")
+    return ""
+
+
+async def ensure_billing_link(*, organisation: Organisation) -> BillingCustomerLink:
+    """Return the org's Lago wallet link, provisioning it on first use.
+
+    Signup provisions in the background; this covers orgs created before that
+    existed and attempts whose background run failed while Lago was down.
+    """
+
+    link = await get_billing_link(organisation=organisation)
+    if link is not None and link.lago_wallet_id:
+        return link
+    if not lago_configured():
+        raise ValidationError(
+            "Payments are not configured for this workspace yet. Contact support."
+        )
+    return await provision_organisation_billing(
+        organisation=organisation,
+        currency=link.currency if link else None,
     )
 
 

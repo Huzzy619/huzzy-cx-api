@@ -3,8 +3,6 @@
 Tenants see booleans only — never LiveKit Cloud credential names.
 """
 
-from __future__ import annotations
-
 from django.conf import settings
 
 from apps.billing.services.credits import cloud_simulations_platform_enabled
@@ -21,9 +19,10 @@ def sip_pstn_platform_enabled() -> bool:
 
 
 def whatsapp_voice_platform_enabled() -> bool:
-    return bool(
-        getattr(settings, "WHATSAPP_VOICE_PLATFORM_ENABLED", True)
-    ) and whatsapp_connector_configured()
+    return (
+        bool(getattr(settings, "WHATSAPP_VOICE_PLATFORM_ENABLED", True))
+        and whatsapp_connector_configured()
+    )
 
 
 def whatsapp_voice_settings_for(organisation: Organisation) -> dict:
@@ -66,8 +65,8 @@ def telephony_capabilities(*, organisation: Organisation | None = None) -> dict:
         "whatsapp_voice": wa_org if organisation is not None else wa_platform,
         "whatsapp_voice_platform": wa_platform,
         "whatsapp_voice_credits_per_call": wa_credits,
-        "cloud_simulations": cloud_sims_org
-        if organisation is not None
-        else cloud_sims_platform,
+        "cloud_simulations": (
+            cloud_sims_org if organisation is not None else cloud_sims_platform
+        ),
         "cloud_worker_required": wa_platform,
     }

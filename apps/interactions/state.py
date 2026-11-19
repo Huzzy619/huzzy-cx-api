@@ -5,8 +5,6 @@ machine. The map below is deliberately explicit: every permitted transition is
 listed and anything else is rejected.
 """
 
-from __future__ import annotations
-
 from apps.common.exceptions import InvalidTransitionError
 from apps.interactions.models import Interaction
 

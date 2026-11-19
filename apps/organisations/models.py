@@ -1,13 +1,11 @@
 """Organisation tenant boundary models."""
 
-from __future__ import annotations
-
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 
 
-class Organisation(UUIDModel, TimestampedModel):
+class Organisation(BaseModel):
     class Status(models.TextChoices):
         PROVISIONING = "provisioning", "Provisioning"
         ACTIVE = "active", "Active"
@@ -32,7 +30,7 @@ class Organisation(UUIDModel, TimestampedModel):
     # Receipts and invoices go here; when empty, to owners and finance approvers.
     billing_email = models.EmailField(max_length=255, blank=True, default="")
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(fields=["status"], name="org_status_idx"),
         ]

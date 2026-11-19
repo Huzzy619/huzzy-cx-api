@@ -1,18 +1,16 @@
 """DigitalAgentWorkflow: turns, HITL, escalation, idempotent outbound."""
 
-from __future__ import annotations
-
 import asyncio
 
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from temporal_worker.digital_activities import (
+from temporal_worker.digital.activities import (
     escalate_to_queue,
     run_digital_turn,
     send_digital_message,
 )
-from temporal_worker.digital_workflow import DigitalAgentWorkflow
+from temporal_worker.digital.workflow import DigitalAgentWorkflow
 
 
 def test_digital_reply_and_hitl_approve(monkeypatch):
@@ -46,8 +44,8 @@ def _patch_http(monkeypatch, *, turns=None, sends=None, escalated=None):
     async def _post_tools(path: str, body: dict) -> dict:
         return {"status": "ok", "speech_hint": "ok"}
 
-    monkeypatch.setattr("temporal_worker.digital_activities._post", _post)
-    monkeypatch.setattr("temporal_worker.digital_activities._post_tools", _post_tools)
+    monkeypatch.setattr("temporal_worker.digital.activities._post", _post)
+    monkeypatch.setattr("temporal_worker.digital.activities._post_tools", _post_tools)
 
     # Force deterministic routes via langgraph state helpers.
     def _llm(state):
@@ -73,97 +71,103 @@ def _patch_http(monkeypatch, *, turns=None, sends=None, escalated=None):
             "escalate": False,
         }
 
-    monkeypatch.setattr("temporal_worker.digital_activities._llm", _llm)
+    monkeypatch.setattr("temporal_worker.digital.activities._llm", _llm)
     return turns, sends, escalated
 
 
 async def _reply_and_hitl(monkeypatch) -> None:
     _, sends, _ = _patch_http(monkeypatch)
-    async with await WorkflowEnvironment.start_time_skipping() as env:
-        async with Worker(
+    async with (
+        await WorkflowEnvironment.start_time_skipping() as env,
+        Worker(
             env.client,
             task_queue="test-digital",
             workflows=[DigitalAgentWorkflow],
             activities=[run_digital_turn, send_digital_message, escalate_to_queue],
-        ):
-            handle = await env.client.start_workflow(
-                DigitalAgentWorkflow.run,
-                args=["ix-1", "org-1", "corr", None],
-                id="digital:ix-1",
-                task_queue="test-digital",
-            )
-            await _until(handle, "waiting_message")
-            await handle.signal(
-                "message.received",
-                {
-                    "message_id": "m2",
-                    "body": "please refund",
-                    "customer_key": "u1",
-                },
-            )
-            await _until(handle, "waiting_approval")
-            await handle.signal("approval.granted", {})
-            await _until(handle, "waiting_message")
-            status = await handle.query("get_digital_status")
-            assert status["turns"] >= 1
-            assert any(s.startswith("digital-out:") for s in sends)
+        ),
+    ):
+        handle = await env.client.start_workflow(
+            DigitalAgentWorkflow.run,
+            args=["ix-1", "org-1", "corr", None],
+            id="digital:ix-1",
+            task_queue="test-digital",
+        )
+        await _until(handle, "waiting_message")
+        await handle.signal(
+            "message.received",
+            {
+                "message_id": "m2",
+                "body": "please refund",
+                "customer_key": "u1",
+            },
+        )
+        await _until(handle, "waiting_approval")
+        await handle.signal("approval.granted", {})
+        await _until(handle, "waiting_message")
+        status = await handle.query("get_digital_status")
+        assert status["turns"] >= 1
+        assert any(s.startswith("digital-out:") for s in sends)
 
 
 async def _escalation(monkeypatch) -> None:
     _, _, escalated = _patch_http(monkeypatch)
-    async with await WorkflowEnvironment.start_time_skipping() as env:
-        async with Worker(
+    async with (
+        await WorkflowEnvironment.start_time_skipping() as env,
+        Worker(
             env.client,
             task_queue="test-digital-esc",
             workflows=[DigitalAgentWorkflow],
             activities=[run_digital_turn, send_digital_message, escalate_to_queue],
-        ):
-            handle = await env.client.start_workflow(
-                DigitalAgentWorkflow.run,
-                args=[
-                    "ix-2",
-                    "org-1",
-                    "corr",
-                    {
-                        "message_id": "m1",
-                        "body": "human please",
-                        "customer_key": "u1",
-                    },
-                ],
-                id="digital:ix-2",
-                task_queue="test-digital-esc",
-            )
-            result = await handle.result()
-            assert result["status"] == "escalated"
-            assert escalated
+        ),
+    ):
+        handle = await env.client.start_workflow(
+            DigitalAgentWorkflow.run,
+            args=[
+                "ix-2",
+                "org-1",
+                "corr",
+                {
+                    "message_id": "m1",
+                    "body": "human please",
+                    "customer_key": "u1",
+                },
+            ],
+            id="digital:ix-2",
+            task_queue="test-digital-esc",
+        )
+        result = await handle.result()
+        assert result["status"] == "escalated"
+        assert escalated
 
 
 async def _idempotent_outbound(monkeypatch) -> None:
     _, sends, _ = _patch_http(monkeypatch)
-    async with await WorkflowEnvironment.start_time_skipping() as env:
-        async with Worker(
+    async with (
+        await WorkflowEnvironment.start_time_skipping() as env,
+        Worker(
             env.client,
             task_queue="test-digital-idem",
             workflows=[DigitalAgentWorkflow],
             activities=[run_digital_turn, send_digital_message, escalate_to_queue],
-        ):
-            handle = await env.client.start_workflow(
-                DigitalAgentWorkflow.run,
-                args=[
-                    "ix-3",
-                    "org-1",
-                    "corr",
-                    {
-                        "message_id": "stable-msg",
-                        "body": "hi",
-                        "customer_key": "u1",
-                    },
-                ],
-                id="digital:ix-3",
-                task_queue="test-digital-idem",
-            )
-            await _until(handle, "waiting_message")
-            assert sends == ["digital-out:stable-msg"]
+        ),
+    ):
+        handle = await env.client.start_workflow(
+            DigitalAgentWorkflow.run,
+            args=[
+                "ix-3",
+                "org-1",
+                "corr",
+                {
+                    "message_id": "stable-msg",
+                    "body": "hi",
+                    "customer_key": "u1",
+                },
+            ],
+            id="digital:ix-3",
+            task_queue="test-digital-idem",
+        )
+        await _until(handle, "waiting_message")
+        assert sends == ["digital-out:stable-msg"]
 
 
 async def _until(handle, stage: str) -> None:

@@ -5,8 +5,6 @@ the consumer subscribes to the organisation's agent group so it receives
 presence changes, handoff offers and assignment updates live.
 """
 
-from __future__ import annotations
-
 import logging
 from urllib.parse import parse_qs
 
@@ -21,7 +19,7 @@ from apps.agents.presence import (
     touch_presence,
 )
 from apps.common.exceptions import KoraError
-from apps.common.security import resolve_security_context_from_token
+from apps.common.security import SecurityContext, resolve_security_context_from_token
 from apps.identity.tokens import TokenError
 from apps.workforce.models import AgentProfile
 
@@ -31,7 +29,7 @@ logger = logging.getLogger(__name__)
 class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self._principal = None
+        self._principal: SecurityContext | None = None
         self._agent: AgentProfile | None = None
         self._org_group = ""
         self._agent_group = ""
@@ -42,34 +40,36 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4001)
             return
         try:
-            self._principal = await resolve_security_context_from_token(token=token)
+            principal = await resolve_security_context_from_token(token=token)
         except (TokenError, KoraError) as exc:
             logger.info("Rejected agent websocket: %s", exc)
             await self.close(code=4001)
             return
-        if self._principal.role not in {"agent", "supervisor"}:
+        if principal.role not in {"agent", "supervisor"}:
             await self.close(code=4003)
             return
-        self._agent = await self._load_agent()
-        if self._agent is None:
+        self._principal = principal
+        agent = await self._load_agent()
+        if agent is None:
             await self.close(code=4003)
             return
+        self._agent = agent
 
-        self._org_group = f"org.{self._principal.organisation_id}.agents"
-        self._agent_group = f"agent.{self._agent.id}"
+        self._org_group = f"org.{principal.organisation_id}.agents"
+        self._agent_group = f"agent.{agent.id}"
         await self.channel_layer.group_add(self._org_group, self.channel_name)
         await self.channel_layer.group_add(self._agent_group, self.channel_name)
         await self.accept()
         await self.send_json(
             {
                 "type": "agent.hello",
-                "agent_id": str(self._agent.id),
-                "organisation_id": str(self._principal.organisation_id),
+                "agent_id": str(agent.id),
+                "organisation_id": str(principal.organisation_id),
                 "status": (await self._current_presence()).value,
             }
         )
 
-    async def disconnect(self, close_code) -> None:  # noqa: ARG002
+    async def disconnect(self, code) -> None:  # noqa: ARG002
         if self._org_group and self._agent_group:
             await self.channel_layer.group_discard(self._org_group, self.channel_name)
             await self.channel_layer.group_discard(self._agent_group, self.channel_name)
@@ -79,24 +79,36 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
         values = query.get("token")
         return values[0] if values else None
 
+    def _require_session(self) -> tuple[SecurityContext, AgentProfile]:
+        principal = self._principal
+        agent = self._agent
+        if principal is None or agent is None:
+            raise RuntimeError("Agent websocket is not connected.")
+        return principal, agent
+
     async def _load_agent(self) -> AgentProfile | None:
+        principal = self._principal
+        if principal is None:
+            return None
         return await AgentProfile.objects.filter(
-            organisation_id=self._principal.organisation_id,
-            membership__user_id=self._principal.user_id,
+            organisation_id=principal.organisation_id,
+            membership__user_id=principal.user_id,
         ).afirst()
 
     async def _current_presence(self) -> PresenceStatus:
+        principal, agent = self._require_session()
         return await get_presence(
-            organisation_id=self._principal.organisation_id,
-            agent_id=self._agent.id,
+            organisation_id=principal.organisation_id,
+            agent_id=agent.id,
         )
 
     async def receive_json(self, content: dict, **kwargs) -> None:  # noqa: ARG002
+        principal, agent = self._require_session()
         action = content.get("action")
         if action == "presence.heartbeat":
             await touch_presence(
-                organisation_id=self._principal.organisation_id,
-                agent_id=self._agent.id,
+                organisation_id=principal.organisation_id,
+                agent_id=agent.id,
             )
             await self.send_json(
                 {
@@ -117,11 +129,11 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
                 return
             effective = effective_status(
                 requested=requested,
-                agent_enabled=self._agent.is_active,
+                agent_enabled=agent.is_active,
             )
             await set_presence(
-                organisation_id=self._principal.organisation_id,
-                agent_id=self._agent.id,
+                organisation_id=principal.organisation_id,
+                agent_id=agent.id,
                 status=effective,
             )
             await self._broadcast_presence(effective)
@@ -136,17 +148,19 @@ class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({"type": "agent.error", "message": "Unknown action."})
 
     async def _active_interactions(self) -> int:
+        principal, agent = self._require_session()
         return await get_active_interactions(
-            organisation_id=self._principal.organisation_id,
-            agent_id=self._agent.id,
+            organisation_id=principal.organisation_id,
+            agent_id=agent.id,
         )
 
     async def _broadcast_presence(self, status: PresenceStatus) -> None:
         from apps.agents.broadcast import broadcast_agent_event
 
+        principal, agent = self._require_session()
         await broadcast_agent_event(
-            organisation_id=self._principal.organisation_id,
-            agent_id=self._agent.id,
+            organisation_id=principal.organisation_id,
+            agent_id=agent.id,
             event_type="agent.presence_updated",
             payload={
                 "status": status.value,

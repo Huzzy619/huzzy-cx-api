@@ -1,13 +1,21 @@
 """SIP trunks, DIDs, and WhatsApp voice connections."""
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
+
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
 
 
-class SipTrunk(UUIDModel, TimestampedModel):
+class SipTrunk(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        dids: RelatedManager[InboundDid]
+
     """A long-lived LiveKit inbound trunk for one organisation.
 
     LiveKit caches trunks. Create one and reuse it; do not create a trunk per
@@ -48,7 +56,7 @@ class SipTrunk(UUIDModel, TimestampedModel):
     connection_status = models.CharField(max_length=32, blank=True, default="")
     last_error = models.TextField(blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -60,7 +68,13 @@ class SipTrunk(UUIDModel, TimestampedModel):
         return f"{self.provider}:{self.name}"
 
 
-class InboundDid(UUIDModel, TimestampedModel):
+class InboundDid(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        trunk_id: UUID
+        voice_agent_version_id: UUID | None
+        workflow_definition_id: UUID | None
+
     """One E.164 number. A number belongs to exactly one organisation."""
 
     class Status(models.TextChoices):
@@ -85,6 +99,15 @@ class InboundDid(UUIDModel, TimestampedModel):
         null=True,
         blank=True,
     )
+    # Optional orchestration. When set and published, inbound prefers the
+    # workflow over voice_agent_version (simple path still supported).
+    workflow_definition = models.ForeignKey(
+        "workflows.WorkflowDefinition",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="inbound_dids",
+    )
     channel_connection = models.ForeignKey(
         "contact_centres.ChannelConnection",
         on_delete=models.PROTECT,
@@ -98,7 +121,11 @@ class InboundDid(UUIDModel, TimestampedModel):
         return self.e164
 
 
-class WhatsAppVoiceConnection(UUIDModel, TimestampedModel):
+class WhatsAppVoiceConnection(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        channel_connection_id: UUID
+
     """LiveKit Cloud WhatsApp Connector link for one WABA phone number."""
 
     class Status(models.TextChoices):
@@ -136,7 +163,7 @@ class WhatsAppVoiceConnection(UUIDModel, TimestampedModel):
     )
     last_error = models.TextField(blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "whatsapp_phone_number_id"],

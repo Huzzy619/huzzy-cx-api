@@ -1,1 +1,1 @@
-"""Temporal worker package. T0 registers HealthPingWorkflow only."""
+"""Temporal worker package. Entry point: ``python -m temporal_worker.worker``."""

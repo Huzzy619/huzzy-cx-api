@@ -1,17 +1,16 @@
 """Inbound messaging webhook ingest."""
 
-from __future__ import annotations
-
 import json
 import logging
 from dataclasses import dataclass
 from uuid import UUID
 
 from django.conf import settings
-from django.core.cache import cache
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.utils import timezone
 
+from apps.billing.services.entitlements import require_plan_entitlement
+from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.outbox import write_outbox_event
@@ -44,6 +43,7 @@ async def verify_webhook(
     challenge: str,
 ) -> str:
     channel = await _active_channel(channel_id)
+    await _require_channel_entitlement(channel)
     adapter = get_adapter(channel.provider_type)
     result = adapter.verify_handshake(
         mode=mode,
@@ -63,6 +63,7 @@ async def handle_webhook(
     body: bytes,
 ) -> dict:
     channel = await _active_channel(channel_id)
+    await _require_channel_entitlement(channel)
     adapter = get_adapter(channel.provider_type)
     secret = await _signing_secret(channel)
     sig = (
@@ -125,6 +126,8 @@ async def _ingest_one(
 
     recorded = await _record_inbound(channel=channel, msg=msg)
     interaction, message = recorded.interaction, recorded.message
+    if interaction is None or message is None:
+        raise ValidationError("Inbound record missing interaction or message.")
     if recorded.duplicate:
         return {
             "provider_message_id": msg.provider_message_id,
@@ -134,20 +137,46 @@ async def _ingest_one(
         }
 
     await _store_media(channel=channel, message=message, msg=msg)
-    try:
-        await ensure_digital_agent(
-            interaction_id=interaction.id,
-            organisation_id=channel.organisation_id,
-            correlation_id=str(interaction.correlation_id),
-            inbound={
-                "message_id": str(message.id),
-                "body": msg.body,
-                "customer_key": msg.customer_key,
-            },
-        )
-    except Exception:
-        # Outbox consumer retries ensure_digital_agent on message.received.
-        logger.exception("digital agent start failed; outbox will retry")
+    from apps.workflows.services.ingress_bind import maybe_start_bound_run
+    from apps.workflows.services.mode import resolve_workflow_bind
+
+    binding = resolve_workflow_bind(
+        organisation_id=channel.organisation_id,
+        workflow_definition_id=channel.workflow_definition_id,
+        has_simple_agent=True,
+    )
+    if binding.mode == "orchestrated":
+        try:
+            await maybe_start_bound_run(
+                organisation_id=channel.organisation_id,
+                workflow_definition_id=channel.workflow_definition_id,
+                has_simple_agent=True,
+                interaction_id=interaction.id,
+                trigger_event="inbound.message",
+                extra_state={
+                    "channel": "digital",
+                    "message_id": str(message.id),
+                    "body": msg.body,
+                    "customer_key": msg.customer_key,
+                },
+            )
+        except Exception:
+            logger.exception("workflow run start failed for messaging inbound")
+    else:
+        try:
+            await ensure_digital_agent(
+                interaction_id=interaction.id,
+                organisation_id=channel.organisation_id,
+                correlation_id=str(interaction.correlation_id),
+                inbound={
+                    "message_id": str(message.id),
+                    "body": msg.body,
+                    "customer_key": msg.customer_key,
+                },
+            )
+        except Exception:
+            # Outbox consumer retries ensure_digital_agent on message.received.
+            logger.exception("digital agent start failed; outbox will retry")
     return {
         "provider_message_id": msg.provider_message_id,
         "duplicate": False,
@@ -168,17 +197,16 @@ def _record_inbound(
         from_customer=True,
     )
     try:
-        with transaction.atomic():
-            message = Message.objects.create(
-                organisation=channel.organisation,
-                interaction=interaction,
-                channel=channel,
-                direction=Message.Direction.INBOUND,
-                provider_message_id=msg.provider_message_id,
-                body=msg.body,
-                status=Message.Status.RECEIVED,
-                raw=msg.raw or {},
-            )
+        message = Message.objects.create(
+            organisation=channel.organisation,
+            interaction=interaction,
+            channel=channel,
+            direction=Message.Direction.INBOUND,
+            provider_message_id=msg.provider_message_id,
+            body=msg.body,
+            status=Message.Status.RECEIVED,
+            raw=msg.raw or {},
+        )
     except IntegrityError:
         existing = (
             Message.objects.select_related("interaction")
@@ -332,9 +360,7 @@ async def _signing_secret(channel: MessagingChannel) -> str:
     if not ref:
         return ""
     try:
-        secrets = await aload_secret(
-            organisation_id=channel.organisation_id, ref=ref
-        )
+        secrets = await aload_secret(organisation_id=channel.organisation_id, ref=ref)
     except Exception:
         return ""
     return str(secrets.get("signing_secret") or "")
@@ -353,6 +379,17 @@ async def _active_channel(channel_id: UUID) -> MessagingChannel:
     return channel
 
 
+async def _require_channel_entitlement(channel: MessagingChannel) -> None:
+    await require_plan_entitlement(
+        organisation_id=channel.organisation_id,
+        entitlement=(
+            "whatsapp_messaging"
+            if channel.channel_type == MessagingChannel.ChannelType.WHATSAPP
+            else "all_channels"
+        ),
+    )
+
+
 def _claim_key(channel_id, provider_message_id: str) -> str:
     return f"messaging:webhook:{channel_id}:{provider_message_id}"
 
@@ -368,4 +405,6 @@ async def _claim(channel_id, provider_message_id: str) -> bool:
 
 async def _release(channel_id, provider_message_id: str) -> None:
     if provider_message_id:
+        await cache.adelete(_claim_key(channel_id, provider_message_id))
+        await cache.adelete(_claim_key(channel_id, provider_message_id))
         await cache.adelete(_claim_key(channel_id, provider_message_id))

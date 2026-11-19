@@ -4,8 +4,6 @@ Schemas are kept separate from ORM models so internal fields cannot leak into
 public API contracts.
 """
 
-from __future__ import annotations
-
 from datetime import datetime
 from uuid import UUID
 
@@ -102,3 +100,44 @@ class InteractionSummaryRead(Schema):
 class ErrorResponse(Schema):
     code: str
     message: str
+
+
+class InteractionCreateIn(Schema):
+    channel: str
+    direction: str
+    customer_ref: str = ""
+    assigned_user_id: UUID | None = None
+    metadata: dict = {}
+
+
+class InteractionEventIn(Schema):
+    event_type: str
+    payload: dict = {}
+    actor: str = ""
+
+
+class InteractionStatusIn(Schema):
+    status: str
+
+
+class InteractionCreatedOut(Schema):
+    id: UUID
+    status: str
+    correlation_id: str
+    organisation_id: UUID
+    channel: str
+    direction: str
+
+
+class SignalIn(Schema):
+    payload: dict = {}
+
+
+class UpdateIn(Schema):
+    text: str = ""
+
+
+class PostcallIn(Schema):
+    interaction_id: UUID
+    organisation_id: UUID
+    correlation_id: str = ""

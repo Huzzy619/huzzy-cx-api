@@ -1,13 +1,11 @@
 """Stage 2 can fail once. Stage 1 is not run again."""
 
-from __future__ import annotations
-
 import asyncio
 
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from temporal_worker.postcall_activities import (
+from temporal_worker.postcall.activities import (
     ensure_transcript_redacted,
     extract_core_wrapup,
     extract_deep,
@@ -15,7 +13,7 @@ from temporal_worker.postcall_activities import (
     grade_qa,
     push_summary_ready,
 )
-from temporal_worker.postcall_workflow import PostCallEnrichmentWorkflow
+from temporal_worker.postcall.workflow import PostCallEnrichmentWorkflow
 
 
 def test_stage2_failure_does_not_repeat_stage1(monkeypatch):
@@ -27,7 +25,7 @@ def test_stage2_failure_does_not_repeat_stage1(monkeypatch):
             raise RuntimeError("qa failed")
         return {"ok": True}
 
-    monkeypatch.setattr("temporal_worker.postcall_activities._post", _post)
+    monkeypatch.setattr("temporal_worker.postcall.activities.activity_post", _post)
     asyncio.run(_run())
     assert counts["/internal/postcall/extract"] == 1
     assert counts["/internal/postcall/redact"] == 1

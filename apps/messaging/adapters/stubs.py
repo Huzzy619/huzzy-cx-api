@@ -1,7 +1,5 @@
 """Stub adapters for providers not yet implemented this sprint."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from apps.common.exceptions import ValidationError

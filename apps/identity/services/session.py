@@ -1,7 +1,5 @@
 """Login, MFA, refresh, and logout."""
 
-from __future__ import annotations
-
 import logging
 import uuid
 from dataclasses import dataclass
@@ -9,13 +7,13 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.core.cache import cache
 from django.utils import timezone
 from ninja.errors import HttpError
 
 from apps.audit.models import SecurityAuditEvent
 from apps.audit.repositories import security_audit_event_repository
 from apps.common.base_service import BaseService
+from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.common.permissions import permissions_for_role
@@ -52,7 +50,35 @@ CODE_METHODS = {
 }
 
 
+@dataclass(frozen=True)
+class ClientRequestMeta:
+    """Explicit client metadata for domain helpers (no live HttpRequest)."""
+
+    ip: str | None
+    user_agent: str
+    correlation_id: str
+
+    @property
+    def META(self) -> dict[str, str | None]:
+        return {
+            "REMOTE_ADDR": self.ip,
+            "HTTP_USER_AGENT": self.user_agent,
+        }
+
+
+def client_request_meta(request) -> ClientRequestMeta:
+    """Extract correlation/IP/UA from a Django/Ninja request for services."""
+
+    return ClientRequestMeta(
+        ip=request.META.get("REMOTE_ADDR"),
+        user_agent=request.META.get("HTTP_USER_AGENT", "") or "",
+        correlation_id=_correlation(request),
+    )
+
+
 def _correlation(request) -> str:
+    if isinstance(request, ClientRequestMeta):
+        return request.correlation_id
     existing = getattr(request, "correlation_id", None)
     if existing:
         return str(existing)
@@ -74,6 +100,8 @@ def _log_access(*, event: str, request, organisation_id, user_id) -> None:
 
 
 def _client_meta(request) -> tuple[str | None, str]:
+    if isinstance(request, ClientRequestMeta):
+        return request.ip, request.user_agent
     return request.META.get("REMOTE_ADDR"), request.META.get("HTTP_USER_AGENT", "")
 
 
@@ -261,13 +289,11 @@ async def session_or_mfa(
     return await _login_session(request, user, membership, via_mfa=False)
 
 
-async def login_with_password(request, *, email: str, password: str) -> dict:
+async def login_with_password(
+    meta: ClientRequestMeta, *, email: str, password: str
+) -> dict:
     user = await user_repository.aby_email(email)
-    if (
-        user is None
-        or not await user.acheck_password(password)
-        or not user.is_active
-    ):
+    if user is None or not await user.acheck_password(password) or not user.is_active:
         if user is not None:
             membership = await membership_repository.afirst_active_for_user(user)
             if membership is not None:
@@ -275,7 +301,7 @@ async def login_with_password(request, *, email: str, password: str) -> dict:
                     organisation_id=membership.organisation_id,
                     actor_id=str(user.id),
                     action=SecurityAuditEvent.Action.LOGIN_FAILURE,
-                    request=request,
+                    request=meta,
                     payload={"email": email},
                 )
         raise HttpError(401, "Invalid email or password.")
@@ -283,7 +309,7 @@ async def login_with_password(request, *, email: str, password: str) -> dict:
     membership = await membership_repository.afirst_active_for_user(user)
     if membership is None or not membership.organisation.is_active:
         raise HttpError(401, "No active organisation membership.")
-    return await session_or_mfa(request, user, membership)
+    return await session_or_mfa(meta, user, membership)
 
 
 # --- Login challenge ---------------------------------------------------------
@@ -335,12 +361,19 @@ async def _complete_challenge(request, user: User, payload: dict) -> dict:
     return await _login_session(request, user, membership, via_mfa=True)
 
 
-async def send_mfa_code(request, *, temp_token: str, method: str) -> dict:
+async def send_mfa_code(
+    meta: ClientRequestMeta, *, temp_token: str, method: str
+) -> dict:
     user, _ = await _challenge(temp_token)
-    channel = CODE_METHODS.get(method)
+    kind: MfaFactor.Kind | None
+    try:
+        kind = MfaFactor.Kind(method)
+    except ValueError:
+        kind = None
+    channel = CODE_METHODS.get(kind) if kind is not None else None
     if channel is None or not await _has_method(user, method):
         raise HttpError(400, "That sign-in method isn't set up.")
-    ip, ua = _client_meta(request)
+    ip, ua = _client_meta(meta)
     destination = user.email
     if method == MfaFactor.Kind.SMS:
         factor = await MfaFactor.objects.filter(
@@ -395,13 +428,14 @@ async def verify_mfa(
                 accepted = True
                 break
     elif method in CODE_METHODS:
+        kind = MfaFactor.Kind(method)
         try:
             await otp_service.verify_otp(
                 user,
                 OneTimeCode.Purpose.LOGIN,
                 code,
                 ip=ip,
-                channel=CODE_METHODS[method],
+                channel=CODE_METHODS[kind],
             )
             accepted = True
             await MfaFactor.objects.filter(
@@ -533,7 +567,23 @@ class LoginService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
         return await login_with_password(
-            self.request, email=self.email, password=self.password
+            client_request_meta(self.request),
+            email=self.email,
+            password=self.password,
+        )
+
+
+class SendMfaCodeService(BaseService):
+    def __init__(self, request, *, temp_token: str, method: str):
+        self.request = request
+        self.temp_token = temp_token
+        self.method = method
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict:
+        return await send_mfa_code(
+            client_request_meta(self.request),
+            temp_token=self.temp_token,
+            method=self.method,
         )
 
 

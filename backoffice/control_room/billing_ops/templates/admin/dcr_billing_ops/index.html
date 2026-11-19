@@ -117,4 +117,29 @@
         </table>
     </div>
 </div>
+
+<div class="flex flex-col gap-3">
+    {% include "control_room/includes/section_title.html" with title=_("Grant credits (staff)") icon="add_card" %}
+    <form method="post" action="{% url 'dcr_billing_ops:grant_credits' %}" class="flex flex-wrap items-end gap-3">
+        {% csrf_token %}
+        <div>
+            <label class="mb-1 block text-xs text-subtle" for="grant-org">{% trans "Organisation" %}</label>
+            <input id="grant-org" class="cr-input" type="text" name="org" value="{{ org_query }}" placeholder="{% trans 'slug or uuid' %}" required>
+        </div>
+        <div>
+            <label class="mb-1 block text-xs text-subtle" for="grant-amount">{% trans "Credits" %}</label>
+            <input id="grant-amount" class="cr-input" type="number" name="amount" min="1" step="1" placeholder="100" required>
+        </div>
+        <div>
+            <label class="mb-1 block text-xs text-subtle" for="grant-reason">{% trans "Reason" %}</label>
+            <input id="grant-reason" class="cr-input" type="text" name="reason" maxlength="200" placeholder="{% trans 'demo, goodwill, migration…' %}">
+        </div>
+        <div>
+            <label class="mb-1 block text-xs text-subtle" for="grant-key">{% trans "Idempotency key" %}</label>
+            <input id="grant-key" class="cr-input" type="text" name="idempotency_key" maxlength="255" placeholder="{% trans 'optional' %}">
+        </div>
+        {% component "unfold/components/button.html" with submit=1 size="sm" icon="add_card" %}{% trans "Grant" %}{% endcomponent %}
+    </form>
+    <p class="text-xs text-subtle">{% trans "Grants are written to the credit ledger with reason \"grant\" and recorded in the staff ops audit log. Customers top up through Paystack; use this only for demos, goodwill, or migration." %}</p>
+</div>
 {% endblock %}

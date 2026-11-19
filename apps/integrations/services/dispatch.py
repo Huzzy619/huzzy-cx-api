@@ -1,7 +1,5 @@
 """REST and MCP transports. Credentials are attached here and nowhere else."""
 
-from __future__ import annotations
-
 import json
 import time
 from typing import Any
@@ -264,4 +262,6 @@ def _unsafe_parameter(value: Any) -> bool:
         return False
     text = value.strip()
     parsed = urlparse(text)
+    return bool(parsed.scheme and parsed.netloc) or text.startswith("//")
+    return bool(parsed.scheme and parsed.netloc) or text.startswith("//")
     return bool(parsed.scheme and parsed.netloc) or text.startswith("//")

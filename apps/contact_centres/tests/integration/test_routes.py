@@ -1,7 +1,5 @@
 """Contact-centre, queue and channel routes."""
 
-from __future__ import annotations
-
 import pytest
 
 from apps.identity.models import OrganisationMembership

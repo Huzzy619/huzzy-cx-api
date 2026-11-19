@@ -5,8 +5,6 @@ database transaction. Nothing outside the database runs inside that
 transaction.
 """
 
-from __future__ import annotations
-
 import logging
 import uuid
 from typing import Any

@@ -1,13 +1,12 @@
 """Connect / list / disable messaging channels."""
 
-from __future__ import annotations
-
 import secrets
 from uuid import UUID
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
 
+from apps.billing.services.entitlements import require_plan_entitlement
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.contact_centres.models import ChannelConnection, ContactCentre
@@ -49,6 +48,12 @@ async def connect_channel(
 ) -> dict:
     assert_connectable(provider_type)
     organisation = await _organisation(organisation_id)
+    await require_plan_entitlement(
+        organisation_id=organisation_id,
+        entitlement=(
+            "whatsapp_messaging" if provider_type == "meta_cloud" else "all_channels"
+        ),
+    )
     centre = await _centre(organisation, contact_centre_id)
     channel_type = CHANNEL_TYPE_FOR_PROVIDER[provider_type]
     label = (name or f"{channel_type} channel").strip()[:120]
@@ -217,6 +222,9 @@ def _payload(row: MessagingChannel) -> dict:
         "outbound_url": row.outbound_url,
         "webhook_url": _webhook_url(row.id),
         "webhook_verify_token": None,  # only returned on connect
+        "workflow_definition_id": (
+            str(row.workflow_definition_id) if row.workflow_definition_id else None
+        ),
         "last_error": row.last_error,
     }
 

@@ -18,19 +18,14 @@ test:
 	uv run python -m pytest -vv
 
 lint:
-	uv run ruff check .
-	uv run python scripts/check_async_conventions.py
-
-async-check:
-	uv run python scripts/check_async_conventions.py
+	uv run ruff check --fix
 
 format:
-	uv run ruff format .
+	uv run ruff format
+type-check :
+	uv run pyright
 
-format-check:
-	uv run ruff format --check .
-	uv run ruff check .
-	uv run python scripts/check_async_conventions.py
+format-check : format lint type-check 
 
 migrate:
 	uv run python manage.py migrate

@@ -1,7 +1,5 @@
 """Organisation path, page envelope, account updates, and the public LiveKit URL."""
 
-from __future__ import annotations
-
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4

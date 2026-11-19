@@ -4,8 +4,6 @@ Mounted at ``/{organisation_id}/developers``. Only signed-in members with
 ``developer:keys:manage`` may manage keys; API-key principals never can.
 """
 
-from __future__ import annotations
-
 import logging
 from uuid import UUID
 
@@ -13,6 +11,7 @@ from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate
 
+from apps.billing.services.entitlements import require_plan_entitlement
 from apps.common.exceptions import KoraError, NotFoundError, PermissionDeniedError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
@@ -31,10 +30,14 @@ logger = logging.getLogger(__name__)
 router = Router(tags=["developers"], auth=UniversalAuthBearer())
 
 
-def _require_key_manager(auth: SecurityContext) -> None:
+async def _require_key_manager(auth: SecurityContext) -> None:
     if auth.role == "api_consumer":
         raise PermissionDeniedError("API keys cannot manage API keys.")
     auth.require(Permission.DEVELOPER_KEYS_MANAGE)
+    await require_plan_entitlement(
+        organisation_id=auth.organisation_id,
+        entitlement="developer_api",
+    )
 
 
 def _http(exc: KoraError) -> HttpError:
@@ -43,14 +46,14 @@ def _http(exc: KoraError) -> HttpError:
 
 @router.get("/api-scopes", response=list[ScopeRead])
 async def list_scopes(request):
-    _require_key_manager(request.auth)
+    await _require_key_manager(request.auth)
     return scopes_as_dicts()
 
 
 @router.get("/api-keys", response=list[APIKeyRead])
 @paginate(PageEnvelope)
 async def list_keys(request):
-    _require_key_manager(request.auth)
+    await _require_key_manager(request.auth)
     return [
         key
         async for key in APIKey.objects.filter(
@@ -61,7 +64,7 @@ async def list_keys(request):
 
 @router.post("/api-keys", response={201: APIKeyCreated})
 async def create_key(request, payload: APIKeyCreateInput):
-    _require_key_manager(request.auth)
+    await _require_key_manager(request.auth)
     try:
         scopes = validate_scopes(payload.scopes)
     except KoraError as exc:
@@ -89,7 +92,7 @@ async def create_key(request, payload: APIKeyCreateInput):
 
 @router.delete("/api-keys/{key_id}", response=APIKeyRead)
 async def revoke_key(request, key_id: UUID):
-    _require_key_manager(request.auth)
+    await _require_key_manager(request.auth)
     key = await APIKey.objects.filter(
         pk=key_id, organisation_id=request.auth.organisation_id
     ).afirst()

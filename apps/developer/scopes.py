@@ -8,8 +8,6 @@ rejected at creation time, so a key can never manage keys or reach control-plane
 and internal routes.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from apps.common.exceptions import ValidationError

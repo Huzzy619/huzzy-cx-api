@@ -7,8 +7,6 @@ Used for Hugging Face / RunPod-style inference endpoints for languages the
 LiveKit Inference catalog does not cover well (for example Yoruba/Hausa/Igbo).
 """
 
-from __future__ import annotations
-
 import base64
 import io
 import json
@@ -34,57 +32,18 @@ DEFAULT_SAMPLE_RATE = 24000
 DEFAULT_NUM_CHANNELS = 1
 
 
-def audio_buffer_to_wav(buffer: AudioBuffer) -> bytes:
-    frame = utils.merge_frames(buffer) if isinstance(buffer, list) else buffer
-    wav_buffer = io.BytesIO()
-    with wave.open(wav_buffer, "wb") as wav_file:
-        wav_file.setnchannels(frame.num_channels)
-        wav_file.setsampwidth(2)
-        wav_file.setframerate(frame.sample_rate)
-        wav_file.writeframes(bytes(frame.data))
-    return wav_buffer.getvalue()
+class _RawAudioHttp:
+    """Shared response parsing for the raw-audio STT and TTS plugins."""
+
+    @staticmethod
+    def _safe_body(response: httpx.Response) -> object:
+        try:
+            return response.json()
+        except ValueError:
+            return response.text
 
 
-def extract_transcript(result: object, *, response_text_key: str) -> str:
-    if isinstance(result, str):
-        return result.strip()
-    if isinstance(result, dict):
-        value = result.get(response_text_key)
-        if value is not None:
-            return str(value).strip()
-    return ""
-
-
-def extract_audio_bytes(
-    *, content: bytes, content_type: str | None, response_audio_key: str | None
-) -> bytes:
-    if content_type and content_type.startswith("audio/"):
-        return content
-    if not content_type or "json" not in content_type:
-        return content
-
-    try:
-        payload: Any = json.loads(content)
-    except ValueError as exc:
-        raise APIConnectionError("raw audio TTS returned invalid JSON") from exc
-
-    if isinstance(payload, dict):
-        key = response_audio_key or "audio"
-        value = payload.get(key)
-        if value is None and response_audio_key is None:
-            for fallback_key in ("output", "waveform", "data"):
-                value = payload.get(fallback_key)
-                if value is not None:
-                    break
-        if isinstance(value, str):
-            return base64.b64decode(value)
-        if isinstance(value, (bytes, bytearray)):
-            return bytes(value)
-
-    raise APIConnectionError("raw audio TTS JSON response did not contain audio data")
-
-
-class RawAudioSTT(stt.STT):
+class RawAudioSTT(_RawAudioHttp, stt.STT):
     def __init__(
         self,
         *,
@@ -97,7 +56,7 @@ class RawAudioSTT(stt.STT):
         timeout: float = 30.0,
     ) -> None:
         super().__init__(
-            capabilities=stt.STTCapabilities(streaming=False, interim_results=False)
+            capabilities=stt.STTCapabilities(streaming=False, interim_results=False)  # type: ignore[call-arg]
         )
         self._endpoint_url = endpoint_url.rstrip("/")
         self._token = token
@@ -133,7 +92,7 @@ class RawAudioSTT(stt.STT):
             response = await self._client.post(
                 self._endpoint_url,
                 headers=headers,
-                content=audio_buffer_to_wav(buffer),
+                content=self._buffer_to_wav(buffer),
             )
         except httpx.HTTPError as exc:
             raise APIConnectionError(f"raw audio STT request failed: {exc}") from exc
@@ -142,7 +101,7 @@ class RawAudioSTT(stt.STT):
             raise APIStatusError(
                 f"raw audio STT failed with status {response.status_code}",
                 status_code=response.status_code,
-                body=_safe_body(response),
+                body=self._safe_body(response),
             )
 
         try:
@@ -157,7 +116,7 @@ class RawAudioSTT(stt.STT):
             alternatives=[
                 stt.SpeechData(
                     language=cast(Any, resolved_language),
-                    text=extract_transcript(
+                    text=self._extract_transcript(
                         result, response_text_key=self._response_text_key
                     ),
                 )
@@ -167,8 +126,29 @@ class RawAudioSTT(stt.STT):
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    @staticmethod
+    def _buffer_to_wav(buffer: AudioBuffer) -> bytes:
+        frame = utils.merge_frames(buffer) if isinstance(buffer, list) else buffer
+        wav_buffer = io.BytesIO()
+        with wave.open(wav_buffer, "wb") as wav_file:
+            wav_file.setnchannels(frame.num_channels)
+            wav_file.setsampwidth(2)
+            wav_file.setframerate(frame.sample_rate)
+            wav_file.writeframes(bytes(frame.data))
+        return wav_buffer.getvalue()
 
-class RawAudioTTS(tts.TTS):
+    @staticmethod
+    def _extract_transcript(result: object, *, response_text_key: str) -> str:
+        if isinstance(result, str):
+            return result.strip()
+        if isinstance(result, dict):
+            value = result.get(response_text_key)
+            if value is not None:
+                return str(value).strip()
+        return ""
+
+
+class RawAudioTTS(_RawAudioHttp, tts.TTS):
     def __init__(
         self,
         *,
@@ -185,9 +165,9 @@ class RawAudioTTS(tts.TTS):
         extra_payload: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
-            capabilities=tts.TTSCapabilities(streaming=False),
-            sample_rate=DEFAULT_SAMPLE_RATE,
-            num_channels=DEFAULT_NUM_CHANNELS,
+            capabilities=tts.TTSCapabilities(streaming=False),  # type: ignore[call-arg]
+            sample_rate=DEFAULT_SAMPLE_RATE,  # type: ignore[call-arg]
+            num_channels=DEFAULT_NUM_CHANNELS,  # type: ignore[call-arg]
         )
         self._endpoint_url = endpoint_url.rstrip("/")
         self._token = token
@@ -234,6 +214,37 @@ class RawAudioTTS(tts.TTS):
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    @staticmethod
+    def _extract_audio_bytes(
+        *, content: bytes, content_type: str | None, response_audio_key: str | None
+    ) -> bytes:
+        if content_type and content_type.startswith("audio/"):
+            return content
+        if not content_type or "json" not in content_type:
+            return content
+
+        try:
+            payload: Any = json.loads(content)
+        except ValueError as exc:
+            raise APIConnectionError("raw audio TTS returned invalid JSON") from exc
+
+        if isinstance(payload, dict):
+            key = response_audio_key or "audio"
+            value = payload.get(key)
+            if value is None and response_audio_key is None:
+                for fallback_key in ("output", "waveform", "data"):
+                    value = payload.get(fallback_key)
+                    if value is not None:
+                        break
+            if isinstance(value, str):
+                return base64.b64decode(value)
+            if isinstance(value, (bytes, bytearray)):
+                return bytes(value)
+
+        raise APIConnectionError(
+            "raw audio TTS JSON response did not contain audio data"
+        )
 
 
 class _RawAudioChunkedStream(tts.ChunkedStream):
@@ -287,10 +298,10 @@ class _RawAudioChunkedStream(tts.ChunkedStream):
             raise APIStatusError(
                 f"raw audio TTS failed with status {response.status_code}",
                 status_code=response.status_code,
-                body=_safe_body(response),
+                body=RawAudioTTS._safe_body(response),
             )
 
-        audio_bytes = extract_audio_bytes(
+        audio_bytes = RawAudioTTS._extract_audio_bytes(
             content=response.content,
             content_type=response.headers.get("content-type"),
             response_audio_key=self._response_audio_key,
@@ -303,10 +314,3 @@ class _RawAudioChunkedStream(tts.ChunkedStream):
         )
         output_emitter.push(audio_bytes)
         output_emitter.flush()
-
-
-def _safe_body(response: httpx.Response) -> object:
-    try:
-        return response.json()
-    except ValueError:
-        return response.text

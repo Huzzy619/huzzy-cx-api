@@ -1,7 +1,5 @@
 """Section slug → payload builder."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 from backoffice.cache import cache_key, remember_json

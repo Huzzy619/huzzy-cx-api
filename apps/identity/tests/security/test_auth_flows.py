@@ -1,7 +1,5 @@
 """Security tests for login, MFA, API keys, privilege and suspend flows."""
 
-from __future__ import annotations
-
 import re
 from datetime import timedelta
 from unittest import mock
@@ -19,6 +17,7 @@ from apps.notifications.messaging.email.handlers.console_sender import (
     outbox as email_outbox,
 )
 from apps.notifications.messaging.listeners.registry import dispatch_event
+from apps.organisations.models import Organisation
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.mfa import aenroll_totp, totp_code
@@ -134,6 +133,7 @@ async def test_admin_login_requires_mfa_challenge(db):
 @override_settings(**AUTH_SETTINGS)
 async def test_api_key_authenticates_as_service(db):
     organisation = await factories.OrganisationFactory.create()
+    await factories.BillingCustomerLinkFactory.create(organisation=organisation)
     _, plaintext = await APIKey.agenerate(
         organisation=organisation,
         name="test",
@@ -174,6 +174,7 @@ async def test_agent_cannot_invite_users(db):
 @override_settings(**AUTH_SETTINGS)
 async def test_admin_can_invite_and_suspend(db):
     organisation = await factories.OrganisationFactory.create()
+    await factories.BillingCustomerLinkFactory.create(organisation=organisation)
     admin = await factories.UserFactory.create()
     await factories.MembershipFactory.create(
         organisation=organisation,
@@ -257,6 +258,7 @@ async def _drain(event_type: str) -> list[OutboxEvent]:
 
 async def _member(role=OrganisationMembership.Role.OWNER):
     organisation = await factories.OrganisationFactory.create()
+    await factories.BillingCustomerLinkFactory.create(organisation=organisation)
     user = await factories.UserFactory.create(password="secret-pass")
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=role
@@ -352,6 +354,10 @@ async def test_verify_email_after_registration(db, messaging):
     body = response.json()
     assert body["email_verified"] is False
     assert body["mfa_setup_prompt"] is True
+    # Billing is linked to Lago automatically for the new owner, so the receipt
+    # address is captured at signup rather than asked for later.
+    organisation = await Organisation.objects.aget(name="Northstar")
+    assert organisation.billing_email == "founder@northstar.ng"
     assert messaging[-1].recipient_list == ["founder@northstar.ng"]
     assert CODE in messaging[-1].text
     assert "verify-email?email=" in messaging[-1].text

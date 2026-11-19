@@ -1,7 +1,5 @@
 """Each rule in scripts/check_async_conventions.py fires on a known violation."""
 
-from __future__ import annotations
-
 import pytest
 
 from scripts.check_async_conventions import check_source

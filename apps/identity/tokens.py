@@ -1,7 +1,5 @@
 """Access JWT and opaque refresh-token helpers."""
 
-from __future__ import annotations
-
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -108,7 +106,9 @@ def decode_access_token(token: str) -> dict[str, Any]:
         raise TokenError(f"Invalid or expired authentication token: {exc}") from exc
 
 
-def issue_temp_mfa_token(*, user_id: str, membership_id: str, ttl_seconds: int = 300) -> str:
+def issue_temp_mfa_token(
+    *, user_id: str, membership_id: str, ttl_seconds: int = 300
+) -> str:
     return issue_access_token(
         subject=str(user_id),
         organisation_id="",  # filled after MFA from membership

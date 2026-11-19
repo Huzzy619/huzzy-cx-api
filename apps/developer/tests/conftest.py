@@ -1,7 +1,5 @@
 """Shared fixtures for developer API and webhook tests."""
 
-from __future__ import annotations
-
 import pytest
 from django.core.cache import cache
 from django.test import override_settings

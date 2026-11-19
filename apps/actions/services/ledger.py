@@ -1,7 +1,5 @@
 """One ledger post per attempt index. Reconcile reads; it does not post again."""
 
-from __future__ import annotations
-
 import logging
 
 import httpx
@@ -144,6 +142,9 @@ def _record_attempt(*, request_id, key: str, outcome: str, http_status) -> dict:
     )
     request.status = _request_status(outcome)
     request.save(update_fields=["status", "updated_at"])
+    from apps.actions.services.events import emit_terminal
+
+    emit_terminal(request)
     if outcome == ExecutionAttempt.Outcome.UNKNOWN:
         logger.error("high risk unknown request=%s key=%s", request.id, key)
     return _stored(attempt)
@@ -177,6 +178,9 @@ def _record_reconcile(*, attempt_id, result: str, outcome: str) -> dict:
     request = attempt.request
     request.status = _request_status(outcome)
     request.save(update_fields=["status", "updated_at"])
+    from apps.actions.services.events import emit_terminal
+
+    emit_terminal(request)
     return _stored(attempt)
 
 
@@ -186,6 +190,9 @@ def reject_request(*, request_id, organisation_id, reason: str = "signal") -> di
     if request.status != ActionRequest.Status.REJECTED:
         request.status = ActionRequest.Status.REJECTED
         request.save(update_fields=["status", "updated_at"])
+        from apps.actions.services.events import emit_terminal
+
+        emit_terminal(request)
     if reason == "sla":
         logger.error("approval wait exceeded request=%s", request.id)
     return {"ok": True, "status": request.status}

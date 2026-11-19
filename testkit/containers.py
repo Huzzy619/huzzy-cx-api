@@ -1,7 +1,5 @@
 """Session-scoped Postgres + Redis testcontainers (Murya-style)."""
 
-from __future__ import annotations
-
 import os
 
 import structlog

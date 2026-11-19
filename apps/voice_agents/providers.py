@@ -1,28 +1,17 @@
 """Provider-neutral adapters for voicebot business data.
 
 The model must never infer business facts. These providers are the only way a
-tool obtains authoritative transaction or knowledge data, and the default
-implementations deliberately return an explicit ``unknown``/empty result until
-a customer integration is configured.
+tool obtains authoritative knowledge data, and the default implementation
+deliberately returns an empty result until a customer integration is
+configured.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Protocol
 
 from django.conf import settings
 
-TransactionState = Literal["pending", "successful", "failed", "reversed", "unknown"]
-
-
-@dataclass(frozen=True)
-class TransactionStatus:
-    reference: str
-    status: TransactionState
-    customer_message: str
-    amount_display: str | None = None
-    currency: str | None = None
+from apps.common.phone import normalise_phone
 
 
 @dataclass(frozen=True)
@@ -30,17 +19,17 @@ class KnowledgeMatch:
     document_id: str
     title: str
     snippet: str
-
-
-class TransactionStatusProvider(Protocol):
-    async def get_status(
-        self, *, organisation, customer, reference: str
-    ) -> TransactionStatus: ...
+    source_id: str | None = None
 
 
 class KnowledgeProvider(Protocol):
     async def search(
-        self, *, organisation, query: str, limit: int = 3
+        self,
+        *,
+        organisation,
+        query: str,
+        limit: int = 3,
+        source_ids: list | None = None,
     ) -> list[KnowledgeMatch]: ...
 
 
@@ -64,36 +53,18 @@ class IdentityVerificationProvider(Protocol):
     ) -> VerificationOutcome: ...
 
 
-class UnavailableTransactionProvider:
-    """Default provider used until a fintech integration is configured."""
-
-    async def get_status(
-        self, *, organisation, customer, reference: str
-    ) -> TransactionStatus:
-        return TransactionStatus(
-            reference=reference,
-            status="unknown",
-            customer_message=(
-                "I couldn't retrieve that transaction right now. "
-                "I can pass you to a colleague who can check it."
-            ),
-        )
-
-
 class EmptyKnowledgeProvider:
     """Default provider returning no approved content."""
 
     async def search(
-        self, *, organisation, query: str, limit: int = 3
+        self,
+        *,
+        organisation,
+        query: str,
+        limit: int = 3,
+        source_ids: list | None = None,
     ) -> list[KnowledgeMatch]:
         return []
-
-
-def _normalise_phone(value: str) -> str:
-    digits = "".join(ch for ch in (value or "") if ch.isdigit() or ch == "+")
-    if digits and not digits.startswith("+"):
-        digits = f"+{digits}"
-    return digits
 
 
 class UnavailableVerificationProvider:
@@ -131,7 +102,7 @@ class DemoVerificationProvider:
             .filter(
                 organisation=organisation,
                 identifier_type=CustomerIdentifier.Type.PHONE,
-                normalized_value=_normalise_phone(phone_number),
+                normalized_value=normalise_phone(phone_number),
             )
             .afirst()
         )
@@ -148,25 +119,6 @@ def hmac_compare(left: str, right: str) -> bool:
     import hmac
 
     return hmac.compare_digest(left.encode(), right.encode())
-
-
-def get_transaction_provider() -> TransactionStatusProvider:
-    provider = settings.AI_PROVIDER  # replaced by the configured integration
-    if provider == "stub":
-        return UnavailableTransactionProvider()
-    return get_configured_transaction_provider()
-
-
-def get_configured_transaction_provider() -> TransactionStatusProvider:
-    """Return the configured fintech transaction adapter.
-
-    Falls back to the explicit ``unknown`` provider so the voicebot never
-    invents a transaction outcome when no integration is configured.
-    """
-
-    from apps.integrations.fintech import build_transaction_provider
-
-    return build_transaction_provider()
 
 
 def get_knowledge_provider() -> KnowledgeProvider:

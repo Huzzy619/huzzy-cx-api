@@ -1,7 +1,5 @@
 """S11: separation of duties, one ledger post, and UNKNOWN reconcile."""
 
-from __future__ import annotations
-
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -21,7 +19,6 @@ from apps.actions.services.ledger import (
 from apps.actions.services.policy import ensure_refund_definition
 from apps.actions.services.starter import start_hra_workflow
 from apps.actions.services.submit import submit_action
-from apps.common.exceptions import PermissionDeniedError
 from apps.common.outbox import OutboxEvent
 from apps.identity.models import OrganisationMembership
 from apps.integrations.models import IntegrationSource, ToolDefinition
@@ -251,7 +248,15 @@ async def test_celery_flag_does_not_open_a_temporal_client(db, organisation):
     client.connect.assert_not_called()
 
 
-async def test_high_risk_tool_does_not_call_the_ledger(db, organisation, interaction):
+async def test_high_risk_tool_submits_action_request_not_ledger(
+    db, organisation, interaction
+):
+    from apps.actions.services.policy import ensure_refund_definition
+    from apps.common.exceptions import ValidationError
+
+    await sync_to_async(ensure_refund_definition)(organisation)
+    interaction.customer_verified = True
+    await interaction.asave(update_fields=["customer_verified"])
     source = await IntegrationSource.objects.acreate(
         organisation=organisation,
         name="ledger",
@@ -267,18 +272,46 @@ async def test_high_risk_tool_does_not_call_the_ledger(db, organisation, interac
         http_path="/actions/refund",
         action_tier=ToolDefinition.ActionTier.HIGH_RISK,
         status=ToolDefinition.Status.ENABLED,
+        hra_code="refund",
+        requires_idv=True,
+        input_schema={"type": "object"},
     )
     with patch("apps.integrations.services.execute.call_openapi") as called:
-        with pytest.raises(PermissionDeniedError) as raised:
-            await execute_tool(
-                organisation_id=organisation.id,
-                interaction_id=interaction.id,
-                tool_name="refund_funds",
-                parameters={},
-                idempotency_key="hra-tool-1",
-            )
+        result = await execute_tool(
+            organisation_id=organisation.id,
+            interaction_id=interaction.id,
+            tool_name="refund_funds",
+            parameters={"amount": "1500"},
+            idempotency_key="hra-tool-1",
+            is_service=True,
+        )
     called.assert_not_called()
-    assert raised.value.context["error_code"] == "high_risk_requires_approval"
+    assert result.status == "pending_approval"
+    assert result.structured_result["status"] == "pending_approval"
+    assert await ActionRequest.objects.filter(
+        organisation=organisation, definition__code="refund"
+    ).aexists()
+
+    unlinked = await ToolDefinition.objects.acreate(
+        organisation=organisation,
+        source=source,
+        name="refund_unlinked",
+        http_method="POST",
+        http_path="/actions/refund",
+        action_tier=ToolDefinition.ActionTier.HIGH_RISK,
+        status=ToolDefinition.Status.ENABLED,
+        hra_code="",
+        input_schema={"type": "object"},
+    )
+    with pytest.raises(ValidationError):
+        await execute_tool(
+            organisation_id=organisation.id,
+            interaction_id=interaction.id,
+            tool_name=unlinked.name,
+            parameters={"amount": "10"},
+            idempotency_key="hra-tool-2",
+            is_service=True,
+        )
 
 
 @override_settings(**AUTH)
@@ -302,7 +335,11 @@ async def test_other_organisation_cannot_read_or_approve(db, organisation, inter
 @override_settings(**AUTH)
 async def test_member_lists_and_reads_actions(db, organisation, interaction):
     user = await factories.UserFactory.create()
-    await factories.MembershipFactory.create(organisation=organisation, user=user)
+    await factories.MembershipFactory.create(
+        organisation=organisation,
+        user=user,
+        role=OrganisationMembership.Role.SUPERVISOR,
+    )
     request = await _submit(organisation, interaction, user, "1000")
     token = await _token(user.id, organisation.id)
     client = AuthenticatedTestAsyncClient()
@@ -314,3 +351,4 @@ async def test_member_lists_and_reads_actions(db, organisation, interaction):
     )
     assert detail.status_code == 200
     assert detail.json()["required_roles"] == ["supervisor"]
+    assert detail.json()["code"] == "refund"

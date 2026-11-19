@@ -1,7 +1,5 @@
 """Correlation id is taken from the request or minted, then echoed."""
 
-from __future__ import annotations
-
 import pytest
 from django.http import HttpResponse
 from django.test import RequestFactory

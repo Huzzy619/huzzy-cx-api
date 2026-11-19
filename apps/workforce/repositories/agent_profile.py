@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from apps.common.base_repository import BaseRepository
 from apps.workforce.models import AgentProfile, Team
 

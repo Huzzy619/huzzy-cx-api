@@ -1,7 +1,5 @@
 """Unit tests for messaging adapters (no DB)."""
 
-from __future__ import annotations
-
 import httpx
 import respx
 
@@ -83,4 +81,6 @@ async def test_meta_fetch_media_downloads_bytes():
         media_id="media-1", access_token="meta-token"
     )
     assert content == b"PNG"
+    assert mime == "image/png"
+    assert mime == "image/png"
     assert mime == "image/png"

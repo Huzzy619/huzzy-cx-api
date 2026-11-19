@@ -10,49 +10,41 @@ Package layout:
   session.py    - AgentSession assembly
   room.py       - RoomOptions
   factory.py    - VoiceAgentFactory facade
+
+Imports that need LiveKit are resolved lazily so lightweight helpers
+(welcome, utils, schemas) can be unit-tested without the Agents runtime.
 """
 
-from __future__ import annotations
+from typing import TYPE_CHECKING, Any
 
-from typing import Any
-
-from livekit.agents import AgentSession, room_io
-
-from voice_worker.builders.agent import (
-    AgentClassBuilder,
-    KoraVoiceAgent,
-    build_agent,
-)
-from voice_worker.builders.agent.instructions import InstructionsBuilder
 from voice_worker.builders.context import VoiceAgentContext
-from voice_worker.builders.factory import VoiceAgentFactory
-from voice_worker.builders.pipeline import (
-    LLMBuilder,
-    STTBuilder,
-    TTSBuilder,
-    TurnHandlingBuilder,
-)
-from voice_worker.builders.room import RoomOptionsBuilder
-from voice_worker.builders.session import SessionBuilder
-from voice_worker.builders.tools import FunctionToolsBuilder
 from voice_worker.schemas import AgentConfig, parse_agent_config
 
+if TYPE_CHECKING:
+    from voice_worker.builders import pipeline as _pipeline
+    from voice_worker.builders.agent import prompting as _prompting
+    from voice_worker.builders.agent.class_builder import (
+        AgentClassBuilder,
+        KoraVoiceAgent,
+    )
+    from voice_worker.builders.agent.instructions import InstructionsBuilder
+    from voice_worker.builders.factory import VoiceAgentFactory
+    from voice_worker.builders.room import RoomOptionsBuilder
+    from voice_worker.builders.session import SessionBuilder
+    from voice_worker.builders.tools import FunctionToolsBuilder
 
-def build_agent_session(ctx: VoiceAgentContext) -> AgentSession:
-    return SessionBuilder(ctx).build()
-
-
-def build_room_options(
-    config: AgentConfig | dict[str, Any] | None,
-) -> room_io.RoomOptions:
-    if not isinstance(config, AgentConfig):
-        config = parse_agent_config(config)
-    return RoomOptionsBuilder(config).build()
-
+    ComposedPrompt = _prompting.ComposedPrompt
+    compose_prompt = _prompting.compose_prompt
+    compose_prompt_from_config = _prompting.compose_prompt_from_config
+    LLMBuilder = _pipeline.LLMBuilder
+    STTBuilder = _pipeline.STTBuilder
+    TTSBuilder = _pipeline.TTSBuilder
+    TurnHandlingBuilder = _pipeline.TurnHandlingBuilder
 
 __all__ = [
     "AgentClassBuilder",
     "AgentConfig",
+    "ComposedPrompt",
     "FunctionToolsBuilder",
     "InstructionsBuilder",
     "KoraVoiceAgent",
@@ -64,8 +56,49 @@ __all__ = [
     "TurnHandlingBuilder",
     "VoiceAgentContext",
     "VoiceAgentFactory",
-    "build_agent",
-    "build_agent_session",
-    "build_room_options",
+    "compose_prompt",
+    "compose_prompt_from_config",
     "parse_agent_config",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name in {"AgentClassBuilder", "KoraVoiceAgent"}:
+        from voice_worker.builders.agent.class_builder import (
+            AgentClassBuilder,
+            KoraVoiceAgent,
+        )
+
+        return {
+            "AgentClassBuilder": AgentClassBuilder,
+            "KoraVoiceAgent": KoraVoiceAgent,
+        }[name]
+    if name == "InstructionsBuilder":
+        from voice_worker.builders.agent.instructions import InstructionsBuilder
+
+        return InstructionsBuilder
+    if name in {"ComposedPrompt", "compose_prompt", "compose_prompt_from_config"}:
+        from voice_worker.builders.agent import prompting
+
+        return getattr(prompting, name)
+    if name == "VoiceAgentFactory":
+        from voice_worker.builders.factory import VoiceAgentFactory
+
+        return VoiceAgentFactory
+    if name in {"LLMBuilder", "STTBuilder", "TTSBuilder", "TurnHandlingBuilder"}:
+        from voice_worker.builders import pipeline
+
+        return getattr(pipeline, name)
+    if name == "RoomOptionsBuilder":
+        from voice_worker.builders.room import RoomOptionsBuilder
+
+        return RoomOptionsBuilder
+    if name == "SessionBuilder":
+        from voice_worker.builders.session import SessionBuilder
+
+        return SessionBuilder
+    if name == "FunctionToolsBuilder":
+        from voice_worker.builders.tools import FunctionToolsBuilder
+
+        return FunctionToolsBuilder
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

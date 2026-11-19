@@ -1,7 +1,5 @@
 """Persist inbound media to object storage."""
 
-from __future__ import annotations
-
 import logging
 import uuid
 

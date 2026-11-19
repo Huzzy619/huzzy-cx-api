@@ -1,7 +1,5 @@
 """HTTP operations for voice-agent configuration and worker sessions."""
 
-from __future__ import annotations
-
 from typing import Any
 from uuid import UUID
 
@@ -28,392 +26,436 @@ async def _hydrate_agent_read(agent):
     return agent
 
 
-async def list_agents(*, organisation_id):
-    return [
-        await _hydrate_agent_read(agent)
-        for agent in await voice_agent_repository.for_organisation(organisation_id)
-    ]
+class GetVoiceAgentService(BaseService):
+    def __init__(self, *, organisation_id, agent_id):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
 
-
-async def owned_agent(*, organisation_id, agent_id):
-    agent = await voice_agent_repository.in_organisation(
-        organisation_id=organisation_id, agent_id=agent_id
-    )
-    if agent is None:
-        raise Http404
-    return await _hydrate_agent_read(agent)
-
-
-async def create_agent(*, organisation_id, payload):
-    centre = await contact_centre_repository.afilter_first(
-        related_objects=["organisation"],
-        organisation_id=organisation_id,
-        id=payload.contact_centre_id,
-    )
-    if centre is None:
-        raise Http404
-    return await _hydrate_agent_read(
-        await sessions.create_voice_agent(
-            organisation=centre.organisation,
-            contact_centre=centre,
-            name=payload.name,
+    async def process(self, *args: Any, **kwargs: Any):
+        agent = await voice_agent_repository.in_organisation(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
         )
-    )
-
-
-async def create_version(*, organisation_id, agent_id, payload):
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return await sessions.create_voice_agent_version(
-        voice_agent=agent, config=payload.config
-    )
-
-
-async def publish_version(*, organisation_id, agent_id, version_id, actor):
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    if version_id is not None:
-        version = await voice_agent_version_repository.for_agent(agent, version_id)
-        if version is None:
+        if agent is None:
             raise Http404
-    else:
-        version = await voice_agent_version_repository.for_agent(agent)
-        if version is None:
-            raise HttpError(400, "No draft version to publish.")
-    return await sessions.publish_voice_agent_version(version=version, actor=actor)
+        return await _hydrate_agent_read(agent)
 
 
-async def load_session(*, voice_session_id: UUID, principal):
-    session = await voice_session_repository.by_id(voice_session_id)
-    if session is None:
-        raise HttpError(404, "Unknown voice session.")
-    if (
-        principal is not None
-        and principal.session_id is not None
-        and str(principal.session_id) != str(session.id)
-    ):
-        raise HttpError(403, "Credential is not bound to this session.")
-    return session
+class ListVoiceAgentsService(BaseService):
+    def __init__(self, *, organisation_id):
+        self.organisation_id = organisation_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return [
+            await _hydrate_agent_read(agent)
+            for agent in await voice_agent_repository.for_organisation(
+                self.organisation_id
+            )
+        ]
 
 
-async def issue_credentials(*, payload, principal):
-    return await sessions.issue_session_worker_credential(
-        session_id=payload.voice_session_id,
-        room_name=payload.room_name or "",
-        principal=principal,
-    )
+class CreateVoiceAgentService(BaseService):
+    def __init__(self, *, organisation_id, payload):
+        self.organisation_id = organisation_id
+        self.payload = payload
 
-
-async def initialize_session(*, payload):
-    session = await sessions.initialize_voice_session(
-        provider_connection_id=payload.provider_connection_id,
-        provider_call_id=payload.provider_call_id,
-        room_name=payload.room_name,
-        language=payload.language,
-        voice_agent_version_id=(
-            str(payload.voice_agent_version_id)
-            if getattr(payload, "voice_agent_version_id", None)
-            else None
-        ),
-        voice_agent_id=(
-            str(payload.voice_agent_id)
-            if getattr(payload, "voice_agent_id", None)
-            else None
-        ),
-        simulation=bool(getattr(payload, "simulation", False)),
-    )
-    return session
-
-
-async def start_simulation(*, organisation_id, agent_id, payload, actor):
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    identity = (
-        getattr(actor, "email", None) or getattr(actor, "user_id", None) or "designer"
-    )
-    return await sessions.start_simulation_session(
-        voice_agent=agent,
-        version_id=payload.version_id if payload else None,
-        actor_identity=str(identity),
-    )
-
-
-async def end_simulation(*, organisation_id, agent_id, payload):
-    """End a designer browser test call by provider_call_id (idempotent)."""
-
-    from apps.common.exceptions import NotFoundError
-    from apps.interactions.models import Interaction
-    from apps.voice_agents.models import VoiceSession
-
-    await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    call_id = (payload.provider_call_id or "").strip()
-    if not call_id:
-        raise NotFoundError("Simulation session not found.")
-
-    interaction = await (
-        Interaction.objects.filter(
-            organisation_id=organisation_id,
-            provider_call_id=call_id,
+    async def process(self, *args: Any, **kwargs: Any):
+        centre = await contact_centre_repository.afilter_first(
+            related_objects=["organisation"],
+            organisation_id=self.organisation_id,
+            id=self.payload.contact_centre_id,
         )
-        .order_by("-created_at")
-        .afirst()
-    )
-    if interaction is None:
-        # Worker may not have initialized yet; treat as already cleared.
-        return {
-            "status": "not_found",
-            "voice_session_id": None,
-            "interaction_id": None,
-        }
+        if centre is None:
+            raise Http404
+        return await _hydrate_agent_read(
+            await sessions.create_voice_agent(
+                organisation=centre.organisation,
+                contact_centre=centre,
+                name=self.payload.name,
+            )
+        )
 
-    session = await (
-        VoiceSession.objects.filter(interaction=interaction)
-        .order_by("-created_at")
-        .afirst()
-    )
-    if session is None:
+
+class CreateVoiceAgentVersionService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return await sessions.create_voice_agent_version(
+            voice_agent=agent, config=self.payload.config
+        )
+
+
+class PublishVoiceAgentService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, version_id, actor):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.version_id = version_id
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        if self.version_id is not None:
+            version = await voice_agent_version_repository.for_agent(
+                agent, self.version_id
+            )
+            if version is None:
+                raise Http404
+        else:
+            version = await voice_agent_version_repository.for_agent(agent)
+            if version is None:
+                raise HttpError(400, "No draft version to publish.")
+        return await sessions.publish_voice_agent_version(
+            version=version, actor=self.actor
+        )
+
+
+class LoadVoiceSessionService(BaseService):
+    def __init__(self, *, voice_session_id: UUID, principal):
+        self.voice_session_id = voice_session_id
+        self.principal = principal
+
+    async def process(self, *args: Any, **kwargs: Any):
+        session = await voice_session_repository.by_id(self.voice_session_id)
+        if session is None:
+            raise HttpError(404, "Unknown voice session.")
+        if (
+            self.principal is not None
+            and self.principal.session_id is not None
+            and str(self.principal.session_id) != str(session.id)
+        ):
+            raise HttpError(403, "Credential is not bound to this session.")
+        return session
+
+
+class IssueSessionCredentialService(BaseService):
+    def __init__(self, *, payload, principal):
+        self.payload = payload
+        self.principal = principal
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return await sessions.issue_session_worker_credential(
+            session_id=self.payload.voice_session_id,
+            room_name=self.payload.room_name or "",
+            principal=self.principal,
+        )
+
+
+class InitializeVoiceSessionService(BaseService):
+    def __init__(self, *, payload):
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        payload = self.payload
+        return await sessions.initialize_voice_session(
+            provider_connection_id=payload.provider_connection_id,
+            provider_call_id=payload.provider_call_id,
+            room_name=payload.room_name,
+            language=payload.language,
+            voice_agent_version_id=(
+                str(payload.voice_agent_version_id)
+                if getattr(payload, "voice_agent_version_id", None)
+                else None
+            ),
+            voice_agent_id=(
+                str(payload.voice_agent_id)
+                if getattr(payload, "voice_agent_id", None)
+                else None
+            ),
+            simulation=bool(getattr(payload, "simulation", False)),
+        )
+
+
+class StartSimulationSessionService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload, actor):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        identity = (
+            getattr(self.actor, "email", None)
+            or getattr(self.actor, "user_id", None)
+            or "designer"
+        )
+        return await sessions.start_simulation_session(
+            voice_agent=agent,
+            version_id=self.payload.version_id if self.payload else None,
+            actor_identity=str(identity),
+        )
+
+
+class EndSimulationSessionService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        """End a designer browser test call by provider_call_id (idempotent)."""
+
+        from apps.common.exceptions import NotFoundError
+        from apps.interactions.models import Interaction
+        from apps.voice_agents.models import VoiceSession
+
+        await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        call_id = (self.payload.provider_call_id or "").strip()
+        if not call_id:
+            raise NotFoundError("Simulation session not found.")
+
+        interaction = await (
+            Interaction.objects.filter(
+                organisation_id=self.organisation_id,
+                provider_call_id=call_id,
+            )
+            .order_by("-created_at")
+            .afirst()
+        )
+        if interaction is None:
+            # Worker may not have initialized yet; treat as already cleared.
+            return {
+                "status": "not_found",
+                "voice_session_id": None,
+                "interaction_id": None,
+            }
+
+        session = await (
+            VoiceSession.objects.filter(interaction=interaction)
+            .order_by("-created_at")
+            .afirst()
+        )
+        if session is None:
+            return {
+                "status": "not_found",
+                "voice_session_id": None,
+                "interaction_id": interaction.id,
+            }
+
+        ended = await sessions.end_voice_session(
+            session=session,
+            reason=(self.payload.reason or "designer_ended")[:120],
+        )
         return {
-            "status": "not_found",
-            "voice_session_id": None,
+            "status": ended.status,
+            "voice_session_id": ended.id,
             "interaction_id": interaction.id,
         }
 
-    ended = await sessions.end_voice_session(
-        session=session,
-        reason=(payload.reason or "designer_ended")[:120],
-    )
-    return {
-        "status": ended.status,
-        "voice_session_id": ended.id,
-        "interaction_id": interaction.id,
-    }
 
-
-async def run_chat_test(*, organisation_id, agent_id, payload):
-    from apps.voice_agents.services.chat_test import run_chat_test as _run
-
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return await _run(
-        voice_agent=agent,
-        message=payload.message,
-        thread_id=payload.thread_id,
-        version_id=payload.version_id,
-    )
-
-
-async def list_scenarios(*, organisation_id, agent_id):
-    from apps.voice_agents.services.cloud_simulations import list_scenario_groups
-
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return await list_scenario_groups(voice_agent=agent)
-
-
-async def create_scenario(*, organisation_id, agent_id, payload):
-    from apps.voice_agents.services.cloud_simulations import create_scenario_group
-
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return await create_scenario_group(
-        voice_agent=agent, name=payload.name, scenarios=payload.scenarios
-    )
-
-
-async def start_cloud_run(*, organisation_id, agent_id, payload, actor):
-    from apps.voice_agents.services.cloud_simulations import start_cloud_simulation_run
-
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return await start_cloud_simulation_run(
-        voice_agent=agent,
-        version_id=payload.version_id,
-        scenario_group_id=payload.scenario_group_id,
-        mode=payload.mode,
-        samples=payload.samples,
-        idempotency_key=payload.idempotency_key,
-        actor_id=getattr(actor, "user_id", None),
-    )
-
-
-async def get_cloud_run(*, organisation_id, run_id):
-    from apps.voice_agents.services.cloud_simulations import get_cloud_simulation_run
-
-    return await get_cloud_simulation_run(
-        organisation_id=organisation_id, run_id=run_id
-    )
-
-
-async def publish_checklist(*, organisation_id, agent_id, payload):
-    from apps.voice_agents.services.checklist import evaluate_publish_checklist
-
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return await evaluate_publish_checklist(
-        name=agent.name,
-        config=payload.config,
-        organisation_id=organisation_id,
-    )
-
-
-async def refine_agent_prompt(*, organisation_id, agent_id, payload):
-    from apps.voice_agents.services.refine import refine_prompt
-
-    await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return await refine_prompt(
-        current_prompt=payload.current_prompt,
-        instruction=payload.instruction,
-    )
-
-
-async def derive_scenario(*, organisation_id, agent_id, payload):
-    from apps.voice_agents.services.scenarios_ops import derive_scenario_from_session
-
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return await derive_scenario_from_session(
-        voice_agent=agent,
-        interaction_id=payload.interaction_id,
-        name=payload.name,
-    )
-
-
-async def export_scenarios(*, organisation_id, agent_id):
-    from apps.voice_agents.services.scenarios_ops import export_scenarios_yaml
-
-    agent = await owned_agent(organisation_id=organisation_id, agent_id=agent_id)
-    return {"yaml": await export_scenarios_yaml(voice_agent=agent)}
-
-
-async def run_tool(*, session, tool_name: str, idempotency_key: str, payload: dict):
-    return await execute_voice_tool(
-        session=session,
-        tool_name=tool_name,
-        idempotency_key=idempotency_key,
-        payload=payload,
-    )
-
-
-async def record_event(*, session, payload):
-    await sessions.record_voice_session_event(
-        session=session,
-        event_type=payload.event_type,
-        source_event_id=payload.source_event_id,
-        occurred_at=payload.occurred_at,
-        payload=payload.payload,
-    )
-    return {"status": "recorded"}
-
-
-async def end_session(*, session, reason: str):
-    return await sessions.end_voice_session(session=session, reason=reason)
-
-
-class _Call(BaseService):
-    def __init__(self, fn, /, **fields: Any):
-        self.fn = fn
-        self.fields = fields
+class ChatTestService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await self.fn(**self.fields)
+        from apps.voice_agents.services.chat_test import run_chat_test
+
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return await run_chat_test(
+            voice_agent=agent,
+            message=self.payload.message,
+            thread_id=self.payload.thread_id,
+            version_id=self.payload.version_id,
+        )
 
 
-class ListVoiceAgentsService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(list_agents, **fields)
+class ListScenarioGroupsService(BaseService):
+    def __init__(self, *, organisation_id, agent_id):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.voice_agents.services.cloud_simulations import list_scenario_groups
+
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return await list_scenario_groups(voice_agent=agent)
 
 
-class GetVoiceAgentService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(owned_agent, **fields)
+class CreateScenarioGroupService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.voice_agents.services.cloud_simulations import acreate_scenario_group
+
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return await acreate_scenario_group(
+            voice_agent=agent, name=self.payload.name, scenarios=self.payload.scenarios
+        )
 
 
-class CreateVoiceAgentService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(create_agent, **fields)
+class StartCloudSimulationRunService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload, actor):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.voice_agents.services.cloud_simulations import (
+            start_cloud_simulation_run,
+        )
+
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return await start_cloud_simulation_run(
+            voice_agent=agent,
+            version_id=self.payload.version_id,
+            scenario_group_id=self.payload.scenario_group_id,
+            mode=self.payload.mode,
+            samples=self.payload.samples,
+            idempotency_key=self.payload.idempotency_key,
+            actor_id=getattr(self.actor, "user_id", None),
+        )
 
 
-class CreateVoiceAgentVersionService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(create_version, **fields)
+class GetCloudSimulationRunService(BaseService):
+    def __init__(self, *, organisation_id, run_id):
+        self.organisation_id = organisation_id
+        self.run_id = run_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.voice_agents.services.cloud_simulations import (
+            get_cloud_simulation_run,
+        )
+
+        return await get_cloud_simulation_run(
+            organisation_id=self.organisation_id, run_id=self.run_id
+        )
 
 
-class PublishVoiceAgentService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(publish_version, **fields)
+class PublishChecklistService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.voice_agents.services.checklist import evaluate_publish_checklist
+
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return await evaluate_publish_checklist(
+            name=agent.name,
+            config=self.payload.config,
+            organisation_id=self.organisation_id,
+        )
 
 
-class StartSimulationSessionService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(start_simulation, **fields)
+class RefinePromptService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.voice_agents.services.refine import refine_prompt
+
+        await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return await refine_prompt(
+            current_prompt=self.payload.current_prompt,
+            instruction=self.payload.instruction,
+        )
 
 
-class EndSimulationSessionService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(end_simulation, **fields)
+class DeriveScenarioService(BaseService):
+    def __init__(self, *, organisation_id, agent_id, payload):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.voice_agents.services.scenarios_ops import (
+            derive_scenario_from_session,
+        )
+
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return await derive_scenario_from_session(
+            voice_agent=agent,
+            interaction_id=self.payload.interaction_id,
+            name=self.payload.name,
+        )
 
 
-class ChatTestService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(run_chat_test, **fields)
+class ExportScenariosService(BaseService):
+    def __init__(self, *, organisation_id, agent_id):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.voice_agents.services.scenarios_ops import export_scenarios_yaml
+
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        ).process()
+        return {"yaml": await export_scenarios_yaml(voice_agent=agent)}
 
 
-class ListScenarioGroupsService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(list_scenarios, **fields)
+class RunVoiceToolService(BaseService):
+    def __init__(self, *, session, tool_name: str, idempotency_key: str, payload: dict):
+        self.session = session
+        self.tool_name = tool_name
+        self.idempotency_key = idempotency_key
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return await execute_voice_tool(
+            session=self.session,
+            tool_name=self.tool_name,
+            idempotency_key=self.idempotency_key,
+            payload=self.payload,
+        )
 
 
-class CreateScenarioGroupService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(create_scenario, **fields)
+class RecordVoiceSessionEventService(BaseService):
+    def __init__(self, *, session, payload):
+        self.session = session
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        await sessions.record_voice_session_event(
+            session=self.session,
+            event_type=self.payload.event_type,
+            source_event_id=self.payload.source_event_id,
+            occurred_at=self.payload.occurred_at,
+            payload=self.payload.payload,
+        )
+        return {"status": "recorded"}
 
 
-class StartCloudSimulationRunService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(start_cloud_run, **fields)
+class EndVoiceSessionService(BaseService):
+    def __init__(self, *, session, reason: str):
+        self.session = session
+        self.reason = reason
 
-
-class GetCloudSimulationRunService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(get_cloud_run, **fields)
-
-
-class PublishChecklistService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(publish_checklist, **fields)
-
-
-class RefinePromptService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(refine_agent_prompt, **fields)
-
-
-class DeriveScenarioService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(derive_scenario, **fields)
-
-
-class ExportScenariosService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(export_scenarios, **fields)
-
-
-class LoadVoiceSessionService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(load_session, **fields)
-
-
-class IssueSessionCredentialService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(issue_credentials, **fields)
-
-
-class InitializeVoiceSessionService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(initialize_session, **fields)
-
-
-class RunVoiceToolService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(run_tool, **fields)
-
-
-class RecordVoiceSessionEventService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(record_event, **fields)
-
-
-class EndVoiceSessionService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(end_session, **fields)
+    async def process(self, *args: Any, **kwargs: Any):
+        return await sessions.end_voice_session(
+            session=self.session, reason=self.reason
+        )

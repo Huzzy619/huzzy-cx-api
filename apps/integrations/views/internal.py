@@ -1,7 +1,5 @@
 """Worker tool proxy. The worker never receives a tenant URL or secret."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from ninja import Router
@@ -34,6 +32,8 @@ async def post_execute(request, payload: ExecuteInput):
         tool_name=payload.tool_name,
         parameters=payload.parameters,
         idempotency_key=payload.idempotency_key,
+        user_id=None,
+        is_service=True,
     )
     return ExecuteOutput(
         status=result.status,

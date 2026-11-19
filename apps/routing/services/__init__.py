@@ -18,8 +18,6 @@ Assignment state changes are short ``atomic_core`` units; the dashboard
 pushes, presence counters and Redis reservation release run after commit.
 """
 
-from __future__ import annotations
-
 import uuid
 from dataclasses import dataclass
 

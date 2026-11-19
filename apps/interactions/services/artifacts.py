@@ -5,8 +5,6 @@ database transaction; the row changes that follow them are short
 ``atomic_core`` units.
 """
 
-from __future__ import annotations
-
 import json
 import logging
 from datetime import timedelta

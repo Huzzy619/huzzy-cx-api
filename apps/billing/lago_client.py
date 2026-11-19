@@ -3,13 +3,14 @@
 Use it as ``async with LagoClient() as client: await client.create_event(...)``.
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from django.conf import settings
+
+from apps.common.exceptions import KoraError
 
 logger = logging.getLogger(__name__)
 
@@ -18,13 +19,25 @@ class LagoNotConfiguredError(RuntimeError):
     """Raised when LAGO_API_URL / LAGO_API_KEY are missing."""
 
 
-class LagoAPIError(RuntimeError):
+class LagoAPIError(KoraError):
+    """Lago answered with an error status; surfaced as 502 at the API edge."""
+
+    code = "billing_provider_error"
+    http_status = 502
+
     def __init__(
         self, message: str, *, status_code: int | None = None, body: Any = None
     ):
         super().__init__(message)
         self.status_code = status_code
         self.body = body
+
+
+class LagoUnavailableError(KoraError):
+    """Lago is unreachable or timed out; surfaced as 503 at the API edge."""
+
+    code = "billing_unavailable"
+    http_status = 503
 
 
 def lago_configured() -> bool:
@@ -68,9 +81,27 @@ class LagoClient:
         await self.aclose()
 
     async def _request(
-        self, method: str, path: str, *, json: dict | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        json: dict | None = None,
+        params: dict | None = None,
     ) -> dict:
-        response = await self._client.request(method, path, json=json)
+        try:
+            response = await self._client.request(
+                method, path, json=json, params=params
+            )
+        except httpx.TimeoutException as exc:
+            logger.warning("Lago %s %s timed out", method, path)
+            raise LagoUnavailableError(
+                "Billing service timed out. Try again shortly."
+            ) from exc
+        except httpx.TransportError as exc:
+            logger.warning("Lago %s %s unreachable: %s", method, path, exc)
+            raise LagoUnavailableError(
+                "Billing service is unreachable. Try again shortly."
+            ) from exc
         if response.status_code >= 400:
             try:
                 body = response.json()
@@ -111,18 +142,93 @@ class LagoClient:
         plan_code: str,
         external_id: str,
         billing_time: str = "calendar",
+        subscription_at: str | None = None,
+        name: str = "",
     ) -> dict:
+        subscription: dict[str, Any] = {
+            "external_customer_id": external_customer_id,
+            "plan_code": plan_code,
+            "external_id": external_id,
+            "billing_time": billing_time,
+        }
+        if subscription_at:
+            subscription["subscription_at"] = subscription_at
+        if name:
+            subscription["name"] = name
         return await self._request(
             "POST",
             "/subscriptions",
+            json={"subscription": subscription},
+        )
+
+    async def list_plans(self, *, per_page: int = 100, page: int = 1) -> dict:
+        return await self._request(
+            "GET", "/plans", params={"per_page": per_page, "page": page}
+        )
+
+    async def get_plan(self, *, code: str) -> dict:
+        return await self._request("GET", f"/plans/{quote(code, safe='')}")
+
+    async def get_subscription(self, *, external_id: str) -> dict:
+        return await self._request(
+            "GET", f"/subscriptions/{quote(external_id, safe='')}"
+        )
+
+    async def update_subscription_fixed_charge(
+        self,
+        *,
+        external_id: str,
+        code: str,
+        units: int,
+        apply_units_immediately: bool,
+    ) -> dict:
+        return await self._request(
+            "PUT",
+            (
+                f"/subscriptions/{quote(external_id, safe='')}"
+                f"/fixed_charges/{quote(code, safe='')}"
+            ),
             json={
-                "subscription": {
-                    "external_customer_id": external_customer_id,
-                    "plan_code": plan_code,
-                    "external_id": external_id,
-                    "billing_time": billing_time,
+                "fixed_charge": {
+                    "units": units,
+                    "apply_units_immediately": apply_units_immediately,
                 }
             },
+        )
+
+    async def update_subscription(
+        self,
+        *,
+        external_id: str,
+        ending_at: str | None,
+        fixed_charge_id: str = "",
+        fixed_charge_units: int | None = None,
+        apply_units_immediately: bool = True,
+    ) -> dict:
+        subscription: dict[str, Any] = {"ending_at": ending_at}
+        if fixed_charge_id and fixed_charge_units is not None:
+            subscription["plan_overrides"] = {
+                "fixed_charges": [
+                    {
+                        "id": fixed_charge_id,
+                        "units": fixed_charge_units,
+                        "apply_units_immediately": apply_units_immediately,
+                    }
+                ]
+            }
+        return await self._request(
+            "PUT",
+            f"/subscriptions/{quote(external_id, safe='')}",
+            json={"subscription": subscription},
+        )
+
+    async def terminate_subscription(
+        self, *, external_id: str, pending: bool = False
+    ) -> dict:
+        suffix = "?status=pending" if pending else ""
+        return await self._request(
+            "DELETE",
+            f"/subscriptions/{quote(external_id, safe='')}{suffix}",
         )
 
     async def create_wallet(
@@ -207,6 +313,25 @@ class LagoClient:
     async def get_invoice(self, *, lago_invoice_id: str) -> dict:
         return await self._request("GET", f"/invoices/{lago_invoice_id}")
 
+    async def get_wallet_transaction(self, *, lago_id: str) -> dict:
+        return await self._request("GET", f"/wallet_transactions/{lago_id}")
+
+    async def get_customer(self, *, external_customer_id: str) -> dict:
+        return await self._request("GET", f"/customers/{external_customer_id}")
+
+    async def list_wallets(
+        self,
+        *,
+        external_customer_id: str | None = None,
+        per_page: int = 20,
+        page: int = 1,
+    ) -> dict:
+        params: list[str] = [f"per_page={per_page}", f"page={page}"]
+        if external_customer_id:
+            params.append(f"external_customer_id={external_customer_id}")
+        query = "&".join(params)
+        return await self._request("GET", f"/wallets?{query}")
+
     async def list_invoices(
         self,
         *,
@@ -226,6 +351,23 @@ class LagoClient:
 
 def get_lago_client() -> LagoClient:
     return LagoClient()
+
+
+def extract_wallet_transaction_id(response: dict) -> str:
+    """Lago wallet transaction id from a create/list payload."""
+
+    if not isinstance(response, dict):
+        return ""
+    for key in ("wallet_transaction", "wallet_transactions"):
+        block = response.get(key)
+        if isinstance(block, dict) and block.get("lago_id"):
+            return str(block["lago_id"])
+        if isinstance(block, list) and block and isinstance(block[0], dict):
+            if block[0].get("lago_id"):
+                return str(block[0]["lago_id"])
+    if response.get("lago_id"):
+        return str(response["lago_id"])
+    return ""
 
 
 def extract_invoice_id_from_wallet_tx(response: dict) -> str:

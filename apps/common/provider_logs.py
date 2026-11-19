@@ -1,7 +1,5 @@
 """Helpers for ProviderLog lifecycle (create → process → resolve)."""
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 from uuid import UUID
@@ -49,14 +47,16 @@ async def resolve_provider_log(
         log.resolved = False
         if result is not None:
             payload = log.data if isinstance(log.data, dict) else {}
-            log.data = {**payload, "processing_result": result}
+            merged: dict = {**payload, "processing_result": result}
+            log.data = merged  # pyright: ignore[reportAttributeAccessIssue]
         await log.asave(update_fields=["exception", "resolved", "data", "updated_at"])
         return
     log.resolved = True
     log.exception = ""
     if result is not None:
         payload = log.data if isinstance(log.data, dict) else {}
-        log.data = {**payload, "processing_result": result}
+        merged: dict = {**payload, "processing_result": result}
+        log.data = merged  # pyright: ignore[reportAttributeAccessIssue]
         await log.asave(update_fields=["resolved", "exception", "data", "updated_at"])
     else:
         await log.asave(update_fields=["resolved", "exception", "updated_at"])

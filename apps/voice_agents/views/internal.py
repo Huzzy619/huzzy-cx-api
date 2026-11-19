@@ -1,13 +1,11 @@
 """Internal voice-worker routes."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from ninja import Router
 from ninja.errors import HttpError
 
-from apps.common.exceptions import KoraError
+from apps.common.exceptions import IdvRequiredError, KoraError
 from apps.voice_agents.permissions import VoiceWorkerAuth
 from apps.voice_agents.schemas import (
     CredentialInput,
@@ -23,8 +21,6 @@ from apps.voice_agents.schemas import (
     SessionInitializeOutput,
     SupportCaseInput,
     SupportCaseOutput,
-    TransactionStatusInput,
-    TransactionStatusOutput,
     TriageInput,
     TriageOutput,
     VerifyIdentityInput,
@@ -54,6 +50,8 @@ def _tool_error(result) -> None:
     if result.status == "denied":
         raise HttpError(403, "Tool not permitted for this session.")
     if result.status == "failed":
+        if (result.output or {}).get("error") == "idv_required":
+            raise IdvRequiredError("Identity verification is required.")
         raise HttpError(502, "Tool failed.")
 
 
@@ -83,14 +81,17 @@ async def initialize_session(request, payload: SessionInitializeInput):
         raise _http(exc) from exc
     from apps.voice_agents.services.sessions import allowed_tools_for_session
 
-    config = session.voice_agent_version.config
+    version = session.voice_agent_version
+    if version is None:
+        raise HttpError(500, "Voice session has no attached agent version.")
+    config = version.config
     allowlist = [str(name) for name in allowed_tools_for_session(session)]
     unverified, verified = split_tool_allowlist(allowlist)
     return SessionInitializeOutput(
         interaction_id=session.interaction_id,
         voice_session_id=session.id,
         organisation_id=session.organisation_id,
-        voice_agent_version_id=session.voice_agent_version_id,
+        voice_agent_version_id=version.id,
         config=config,
         allowed_tools=allowlist,
         unverified_tools=unverified,
@@ -137,24 +138,6 @@ async def tool_verify_identity(request, payload: VerifyIdentityInput):
     if result.status == "failed":
         raise HttpError(502, "Identity verification failed.")
     return VerifyIdentityOutput(**result.output)
-
-
-@router.post("/tools/transaction-status", response=TransactionStatusOutput)
-async def tool_transaction_status(request, payload: TransactionStatusInput):
-    session = await LoadVoiceSessionService(
-        voice_session_id=payload.voice_session_id, principal=request.auth
-    ).process()
-    result = await RunVoiceToolService(
-        session=session,
-        tool_name="get_transaction_status",
-        idempotency_key=payload.idempotency_key,
-        payload={"transaction_reference": payload.transaction_reference},
-    ).process()
-    if result.status == "denied":
-        raise HttpError(403, "Tool not permitted for this session.")
-    if result.status == "failed":
-        raise HttpError(502, "Transaction lookup failed.")
-    return TransactionStatusOutput(**result.output)
 
 
 @router.post("/tools/support-cases", response=SupportCaseOutput)

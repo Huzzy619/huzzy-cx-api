@@ -1,7 +1,5 @@
 """Liveness and readiness probes for Kubernetes."""
 
-from __future__ import annotations
-
 from django.db import connection
 from django.http import HttpRequest, HttpResponse, JsonResponse
 

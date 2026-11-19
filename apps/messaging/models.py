@@ -1,14 +1,24 @@
 """Messaging channels, 24h sessions, and normalized messages."""
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 from django.utils import timezone
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
+
+if TYPE_CHECKING:
+    pass
 
 
-class MessagingChannel(UUIDModel, TimestampedModel):
+class MessagingChannel(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        contact_centre_id: UUID
+        channel_connection_id: UUID | None
+        workflow_definition_id: UUID | None
+
     class ChannelType(models.TextChoices):
         WHATSAPP = "whatsapp", "WhatsApp"
         INSTAGRAM = "instagram", "Instagram"
@@ -63,9 +73,17 @@ class MessagingChannel(UUIDModel, TimestampedModel):
         blank=True,
         related_name="messaging_channels",
     )
+    # Optional orchestration. Unset → DigitalAgentWorkflow simple path.
+    workflow_definition = models.ForeignKey(
+        "workflows.WorkflowDefinition",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="messaging_channels",
+    )
     last_error = models.TextField(blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -87,7 +105,7 @@ class MessagingChannel(UUIDModel, TimestampedModel):
         return f"{self.channel_type}:{self.name}"
 
 
-class ConversationSession(UUIDModel, TimestampedModel):
+class ConversationSession(BaseModel):
     """Customer-service window (24h for Meta WhatsApp)."""
 
     organisation = models.ForeignKey(
@@ -110,7 +128,7 @@ class ConversationSession(UUIDModel, TimestampedModel):
     window_expires_at = models.DateTimeField()
     last_customer_message_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["channel", "customer_key", "-window_expires_at"],
@@ -123,7 +141,10 @@ class ConversationSession(UUIDModel, TimestampedModel):
         return self.window_expires_at >= timezone.now()
 
 
-class Message(UUIDModel, TimestampedModel):
+class Message(BaseModel):
+    if TYPE_CHECKING:
+        interaction_id: UUID
+
     class Direction(models.TextChoices):
         INBOUND = "inbound", "Inbound"
         OUTBOUND = "outbound", "Outbound"
@@ -160,7 +181,7 @@ class Message(UUIDModel, TimestampedModel):
     idempotency_key = models.CharField(max_length=128, blank=True)
     raw = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "provider_message_id"],
@@ -181,7 +202,7 @@ class Message(UUIDModel, TimestampedModel):
         ]
 
 
-class MessageAsset(UUIDModel, TimestampedModel):
+class MessageAsset(BaseModel):
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.PROTECT,
@@ -198,7 +219,10 @@ class MessageAsset(UUIDModel, TimestampedModel):
     provider_media_id = models.CharField(max_length=128, blank=True)
 
 
-class MessageTemplate(UUIDModel, TimestampedModel):
+class MessageTemplate(BaseModel):
+    if TYPE_CHECKING:
+        channel_id: UUID
+
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.PROTECT,
@@ -214,7 +238,7 @@ class MessageTemplate(UUIDModel, TimestampedModel):
     components = models.JSONField(default=list, blank=True)
     status = models.CharField(max_length=32, default="approved")
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["channel", "name", "locale"],

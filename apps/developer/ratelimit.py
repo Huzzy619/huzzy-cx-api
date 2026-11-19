@@ -5,15 +5,13 @@ limit is shared across API processes. Counters never contain secrets: only the
 key id is logged.
 """
 
-from __future__ import annotations
-
 import logging
 import time
 from dataclasses import dataclass
 
 from django.conf import settings
-from django.core.cache import cache
 
+from apps.common.cache import cache
 from apps.common.exceptions import KoraError
 
 logger = logging.getLogger(__name__)

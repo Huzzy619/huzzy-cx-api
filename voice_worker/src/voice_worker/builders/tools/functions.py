@@ -6,33 +6,27 @@ handler is a thin wrapper over :class:`KoraClient`; policy, identity
 verification and idempotency are enforced server-side.
 """
 
-from __future__ import annotations
-
+import inspect
 import json
 import logging
-import uuid
 from typing import Any
 
 from livekit.agents import RunContext, function_tool, get_job_context
 from livekit.agents.beta.tools import EndCallTool
 
 from voice_worker.builders.context import VoiceAgentContext
+from voice_worker.builders.tools.idempotency import idempotency_key
 from voice_worker.builders.tools.knowledge_base import build_knowledge_tool
 from voice_worker.constants import (
     TOOL_END_INTERACTION,
     TOOL_GET_SUPPORT_CASE,
     TOOL_HANDOFF,
     TOOL_KNOWLEDGE,
-    TOOL_TRANSACTION_STATUS,
     TOOL_VERIFY_IDENTITY,
 )
 from voice_worker.verification import unlock_verified_tools
 
 logger = logging.getLogger(__name__)
-
-
-def _key(prefix: str) -> str:
-    return f"{prefix}:{uuid.uuid4().hex}"
 
 
 class FunctionToolsBuilder:
@@ -49,11 +43,9 @@ class FunctionToolsBuilder:
     def build(self) -> list[Any]:
         tools: list[Any] = []
         if TOOL_KNOWLEDGE in self._allowed:
-            tools.append(build_knowledge_tool())
+            tools.append(build_knowledge_tool(self._ctx))
         if TOOL_VERIFY_IDENTITY in self._allowed:
             tools.append(self._build_verify_identity_tool())
-        if TOOL_TRANSACTION_STATUS in self._allowed:
-            tools.append(self._build_transaction_status_tool())
         if TOOL_GET_SUPPORT_CASE in self._allowed:
             tools.append(self._build_get_support_case_tool())
         if TOOL_HANDOFF in self._allowed:
@@ -79,12 +71,44 @@ class FunctionToolsBuilder:
             Args:
                 name: The configured sub-agent name to transfer to.
             """
-            return await ctx.client.run_voice_tool(
+            result = await ctx.client.run_voice_tool(
                 voice_session_id=ctx.voice_session_id,
                 tool_name="transfer_to_subagent",
-                idempotency_key=_key("subagent"),
+                idempotency_key=idempotency_key("subagent"),
                 payload={"name": name},
             )
+            if not isinstance(result, dict):
+                return result
+
+            mode = (ctx.config.mode or "voice").lower()
+            new_prompt = (
+                result.get("system_prompt_audio")
+                if mode != "text"
+                else result.get("system_prompt_text")
+            ) or result.get("system_prompt")
+            if new_prompt:
+                session = getattr(run_context, "session", None)
+                target = None
+                if session is not None:
+                    target = getattr(session, "current_agent", None) or getattr(
+                        session, "agent", None
+                    )
+                updater = getattr(target, "update_instructions", None)
+                if callable(updater):
+                    try:
+                        updated = updater(str(new_prompt))
+                        if inspect.isawaitable(updated):
+                            await updated
+                    except Exception:  # noqa: BLE001
+                        logger.exception(
+                            "Failed to update instructions after sub-agent transfer"
+                        )
+            return {
+                "status": result.get("status", "transferred"),
+                "sub_agent": result.get("sub_agent") or name,
+                "message": result.get("message")
+                or f"Now handling as sub-agent '{name}'.",
+            }
 
         return transfer_to_subagent
 
@@ -109,7 +133,7 @@ class FunctionToolsBuilder:
             return await ctx.client.run_voice_tool(
                 voice_session_id=ctx.voice_session_id,
                 tool_name=tool_name,
-                idempotency_key=_key(f"int-{tool_name}"),
+                idempotency_key=idempotency_key(f"int-{tool_name}"),
                 payload=parameters,
             )
 
@@ -135,7 +159,7 @@ class FunctionToolsBuilder:
             result = await ctx.client.verify_identity(
                 voice_session_id=ctx.voice_session_id,
                 factor=factor,
-                idempotency_key=_key("verify"),
+                idempotency_key=idempotency_key("verify"),
             )
             if result.get("status") == "verified":
                 names = ctx.verified_tools or tuple(ctx.config.tools)
@@ -145,29 +169,6 @@ class FunctionToolsBuilder:
             return result
 
         return verify_caller_identity
-
-    def _build_transaction_status_tool(self) -> Any:
-        ctx = self._ctx
-
-        @function_tool(name="get_transaction_status")
-        async def get_transaction_status(
-            run_context: RunContext, transaction_reference: str
-        ) -> dict[str, Any]:
-            """Look up the status of a customer payment or transfer.
-
-            Requires the caller to be identity-verified first.
-
-            Args:
-                transaction_reference: The reference the caller provided.
-            """
-            return await ctx.client.execute_tool(
-                interaction_id=ctx.interaction_id,
-                tool_name="getTransaction",
-                parameters={"transaction_id": transaction_reference},
-                idempotency_key=_key("txn"),
-            )
-
-        return get_transaction_status
 
     def _build_get_support_case_tool(self) -> Any:
         ctx = self._ctx
@@ -184,7 +185,7 @@ class FunctionToolsBuilder:
             return await ctx.client.support_case(
                 voice_session_id=ctx.voice_session_id,
                 reference=reference,
-                idempotency_key=_key("case-get"),
+                idempotency_key=idempotency_key("case-get"),
             )
 
         return get_support_case
@@ -220,16 +221,16 @@ class FunctionToolsBuilder:
             # Speak the bridge only after a human is reserved.
             if status != "AGENT_RESERVED":
                 fallback = str(result.get("fallback_message") or busy_message)
-                await run_context.session.say(
-                    fallback, allow_interruptions=False
-                )
+                await run_context.session.say(fallback, allow_interruptions=False)
                 return (
                     "No human agent was available. The caller was informed and "
                     "offered a follow-up."
                 )
 
             if transfer_number:
-                transferred = await _sip_transfer(run_context, transfer_number)
+                transferred = await FunctionToolsBuilder._sip_transfer(
+                    run_context, transfer_number
+                )
                 if transferred:
                     if handoff_message:
                         await run_context.session.say(
@@ -237,63 +238,55 @@ class FunctionToolsBuilder:
                         )
                     return f"Transferred the caller to {transfer_number}."
 
-            await run_context.session.say(
-                handoff_message, allow_interruptions=False
-            )
+            await run_context.session.say(handoff_message, allow_interruptions=False)
             return "A human agent has been offered the call; the caller is queued."
 
         return request_human_handoff
 
+    @staticmethod
+    async def _sip_transfer(run_context: RunContext, transfer_number: str) -> bool:
+        try:
+            from livekit import api
 
-async def _sip_transfer(run_context: RunContext, transfer_number: str) -> bool:
-    try:
-        from livekit import api
+            job_ctx = get_job_context()
+            room_name = job_ctx.room.name
 
-        job_ctx = get_job_context()
-        room_name = job_ctx.room.name
+            sip_identity = FunctionToolsBuilder._find_sip_participant(job_ctx)
+            if sip_identity is None:
+                logger.warning(
+                    "No SIP participant found to transfer in room %s", room_name
+                )
+                return False
 
-        sip_identity = _find_sip_participant(job_ctx)
-        if sip_identity is None:
-            logger.warning("No SIP participant found to transfer in room %s", room_name)
+            transfer_to = transfer_number
+            if not transfer_to.startswith(("tel:", "sip:")):
+                transfer_to = f"tel:{transfer_to}"
+
+            await job_ctx.api.sip.transfer_sip_participant(
+                api.TransferSIPParticipantRequest(  # type: ignore[attr-defined]
+                    room_name=room_name,
+                    participant_identity=sip_identity,
+                    transfer_to=transfer_to,
+                    play_dialtone=True,
+                )
+            )
+            return True
+        except Exception:
+            logger.exception("SIP transfer to %s failed", transfer_number)
             return False
 
-        transfer_to = transfer_number
-        if not transfer_to.startswith(("tel:", "sip:")):
-            transfer_to = f"tel:{transfer_to}"
-
-        await job_ctx.api.sip.transfer_sip_participant(
-            api.TransferSIPParticipantRequest(
-                room_name=room_name,
-                participant_identity=sip_identity,
-                transfer_to=transfer_to,
-                play_dialtone=True,
+    @staticmethod
+    def _find_sip_participant(job_ctx: Any) -> str | None:
+        fallback: str | None = None
+        for participant in job_ctx.room.remote_participants.values():
+            identity = participant.identity or ""
+            is_sip_like = (
+                identity.startswith("sip_")
+                or identity.startswith("+")
+                or identity.isdigit()
             )
-        )
-        return True
-    except Exception:
-        logger.exception("SIP transfer to %s failed", transfer_number)
-        return False
-
-
-def _find_sip_participant(job_ctx: Any) -> str | None:
-    fallback: str | None = None
-    for participant in job_ctx.room.remote_participants.values():
-        identity = participant.identity or ""
-        is_sip_like = (
-            identity.startswith("sip_")
-            or identity.startswith("+")
-            or identity.isdigit()
-        )
-        if is_sip_like:
-            return identity
-        if identity and fallback is None:
-            fallback = identity
-    return fallback
-
-
-def extract_job_metadata(job_ctx: Any) -> dict[str, Any]:
-    try:
-        parsed = json.loads(job_ctx.job.metadata or "{}")
-        return parsed if isinstance(parsed, dict) else {}
-    except json.JSONDecodeError:
-        return {}
+            if is_sip_like:
+                return identity
+            if identity and fallback is None:
+                fallback = identity
+        return fallback

@@ -1,7 +1,5 @@
 """send_notification: preferences, bypass, dedupe and delivery logging."""
 
-from __future__ import annotations
-
 from unittest import mock
 
 import pytest

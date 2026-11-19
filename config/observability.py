@@ -5,8 +5,6 @@ handling. Safe when credentials are missing: export stays off unless a write
 token (or local ``.logfire`` credential) is present.
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Literal
 
@@ -15,9 +13,7 @@ _configured = False
 ServiceRole = Literal["api", "celery"]
 
 
-def configure_observability(
-    *, role: ServiceRole = "api", force: bool = False
-) -> bool:
+def configure_observability(*, role: ServiceRole = "api", force: bool = False) -> bool:
     """Configure Logfire and install instrumentors. Idempotent per process.
 
     Pass ``force=True`` from Celery ``worker_process_init`` so prefork workers
@@ -40,9 +36,7 @@ def configure_observability(
             settings, "LOGFIRE_CELERY_SERVICE_NAME", "huzzy-cx-celery"
         )
 
-    send_to_logfire = getattr(
-        settings, "LOGFIRE_SEND_TO_LOGFIRE", "if-token-present"
-    )
+    send_to_logfire = getattr(settings, "LOGFIRE_SEND_TO_LOGFIRE", "if-token-present")
     if isinstance(send_to_logfire, str) and send_to_logfire.lower() in {
         "true",
         "false",
@@ -69,18 +63,16 @@ def configure_observability(
         configure_kwargs["advanced"] = logfire.AdvancedOptions(base_url=base_url)
 
     # Drop None values so Logfire can apply its own defaults / env fallbacks.
-    logfire.configure(
-        **{k: v for k, v in configure_kwargs.items() if v is not None}
-    )
+    logfire.configure(**{k: v for k, v in configure_kwargs.items() if v is not None})
 
     # After Celery prefork, only re-bind configure(); instrumentors stay once.
     if _configured and force:
         return True
 
     logfire.instrument_django()
-    logfire.instrument_psycopg()
-    logfire.instrument_redis()
-    logfire.instrument_httpx()
+    # logfire.instrument_psycopg()
+    # logfire.instrument_redis()
+    # logfire.instrument_httpx()
     logfire.instrument_celery()
     if getattr(settings, "LOGFIRE_SYSTEM_METRICS", True):
         try:
@@ -93,8 +85,7 @@ def configure_observability(
 
     root = logging.getLogger()
     if not any(
-        isinstance(handler, logfire.LogfireLoggingHandler)
-        for handler in root.handlers
+        isinstance(handler, logfire.LogfireLoggingHandler) for handler in root.handlers
     ):
         root.addHandler(logfire.LogfireLoggingHandler())
         if root.level == logging.NOTSET or root.level > logging.INFO:

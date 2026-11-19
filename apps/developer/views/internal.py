@@ -6,8 +6,6 @@ with the Standard Webhooks scheme. The body is verified against
 resolved from the Svix application uid (``org_<id>``).
 """
 
-from __future__ import annotations
-
 import json
 import logging
 from typing import Any
@@ -71,7 +69,8 @@ def apply_operational_event(event: dict[str, Any]) -> bool:
     """Update ``WebhookHealth`` from one operational event. Returns True if applied."""
 
     event_type = str(event.get("type") or "")
-    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    data_raw = event.get("data")
+    data = data_raw if isinstance(data_raw, dict) else {}
     organisation = _organisation_for(str(data.get("appUid") or ""))
     if organisation is None:
         logger.info("svix operational event for unknown app type=%s", event_type)

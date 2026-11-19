@@ -4,14 +4,12 @@ The agent reads its instructions and tools from the platform config delivered
 during session initialisation. It adds no business logic of its own.
 """
 
-from __future__ import annotations
-
 import logging
-from typing import Any
 
 from livekit.agents import Agent
 
 from voice_worker.builders.agent.instructions import InstructionsBuilder
+from voice_worker.builders.agent.welcome import speak_welcome
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.tools import FunctionToolsBuilder
 
@@ -60,17 +58,10 @@ class KoraVoiceAgent(Agent):
                 except Exception:  # noqa: BLE001
                     logger.exception("Failed to start egress after disclosure")
 
-        welcome = config.welcome_config
-        if welcome and not welcome.user_speak_first:
-            try:
-                if welcome.message:
-                    await self.session.say(welcome.message)
-                else:
-                    await self.session.generate_reply(
-                        instructions="Greet the caller with a warm welcome."
-                    )
-            except Exception:  # noqa: BLE001
-                logger.exception("Failed to deliver welcome turn")
+        try:
+            await speak_welcome(self.session, config)
+        except Exception:  # noqa: BLE001
+            logger.exception("Failed to deliver welcome turn")
 
 
 class AgentClassBuilder:
@@ -88,8 +79,4 @@ class AgentClassBuilder:
         return agent
 
 
-def build_agent(ctx: VoiceAgentContext) -> Agent:
-    return AgentClassBuilder(ctx).build()
-
-
-__all__: list[Any] = ["AgentClassBuilder", "KoraVoiceAgent", "build_agent"]
+__all__ = ["AgentClassBuilder", "KoraVoiceAgent"]

@@ -1,16 +1,10 @@
 """Test-only JWT helpers (formerly apps.organisations.tokens)."""
 
-from __future__ import annotations
-
 from datetime import UTC, datetime
 from typing import Any
 
 from apps.common.permissions import permissions_for_role
-from apps.identity.tokens import (
-    TokenError,
-    decode_access_token,
-    issue_access_token,
-)
+from apps.identity.tokens import TokenError, decode_access_token, issue_access_token
 
 
 class TokenClaims:

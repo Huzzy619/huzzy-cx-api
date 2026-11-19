@@ -1,6 +1,15 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  name: voice-worker-cloud
+spec:
+  # Compose gates this worker behind `--profile voice-cloud`; scale to 1 here
+  # when testing the LiveKit Cloud / WhatsApp plane locally.
+  replicas: 0
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: livekit
 spec:
   template:

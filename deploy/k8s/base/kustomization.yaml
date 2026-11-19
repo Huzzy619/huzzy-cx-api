@@ -33,6 +33,8 @@ resources:
   - apps/celery-beat.yaml
   - apps/temporal-worker.yaml
   - apps/voice-worker.yaml
+  # Registers the same agent name against LiveKit Cloud (WhatsApp Connector).
+  - apps/voice-worker-cloud.yaml
   - apps/web.yaml
   - apps/ingress.yaml
 

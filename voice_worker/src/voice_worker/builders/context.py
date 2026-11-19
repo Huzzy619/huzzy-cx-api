@@ -1,7 +1,5 @@
 """Session-scoped context passed through the voice builder tree."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from voice_worker.kora_client import KoraClient

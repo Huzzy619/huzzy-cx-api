@@ -1,7 +1,5 @@
 """retry_on_connection_error retries sync and async callables."""
 
-from __future__ import annotations
-
 import pytest
 from django.db import OperationalError
 

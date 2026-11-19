@@ -5,8 +5,7 @@ customer-facing App Portal). Only the Django/Celery side talks to it; the voice
 worker never imports Svix.
 """
 
-from __future__ import annotations
-
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -43,6 +42,7 @@ class WebhookDispatcher(Protocol):
 
     def ensure_application(self, *, uid: str, name: str) -> str:
         """Idempotently create the per-organisation application; returns its id."""
+        ...
 
     def create_message(
         self,
@@ -54,8 +54,14 @@ class WebhookDispatcher(Protocol):
         idempotency_key: str,
     ) -> SentMessage:
         """Send one message. Must be safe to repeat with the same idempotency key."""
+        ...
 
     def portal_session(
         self, *, app_uid: str, expiry_seconds: int = 3600
     ) -> PortalSession:
         """Mint a short-lived embeddable App Portal URL."""
+        ...
+
+    def ensure_event_types(self, event_types: Iterable[Any]) -> list[str]:
+        """Upsert catalog event types in the provider environment."""
+        ...

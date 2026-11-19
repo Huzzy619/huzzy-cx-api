@@ -1,7 +1,5 @@
 """HTTP operations for campaigns, suppressions, and callbacks."""
 
-from __future__ import annotations
-
 from typing import Any
 from uuid import UUID
 
@@ -29,394 +27,493 @@ from apps.organisations.repositories.organisation import organisation_repository
 from apps.voice_agents.repositories.voice_agent import voice_agent_repository
 
 
-async def _organisation(organisation_id):
-    organisation = await organisation_repository.afilter_first(id=organisation_id)
-    if organisation is None:
-        raise Http404
-    return organisation
-
-
-async def _campaign(organisation_id, campaign_id: UUID):
-    campaign = await outbound_campaign_repository.in_organisation(
-        organisation_id=organisation_id, campaign_id=campaign_id
-    )
-    if campaign is None:
-        raise Http404
-    return campaign
-
-
-async def _callback(organisation_id, callback_id: UUID):
-    callback = await callback_request_repository.in_organisation(
-        organisation_id=organisation_id, callback_id=callback_id
-    )
-    if callback is None:
-        raise Http404
-    return callback
-
-
-async def _active_centre(organisation_id, centre_id):
-    centre = await contact_centre_repository.afilter_first(
-        organisation_id=organisation_id,
-        id=centre_id,
-        is_active=True,
-        related_objects=["organisation"],
-    )
-    if centre is None:
-        raise Http404
-    return centre
-
-
-async def _active_channel(organisation_id, channel_id):
-    channel = await channel_connection_repository.afilter_first(
-        organisation_id=organisation_id,
-        status=ChannelConnection.Status.ACTIVE,
-        id=channel_id,
-        related_objects=["contact_centre", "organisation"],
-    )
-    if channel is None:
-        raise Http404
-    return channel
-
-
-async def _voice_agent(organisation_id, agent_id):
-    agent = await voice_agent_repository.afilter_first(
-        organisation_id=organisation_id, id=agent_id
-    )
-    if agent is None:
-        raise Http404
-    return agent
-
-
-async def list_campaigns(*, organisation_id, status: str | None):
-    return await outbound_campaign_repository.for_organisation(
-        organisation_id, status=status
-    )
-
-
-async def create_campaign(*, organisation_id, payload, actor):
-    centre = await _active_centre(organisation_id, payload.contact_centre_id)
-    channel = await _active_channel(organisation_id, payload.channel_connection_id)
-    agent = await _voice_agent(organisation_id, payload.voice_agent_id)
-    return await dialler.create_campaign(
-        organisation=centre.organisation,
-        contact_centre=centre,
-        channel_connection=channel,
-        voice_agent=agent,
-        name=payload.name,
-        description=payload.description,
-        scheduled_start=payload.scheduled_start,
-        scheduled_end=payload.scheduled_end,
-        contact_hours_start=payload.contact_hours_start,
-        contact_hours_end=payload.contact_hours_end,
-        max_calls_per_minute=payload.max_calls_per_minute,
-        max_concurrent_calls=payload.max_concurrent_calls,
-        attempt_cap=payload.attempt_cap,
-        retry_after_seconds=payload.retry_after_seconds,
-        actor=actor,
-    )
-
-
-async def get_campaign(*, organisation_id, campaign_id):
-    return await _campaign(organisation_id, campaign_id)
-
-
-async def import_audience(*, organisation_id, campaign_id, payload, actor):
-    campaign = await _campaign(organisation_id, campaign_id)
-    contacts = [
-        {"phone_number": contact.phone_number, "priority": contact.priority}
-        for contact in payload.contacts
-    ]
-    return await dialler.import_campaign_audience(
-        campaign=campaign,
-        name=payload.name,
-        contacts=contacts,
-        source_reference=payload.source_reference,
-        actor=actor,
-    )
-
-
-async def list_audiences(*, organisation_id, campaign_id):
-    campaign = await _campaign(organisation_id, campaign_id)
-    return await campaign_audience_repository.for_campaign(campaign)
-
-
-async def list_contacts(*, organisation_id, campaign_id, status, limit):
-    campaign = await _campaign(organisation_id, campaign_id)
-    return await campaign_contact_repository.for_campaign(
-        campaign, status=status, limit=limit
-    )
-
-
-async def list_attempts(*, organisation_id, campaign_id, status, limit):
-    campaign = await _campaign(organisation_id, campaign_id)
-    return await dial_attempt_repository.for_campaign(
-        campaign, status=status, limit=limit
-    )
-
-
-async def campaign_metrics(*, organisation_id, campaign_id):
-    campaign = await _campaign(organisation_id, campaign_id)
-    await dialler.campaign_metric(campaign)
-    return await campaign_metric_repository.for_campaign(campaign)
-
-
-async def approve(*, organisation_id, campaign_id, actor):
-    return await dialler.approve_campaign(
-        campaign=await _campaign(organisation_id, campaign_id), actor=actor
-    )
-
-
-async def schedule(*, organisation_id, campaign_id, payload, actor):
-    return await dialler.schedule_campaign(
-        campaign=await _campaign(organisation_id, campaign_id),
-        scheduled_start=payload.scheduled_start,
-        scheduled_end=payload.scheduled_end,
-        actor=actor,
-    )
-
-
-async def start(*, organisation_id, campaign_id, actor):
-    return await dialler.start_campaign(
-        campaign=await _campaign(organisation_id, campaign_id), actor=actor
-    )
-
-
-async def pause(*, organisation_id, campaign_id, reason):
-    return await dialler.pause_campaign(
-        campaign=await _campaign(organisation_id, campaign_id), reason=reason
-    )
-
-
-async def resume(*, organisation_id, campaign_id):
-    return await dialler.resume_campaign(
-        campaign=await _campaign(organisation_id, campaign_id)
-    )
-
-
-async def complete(*, organisation_id, campaign_id, actor):
-    return await dialler.complete_campaign(
-        campaign=await _campaign(organisation_id, campaign_id), actor=actor
-    )
-
-
-async def cancel(*, organisation_id, campaign_id, actor):
-    return await dialler.cancel_campaign(
-        campaign=await _campaign(organisation_id, campaign_id), actor=actor
-    )
-
-
-async def opt_out(*, organisation_id, payload, actor):
-    return await dialler.register_opt_out(
-        organisation=await _organisation(organisation_id),
-        phone_number=payload.phone_number,
-        reason=payload.reason,
-        source=payload.source,
-        actor=actor,
-    )
-
-
-async def list_suppressions(*, organisation_id, active, limit):
-    return await suppression_entry_repository.for_organisation(
-        organisation_id, active=active, limit=limit
-    )
-
-
-async def add_suppression(*, organisation_id, payload, actor):
-    return await dialler.add_suppression(
-        organisation=await _organisation(organisation_id),
-        phone_number=payload.phone_number,
-        reason=payload.reason,
-        source=payload.source,
-        expires_at=payload.expires_at,
-        actor=actor,
-    )
-
-
-async def lift_suppression(*, organisation_id, payload, actor):
-    return await dialler.lift_suppression(
-        organisation=await _organisation(organisation_id),
-        phone_number=payload.phone_number,
-        actor=actor,
-    )
-
-
-async def list_callbacks(*, organisation_id, status, limit):
-    return await callback_request_repository.for_organisation(
-        organisation_id, status=status, limit=limit
-    )
-
-
-async def create_callback(*, organisation_id, payload, actor):
-    interaction = None
-    if payload.interaction_id:
-        interaction = await interaction_repository.afilter_first(
-            organisation_id=organisation_id,
-            id=payload.interaction_id,
-            related_objects=[
-                "channel_connection__organisation",
-                "channel_connection__contact_centre",
-            ],
-        )
-        if interaction is None:
-            raise Http404
-
-    if payload.channel_connection_id or interaction is None:
-        channel = await _active_channel(organisation_id, payload.channel_connection_id)
-    else:
-        channel = interaction.channel_connection
-
-    queue = None
-    if payload.queue_id:
-        queue = await queue_repository.afilter_first(
-            organisation_id=organisation_id, id=payload.queue_id
-        )
-        if queue is None:
-            raise Http404
-
-    agent = None
-    if payload.voice_agent_id:
-        agent = await _voice_agent(organisation_id, payload.voice_agent_id)
-
-    return await dialler.create_callback_request(
-        organisation=channel.organisation,
-        channel_connection=channel,
-        phone_number=(
-            payload.phone_number or getattr(interaction, "from_number", "") or ""
-        ),
-        contact_centre=channel.contact_centre,
-        queue=queue,
-        voice_agent=agent,
-        interaction=interaction,
-        callback_reason=payload.callback_reason,
-        preferred_at=payload.preferred_at,
-        expires_at=payload.expires_at,
-        requested_by=actor,
-        actor=actor,
-    )
-
-
-async def cancel_callback(*, organisation_id, callback_id, reason, actor):
-    return await dialler.cancel_callback(
-        callback=await _callback(organisation_id, callback_id),
-        reason=reason,
-        actor=actor,
-    )
-
-
-class _Call(BaseService):
-    def __init__(self, fn, /, **fields: Any):
-        self.fn = fn
-        self.fields = fields
+class GetOrganisationService(BaseService):
+    def __init__(self, *, organisation_id):
+        self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await self.fn(**self.fields)
+        organisation = await organisation_repository.afilter_first(
+            id=self.organisation_id
+        )
+        if organisation is None:
+            raise Http404
+        return organisation
 
 
-class ListCampaignsService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(list_campaigns, **fields)
+class GetCampaignService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id: UUID):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await outbound_campaign_repository.in_organisation(
+            organisation_id=self.organisation_id,
+            campaign_id=self.campaign_id,
+        )
+        if campaign is None:
+            raise Http404
+        return campaign
 
 
-class CreateCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(create_campaign, **fields)
+class GetActiveChannelService(BaseService):
+    def __init__(self, *, organisation_id, channel_id):
+        self.organisation_id = organisation_id
+        self.channel_id = channel_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        channel = await channel_connection_repository.afilter_first(
+            organisation_id=self.organisation_id,
+            status=ChannelConnection.Status.ACTIVE,
+            id=self.channel_id,
+            related_objects=["contact_centre", "organisation"],
+        )
+        if channel is None:
+            raise Http404
+        return channel
 
 
-class GetCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(get_campaign, **fields)
+class GetVoiceAgentService(BaseService):
+    def __init__(self, *, organisation_id, agent_id):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        agent = await voice_agent_repository.afilter_first(
+            organisation_id=self.organisation_id,
+            id=self.agent_id,
+            related_objects=["active_version", "contact_centre"],
+        )
+        if agent is None:
+            raise Http404
+        return agent
 
 
-class ImportAudienceService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(import_audience, **fields)
+class ListCampaignsService(BaseService):
+    def __init__(self, *, organisation_id, status):
+        self.organisation_id = organisation_id
+        self.status = status
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return await outbound_campaign_repository.for_organisation(
+            self.organisation_id, status=self.status
+        )
 
 
-class ListAudiencesService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(list_audiences, **fields)
+class CreateCampaignService(BaseService):
+    def __init__(self, *, organisation_id, payload, actor):
+        self.organisation_id = organisation_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        payload = self.payload
+        centre = await contact_centre_repository.afilter_first(
+            organisation_id=self.organisation_id,
+            id=payload.contact_centre_id,
+            is_active=True,
+            related_objects=["organisation"],
+        )
+        if centre is None:
+            raise Http404
+        channel = await GetActiveChannelService(
+            organisation_id=self.organisation_id,
+            channel_id=payload.channel_connection_id,
+        ).process()
+        agent = await GetVoiceAgentService(
+            organisation_id=self.organisation_id,
+            agent_id=payload.voice_agent_id,
+        ).process()
+        workflow = None
+        workflow_id = getattr(payload, "workflow_definition_id", None)
+        if workflow_id:
+            from apps.workflows.models import WorkflowDefinition
+
+            workflow = await WorkflowDefinition.objects.filter(
+                pk=workflow_id,
+                organisation_id=self.organisation_id,
+                active_version_id__isnull=False,
+            ).afirst()
+            if workflow is None:
+                from apps.common.exceptions import ValidationError
+
+                raise ValidationError(
+                    "Publish the workflow before binding it to a campaign."
+                )
+        return await dialler.create_campaign(
+            organisation=centre.organisation,
+            contact_centre=centre,
+            channel_connection=channel,
+            voice_agent=agent,
+            name=payload.name,
+            description=payload.description,
+            purpose=payload.purpose,
+            scheduled_start=payload.scheduled_start,
+            scheduled_end=payload.scheduled_end,
+            contact_hours_start=payload.contact_hours_start,
+            contact_hours_end=payload.contact_hours_end,
+            max_calls_per_minute=payload.max_calls_per_minute,
+            max_concurrent_calls=payload.max_concurrent_calls,
+            attempt_cap=payload.attempt_cap,
+            retry_after_seconds=payload.retry_after_seconds,
+            estimated_minutes_per_attempt=payload.estimated_minutes_per_attempt,
+            workflow_definition=workflow,
+            actor=self.actor,
+        )
 
 
-class ListContactsService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(list_contacts, **fields)
+class ImportAudienceService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id: UUID, payload, actor):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        contacts = [
+            {
+                "phone_number": contact.phone_number,
+                "priority": contact.priority,
+                "consent_ref": contact.consent_ref,
+                "consent_at": contact.consent_at,
+                "consent_purpose": contact.consent_purpose,
+                "time_zone": contact.time_zone,
+            }
+            for contact in self.payload.contacts
+        ]
+        return await dialler.import_campaign_audience(
+            organisation_id=self.organisation_id,
+            campaign_id=self.campaign_id,
+            name=self.payload.name,
+            contacts=contacts,
+            source_reference=self.payload.source_reference,
+            consent_attested=self.payload.consent_attested,
+            actor=self.actor,
+        )
 
 
-class ListAttemptsService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(list_attempts, **fields)
+class ListAudiencesService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await campaign_audience_repository.for_campaign(campaign)
 
 
-class CampaignMetricsService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(campaign_metrics, **fields)
+class CampaignPreviewService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dialler.preview_campaign(campaign=campaign)
 
 
-class ApproveCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(approve, **fields)
+class ListContactsService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id, status, limit):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.status = status
+        self.limit = limit
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await campaign_contact_repository.for_campaign(
+            campaign, status=self.status, limit=self.limit
+        )
 
 
-class ScheduleCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(schedule, **fields)
+class ListAttemptsService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id, status, limit):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.status = status
+        self.limit = limit
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dial_attempt_repository.for_campaign(
+            campaign, status=self.status, limit=self.limit
+        )
 
 
-class StartCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(start, **fields)
+class CampaignMetricsService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        await dialler.campaign_metric(campaign)
+        return await campaign_metric_repository.for_campaign(campaign)
 
 
-class PauseCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(pause, **fields)
+class ApproveCampaignService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id, actor):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dialler.approve_campaign(campaign=campaign, actor=self.actor)
 
 
-class ResumeCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(resume, **fields)
+class ScheduleCampaignService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id, payload, actor):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dialler.schedule_campaign(
+            campaign=campaign,
+            scheduled_start=self.payload.scheduled_start,
+            scheduled_end=self.payload.scheduled_end,
+            actor=self.actor,
+        )
 
 
-class CompleteCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(complete, **fields)
+class StartCampaignService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id, actor):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dialler.start_campaign(campaign=campaign, actor=self.actor)
 
 
-class CancelCampaignService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(cancel, **fields)
+class PauseCampaignService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id, reason):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.reason = reason
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dialler.pause_campaign(campaign=campaign, reason=self.reason)
 
 
-class RegisterOptOutService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(opt_out, **fields)
+class ResumeCampaignService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dialler.resume_campaign(campaign=campaign)
 
 
-class ListSuppressionsService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(list_suppressions, **fields)
+class CompleteCampaignService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id, actor):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dialler.complete_campaign(campaign=campaign, actor=self.actor)
 
 
-class AddSuppressionService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(add_suppression, **fields)
+class CancelCampaignService(BaseService):
+    def __init__(self, *, organisation_id, campaign_id, actor):
+        self.organisation_id = organisation_id
+        self.campaign_id = campaign_id
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        campaign = await GetCampaignService(
+            organisation_id=self.organisation_id, campaign_id=self.campaign_id
+        ).process()
+        return await dialler.cancel_campaign(campaign=campaign, actor=self.actor)
 
 
-class LiftSuppressionService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(lift_suppression, **fields)
+class RegisterOptOutService(BaseService):
+    def __init__(self, *, organisation_id, payload, actor):
+        self.organisation_id = organisation_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        organisation = await GetOrganisationService(
+            organisation_id=self.organisation_id
+        ).process()
+        return await dialler.register_opt_out(
+            organisation=organisation,
+            phone_number=self.payload.phone_number,
+            reason=self.payload.reason,
+            source=self.payload.source,
+            actor=self.actor,
+        )
 
 
-class ListCallbacksService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(list_callbacks, **fields)
+class ListSuppressionsService(BaseService):
+    def __init__(self, *, organisation_id, active, limit):
+        self.organisation_id = organisation_id
+        self.active = active
+        self.limit = limit
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return await suppression_entry_repository.for_organisation(
+            self.organisation_id, active=self.active, limit=self.limit
+        )
 
 
-class CreateCallbackService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(create_callback, **fields)
+class AddSuppressionService(BaseService):
+    def __init__(self, *, organisation_id, payload, actor):
+        self.organisation_id = organisation_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        organisation = await GetOrganisationService(
+            organisation_id=self.organisation_id
+        ).process()
+        return await dialler.add_suppression(
+            organisation=organisation,
+            phone_number=self.payload.phone_number,
+            reason=self.payload.reason,
+            source=self.payload.source,
+            expires_at=self.payload.expires_at,
+            actor=self.actor,
+        )
 
 
-class CancelCallbackService(_Call):
-    def __init__(self, **fields: Any):
-        super().__init__(cancel_callback, **fields)
+class LiftSuppressionService(BaseService):
+    def __init__(self, *, organisation_id, payload, actor):
+        self.organisation_id = organisation_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        organisation = await GetOrganisationService(
+            organisation_id=self.organisation_id
+        ).process()
+        return await dialler.lift_suppression(
+            organisation=organisation,
+            phone_number=self.payload.phone_number,
+            actor=self.actor,
+        )
+
+
+class ListCallbacksService(BaseService):
+    def __init__(self, *, organisation_id, status, limit):
+        self.organisation_id = organisation_id
+        self.status = status
+        self.limit = limit
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return await callback_request_repository.for_organisation(
+            self.organisation_id, status=self.status, limit=self.limit
+        )
+
+
+class CreateCallbackService(BaseService):
+    def __init__(self, *, organisation_id, payload, actor):
+        self.organisation_id = organisation_id
+        self.payload = payload
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        payload = self.payload
+        interaction = None
+        if payload.interaction_id:
+            interaction = await interaction_repository.afilter_first(
+                organisation_id=self.organisation_id,
+                id=payload.interaction_id,
+                related_objects=[
+                    "channel_connection__organisation",
+                    "channel_connection__contact_centre",
+                ],
+            )
+            if interaction is None:
+                raise Http404
+
+        if payload.channel_connection_id or interaction is None:
+            channel = await GetActiveChannelService(
+                organisation_id=self.organisation_id,
+                channel_id=payload.channel_connection_id,
+            ).process()
+        else:
+            channel = interaction.channel_connection
+        if channel is None:
+            raise Http404
+
+        queue = None
+        if payload.queue_id:
+            queue = await queue_repository.afilter_first(
+                organisation_id=self.organisation_id, id=payload.queue_id
+            )
+            if queue is None:
+                raise Http404
+
+        agent = None
+        if payload.voice_agent_id:
+            agent = await GetVoiceAgentService(
+                organisation_id=self.organisation_id,
+                agent_id=payload.voice_agent_id,
+            ).process()
+
+        return await dialler.create_callback_request(
+            organisation=channel.organisation,
+            channel_connection=channel,
+            phone_number=(
+                payload.phone_number or getattr(interaction, "from_number", "") or ""
+            ),
+            contact_centre=channel.contact_centre,
+            queue=queue,
+            voice_agent=agent,
+            interaction=interaction,
+            callback_reason=payload.callback_reason,
+            preferred_at=payload.preferred_at,
+            expires_at=payload.expires_at,
+            requested_by=self.actor,
+            actor=self.actor,
+        )
+
+
+class CancelCallbackService(BaseService):
+    def __init__(self, *, organisation_id, callback_id: UUID, reason, actor):
+        self.organisation_id = organisation_id
+        self.callback_id = callback_id
+        self.reason = reason
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any):
+        callback = await callback_request_repository.in_organisation(
+            organisation_id=self.organisation_id,
+            callback_id=self.callback_id,
+        )
+        if callback is None:
+            raise Http404
+        return await dialler.cancel_callback(
+            callback=callback, reason=self.reason, actor=self.actor
+        )

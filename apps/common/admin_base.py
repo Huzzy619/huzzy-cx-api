@@ -1,12 +1,9 @@
 """Shared Unfold admin building blocks for every app's ``admin.py``."""
 
-from __future__ import annotations
-
 from django.contrib import admin
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils.html import format_html
 from unfold.admin import ModelAdmin, StackedInline, TabularInline
 from unfold.contrib.filters.admin import (
     AutocompleteSelectFilter,
@@ -33,7 +30,6 @@ __all__ = [
     "STATUS_LABELS",
     "TIMESTAMPS",
     "action_redirect",
-    "admin_change_link",
     "admin_change_url",
     "confirm_dialog",
     "date_range",
@@ -206,17 +202,6 @@ def action_redirect(request: HttpRequest, url: str) -> HttpResponse:
 def admin_change_url(obj) -> str:
     return reverse(
         f"admin:{obj._meta.app_label}_{obj._meta.model_name}_change", args=[obj.pk]
-    )
-
-
-def admin_change_link(obj, text=None) -> str:
-    """HTML link to ``obj``'s admin change page (empty when obj is None)."""
-    if obj is None:
-        return "—"
-    return format_html(
-        '<a href="{}" class="text-primary-600">{}</a>',
-        admin_change_url(obj),
-        text or obj,
     )
 
 

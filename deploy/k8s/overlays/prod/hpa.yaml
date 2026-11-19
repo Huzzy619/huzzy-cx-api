@@ -39,3 +39,54 @@ spec:
         target:
           type: Utilization
           averageUtilization: 70
+---
+# Voice agents: keep the CPU target below the agent's own load_threshold
+# (0.7) so LiveKit stops dispatching to a process before it is saturated, and
+# scale down slowly so a lull does not drop workers mid-call.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: voice-worker
+  labels:
+    app.kubernetes.io/name: voice-worker
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: voice-worker
+  minReplicas: 2
+  maxReplicas: 6
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 600
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: voice-worker-cloud
+  labels:
+    app.kubernetes.io/name: voice-worker-cloud
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: voice-worker-cloud
+  minReplicas: 2
+  maxReplicas: 4
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 600
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60

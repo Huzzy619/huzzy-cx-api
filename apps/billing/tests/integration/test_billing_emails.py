@@ -1,7 +1,5 @@
 """Billing receipts, invoices and wallet alerts, plus the reminder sweeps."""
 
-from __future__ import annotations
-
 from datetime import timedelta
 
 import pytest

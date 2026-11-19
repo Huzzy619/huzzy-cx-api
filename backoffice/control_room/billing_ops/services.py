@@ -1,27 +1,12 @@
 """Billing ops query and action helpers."""
 
-from __future__ import annotations
-
 from asgiref.sync import async_to_sync
 from django.db.models import Q, QuerySet
 
 from apps.billing.models import BillingCustomerLink, BillingPaymentIntent
 from apps.common.models import ProviderLog
 from apps.organisations.models import Organisation
-
-
-def resolve_org(org_query: str = "") -> Organisation | None:
-    org_query = (org_query or "").strip()
-    if not org_query:
-        return None
-    filters = Q(slug__iexact=org_query) | Q(slug__icontains=org_query)
-    try:
-        from uuid import UUID
-
-        filters |= Q(pk=UUID(org_query))
-    except ValueError, TypeError:
-        pass
-    return Organisation.objects.filter(filters).order_by("slug").first()
+from backoffice.control_room.org_lookup import resolve_org as resolve_org
 
 
 def unresolved_provider_logs(*, limit: int = 50) -> QuerySet[ProviderLog]:
@@ -107,6 +92,33 @@ def provision_billing(organisation: Organisation) -> BillingCustomerLink:
     from apps.billing.services.provision import provision_organisation_billing
 
     return async_to_sync(provision_organisation_billing)(organisation=organisation)
+
+
+def grant_credits(
+    *,
+    organisation: Organisation,
+    amount: int,
+    reason: str = "",
+    idempotency_key: str = "",
+) -> int:
+    """Staff-only credit grant. Returns the resulting wallet balance."""
+
+    import uuid
+
+    from apps.billing.models import CreditLedgerEntry
+    from apps.billing.services.credits import top_up_credits
+
+    if amount <= 0:
+        raise ValueError("Amount must be a positive integer.")
+    key = (idempotency_key or "").strip() or f"staff-grant:{uuid.uuid4()}"
+    wallet = top_up_credits.sync(
+        organisation=organisation,
+        amount=amount,
+        idempotency_key=key,
+        reason=CreditLedgerEntry.Reason.GRANT,
+        metadata={"source": "staff_ops", "note": reason},
+    )
+    return wallet.balance
 
 
 def organisation_for_provider_log(log: ProviderLog) -> Organisation | None:

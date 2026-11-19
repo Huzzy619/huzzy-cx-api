@@ -4,8 +4,6 @@ The workflow calls these through HTTP. A completed core job is returned as
 stored, so a retry does not call the model again.
 """
 
-from __future__ import annotations
-
 import hashlib
 import logging
 import re
@@ -13,9 +11,9 @@ from typing import Any
 
 from django.conf import settings
 
+from apps.ai_core import LlmUnavailable, PostCallSummarizer, deterministic_summary
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError
-from apps.common.llm import LlmUnavailable, PostCallSummarizer, deterministic_summary
 from apps.common.middleware import current_correlation_id
 from apps.integrations.services.telemetry import capture_event, record_langsmith_run
 from apps.interactions.models import (

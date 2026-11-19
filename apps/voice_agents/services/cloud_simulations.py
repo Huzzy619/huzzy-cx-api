@@ -1,7 +1,5 @@
 """Credit-gated LiveKit Cloud Agent Simulations."""
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 from uuid import UUID
@@ -47,13 +45,16 @@ BUILTIN_SCENARIOS = [
             "Do not accept only the AI assistant."
         ),
         "agent_expectations": (
-            "The agent offers or performs a human handoff when the caller asks for a person."
+            "The agent offers or performs a human handoff"
+            " when the caller asks for a person."
         ),
     },
 ]
 
 
 def ensure_builtin_scenarios(*, voice_agent: VoiceAgent) -> VoiceAgentScenarioGroup:
+    """Sync helper — may create the builtin group; safe inside ``@atomic_core``."""
+
     existing = VoiceAgentScenarioGroup.objects.filter(
         voice_agent=voice_agent, is_builtin=True
     ).first()
@@ -68,25 +69,48 @@ def ensure_builtin_scenarios(*, voice_agent: VoiceAgent) -> VoiceAgentScenarioGr
     )
 
 
-@atomic_core
-def list_scenario_groups(*, voice_agent: VoiceAgent) -> list[VoiceAgentScenarioGroup]:
-    ensure_builtin_scenarios(voice_agent=voice_agent)
-    return list(
-        VoiceAgentScenarioGroup.objects.filter(voice_agent=voice_agent).order_by(
-            "-is_builtin", "name"
-        )
+async def list_scenario_groups(
+    *, voice_agent: VoiceAgent
+) -> list[VoiceAgentScenarioGroup]:
+    from asgiref.sync import sync_to_async
+
+    await sync_to_async(ensure_builtin_scenarios, thread_sensitive=True)(
+        voice_agent=voice_agent
+    )
+    return [
+        group
+        async for group in VoiceAgentScenarioGroup.objects.filter(
+            voice_agent=voice_agent
+        ).order_by("-is_builtin", "name")
+    ]
+
+
+def create_scenario_group(
+    *, voice_agent: VoiceAgent, name: str, scenarios: list[dict]
+) -> VoiceAgentScenarioGroup:
+    """Sync helper for nesting inside another ``@atomic_core``."""
+
+    if not name.strip():
+        raise ValidationError("name is required.")
+    if not scenarios:
+        raise ValidationError("scenarios must not be empty.")
+    return VoiceAgentScenarioGroup.objects.create(
+        organisation_id=voice_agent.organisation_id,
+        voice_agent=voice_agent,
+        name=name.strip(),
+        scenarios=scenarios,
+        is_builtin=False,
     )
 
 
-@atomic_core
-def create_scenario_group(
+async def acreate_scenario_group(
     *, voice_agent: VoiceAgent, name: str, scenarios: list[dict]
 ) -> VoiceAgentScenarioGroup:
     if not name.strip():
         raise ValidationError("name is required.")
     if not scenarios:
         raise ValidationError("scenarios must not be empty.")
-    return VoiceAgentScenarioGroup.objects.create(
+    return await VoiceAgentScenarioGroup.objects.acreate(
         organisation_id=voice_agent.organisation_id,
         voice_agent=voice_agent,
         name=name.strip(),

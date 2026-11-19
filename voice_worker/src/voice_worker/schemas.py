@@ -7,8 +7,6 @@ keeps an older worker forward-compatible when the platform adds fields.
 Keep this in sync with ``apps.voice_agents.schemas.VoiceAgentConfig``.
 """
 
-from __future__ import annotations
-
 from pydantic import BaseModel, ConfigDict, Field
 
 

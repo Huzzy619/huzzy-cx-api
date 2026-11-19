@@ -1,7 +1,5 @@
 """Turn detection and interruption tuning builder."""
 
-from __future__ import annotations
-
 import logging
 
 from livekit.agents import TurnHandlingOptions
@@ -12,28 +10,13 @@ from voice_worker.schemas import AgentConfig
 logger = logging.getLogger(__name__)
 
 
-def _turn_detection():
-    """Prefer MultilingualModel; fall back to VAD when HF weights are unavailable."""
-
-    try:
-        from livekit.plugins.turn_detector.multilingual import MultilingualModel
-
-        return MultilingualModel()
-    except Exception as exc:  # noqa: BLE001 — local/offline without HF cache
-        logger.warning(
-            "Multilingual turn detector unavailable (%s); using VAD turn detection",
-            exc,
-        )
-        return "vad"
-
-
 class TurnHandlingBuilder:
     def __init__(self, config: AgentConfig) -> None:
         self._config = config
 
     def build(self) -> TurnHandlingOptions:
         speech = self._config.speech_config
-        turn_detection = _turn_detection()
+        turn_detection = self._turn_detection()
         if not speech:
             return TurnHandlingOptions(turn_detection=turn_detection)
 
@@ -55,3 +38,18 @@ class TurnHandlingBuilder:
                 "min_words": 0,
             },
         )
+
+    @staticmethod
+    def _turn_detection():
+        """Prefer MultilingualModel, else VAD when weights are unavailable."""
+
+        try:
+            from livekit.plugins.turn_detector.multilingual import MultilingualModel
+
+            return MultilingualModel()
+        except Exception as exc:  # noqa: BLE001 — local/offline without HF cache
+            logger.warning(
+                "Multilingual turn detector unavailable (%s); using VAD turn detection",
+                exc,
+            )
+            return "vad"

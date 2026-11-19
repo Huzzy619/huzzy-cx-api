@@ -1,7 +1,5 @@
 """Escalation-agent presence routes."""
 
-from __future__ import annotations
-
 from ninja import Router
 
 from apps.agents.schemas import PresenceRead, PresenceStatusInput

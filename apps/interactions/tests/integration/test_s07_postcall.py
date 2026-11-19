@@ -1,7 +1,5 @@
 """S07: outbox starter, desk summary, and the temporal bridge."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,7 +10,7 @@ from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from apps.agents.consumers_workspace import WorkspaceConsumer
-from apps.common.llm import SummaryResult
+from apps.ai_core import SummaryResult
 from apps.interactions.models import InteractionSummary
 from apps.interactions.services.postcall import (
     extract_core_wrapup,

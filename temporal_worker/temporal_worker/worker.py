@@ -1,32 +1,13 @@
 """Poll the plane. Health, post-call, jobs, high-risk actions, and canvas workflows have work."""
 
-from __future__ import annotations
-
 import asyncio
 import os
 
 from temporalio.client import Client
 from temporalio.worker import Worker
 
-from temporal_worker.activities import ping
-from temporal_worker.dag_activities import execute_dag_node
-from temporal_worker.dag_workflow import VisualDagInterpreterWorkflow
-from temporal_worker.digital_activities import (
-    escalate_to_queue,
-    run_digital_turn,
-    send_digital_message,
-)
-from temporal_worker.digital_workflow import DigitalAgentWorkflow
-from temporal_worker.hra_activities import (
-    execute_ledger,
-    open_approvals,
-    reconcile_ledger,
-    reject_action,
-    validate_policy,
-)
-from temporal_worker.hra_workflow import HighRiskActionWorkflow
-from temporal_worker.notify_activities import dispatch_notification
-from temporal_worker.plane import (
+from temporal_worker.common.activities import queue_ready
+from temporal_worker.common.plane import (
     ACTIONS_QUEUE,
     AI_QUEUE,
     HEALTH_QUEUE,
@@ -34,17 +15,34 @@ from temporal_worker.plane import (
     JOBS_QUEUE,
     WORKFLOWS_QUEUE,
 )
-from temporal_worker.postcall_activities import (
+from temporal_worker.dag.activities import execute_dag_node
+from temporal_worker.dag.workflow import VisualDagInterpreterWorkflow
+from temporal_worker.digital.activities import (
+    escalate_to_queue,
+    run_digital_turn,
+    send_digital_message,
+)
+from temporal_worker.digital.workflow import DigitalAgentWorkflow
+from temporal_worker.health.activities import ping
+from temporal_worker.health.workflow import HealthPingWorkflow
+from temporal_worker.hra.activities import (
+    execute_ledger,
+    open_approvals,
+    reconcile_ledger,
+    reject_action,
+    validate_policy,
+)
+from temporal_worker.hra.workflow import HighRiskActionWorkflow
+from temporal_worker.notifications.activities import dispatch_notification
+from temporal_worker.postcall.activities import (
     ensure_transcript_redacted,
     extract_core_wrapup,
     extract_deep,
     finalize_postcall,
     grade_qa,
     push_summary_ready,
-    queue_ready,
 )
-from temporal_worker.postcall_workflow import PostCallEnrichmentWorkflow
-from temporal_worker.workflows import HealthPingWorkflow
+from temporal_worker.postcall.workflow import PostCallEnrichmentWorkflow
 
 
 async def main() -> None:

@@ -1,7 +1,5 @@
 """UniversalAuthBearer and authorization checks run natively async."""
 
-from __future__ import annotations
-
 import hashlib
 import time
 from datetime import timedelta
@@ -13,6 +11,7 @@ from django.utils import timezone
 from ninja.errors import HttpError
 
 from apps.audit.models import SecurityAuditEvent
+from apps.billing.models import BillingCustomerLink
 from apps.common.decorators import aenforce_authorize, authorize
 from apps.common.exceptions import NotFoundError
 from apps.common.security import UniversalAuthBearer
@@ -49,6 +48,12 @@ def _request(path: str = "/api/v1/auth/me", token: str | None = None):
 
 
 async def _api_key(organisation, *, scopes=None, expires_at=None) -> str:
+    await BillingCustomerLink.objects.acreate(
+        organisation=organisation,
+        external_customer_id=f"org:{organisation.id}",
+        external_subscription_id=f"org:{organisation.id}:default",
+        plan_code="kora_business_monthly",
+    )
     raw = f"kora_test_{organisation.id.hex[:8]}_secret"
     await APIKey.objects.acreate(
         organisation=organisation,

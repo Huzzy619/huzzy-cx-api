@@ -1,7 +1,5 @@
 """Smoke tests for Django Control Room internal panels."""
 
-from __future__ import annotations
-
 import pytest
 from django.urls import reverse
 
@@ -51,9 +49,7 @@ def test_panel_index_ok_for_staff(staff_client, url_name):
 @pytest.mark.unit
 def test_org_console_search_and_detail(staff_client, db):
     org = OrganisationFactory(slug="acme-bank", name="Acme Bank")
-    list_response = staff_client.get(
-        reverse("dcr_org_console:index"), {"q": "acme"}
-    )
+    list_response = staff_client.get(reverse("dcr_org_console:index"), {"q": "acme"})
     assert list_response.status_code == 200
     assert b"acme-bank" in list_response.content
 
@@ -103,9 +99,7 @@ def test_interaction_lookup_redirect(staff_client, db):
 @pytest.mark.unit
 def test_billing_org_filter(staff_client, db):
     org = OrganisationFactory(slug="bill-me")
-    response = staff_client.get(
-        reverse("dcr_billing_ops:index"), {"org": org.slug}
-    )
+    response = staff_client.get(reverse("dcr_billing_ops:index"), {"org": org.slug})
     assert response.status_code == 200
     assert b"bill-me" in response.content
 
@@ -138,5 +132,9 @@ def test_org_lookup_mcp_tool(db):
     result = handle_org_lookup(
         PanelToolContext(user=user, inputs={"query": "tool"}, config=panel_config)
     )
+    assert result.success is True
+    assert result.data["organisations"][0]["slug"] == "tool-co"
+    assert result.success is True
+    assert result.data["organisations"][0]["slug"] == "tool-co"
     assert result.success is True
     assert result.data["organisations"][0]["slug"] == "tool-co"

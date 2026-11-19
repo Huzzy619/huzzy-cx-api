@@ -4,8 +4,6 @@ Unfold calls ``permission(request)`` for each sidebar item; the item is hidden
 when it returns False.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 from django.http import HttpRequest

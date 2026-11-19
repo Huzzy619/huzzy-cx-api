@@ -1,7 +1,5 @@
 """Messaging API schemas."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from ninja import Schema
@@ -20,7 +18,13 @@ class MessagingChannelRead(Schema):
     outbound_url: str = ""
     webhook_url: str
     webhook_verify_token: str | None = None
+    workflow_definition_id: UUID | None = None
     last_error: str = ""
+
+
+class MessagingChannelOrchestrationPatch(Schema):
+    workflow_definition_id: UUID | None = None
+    clear_workflow: bool = False
 
 
 class MetaConnectRequest(Schema):
@@ -96,3 +100,8 @@ class DigitalTraceInput(Schema):
     organisation_id: UUID
     correlation_id: str = ""
     trace: dict
+
+
+class DigitalDecideInput(Schema):
+    organisation_id: UUID
+    body: str = ""

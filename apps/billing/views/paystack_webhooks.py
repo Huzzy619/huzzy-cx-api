@@ -1,7 +1,5 @@
 """Public Paystack webhook receiver — verify, log, enqueue Celery."""
 
-from __future__ import annotations
-
 import json
 import logging
 
@@ -18,7 +16,7 @@ logger = logging.getLogger(__name__)
 router = Router(tags=["paystack-webhooks"])
 
 
-@router.post("/", response={200: dict}, auth=None)
+@router.post("", response={200: dict}, auth=None)
 async def receive_paystack_webhook(request):
     body = request.body
     signature = request.headers.get("x-paystack-signature") or ""

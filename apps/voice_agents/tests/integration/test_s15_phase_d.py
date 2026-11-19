@@ -1,7 +1,5 @@
 """S15 Phase D waves: refine/export/derive, checklist, mode config."""
 
-from __future__ import annotations
-
 import pytest
 from django.test import override_settings
 
@@ -70,8 +68,13 @@ async def test_checklist_blocks_missing_disclosure_when_recording_required():
     assert keys["recording_disclosure"] is False
 
 
-@override_settings(OPENAI_API_KEY="")
-async def test_refine_requires_openai_key():
+@override_settings(
+    OPENAI_API_KEY="",
+    ANTHROPIC_API_KEY="",
+    GOOGLE_API_KEY="",
+    AI_MODEL="",
+)
+async def test_refine_requires_chat_model_credentials():
     with pytest.raises(ServiceUnavailableError):
         await refine_prompt(current_prompt="Hello", instruction="Make shorter")
 

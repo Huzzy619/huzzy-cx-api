@@ -1,8 +1,6 @@
 """Paystack API / webhook payload shapes."""
 
-from __future__ import annotations
-
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -35,7 +33,7 @@ class PaystackTransactionVerify(PaystackMessage):
     data: PaystackVerifyData | None = None
 
 
-class PaystackEvents(str, Enum):
+class PaystackEvents(StrEnum):
     TRANSACTION_CHARGE_SUCCESS = "charge.success"
     TRANSACTION_CHARGE_FAILED = "charge.failed"
 

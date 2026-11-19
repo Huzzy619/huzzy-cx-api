@@ -1,7 +1,5 @@
 """Service token for the Temporal worker. It is not a user credential."""
 
-from __future__ import annotations
-
 import hmac
 
 from django.conf import settings

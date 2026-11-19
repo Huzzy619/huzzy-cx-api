@@ -4,13 +4,17 @@ Room names are chosen by the SIP dispatch rule. This client only attaches
 metadata and starts recording after Django has an interaction id.
 """
 
-from __future__ import annotations
-
 import json
 
 from django.conf import settings
 from livekit.api import LiveKitAPI
 from livekit.protocol.agent_dispatch import CreateAgentDispatchRequest
+from livekit.protocol.connector_whatsapp import (
+    AcceptWhatsAppCallRequest,
+    ConnectWhatsAppCallRequest,
+    DialWhatsAppCallRequest,
+    DisconnectWhatsAppCallRequest,
+)
 from livekit.protocol.egress import (
     EncodedFileOutput,
     EncodedFileType,
@@ -230,14 +234,13 @@ class LiveKitControl:
         agent_name: str,
         agent_metadata: dict | None = None,
     ) -> object:
-        from livekit import api as lk_api
         from livekit.protocol.agent_dispatch import RoomAgentDispatch
         from livekit.protocol.rtc import SessionDescription
 
         meta = json.dumps(agent_metadata or {}, separators=(",", ":"))
         async with _api(self) as lk:
             return await lk.connector.accept_whatsapp_call(
-                lk_api.AcceptWhatsAppCallRequest(
+                AcceptWhatsAppCallRequest(
                     whatsapp_phone_number_id=whatsapp_phone_number_id,
                     whatsapp_api_key=whatsapp_api_key,
                     whatsapp_cloud_api_version=whatsapp_cloud_api_version,
@@ -260,12 +263,11 @@ class LiveKitControl:
         sdp_type: str,
         sdp: str,
     ) -> object:
-        from livekit import api as lk_api
         from livekit.protocol.rtc import SessionDescription
 
         async with _api(self) as lk:
             return await lk.connector.connect_whatsapp_call(
-                lk_api.ConnectWhatsAppCallRequest(
+                ConnectWhatsAppCallRequest(
                     whatsapp_call_id=whatsapp_call_id,
                     sdp=SessionDescription(type=sdp_type, sdp=sdp),
                 )
@@ -278,15 +280,14 @@ class LiveKitControl:
         whatsapp_api_key: str = "",
         user_initiated: bool = True,
     ) -> object:
-        from livekit import api as lk_api
 
-        reasons = lk_api.DisconnectWhatsAppCallRequest.DisconnectReason
+        reasons = DisconnectWhatsAppCallRequest.DisconnectReason
         reason = (
             reasons.USER_INITIATED if user_initiated else reasons.BUSINESS_INITIATED
         )
         async with _api(self) as lk:
             return await lk.connector.disconnect_whatsapp_call(
-                lk_api.DisconnectWhatsAppCallRequest(
+                DisconnectWhatsAppCallRequest(
                     whatsapp_call_id=whatsapp_call_id,
                     whatsapp_api_key=whatsapp_api_key,
                     disconnect_reason=reason,
@@ -303,12 +304,11 @@ class LiveKitControl:
         room_name: str,
         agent_name: str,
     ) -> object:
-        from livekit import api as lk_api
         from livekit.protocol.agent_dispatch import RoomAgentDispatch
 
         async with _api(self) as lk:
             return await lk.connector.dial_whatsapp_call(
-                lk_api.DialWhatsAppCallRequest(
+                DialWhatsAppCallRequest(
                     whatsapp_phone_number_id=whatsapp_phone_number_id,
                     whatsapp_to_phone_number=whatsapp_to_phone_number,
                     whatsapp_api_key=whatsapp_api_key,

@@ -1,0 +1,37 @@
+---
+description: Django apps layering — thin Ninja → BaseService → repository → @atomic_core
+globs: apps/**/*.py
+alwaysApply: false
+---
+
+# Django apps layering
+
+Canonical detail: `.cursor/rules.md` §1–2. Async/transactions: `docs/architecture.md`.
+
+## Flow
+
+`views` (thin) → `BaseService.process()` → `BaseRepository` → `@atomic_core` sync writes.
+
+Reference: `apps/campaigns/services/board.py`.
+
+## Do
+
+- Views: auth + call one service only; import `Schema` from `schemas.py`; helpers from `utils.py` / `apps.common.http.kora_http`; extract IP/UA/correlation into DTOs; keep `request` only at the HTTP edge.
+- Services: explicit primitives/DTOs — not `HttpRequest`.
+- ORM only in repositories (or `@atomic_core` sync cores via sync ORM).
+- `@atomic_core` only for real transactions (multi-row, `select_for_update`, outbox+state, nested `.sync`). Single creates/updates and reads → async ORM (`acreate` / `aget` / `async for`).
+- Split god modules by concern; keep public import façades when HTTP/board imports must stay stable.
+- Reuse `apps.common.phone`, `run_jev_decision`, etc. — don’t duplicate helpers.
+- Preserve HTTP paths, auth, and OpenAPI field names unless the change is an intentional API fix.
+
+## Don't
+
+- ORM / aggregations in Ninja views.
+- `class …(Schema)` defined inside `views/` — put them in `schemas.py`.
+- Non-trivial helpers left inline in views — move to `utils.py`.
+- Domain helpers that require a live request object.
+- `@atomic_core` on read-only helpers or a lone `create`/`save` “because async”.
+- Network I/O, Celery `.delay`, or cache inside `@atomic_core`.
+- Nested `transaction.atomic()` inside `@atomic_core`.
+- New framework layers beyond `BaseService` / `BaseRepository` / `@atomic_core`.
+- Drive-by formatting or silent `ModelSchema` `__all__` expansions while refactoring.

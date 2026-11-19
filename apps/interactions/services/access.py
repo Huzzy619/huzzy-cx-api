@@ -1,7 +1,5 @@
 """Organisation-scoped interaction reads and agent actions."""
 
-from __future__ import annotations
-
 from typing import Any
 from uuid import UUID
 
@@ -11,7 +9,8 @@ from ninja.errors import HttpError
 
 from apps.common.base_service import BaseService
 from apps.common.permissions import Permission
-from apps.interactions.models import Interaction, InteractionSummary
+from apps.integrations.models import ToolInvocation
+from apps.interactions.models import Interaction, InteractionSummary, QualityEvaluation
 from apps.interactions.repositories import (
     call_recording_repository,
     call_transcript_repository,
@@ -20,7 +19,79 @@ from apps.interactions.repositories import (
     interaction_summary_repository,
 )
 from apps.interactions.services.events import submit_disposition
+from apps.voice_agents.models import VoiceToolInvocation
 from apps.workforce.repositories import agent_profile_repository
+
+
+def _card_status(status: str) -> str:
+    if status == "requested":
+        return "pending"
+    if status in {"succeeded", "success"}:
+        return "succeeded"
+    return "failed"
+
+
+class ListQualityEvaluationsService(BaseService):
+    def __init__(self, organisation_id):
+        self.organisation_id = organisation_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return [
+            {
+                "id": str(row.id),
+                "interaction_id": str(row.interaction_id),
+                "rubric_key": row.rubric_key,
+                "total_score": row.total_score,
+                "status": row.status,
+                "created_at": row.created_at,
+            }
+            async for row in QualityEvaluation.objects.filter(
+                organisation_id=self.organisation_id
+            )
+        ]
+
+
+class ListInteractionToolsService(BaseService):
+    def __init__(self, organisation_id, interaction_id):
+        self.organisation_id = organisation_id
+        self.interaction_id = interaction_id
+
+    async def process(self, *args: Any, **kwargs: Any):
+        items = []
+        voice = VoiceToolInvocation.objects.filter(
+            organisation_id=self.organisation_id,
+            interaction_id=self.interaction_id,
+        )
+        async for row in voice:
+            items.append(
+                {
+                    "id": str(row.id),
+                    "tool_name": row.tool_name,
+                    "status": _card_status(row.status),
+                    "raw_status": row.status,
+                    "error_code": row.error_code,
+                    "result": row.result,
+                    "created_at": row.created_at,
+                }
+            )
+        integration = ToolInvocation.objects.filter(
+            organisation_id=self.organisation_id,
+            interaction_id=self.interaction_id,
+        )
+        async for row in integration:
+            items.append(
+                {
+                    "id": str(row.id),
+                    "tool_name": row.tool_name,
+                    "status": _card_status(row.status),
+                    "raw_status": row.status,
+                    "error_code": row.error_code,
+                    "result": row.result_summary,
+                    "created_at": row.created_at,
+                }
+            )
+        items.sort(key=lambda item: (item["created_at"], item["id"]), reverse=True)
+        return items
 
 
 async def authorised_interaction(

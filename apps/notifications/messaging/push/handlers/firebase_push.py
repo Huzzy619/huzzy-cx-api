@@ -1,7 +1,5 @@
 """Firebase Cloud Messaging (HTTP v1) with a service-account token."""
 
-from __future__ import annotations
-
 import json
 import time
 

@@ -4,8 +4,6 @@ The client is constructed only when TEMPORAL_WORKFLOWS is temporal.
 The published graph is workflow input, so a later publish cannot change it.
 """
 
-from __future__ import annotations
-
 import logging
 
 from django.conf import settings

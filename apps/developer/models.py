@@ -1,19 +1,22 @@
 """Service accounts and developer API keys."""
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import secrets
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.conf import settings
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 from apps.organisations.models import Organisation
 
 
-class ServiceAccount(UUIDModel, TimestampedModel):
+class ServiceAccount(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     class ServiceType(models.TextChoices):
         LIVEKIT_WORKER = "livekit_worker", "LiveKit Real-time Voice Worker"
         CELERY_PIPELINE = "celery_pipeline", "Asynchronous Processing Worker"
@@ -101,7 +104,10 @@ class ServiceAccount(UUIDModel, TimestampedModel):
         return hmac.compare_digest(digest, account.secret_hash)
 
 
-class APIKey(UUIDModel, TimestampedModel):
+class APIKey(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     class Environment(models.TextChoices):
         LIVE = "live", "Live"
         TEST = "test", "Test"
@@ -187,7 +193,10 @@ class APIKey(UUIDModel, TimestampedModel):
         return await cls.objects.acreate(**fields), plaintext
 
 
-class WebhookHealth(UUIDModel, TimestampedModel):
+class WebhookHealth(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     """Outbound webhook health for one organisation.
 
     Written by the signed Svix operational webhook. Kora never stores customer
@@ -217,7 +226,7 @@ class WebhookHealth(UUIDModel, TimestampedModel):
         return f"{self.organisation_id}: {self.status}"
 
 
-class WebhookSendAudit(UUIDModel, TimestampedModel):
+class WebhookSendAudit(BaseModel):
     """One Svix ``message.create`` per outbox event (idempotent by outbox id)."""
 
     class Status(models.TextChoices):

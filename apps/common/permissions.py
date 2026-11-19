@@ -1,9 +1,5 @@
 """Permission catalog and role matrix (research auth spec)."""
 
-from __future__ import annotations
-
-from apps.common.exceptions import PermissionDeniedError
-
 
 class Permission:
     """Colon-style permission strings from the identity research spec."""
@@ -44,6 +40,7 @@ class Permission:
     SUMMARIES_REVIEW = "summaries:review"
     BILLING_READ = "billing:read"
     BILLING_TOP_UP = "billing:top_up"
+    BILLING_MANAGE = "billing:manage"
 
     # Compatibility aliases used by older call sites during cutover
     INTERACTIONS_READ_ASSIGNED = INTERACTIONS_ACTION
@@ -96,6 +93,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.SUMMARIES_REVIEW,
             Permission.BILLING_READ,
             Permission.BILLING_TOP_UP,
+            Permission.BILLING_MANAGE,
         }
     ),
     "admin": frozenset(
@@ -192,6 +190,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.AUDIT_READ,
             Permission.BILLING_READ,
             Permission.BILLING_TOP_UP,
+            Permission.BILLING_MANAGE,
         }
     ),
 }
@@ -201,11 +200,3 @@ def permissions_for_role(role: str | None) -> frozenset[str]:
     if not role:
         return frozenset()
     return ROLE_PERMISSIONS.get(str(role), frozenset())
-
-
-def require_permission(scopes: list[str] | frozenset[str], permission: str) -> None:
-    if permission not in scopes:
-        raise PermissionDeniedError(
-            f"Missing permission: {permission}",
-            required_permission=permission,
-        )

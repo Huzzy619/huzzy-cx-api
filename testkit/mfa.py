@@ -3,8 +3,6 @@
 Async tests use the ``a``-prefixed helpers; sync tests keep the plain ones.
 """
 
-from __future__ import annotations
-
 from datetime import timedelta
 
 import pyotp

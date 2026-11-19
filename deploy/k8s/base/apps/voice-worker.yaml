@@ -16,6 +16,10 @@ spec:
         app.kubernetes.io/name: voice-worker
         app.kubernetes.io/component: app
     spec:
+      # Voice sessions must finish, not be cut off mid-call. LiveKit drains
+      # running jobs on SIGTERM; this is the upper bound on that drain (the
+      # agent's own drain_timeout defaults to one hour).
+      terminationGracePeriodSeconds: 1800
       containers:
         - name: voice
           image: kora/voice-worker:latest
@@ -54,6 +58,19 @@ spec:
             # LiveKit pre-warms one process per node CPU by default.
             - name: NUM_IDLE_PROCESSES
               value: "2"
+          # `start` mode serves the agent HTTP status endpoint on 8081.
+          startupProbe:
+            httpGet:
+              path: /
+              port: 8081
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8081
+            periodSeconds: 30
+            failureThreshold: 5
           resources:
             requests:
               cpu: 200m

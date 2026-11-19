@@ -1,7 +1,5 @@
 """LiveKit grants for the same room the caller is already in."""
 
-from __future__ import annotations
-
 import logging
 
 from django.conf import settings
@@ -91,4 +89,6 @@ async def drop_ai_from_live_room(room_name: str) -> list[str]:
         return await _drop()
     except Exception:
         logger.exception("Failed to remove the assistant from %s", room_name)
+        return []
+        return []
         return []

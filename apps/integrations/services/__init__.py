@@ -3,8 +3,6 @@
 MVP allows lookups only — no create/mutate paths here.
 """
 
-from __future__ import annotations
-
 from apps.integrations.models import SupportCase
 
 

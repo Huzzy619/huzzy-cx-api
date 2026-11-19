@@ -33,3 +33,29 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: celery-beat
+---
+# Voice workers hold live calls; let at most one drain at a time during a node
+# drain or rollout.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: voice-worker
+  labels:
+    app.kubernetes.io/name: voice-worker
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: voice-worker
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: voice-worker-cloud
+  labels:
+    app.kubernetes.io/name: voice-worker-cloud
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: voice-worker-cloud

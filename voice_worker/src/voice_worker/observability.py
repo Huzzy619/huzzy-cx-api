@@ -4,8 +4,6 @@ Latency and usage are logged locally; a compact usage summary is also recorded
 against the platform session so billing/reporting stays server-side.
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 
@@ -61,9 +59,7 @@ def attach_session_observability(session: AgentSession, ctx: JobContext) -> None
     @session.on("session_usage_updated")
     def _on_session_usage_updated(ev: SessionUsageUpdatedEvent) -> None:
         for usage in ev.usage.model_usage:
-            logger.debug(
-                "Usage update - %s/%s: %s", usage.provider, usage.model, usage
-            )
+            logger.debug("Usage update - %s/%s: %s", usage.provider, usage.model, usage)
 
     def _log_final_usage() -> None:
         if logged_final["done"]:

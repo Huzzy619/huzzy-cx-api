@@ -5,18 +5,17 @@ versions) plus the tenant and verification boundaries the voice worker cannot
 bypass.
 """
 
-from __future__ import annotations
-
+import httpx
 import pytest
+import respx
+from asgiref.sync import sync_to_async
+from django.test import override_settings
 
 from apps.common.exceptions import ValidationError
 from apps.customers.models import Customer
+from apps.integrations.services.seed import seed_demo_openapi_source
 from apps.routing.services import request_human_handoff
-from apps.voice_agents.models import (
-    VoiceAgent,
-    VoiceSession,
-    VoiceToolInvocation,
-)
+from apps.voice_agents.models import VoiceAgent, VoiceSession, VoiceToolInvocation
 from apps.voice_agents.services.sessions import (
     allowed_tools_for_session,
     end_voice_session,
@@ -26,8 +25,20 @@ from apps.voice_agents.services.sessions import (
 )
 from apps.voice_agents.tools import execute_voice_tool
 from testkit import factories
+from testkit.client import AuthenticatedTestAsyncClient
 
 pytestmark = pytest.mark.integration
+
+MOCK = "http://mockoon:3001"
+TXN = f"{MOCK}/v1/transactions/txn_demo_001"
+REVERSED = {
+    "transaction_id": "txn_demo_001",
+    "amount": 20000,
+    "currency": "NGN",
+    "status": "REVERSED",
+    "status_reason": "Duplicate debit reversed",
+    "updated_at": "2026-10-31T12:00:00Z",
+}
 
 
 @pytest.fixture
@@ -92,7 +103,7 @@ async def test_initialize_creates_session_and_interaction(
     assert session.voice_agent_version_id == published_agent.active_version_id
     # Config includes a verification-required tool.
     assert session.authentication_status == VoiceSession.AuthenticationStatus.PENDING
-    assert "get_transaction_status" in allowed_tools_for_session(session)
+    assert "get_support_case" in allowed_tools_for_session(session)
 
 
 async def test_initialize_is_idempotent_per_call(voice_session, channel_connection):
@@ -121,9 +132,9 @@ async def test_initialize_without_active_agent_is_rejected(db, channel_connectio
 async def test_unverified_session_cannot_call_verified_tool(voice_session):
     result = await execute_voice_tool(
         session=voice_session,
-        tool_name="get_transaction_status",
+        tool_name="get_support_case",
         idempotency_key="idem-1",
-        payload={"transaction_reference": "TX-1"},
+        payload={"reference": "CASE-1"},
     )
 
     assert result.status == "denied"
@@ -141,14 +152,13 @@ async def test_verified_session_can_call_tool(voice_session, organisation):
 
     result = await execute_voice_tool(
         session=voice_session,
-        tool_name="get_transaction_status",
+        tool_name="get_support_case",
         idempotency_key="idem-verified",
-        payload={"transaction_reference": "TX-2"},
+        payload={"reference": "CASE-2"},
     )
 
     assert result.status == "succeeded"
-    assert result.output["status"] == "unknown"
-    assert result.output["transaction_reference"] == "TX-2"
+    assert result.output["found"] is False
 
 
 async def test_knowledge_tool_allowed_without_verification(voice_session):
@@ -186,15 +196,15 @@ async def test_tool_execution_is_idempotent(voice_session, organisation):
 
     first = await execute_voice_tool(
         session=voice_session,
-        tool_name="get_transaction_status",
+        tool_name="get_support_case",
         idempotency_key="idem-replay",
-        payload={"transaction_reference": "TX-3"},
+        payload={"reference": "CASE-3"},
     )
     second = await execute_voice_tool(
         session=voice_session,
-        tool_name="get_transaction_status",
+        tool_name="get_support_case",
         idempotency_key="idem-replay",
-        payload={"transaction_reference": "TX-3"},
+        payload={"reference": "CASE-3"},
     )
 
     assert first.invocation_id == second.invocation_id
@@ -204,21 +214,57 @@ async def test_tool_execution_is_idempotent(voice_session, organisation):
     )
 
 
-async def test_tool_missing_reference_fails(voice_session, organisation):
-    customer = await Customer.objects.acreate(
-        organisation=organisation, display_name="Ada"
-    )
-    await mark_authentication_verified(session=voice_session, customer=customer)
-    await voice_session.arefresh_from_db()
+@override_settings(
+    ENTERPRISE_MOCK_BASE_URL=MOCK,
+    USE_ENTERPRISE_MOCK=True,
+    VOICE_WORKER_TOKEN="worker-token",
+)
+async def test_integration_tool_requires_verification(
+    db, organisation, contact_centre, channel_connection
+):
+    await sync_to_async(seed_demo_openapi_source)(organisation)
 
-    result = await execute_voice_tool(
-        session=voice_session,
-        tool_name="get_transaction_status",
-        idempotency_key="idem-empty",
-        payload={"transaction_reference": ""},
+    agent = await factories.VoiceAgentFactory.create(
+        organisation=organisation, contact_centre=contact_centre
     )
-    assert result.status == "failed"
-    assert result.output["error"] == "validation_error"
+    config = dict(factories.DEFAULT_VOICE_CONFIG)
+    config["tools"] = ["verify_caller_identity"]
+    config["integration_tools"] = ["getTransaction"]
+    version = await factories.VoiceAgentVersionFactory.create(
+        voice_agent=agent, version=1, config=config
+    )
+    await publish_voice_agent_version(version=version)
+
+    session = await initialize_voice_session(
+        provider_connection_id=channel_connection.provider_account_id,
+        provider_call_id="provider-call-int-idv",
+        room_name="room-int-idv",
+    )
+    client = AuthenticatedTestAsyncClient(token="worker-token")
+    url = f"/api/v1/{organisation.id}/internal/voice/tools/run"
+    payload = {
+        "voice_session_id": str(session.id),
+        "tool_name": "getTransaction",
+        "idempotency_key": "int-idv-pre",
+        "payload": {"transaction_id": "txn_demo_001"},
+    }
+
+    response = await client.post(url, json=payload)
+    assert response.status_code == 403
+    assert response.json()["code"] == "idv_required"
+
+    customer = await factories.CustomerFactory.create(organisation=organisation)
+    await mark_authentication_verified(session=session, customer=customer)
+
+    payload["idempotency_key"] = "int-idv-post"
+    with respx.mock:
+        respx.get(TXN).mock(return_value=httpx.Response(200, json=REVERSED))
+        response = await client.post(url, json=payload)
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["status"] == "succeeded"
+    assert body["result"]["status"] == "REVERSED"
 
 
 # ---------------------------------------------------------------------------

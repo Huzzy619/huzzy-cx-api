@@ -7,10 +7,11 @@ application level and never store secrets or full sensitive payloads.
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel, UUIDModel
 
 
 class AuditEvent(UUIDModel):
@@ -20,6 +21,9 @@ class AuditEvent(UUIDModel):
         SYSTEM = "system", "System"
         AI = "ai", "AI"
         INTEGRATION = "integration", "Integration"
+
+    if TYPE_CHECKING:
+        _actor_label: str
 
     organisation = models.ForeignKey(
         "organisations.Organisation",
@@ -35,7 +39,7 @@ class AuditEvent(UUIDModel):
     correlation_id = models.UUIDField(default=uuid.uuid4)
     metadata = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(UUIDModel.Meta):  # type: ignore[misc]
         indexes = [
             models.Index(
                 fields=["organisation", "-occurred_at"],
@@ -132,8 +136,11 @@ def _audit_kwargs(
     return kwargs
 
 
-class SecurityAuditEvent(UUIDModel, TimestampedModel):
+class SecurityAuditEvent(BaseModel):
     """Immutable security and IAM audit trail."""
+
+    if TYPE_CHECKING:
+        _actor_label: str
 
     class Action(models.TextChoices):
         LOGIN_SUCCESS = "auth.login.success", "Login Succeeded"
@@ -163,9 +170,7 @@ class SecurityAuditEvent(UUIDModel, TimestampedModel):
         db_index=True,
     )
     actor_id = models.CharField(max_length=64, db_index=True)
-    action = models.CharField(
-        max_length=64, choices=Action.choices, db_index=True
-    )
+    action = models.CharField(max_length=64, choices=Action.choices, db_index=True)
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     user_agent = models.TextField(blank=True)
     resource_type = models.CharField(max_length=64, blank=True)
@@ -174,4 +179,3 @@ class SecurityAuditEvent(UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.action}:{self.resource_type}:{self.resource_id}"
-

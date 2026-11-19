@@ -1,7 +1,5 @@
 """WhatsApp Business voice via LiveKit Cloud Connector."""
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json

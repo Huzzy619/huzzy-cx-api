@@ -4,8 +4,6 @@ The Svix server token never leaves the API. The portal-session route returns
 only a short-lived, org-scoped URL the browser can embed.
 """
 
-from __future__ import annotations
-
 from asgiref.sync import sync_to_async
 from ninja import Router
 
@@ -29,7 +27,7 @@ PORTAL_SESSION_SECONDS = 3600
 
 @router.post("/svix/portal-session", response=PortalSessionRead)
 async def create_portal_session(request):
-    _require_key_manager(request.auth)
+    await _require_key_manager(request.auth)
     provider = get_webhook_provider()  # 503 svix_not_configured when unset
     organisation = await Organisation.objects.aget(pk=request.auth.organisation_id)
     app_uid = await aensure_org_application(organisation, provider)
@@ -41,7 +39,7 @@ async def create_portal_session(request):
 
 @router.get("/webhook-health", response=WebhookHealthRead)
 async def get_webhook_health(request):
-    _require_key_manager(request.auth)
+    await _require_key_manager(request.auth)
     health = await WebhookHealth.objects.filter(
         organisation_id=request.auth.organisation_id
     ).afirst()
@@ -61,5 +59,5 @@ async def get_webhook_health(request):
 
 @router.get("/webhook-events", response=WebhookEventCatalog)
 async def list_webhook_events(request):
-    _require_key_manager(request.auth)
+    await _require_key_manager(request.auth)
     return {"events": catalog_as_dicts()}

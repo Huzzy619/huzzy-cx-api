@@ -1,7 +1,5 @@
 """Emit account security events that trigger transactional messages."""
 
-from __future__ import annotations
-
 import logging
 from dataclasses import dataclass
 

@@ -1,10 +1,8 @@
 """Integration tests for post-call AI summary generation."""
 
-from __future__ import annotations
-
 import pytest
 
-from apps.common.llm import deterministic_summary
+from apps.ai_core import deterministic_summary
 from apps.interactions.models import Interaction, InteractionEvent, InteractionSummary
 from testkit import factories
 from workers.ai_tasks import generate_interaction_summary
@@ -94,4 +92,6 @@ def test_deterministic_fallback_shape():
         has_human_handoff=True,
     )
     assert "callback_requested" in result.summary
+    assert result.structured_outcome["needs_followup"] is True
+    assert result.structured_outcome["needs_followup"] is True
     assert result.structured_outcome["needs_followup"] is True

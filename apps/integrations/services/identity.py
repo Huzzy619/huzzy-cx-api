@@ -1,7 +1,5 @@
 """OTP challenges that set Interaction.customer_verified."""
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import secrets
@@ -16,8 +14,11 @@ from apps.common.outbox import write_outbox_event
 from apps.interactions.models import Interaction, VerificationChallenge
 from apps.voice_agents.models import VoiceSession
 
-_MAX_ATTEMPTS = 5
 _TTL = timedelta(minutes=5)
+
+
+def _max_attempts() -> int:
+    return int(getattr(settings, "IDENTITY_VERIFICATION_MAX_ATTEMPTS", 3) or 3)
 
 
 async def send_challenge(*, organisation_id, interaction_id) -> VerificationChallenge:
@@ -69,7 +70,7 @@ def _check(*, interaction: Interaction, code_hash: str) -> dict | ValidationErro
         return ValidationError("Verification challenge has expired.")
     if not hmac.compare_digest(challenge.code_hash, code_hash):
         challenge.attempts += 1
-        if challenge.attempts >= _MAX_ATTEMPTS:
+        if challenge.attempts >= _max_attempts():
             challenge.status = VerificationChallenge.Status.FAILED
         challenge.save(update_fields=["attempts", "status", "updated_at"])
         return {

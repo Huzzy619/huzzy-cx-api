@@ -1,3 +1,5 @@
+from typing import Any, cast
+
 from django.contrib import admin, messages
 from django.shortcuts import get_object_or_404
 from unfold.decorators import action
@@ -40,10 +42,13 @@ class ProviderLogAdmin(ReadOnlyAdminMixin, BaseAdmin):
         icon="replay",
         url_path="retry",
         permissions=["superuser_ops"],
-        dialog=confirm_dialog(
-            "Retry provider webhook",
-            "Re-queues processing of this webhook payload on Celery.",
-            "Retry",
+        dialog=cast(
+            Any,
+            confirm_dialog(
+                "Retry provider webhook",
+                "Re-queues processing of this webhook payload on Celery.",
+                "Retry",
+            ),
         ),
     )
     def retry_provider_log(self, request, form, object_id):
@@ -174,10 +179,13 @@ class OutboxEventAdmin(ReadOnlyAdminMixin, BaseAdmin):
         icon="redo",
         url_path="requeue",
         permissions=["superuser_ops"],
-        dialog=confirm_dialog(
-            "Requeue outbox event",
-            "Returns this FAILED or DEAD event to PENDING for the next publisher pass.",
-            "Requeue",
+        dialog=cast(
+            Any,
+            confirm_dialog(
+                "Requeue outbox event",
+                "Returns this FAILED or DEAD event to PENDING for the next publisher pass.",  # noqa
+                "Requeue",
+            ),
         ),
     )
     def requeue_event(self, request, form, object_id):

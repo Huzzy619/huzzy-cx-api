@@ -11,8 +11,6 @@ Two credential types are accepted:
 Both paths fail closed: anything unexpected is rejected.
 """
 
-from __future__ import annotations
-
 import hmac
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -72,9 +70,9 @@ class VoiceWorkerAuth(AsyncHttpBearer):
             worker_id=str(payload.get("sub", "")),
             organisation_id=str(org) if org else None,
             voice_agent_id=str(agent_id),
-            session_id=str(payload["session_id"])
-            if payload.get("session_id")
-            else None,
+            session_id=(
+                str(payload["session_id"]) if payload.get("session_id") else None
+            ),
             room_name=str(payload.get("room_name", "")),
             expires_at=expires_at,
             raw=payload,

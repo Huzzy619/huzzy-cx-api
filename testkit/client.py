@@ -7,10 +7,8 @@ request carries the full ``/api/v1`` path so tenant checks in
 ``apps.common.org_path`` behave as they do in production.
 """
 
-from __future__ import annotations
-
 import inspect
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from asgiref.sync import sync_to_async
@@ -31,7 +29,7 @@ class _KoraClientMixin:
 
             router_or_app = api
         self.default_token = token
-        super().__init__(router_or_app, **kwargs)
+        super().__init__(router_or_app, **kwargs)  # type: ignore[call-arg]
 
     def _kora_params(
         self,
@@ -71,7 +69,9 @@ class _KoraClientMixin:
         return path, request_params
 
     def _build_request(self, method, path, data, request_params):
-        request = super()._build_request(method, path, data, request_params)
+        request = TestClient._build_request(
+            cast(TestClient, self), method, path, data, request_params
+        )
         full = API_PREFIX + "/" + path.split("?")[0].lstrip("/")
         request.path = full
         request.path_info = full

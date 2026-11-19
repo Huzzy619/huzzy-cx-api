@@ -1,7 +1,5 @@
 """Boolean expressions over state and node paths. No calls and no eval."""
 
-from __future__ import annotations
-
 
 class ExprError(Exception):
     """The expression is not in the published grammar."""

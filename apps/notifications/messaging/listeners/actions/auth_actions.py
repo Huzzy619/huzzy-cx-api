@@ -3,8 +3,6 @@
 Every message here bypasses notification opt-outs.
 """
 
-from __future__ import annotations
-
 from urllib.parse import urlencode
 
 from apps.notifications.messaging.context import frontend_url

@@ -1,7 +1,5 @@
 """Emit usage to Lago via outbox + push_usage_metric."""
 
-from __future__ import annotations
-
 import logging
 import time
 from typing import Any

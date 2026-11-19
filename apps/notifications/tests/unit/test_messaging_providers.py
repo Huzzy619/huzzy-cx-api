@@ -1,7 +1,5 @@
 """Email, SMS and push providers and their factories."""
 
-from __future__ import annotations
-
 import asyncio
 import json
 from unittest import mock
@@ -18,9 +16,7 @@ from apps.notifications.messaging.email.handlers.console_sender import (
     outbox as email_outbox,
 )
 from apps.notifications.messaging.email.handlers.gmail_sender import GmailSender
-from apps.notifications.messaging.email.handlers.mailersend_sender import (
-    MailerSender,
-)
+from apps.notifications.messaging.email.handlers.mailersend_sender import MailerSender
 from apps.notifications.messaging.email.handlers.resend_sender import ResendSender
 from apps.notifications.messaging.email.handlers.zepto_sender import ZeptoSender
 from apps.notifications.messaging.email.mail import EmailSenderFactory
@@ -30,9 +26,7 @@ from apps.notifications.messaging.exceptions import (
 )
 from apps.notifications.messaging.push.factory import PushNotificationSenderFactory
 from apps.notifications.messaging.push.handlers.console import ConsolePushHandler
-from apps.notifications.messaging.push.handlers.firebase_push import (
-    FirebasePushHandler,
-)
+from apps.notifications.messaging.push.handlers.firebase_push import FirebasePushHandler
 from apps.notifications.messaging.sms.factory import SMSProviderFactory
 from apps.notifications.messaging.sms.handlers.console import ConsoleSMS
 from apps.notifications.messaging.sms.handlers.termii import TermiiSMS

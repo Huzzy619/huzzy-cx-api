@@ -1,32 +1,15 @@
 """Temporal worker entry. Node side effects stay on the API."""
 
-from __future__ import annotations
-
-from uuid import UUID
-
-from ninja import Router, Schema
-from ninja.errors import HttpError
+from ninja import Router
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.org_path import require_body_matches_path
 from apps.interactions.permissions import TemporalWorkerAuth
+from apps.workflows.schemas import NodeIn
 from apps.workflows.services.nodes import apply_node
 
 router = Router(tags=["workflows-internal"], auth=TemporalWorkerAuth())
-
-
-class NodeIn(Schema):
-    run_id: UUID
-    organisation_id: UUID
-    correlation_id: str = ""
-    node: dict = {}
-    state: dict = {}
-    phase: str = "execute"
-    output: dict = {}
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
 
 
 @router.post("/node", response={200: dict})
@@ -42,4 +25,4 @@ async def post_node(request, payload: NodeIn):
             output=payload.output,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc

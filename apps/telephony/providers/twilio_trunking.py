@@ -1,7 +1,5 @@
 """Twilio Elastic SIP Trunking REST client (Account SID + Auth Token)."""
 
-from __future__ import annotations
-
 from typing import Any
 
 import httpx

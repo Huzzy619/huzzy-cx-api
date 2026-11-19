@@ -13,9 +13,17 @@ data:
       address: redis:6379
     rtc:
       tcp_port: 7881
-      port_range_start: 50000
-      port_range_end: 50020
-      use_external_ip: false
+      # Rendered from kora-app: the local overlay keeps a narrow range for
+      # Docker Desktop / Kind; staging and prod widen to 50000-60000 as the
+      # LiveKit VM guide expects. Keep this range open on the node firewall.
+      port_range_start: __RTC_PORT_START__
+      port_range_end: __RTC_PORT_END__
+      # true for any internet-facing deployment (LiveKit discovers its public
+      # IP); false when peers reach the server on its container address.
+      use_external_ip: __RTC_USE_EXTERNAL_IP__
+      # Set when the node sits behind NAT and the advertised address must be
+      # pinned (e.g. the MetalLB / LB IP). Empty means "advertise as-is".
+      node_ip: "__RTC_NODE_IP__"
     keys:
       __API_KEY__: __API_SECRET__
     webhook:
@@ -48,8 +56,10 @@ spec:
   selector:
     app.kubernetes.io/name: livekit
 ---
-# NodePort for signaling/RTC TCP. UDP media needs hostNetwork (local overlay)
-# or MetalLB + externalTrafficPolicy Local — see README.
+# NodePort for signaling/RTC TCP and TURN. UDP media needs hostNetwork (local
+# overlay) or MetalLB + externalTrafficPolicy Local — see README.
+# For TURN, clients expect the standard 3478/udp and 5349/tcp, so a
+# LoadBalancer (or hostNetwork) is needed; the NodePorts are a fallback only.
 apiVersion: v1
 kind: Service
 metadata:
@@ -69,6 +79,17 @@ spec:
       port: 7881
       targetPort: 7881
       nodePort: 30781
+    # Only listening when LIVEKIT_TURN_DOMAIN is set (see livekit-config).
+    - name: turn-udp
+      port: 3478
+      targetPort: 3478
+      protocol: UDP
+      nodePort: 30788
+    - name: turn-tls
+      port: 5349
+      targetPort: 5349
+      protocol: TCP
+      nodePort: 30789
   selector:
     app.kubernetes.io/name: livekit
 ---
@@ -96,15 +117,38 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - |
-              sed -e "s/__API_KEY__/${LIVEKIT_API_KEY}/g" \
-                  -e "s/__API_SECRET__/${LIVEKIT_API_SECRET}/g" \
+              sed -e "s|__API_KEY__|${LIVEKIT_API_KEY}|g" \
+                  -e "s|__API_SECRET__|${LIVEKIT_API_SECRET}|g" \
+                  -e "s|__RTC_PORT_START__|${LIVEKIT_RTC_PORT_START}|g" \
+                  -e "s|__RTC_PORT_END__|${LIVEKIT_RTC_PORT_END}|g" \
+                  -e "s|__RTC_USE_EXTERNAL_IP__|${LIVEKIT_RTC_USE_EXTERNAL_IP}|g" \
+                  -e "s|__RTC_NODE_IP__|${LIVEKIT_RTC_NODE_IP}|g" \
                   /etc/livekit.yaml.tmpl > /tmp/livekit.yaml
+              # TURN is opt-in. Set LIVEKIT_TURN_DOMAIN in kora-app and forward
+              # 3478/udp + 5349/tcp from the node or load balancer. TLS is
+              # expected to terminate upstream (Caddy / cloud LB), so the TURN
+              # listener stays plaintext on tls_port.
+              if [ -n "${LIVEKIT_TURN_DOMAIN}" ]; then
+                printf '\nturn:\n  enabled: true\n  domain: %s\n  tls_port: %s\n  udp_port: %s\n  external_tls: true\n' \
+                  "${LIVEKIT_TURN_DOMAIN}" "${LIVEKIT_TURN_TLS_PORT}" "${LIVEKIT_TURN_UDP_PORT}" >> /tmp/livekit.yaml
+              fi
               exec livekit-server --config /tmp/livekit.yaml
           ports:
             - containerPort: 7880
               name: http
             - containerPort: 7881
               name: rtc-tcp
+            - containerPort: 3478
+              name: turn-udp
+              protocol: UDP
+            - containerPort: 5349
+              name: turn-tls
+              protocol: TCP
+          envFrom:
+            # LIVEKIT_RTC_* and LIVEKIT_TURN_* live in the kora-app ConfigMap so
+            # each overlay picks its own port range / external-IP strategy.
+            - configMapRef:
+                name: kora-app
           env:
             - name: LIVEKIT_API_KEY
               valueFrom:

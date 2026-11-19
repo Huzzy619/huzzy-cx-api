@@ -1,7 +1,5 @@
 """Accept, reject, and wrap-up for the escalation desk."""
 
-from __future__ import annotations
-
 from django.conf import settings
 
 from apps.agents.models import SupervisorIntervention

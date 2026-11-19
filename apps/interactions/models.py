@@ -5,18 +5,29 @@ independent of any provider's event names so provider-specific events can be
 translated into a stable state machine (see ``apps.interactions.state``).
 """
 
-from __future__ import annotations
-
 import uuid
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.conf import settings
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel, UUIDModel
 from apps.organisations.models import Organisation
 
+if TYPE_CHECKING:
+    pass
 
-class Interaction(UUIDModel, TimestampedModel):
+
+class Interaction(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        customer_id: UUID | None
+        contact_centre_id: UUID
+        channel_connection_id: UUID | None
+        queue_id: UUID | None
+        assigned_agent_id: UUID | None
+
     class Channel(models.TextChoices):
         VOICE = "voice", "Voice"
         WHATSAPP = "whatsapp", "WhatsApp"
@@ -131,7 +142,7 @@ class Interaction(UUIDModel, TimestampedModel):
     disposition_code = models.CharField(max_length=80, blank=True)
     correlation_id = models.UUIDField(default=uuid.uuid4)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["channel_connection", "provider_call_id"],
@@ -175,7 +186,7 @@ class Interaction(UUIDModel, TimestampedModel):
         return f"corr_{self.correlation_id.hex}"
 
 
-class InteractionParticipant(UUIDModel, TimestampedModel):
+class InteractionParticipant(BaseModel):
     class ParticipantType(models.TextChoices):
         CUSTOMER = "customer", "Customer"
         AGENT = "agent", "Agent"
@@ -192,7 +203,7 @@ class InteractionParticipant(UUIDModel, TimestampedModel):
     joined_at = models.DateTimeField(null=True, blank=True)
     left_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["interaction", "participant_type"],
@@ -239,7 +250,7 @@ class InteractionEvent(UUIDModel):
 
     payload = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(UUIDModel.Meta):  # type: ignore[misc]
         constraints = [
             models.UniqueConstraint(
                 fields=["source", "source_scope", "source_event_id"],
@@ -257,7 +268,12 @@ class InteractionEvent(UUIDModel):
         return f"{self.source}:{self.event_type}:{self.source_event_id}"
 
 
-class InteractionAssignment(UUIDModel, TimestampedModel):
+class InteractionAssignment(BaseModel):
+    if TYPE_CHECKING:
+        interaction_id: UUID
+        queue_id: UUID | None
+        agent_id: UUID | None
+
     class Status(models.TextChoices):
         OFFERED = "offered", "Offered"
         ACCEPTED = "accepted", "Accepted"
@@ -292,7 +308,7 @@ class InteractionAssignment(UUIDModel, TimestampedModel):
     ended_at = models.DateTimeField(null=True, blank=True)
     reason = models.CharField(max_length=255, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["interaction", "attempt_id"],
@@ -311,7 +327,11 @@ class InteractionAssignment(UUIDModel, TimestampedModel):
         ]
 
 
-class InteractionSummary(UUIDModel, TimestampedModel):
+class InteractionSummary(BaseModel):
+    if TYPE_CHECKING:
+        interaction_id: UUID
+        reviewed_by_id: UUID | None
+
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         IN_PROGRESS = "in_progress", "In progress"
@@ -365,7 +385,7 @@ class InteractionSummary(UUIDModel, TimestampedModel):
     temporal_summary_hash = models.CharField(max_length=64, blank=True)
     temporal_token_total = models.PositiveIntegerField(default=0)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["interaction", "version"],
@@ -377,7 +397,10 @@ class InteractionSummary(UUIDModel, TimestampedModel):
         return f"summary:{self.interaction_id}:v{self.version}"
 
 
-class QualityEvaluation(UUIDModel, TimestampedModel):
+class QualityEvaluation(BaseModel):
+    if TYPE_CHECKING:
+        interaction_id: UUID
+
     """Thin Stage 2 grade. A stub rubric is enough until the QA studio."""
 
     class Status(models.TextChoices):
@@ -400,7 +423,7 @@ class QualityEvaluation(UUIDModel, TimestampedModel):
         max_length=20, choices=Status.choices, default=Status.DRAFT
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["interaction", "rubric_key"],
@@ -409,7 +432,7 @@ class QualityEvaluation(UUIDModel, TimestampedModel):
         ]
 
 
-class PostCallPipelineJob(UUIDModel, TimestampedModel):
+class PostCallPipelineJob(BaseModel):
     """One enrichment stage. A completed core job is not billed again."""
 
     class Source(models.TextChoices):
@@ -448,7 +471,7 @@ class PostCallPipelineJob(UUIDModel, TimestampedModel):
     estimated_cost_usd = models.FloatField(default=0)
     result = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["interaction", "source", "stage"],
@@ -457,7 +480,10 @@ class PostCallPipelineJob(UUIDModel, TimestampedModel):
         ]
 
 
-class CallRecording(UUIDModel, TimestampedModel):
+class CallRecording(BaseModel):
+    if TYPE_CHECKING:
+        interaction_id: UUID
+
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         AVAILABLE = "available", "Available"
@@ -484,7 +510,7 @@ class CallRecording(UUIDModel, TimestampedModel):
     retention_due_at = models.DateTimeField(null=True, blank=True)
     purged_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "status", "retention_due_at"],
@@ -500,7 +526,10 @@ class CallRecording(UUIDModel, TimestampedModel):
         return f"recording:{self.interaction_id}:{self.object_key or self.storage_kind}"
 
 
-class CallTranscript(UUIDModel, TimestampedModel):
+class CallTranscript(BaseModel):
+    if TYPE_CHECKING:
+        interaction_id: UUID
+
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         AVAILABLE = "available", "Available"
@@ -530,7 +559,7 @@ class CallTranscript(UUIDModel, TimestampedModel):
     retention_due_at = models.DateTimeField(null=True, blank=True)
     purged_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "status", "retention_due_at"],
@@ -546,7 +575,10 @@ class CallTranscript(UUIDModel, TimestampedModel):
         return f"transcript:{self.interaction_id}:{self.format}"
 
 
-class VerificationChallenge(UUIDModel, TimestampedModel):
+class VerificationChallenge(BaseModel):
+    if TYPE_CHECKING:
+        interaction_id: UUID
+
     """One-time code issued before a protected tool lookup."""
 
     class Status(models.TextChoices):
@@ -572,7 +604,7 @@ class VerificationChallenge(UUIDModel, TimestampedModel):
         max_length=20, choices=Status.choices, default=Status.PENDING
     )
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["interaction", "status"],

@@ -4,8 +4,6 @@ This module is not imported by domain transactions. Duplicate deliveries use
 the same workflow id and are success.
 """
 
-from __future__ import annotations
-
 import logging
 
 from django.conf import settings

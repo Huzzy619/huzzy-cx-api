@@ -1,7 +1,5 @@
 """One page envelope for every list."""
 
-from __future__ import annotations
-
 from typing import Any
 
 from django.db.models import QuerySet
@@ -32,17 +30,18 @@ def _ordered(queryset):
 
 
 class PageEnvelope(PageNumberPagination):
-    class Input(PageQuery):
+    class Input(PageQuery):  # type: ignore[override]
         pass
 
-    class Output(PageBody):
+    class Output(PageBody):  # type: ignore[override]
         pass
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(page_size=20, max_page_size=100, **kwargs)
 
-    def _page(self, queryset, pagination: Input) -> dict:
-        page_size = min(pagination.page_size, self.max_page_size)
+    def _page(self, queryset, pagination: PageQuery) -> dict:
+        max_size = self.max_page_size if self.max_page_size is not None else 100
+        page_size = min(pagination.page_size, max_size)
         page = pagination.page
         offset = (page - 1) * page_size
         prepared = _ordered(queryset)
@@ -59,11 +58,14 @@ class PageEnvelope(PageNumberPagination):
             "page_size": page_size,
         }
 
-    def paginate_queryset(self, queryset, pagination, request, **params):
+    def paginate_queryset(self, queryset, pagination: PageQuery, request, **params):  # type: ignore[override]
         return self._page(queryset, pagination)
 
-    async def apaginate_queryset(self, queryset, pagination, request, **params):
-        page_size = min(pagination.page_size, self.max_page_size)
+    async def apaginate_queryset(  # type: ignore[override]
+        self, queryset, pagination: PageQuery, request, **params
+    ):
+        max_size = self.max_page_size if self.max_page_size is not None else 100
+        page_size = min(pagination.page_size, max_size)
         page = pagination.page
         offset = (page - 1) * page_size
         prepared = _ordered(queryset)
@@ -90,7 +92,7 @@ def envelope(request, rows):
             return default
         try:
             return int(raw)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return default
 
     pagination = PageQuery(

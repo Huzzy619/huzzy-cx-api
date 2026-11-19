@@ -14,8 +14,6 @@ LiveKit webhooks arrive as ``{"event": ..., "room": {...}, "participant": {...}}
 and are signed with an HS256 JWT (see ``apps.telephony.signatures``).
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import hmac

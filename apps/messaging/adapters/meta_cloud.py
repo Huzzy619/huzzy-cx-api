@@ -1,7 +1,5 @@
 """Meta Cloud API adapter for WhatsApp messaging (not voice calls)."""
 
-from __future__ import annotations
-
 import hashlib
 import hmac
 import json

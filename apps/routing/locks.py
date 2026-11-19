@@ -5,8 +5,6 @@ Redis at ``REDIS_URL``, which tests already point at the container. Every
 call here is network I/O, so none of it may run inside a DB transaction.
 """
 
-from __future__ import annotations
-
 import logging
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager

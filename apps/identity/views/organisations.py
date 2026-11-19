@@ -1,18 +1,14 @@
 """Organisation membership routes."""
 
-from __future__ import annotations
-
-from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.validators import validate_email
-from ninja import Router, Schema
+from ninja import Router
 from ninja.pagination import paginate
 
 from apps.common.decorators import aenforce_authorize
-from apps.common.exceptions import ValidationError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
+from apps.common.security import require_permission
 from apps.identity.models import OrganisationMembership
-from apps.identity.schemas import MembershipOut, UserInviteInput
+from apps.identity.schemas import MembershipOut, OrganisationUpdate, UserInviteInput
 from apps.identity.services.membership import (
     CurrentOrganisationService,
     InviteMemberService,
@@ -20,30 +16,14 @@ from apps.identity.services.membership import (
     ResendInvitationService,
     SuspendMemberService,
 )
+from apps.identity.utils import (
+    apply_organisation_update,
+    membership_out,
+    organisation_body,
+)
 from apps.identity.views.auth import auth_bearer
-from apps.organisations.models import Organisation
 
 router = Router(tags=["Identity & Access Management"], auth=auth_bearer)
-
-
-class OrganisationUpdate(Schema):
-    name: str | None = None
-    country_code: str | None = None
-    default_timezone: str | None = None
-    billing_email: str | None = None
-
-
-def _organisation_body(organisation: Organisation) -> dict:
-    return {
-        "id": str(organisation.id),
-        "name": organisation.name,
-        "slug": organisation.slug,
-        "status": organisation.status,
-        "country_code": organisation.country_code,
-        "default_timezone": organisation.default_timezone,
-        "billing_email": organisation.billing_email,
-    }
-
 
 _MANAGERS = [
     OrganisationMembership.Role.OWNER,
@@ -51,71 +31,22 @@ _MANAGERS = [
 ]
 
 
-def membership_out(
-    membership: OrganisationMembership, *, token: str | None = None
-) -> MembershipOut:
-    return MembershipOut(
-        id=str(membership.id),
-        email=membership.user.email,
-        full_name=membership.user.full_name,
-        role=membership.role,
-        status=membership.status,
-        joined_at=membership.joined_at.isoformat() if membership.joined_at else None,
-        invitation_token=token,
-    )
-
-
 @router.get("/me", summary="Current organisation")
+@require_permission(Permission.ORGANISATIONS_READ)
 async def current_organisation(request):
-    request.auth.require(Permission.ORGANISATIONS_READ)
     organisation = await CurrentOrganisationService(
         request.auth.organisation_id
     ).process()
-    return _organisation_body(organisation)
-
-
-async def _apply_organisation_update(organisation_id, payload: OrganisationUpdate):
-    organisation = await Organisation.objects.aget(id=organisation_id)
-    fields: list[str] = []
-    if payload.name is not None:
-        name = payload.name.strip()
-        if not name:
-            raise ValidationError("Name is required.")
-        organisation.name = name
-        fields.append("name")
-    if payload.country_code is not None:
-        code = payload.country_code.strip().upper()
-        if len(code) != 2:
-            raise ValidationError("Country code must be two letters.")
-        organisation.country_code = code
-        fields.append("country_code")
-    if payload.default_timezone is not None:
-        zone = payload.default_timezone.strip()
-        if not zone:
-            raise ValidationError("Timezone is required.")
-        organisation.default_timezone = zone
-        fields.append("default_timezone")
-    if payload.billing_email is not None:
-        billing_email = payload.billing_email.strip().lower()
-        if billing_email:
-            try:
-                validate_email(billing_email)
-            except DjangoValidationError as exc:
-                raise ValidationError("Enter a valid billing email.") from exc
-        organisation.billing_email = billing_email
-        fields.append("billing_email")
-    if fields:
-        await organisation.asave(update_fields=[*fields, "updated_at"])
-    return organisation
+    return organisation_body(organisation)
 
 
 @router.patch("/me", summary="Update the current organisation")
+@require_permission(Permission.ORGANISATIONS_MANAGE)
 async def update_organisation(request, payload: OrganisationUpdate):
-    request.auth.require(Permission.ORGANISATIONS_MANAGE)
-    organisation = await _apply_organisation_update(
+    organisation = await apply_organisation_update(
         request.auth.organisation_id, payload
     )
-    return _organisation_body(organisation)
+    return organisation_body(organisation)
 
 
 @router.post(

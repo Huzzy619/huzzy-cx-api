@@ -5,16 +5,11 @@ as verified after a provider match, attempts are bounded, and verification-
 required tools stay denied until then.
 """
 
-from __future__ import annotations
-
 import pytest
 from django.test import override_settings
 
 from apps.customers.models import Customer, CustomerIdentifier
-from apps.voice_agents.models import (
-    IdentityVerificationAttempt,
-    VoiceSession,
-)
+from apps.voice_agents.models import IdentityVerificationAttempt, VoiceSession
 from apps.voice_agents.services.sessions import (
     initialize_voice_session,
     publish_voice_agent_version,
@@ -118,9 +113,9 @@ async def test_verification_required_tool_denied_until_verified(session_with_cus
 
     denied = await execute_voice_tool(
         session=session,
-        tool_name="get_transaction_status",
+        tool_name="get_support_case",
         idempotency_key="idem-pre-verify",
-        payload={"transaction_reference": "TX-1"},
+        payload={"reference": "CASE-1"},
     )
     assert denied.status == "denied"
 
@@ -129,9 +124,9 @@ async def test_verification_required_tool_denied_until_verified(session_with_cus
 
     allowed = await execute_voice_tool(
         session=session,
-        tool_name="get_transaction_status",
+        tool_name="get_support_case",
         idempotency_key="idem-post-verify",
-        payload={"transaction_reference": "TX-1"},
+        payload={"reference": "CASE-1"},
     )
     assert allowed.status == "succeeded"
 

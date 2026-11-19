@@ -1,7 +1,5 @@
 """Payment gateway registry — swap providers without changing billing callers."""
 
-from __future__ import annotations
-
 from apps.billing.payment_gateways.base import PaymentGateway
 from apps.billing.payment_gateways.paystack import PaystackGateway
 

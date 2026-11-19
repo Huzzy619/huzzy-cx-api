@@ -1,12 +1,10 @@
 """Outbound message send via adapter (called from Temporal Activity / internal API)."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 
-from apps.common.db import atomic_core
+from apps.billing.services.entitlements import require_plan_entitlement
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.integrations.services.vault import aload_secret
 from apps.interactions.models import Interaction
@@ -49,6 +47,14 @@ async def send_outbound(
         )
     if channel is None:
         raise NotFoundError("Messaging channel not found for interaction.")
+    await require_plan_entitlement(
+        organisation_id=organisation_id,
+        entitlement=(
+            "whatsapp_messaging"
+            if channel.channel_type == MessagingChannel.ChannelType.WHATSAPP
+            else "all_channels"
+        ),
+    )
 
     customer_key = interaction.customer_ref or interaction.from_number
     if not customer_key:
@@ -118,8 +124,7 @@ async def send_outbound(
     return _result(message, duplicate=False)
 
 
-@atomic_core
-def _queue_message(
+async def _queue_message(
     *,
     organisation_id: UUID,
     interaction: Interaction,
@@ -128,23 +133,20 @@ def _queue_message(
     idempotency_key: str,
 ) -> tuple[Message, bool]:
     try:
-        with transaction.atomic():
-            return (
-                Message.objects.create(
-                    organisation_id=organisation_id,
-                    interaction=interaction,
-                    channel=channel,
-                    direction=Message.Direction.OUTBOUND,
-                    body=body,
-                    status=Message.Status.QUEUED,
-                    idempotency_key=idempotency_key,
-                ),
-                True,
-            )
+        message = await Message.objects.acreate(
+            organisation_id=organisation_id,
+            interaction=interaction,
+            channel=channel,
+            direction=Message.Direction.OUTBOUND,
+            body=body,
+            status=Message.Status.QUEUED,
+            idempotency_key=idempotency_key,
+        )
+        return message, True
     except IntegrityError:
-        existing = Message.objects.filter(
+        existing = await Message.objects.filter(
             organisation_id=organisation_id, idempotency_key=idempotency_key
-        ).first()
+        ).afirst()
         if existing is None:
             raise
         return existing, False

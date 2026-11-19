@@ -1,11 +1,14 @@
 """Universal bearer authentication and security context."""
 
-from __future__ import annotations
-
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import wraps
+from inspect import iscoroutinefunction
+from typing import Any
 
+from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 from ninja.security import HttpBearer
 
@@ -39,6 +42,36 @@ class SecurityContext:
                 required_permission=permission,
                 role=self.role,
             )
+
+
+def require_permission(*permissions: str) -> Callable[[Any], Any]:
+    """Guard a route before its body runs.
+
+    Use ``@require_permission(Permission.X)`` directly above the handler. The
+    check happens before the handler executes, so the body cannot accidentally
+    run without the permission.
+    """
+
+    def decorator(func: Any) -> Any:
+        if iscoroutinefunction(func):
+
+            @wraps(func)
+            async def async_wrapper(request: Any, *args: Any, **kwargs: Any) -> Any:
+                for permission in permissions:
+                    request.auth.require(permission)
+                return await func(request, *args, **kwargs)
+
+            return async_wrapper
+
+        @wraps(func)
+        def sync_wrapper(request: Any, *args: Any, **kwargs: Any) -> Any:
+            for permission in permissions:
+                request.auth.require(permission)
+            return func(request, *args, **kwargs)
+
+        return sync_wrapper
+
+    return decorator
 
 
 class AsyncHttpBearer(HttpBearer):
@@ -83,7 +116,6 @@ class UniversalAuthBearer(AsyncHttpBearer):
         self.allow_api_keys = allow_api_keys
 
     async def authenticate(self, request, token: str) -> SecurityContext | None:
-        from django.core.exceptions import PermissionDenied
 
         if token.startswith("kora_") and not self.allow_api_keys:
             return None
@@ -92,7 +124,7 @@ class UniversalAuthBearer(AsyncHttpBearer):
                 context = await self._authenticate_api_key(token)
             else:
                 context = await self._authenticate_jwt(token)
-        except (TokenError, PermissionDenied):
+        except TokenError, PermissionDenied:
             if token.startswith("kora_"):
                 from apps.developer.ratelimit import record_api_outcome
 
@@ -103,7 +135,6 @@ class UniversalAuthBearer(AsyncHttpBearer):
         return context
 
     async def _authenticate_jwt(self, token: str) -> SecurityContext:
-        from django.core.exceptions import PermissionDenied
 
         from apps.developer.models import ServiceAccount
         from apps.identity.models import OrganisationMembership
@@ -176,8 +207,7 @@ class UniversalAuthBearer(AsyncHttpBearer):
         )
 
     async def _authenticate_api_key(self, token: str) -> SecurityContext:
-        from django.core.exceptions import PermissionDenied
-
+        from apps.billing.services.entitlements import require_plan_entitlement
         from apps.developer.models import APIKey
 
         key_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -192,6 +222,10 @@ class UniversalAuthBearer(AsyncHttpBearer):
             raise PermissionDenied("API key expired.")
         if not api_key.organisation.is_active:
             raise PermissionDenied("Organisation is not active.")
+        await require_plan_entitlement(
+            organisation_id=api_key.organisation_id,
+            entitlement="developer_api",
+        )
 
         from apps.developer.ratelimit import check_rate_limit
 

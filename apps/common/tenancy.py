@@ -5,8 +5,6 @@ organisation. Every service that links tenant-scoped records must call one of
 these helpers so a cross-tenant reference is rejected before it is persisted.
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 
 from apps.common.exceptions import TenantIsolationError

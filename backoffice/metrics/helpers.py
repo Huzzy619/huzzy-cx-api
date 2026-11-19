@@ -1,7 +1,5 @@
 """Shared shapes for dashboard payloads (all JSON-serialisable)."""
 
-from __future__ import annotations
-
 import json
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta

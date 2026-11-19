@@ -1,7 +1,5 @@
 """Browser authentication routes."""
 
-from __future__ import annotations
-
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from ninja import Router
@@ -52,11 +50,11 @@ from apps.identity.services.session import (
     LoginService,
     LogoutService,
     RefreshSessionService,
+    SendMfaCodeService,
     VerifyMfaService,
     load_principal,
     passkey_login_options,
     passkey_login_verify,
-    send_mfa_code,
 )
 from apps.identity.tokens import refresh_cookie_name, refresh_ttl_seconds
 from apps.identity.views.mfa import router as mfa_router
@@ -147,9 +145,9 @@ async def mfa_challenge(request, payload: MFAChallengeInput):
 
 @router.post("/mfa/send", auth=None, response=MfaSendOut)
 async def mfa_send(request, payload: MfaSendInput):
-    data = await send_mfa_code(
+    data = await SendMfaCodeService(
         request, temp_token=payload.temp_token, method=payload.method
-    )
+    ).process()
     return MfaSendOut(**data)
 
 

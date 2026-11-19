@@ -1,7 +1,8 @@
 """S13 Lago dual-ledger: usage outbox, wallet bridge, top-up gates."""
 
-from __future__ import annotations
-
+import base64
+import hashlib
+import hmac
 from unittest.mock import patch
 
 import pytest
@@ -159,6 +160,27 @@ async def test_wallet_transaction_webhook_tops_up_once(organisation):
     )
 
 
+async def test_unsettled_wallet_transaction_does_not_top_up(organisation):
+    await _link(organisation, lago_wallet_id="wallet-abc")
+    result = await handle_lago_webhook(
+        {
+            "webhook_type": "wallet_transaction.created",
+            "wallet_transaction": {
+                "lago_id": "txn-pending",
+                "external_customer_id": f"org:{organisation.id}",
+                "credit_amount": "150",
+                "status": "pending",
+            },
+        }
+    )
+    assert result == {
+        "handled": False,
+        "reason": "wallet_transaction_not_settled",
+        "status": "pending",
+    }
+    assert not await OrgCreditWallet.objects.filter(organisation=organisation).aexists()
+
+
 @override_settings(DEBUG=False, LAGO_API_URL="", LAGO_API_KEY="")
 async def test_top_up_requires_lago_when_not_debug(organisation):
     with pytest.raises(ValidationError):
@@ -168,16 +190,58 @@ async def test_top_up_requires_lago_when_not_debug(organisation):
 
 
 @override_settings(DEBUG=True, LAGO_API_URL="", LAGO_API_KEY="")
-async def test_top_up_dev_grant(organisation):
-    snap = await request_top_up(
-        organisation=organisation, amount=50, idempotency_key="grant-1"
+async def test_top_up_without_lago_never_mints_credits_even_in_debug(organisation):
+    with pytest.raises(ValidationError):
+        await request_top_up(
+            organisation=organisation, amount=50, idempotency_key="grant-1"
+        )
+    assert not await OrgCreditWallet.objects.filter(organisation=organisation).aexists()
+
+
+@override_settings(LAGO_API_URL="", LAGO_API_KEY="")
+def test_signup_provisioning_task_is_a_noop_without_lago(organisation):
+    from workers.billing_tasks import provision_billing_link
+
+    result = provision_billing_link(str(organisation.id))
+    assert result == {
+        "skipped": "lago_not_configured",
+        "organisation_id": str(organisation.id),
+    }
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+def test_signup_provisioning_task_creates_the_wallet_link(organisation):
+    from workers.billing_tasks import provision_billing_link
+
+    lago = fake_lago_client(
+        create_customer={"customer": {"lago_id": "cust-task"}},
+        create_subscription={"subscription": {"lago_id": "sub-task"}},
+        create_wallet={"wallet": {"lago_id": "wallet-task"}},
     )
-    assert snap["balance"] == 50
+    with patch("apps.billing.services.provision.LagoClient", return_value=lago):
+        result = provision_billing_link(str(organisation.id))
+
+    assert result["ok"] is True
+    assert result["lago_wallet_id"] == "wallet-task"
+    link = BillingCustomerLink.objects.get(organisation=organisation)
+    assert link.lago_wallet_id == "wallet-task"
 
 
 @override_settings(DEBUG=True, LAGO_WEBHOOK_SECRET="")
 def test_webhook_signature_allows_debug_without_secret():
     assert verify_lago_signature(body=b"{}", signature_header="") is True
+
+
+@override_settings(DEBUG=False, LAGO_WEBHOOK_SECRET="lago-secret")
+def test_webhook_signature_accepts_lago_base64_hmac():
+    body = b'{"webhook_type":"invoice.paid_credit_added"}'
+    digest = hmac.new(b"lago-secret", body, hashlib.sha256).digest()
+    signature = base64.b64encode(digest).decode("ascii")
+    assert verify_lago_signature(body=body, signature_header=signature) is True
+    assert (
+        verify_lago_signature(body=body, signature_header=f"sha256={signature}") is True
+    )
+    assert verify_lago_signature(body=body, signature_header="invalid") is False
 
 
 async def test_hold_after_bridged_top_up(organisation):

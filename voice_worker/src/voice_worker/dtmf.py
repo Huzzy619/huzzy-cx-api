@@ -1,7 +1,5 @@
 """SIP DTMF digit buffer. Digits stay in the room until a code is complete."""
 
-from __future__ import annotations
-
 
 class DtmfBuffer:
     """Collect digits until ``#`` or ``length`` digits, then return the code."""

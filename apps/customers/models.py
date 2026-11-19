@@ -5,15 +5,13 @@ transaction data stays in the customer's own payment system; Kora CX stores
 only the references and context needed to support the caller.
 """
 
-from __future__ import annotations
-
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 from apps.organisations.models import Organisation
 
 
-class Customer(UUIDModel, TimestampedModel):
+class Customer(BaseModel):
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.PROTECT,
@@ -23,7 +21,7 @@ class Customer(UUIDModel, TimestampedModel):
     external_reference = models.CharField(max_length=200, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "external_reference"],
@@ -35,7 +33,7 @@ class Customer(UUIDModel, TimestampedModel):
         return self.display_name or str(self.id)
 
 
-class CustomerIdentifier(UUIDModel, TimestampedModel):
+class CustomerIdentifier(BaseModel):
     class Type(models.TextChoices):
         PHONE = "phone", "Phone"
         CRM_ID = "crm_id", "CRM ID"
@@ -54,7 +52,7 @@ class CustomerIdentifier(UUIDModel, TimestampedModel):
     normalized_value = models.CharField(max_length=255)
     verified_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=[

@@ -1,7 +1,5 @@
 """Open a run on the published version and match trigger bindings."""
 
-from __future__ import annotations
-
 import logging
 import uuid
 
@@ -127,7 +125,7 @@ async def start_bound_runs(envelope: dict) -> int:
     async for binding in bindings:
         if binding.filter_expr and not _matches(binding.filter_expr, payload):
             continue
-        state = {"event": payload}
+        state: dict[str, object] = {"event": payload}
         if envelope.get("aggregate_type") == "interaction":
             state["interaction_id"] = str(envelope.get("aggregate_id") or "")
         try:

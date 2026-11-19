@@ -1,7 +1,5 @@
 """Sidebar badge callbacks (``badge`` keys in UNFOLD["SIDEBAR"])."""
 
-from __future__ import annotations
-
 from django.core.cache import cache
 from django.http import HttpRequest
 

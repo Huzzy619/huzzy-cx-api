@@ -1,7 +1,5 @@
 """S09: desk toast, offline cascade, debounce, and the jobs flag."""
 
-from __future__ import annotations
-
 import uuid
 from pathlib import Path
 from unittest.mock import patch
@@ -248,4 +246,6 @@ def test_voice_worker_has_no_temporal_import():
     files = list((root / "src").rglob("*.py"))
     files.append(root / "pyproject.toml")
     for path in files:
+        assert "temporalio" not in path.read_text(encoding="utf-8")
+        assert "temporalio" not in path.read_text(encoding="utf-8")
         assert "temporalio" not in path.read_text(encoding="utf-8")

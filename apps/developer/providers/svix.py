@@ -1,16 +1,12 @@
 """Svix Cloud adapter (the real provider)."""
 
-from __future__ import annotations
-
+from collections.abc import Iterable
 from typing import Any
 
 from django.conf import settings
 
-from apps.developer.ports import (
-    PortalSession,
-    SentMessage,
-    SvixNotConfiguredError,
-)
+from apps.developer.catalog import WebhookEventType
+from apps.developer.ports import PortalSession, SentMessage, SvixNotConfiguredError
 
 
 class SvixProvider:
@@ -34,6 +30,23 @@ class SvixProvider:
         app = self._client.application.get_or_create(ApplicationIn(name=name, uid=uid))
         return app.id
 
+    def ensure_event_types(self, event_types: Iterable[WebhookEventType]) -> list[str]:
+        """Idempotently upsert the public catalog into the Svix environment."""
+
+        from svix.api import EventTypeUpsertIn
+
+        synced: list[str] = []
+        for event in event_types:
+            self._client.event_type.upsert(
+                event.name,
+                EventTypeUpsertIn(
+                    description=event.description,
+                    group_name=event.group,
+                ),
+            )
+            synced.append(event.name)
+        return synced
+
     def create_message(
         self,
         *,
@@ -47,7 +60,11 @@ class SvixProvider:
 
         out = self._client.message.create(
             app_uid,
-            MessageIn(eventType=event_type, eventId=event_id, payload=payload),
+            MessageIn(
+                event_type=event_type,
+                event_id=event_id,
+                payload=payload,
+            ),
             MessageCreateOptions(idempotency_key=idempotency_key),
         )
         return SentMessage(message_id=out.id, event_id=event_id)

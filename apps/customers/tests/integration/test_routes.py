@@ -1,7 +1,5 @@
 """Customer routes."""
 
-from __future__ import annotations
-
 import pytest
 
 from apps.customers.models import CustomerIdentifier

@@ -1,0 +1,37 @@
+"""Start a WorkflowRun when a binding resolves to orchestrated mode."""
+
+from uuid import UUID
+
+from apps.workflows.services.mode import resolve_workflow_bind
+from apps.workflows.services.runs import create_run
+
+
+async def maybe_start_bound_run(
+    *,
+    organisation_id,
+    workflow_definition_id: UUID | None,
+    has_simple_agent: bool,
+    interaction_id,
+    trigger_event: str,
+    extra_state: dict | None = None,
+):
+    """Return the WorkflowRun when orchestrated; None for simple/unbound."""
+
+    binding = resolve_workflow_bind(
+        organisation_id=organisation_id,
+        workflow_definition_id=workflow_definition_id,
+        has_simple_agent=has_simple_agent,
+    )
+    if binding.mode != "orchestrated" or not binding.workflow_definition_id:
+        return None
+    state = {
+        "trigger": trigger_event,
+        "channel": (extra_state or {}).get("channel") or "",
+        **(extra_state or {}),
+    }
+    return await create_run(
+        organisation_id=organisation_id,
+        definition_id=binding.workflow_definition_id,
+        interaction_id=interaction_id,
+        state=state,
+    )

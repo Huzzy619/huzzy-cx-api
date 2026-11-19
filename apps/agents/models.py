@@ -4,17 +4,22 @@ Durable agent profiles live in ``apps.workforce``. This app keeps the
 queue-assignment link and real-time presence (Redis).
 """
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 from apps.contact_centres.models import Queue
 from apps.organisations.models import Organisation
 from apps.workforce.models import AgentProfile
 
 
-class AgentQueueMembership(UUIDModel, TimestampedModel):
+class AgentQueueMembership(BaseModel):
+    if TYPE_CHECKING:
+        agent_id: UUID
+        queue_id: UUID
+
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.PROTECT,
@@ -32,7 +37,7 @@ class AgentQueueMembership(UUIDModel, TimestampedModel):
     )
     priority = models.PositiveSmallIntegerField(default=100)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["agent", "queue"],
@@ -50,7 +55,7 @@ class AgentQueueMembership(UUIDModel, TimestampedModel):
         return f"{self.agent_id}->{self.queue_id}"
 
 
-class WorkspaceClientSession(UUIDModel, TimestampedModel):
+class WorkspaceClientSession(BaseModel):
     """One desk or supervisor browser connected to the workspace socket."""
 
     class ClientType(models.TextChoices):
@@ -71,7 +76,7 @@ class WorkspaceClientSession(UUIDModel, TimestampedModel):
     client_type = models.CharField(max_length=32, choices=ClientType.choices)
     disconnected_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "connection_id"],
@@ -80,7 +85,7 @@ class WorkspaceClientSession(UUIDModel, TimestampedModel):
         ]
 
 
-class SupervisorIntervention(UUIDModel, TimestampedModel):
+class SupervisorIntervention(BaseModel):
     """Audit row for a supervisor joining a room listen-only."""
 
     organisation = models.ForeignKey(

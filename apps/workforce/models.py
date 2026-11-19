@@ -1,15 +1,16 @@
 """Workforce teams, agent profiles and skill assignments."""
 
-from __future__ import annotations
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from django.db import models
 
-from apps.common.models import TimestampedModel, UUIDModel
+from apps.common.models import BaseModel
 from apps.identity.models import OrganisationMembership, User
 from apps.organisations.models import Organisation
 
 
-class Team(UUIDModel, TimestampedModel):
+class Team(BaseModel):
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.CASCADE,
@@ -26,7 +27,7 @@ class Team(UUIDModel, TimestampedModel):
     )
     description = models.TextField(blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -38,7 +39,12 @@ class Team(UUIDModel, TimestampedModel):
         return self.name
 
 
-class AgentProfile(UUIDModel, TimestampedModel):
+class AgentProfile(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
+        membership_id: UUID
+
     class DeliveryChannel(models.TextChoices):
         WEBRTC = "webrtc", "WebRTC Softphone (Browser)"
         SIP_DEVICE = "sip_device", "Hardware SIP Deskphone"
@@ -84,7 +90,7 @@ class AgentProfile(UUIDModel, TimestampedModel):
     )
     metadata = models.JSONField(default=dict, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["organisation", "status"],
@@ -113,7 +119,7 @@ class AgentProfile(UUIDModel, TimestampedModel):
         return self.max_concurrent_voice
 
 
-class AgentSkill(UUIDModel, TimestampedModel):
+class AgentSkill(BaseModel):
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.CASCADE,
@@ -123,7 +129,7 @@ class AgentSkill(UUIDModel, TimestampedModel):
     name = models.CharField(max_length=50)
     description = models.CharField(max_length=255, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "name"],
@@ -135,7 +141,7 @@ class AgentSkill(UUIDModel, TimestampedModel):
         return self.name
 
 
-class AgentActivity(UUIDModel, TimestampedModel):
+class AgentActivity(BaseModel):
     """Presence history. The live lease stays in Redis."""
 
     class State(models.TextChoices):
@@ -161,7 +167,7 @@ class AgentActivity(UUIDModel, TimestampedModel):
     started_at = models.DateTimeField()
     ended_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(
                 fields=["agent", "started_at"],
@@ -170,7 +176,7 @@ class AgentActivity(UUIDModel, TimestampedModel):
         ]
 
 
-class AgentSkillAssignment(UUIDModel, TimestampedModel):
+class AgentSkillAssignment(BaseModel):
     profile = models.ForeignKey(
         AgentProfile,
         on_delete=models.CASCADE,
@@ -183,7 +189,7 @@ class AgentSkillAssignment(UUIDModel, TimestampedModel):
     )
     proficiency = models.PositiveSmallIntegerField(default=1)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["profile", "skill"],

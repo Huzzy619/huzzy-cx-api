@@ -5,8 +5,6 @@ supervisor/agent console can render them live. Broadcasting is best-effort: a
 channel-layer failure must never break the interaction lifecycle.
 """
 
-from __future__ import annotations
-
 import logging
 from typing import Any
 

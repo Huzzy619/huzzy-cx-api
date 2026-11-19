@@ -4,8 +4,6 @@ The assistant names each operation and classifies it. It does not publish a
 tool and it does not invent a transport.
 """
 
-from __future__ import annotations
-
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -161,7 +159,12 @@ def _apply(
     if (
         preserve_enabled
         and tool.status == ToolDefinition.Status.ENABLED
-        and found.action_tier == ToolDefinition.ActionTier.READ
+        and found.action_tier
+        in {
+            ToolDefinition.ActionTier.READ,
+            ToolDefinition.ActionTier.WRITE,
+            ToolDefinition.ActionTier.HIGH_RISK,
+        }
     ):
         return
     if tool.status == ToolDefinition.Status.DISABLED and tool.pk:
@@ -180,9 +183,9 @@ def _tier(*, method: str, name: str, path: str, read_only: bool) -> tuple[str, s
     if any(word in blob for word in _HIGH_RISK_WORDS):
         return (
             ToolDefinition.ActionTier.HIGH_RISK,
-            ToolDefinition.Status.DISABLED,
+            ToolDefinition.Status.PROPOSED,
         )
-    return ToolDefinition.ActionTier.WRITE, ToolDefinition.Status.DISABLED
+    return ToolDefinition.ActionTier.WRITE, ToolDefinition.Status.PROPOSED
 
 
 def _needs_idv(*, name: str, path: str, blob: str) -> bool:

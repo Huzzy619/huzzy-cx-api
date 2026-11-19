@@ -1,8 +1,7 @@
 """Campaign and callback API contracts."""
 
-from __future__ import annotations
-
 from datetime import date, datetime, time
+from typing import Literal
 from uuid import UUID
 
 from ninja import Schema
@@ -14,15 +13,23 @@ class CampaignCreate(Schema):
     channel_connection_id: UUID
     name: str = Field(min_length=1, max_length=150)
     voice_agent_id: UUID  # specialized AI agent that places campaign dials
+    purpose: Literal["service", "operational", "collections"]
     description: str = ""
+    workflow_definition_id: UUID | None = None
     scheduled_start: datetime | None = None
     scheduled_end: datetime | None = None
     contact_hours_start: time = time(9, 0)
     contact_hours_end: time = time(17, 0)
     max_calls_per_minute: int = Field(default=60, ge=1)
     max_concurrent_calls: int = Field(default=25, ge=1)
-    attempt_cap: int = Field(default=3, ge=1)
+    attempt_cap: int = Field(default=3, ge=1, le=32767)
     retry_after_seconds: int = Field(default=300, ge=0)
+    estimated_minutes_per_attempt: int = Field(default=3, ge=1, le=60)
+
+
+class CampaignOrchestrationPatch(Schema):
+    workflow_definition_id: UUID | None = None
+    clear_workflow: bool = False
 
 
 class CampaignRead(Schema):
@@ -30,8 +37,11 @@ class CampaignRead(Schema):
     contact_centre_id: UUID
     channel_connection_id: UUID
     voice_agent_id: UUID | None
+    voice_agent_version_id: UUID | None
+    workflow_definition_id: UUID | None = None
     name: str
     description: str
+    purpose: str
     status: str
     scheduled_start: datetime | None
     scheduled_end: datetime | None
@@ -41,6 +51,7 @@ class CampaignRead(Schema):
     max_concurrent_calls: int
     attempt_cap: int
     retry_after_seconds: int
+    estimated_minutes_per_attempt: int
     approved_at: datetime | None
     run_started_at: datetime | None
     run_finished_at: datetime | None
@@ -50,12 +61,17 @@ class CampaignRead(Schema):
 
 class CampaignContactImport(Schema):
     phone_number: str = Field(min_length=4, max_length=32)
-    priority: int = Field(default=100, ge=1)
+    priority: int = Field(default=100, ge=1, le=32767)
+    consent_ref: str = Field(min_length=1, max_length=255)
+    consent_at: datetime
+    consent_purpose: Literal["service", "operational", "collections"]
+    time_zone: str = Field(min_length=1, max_length=64)
 
 
 class AudienceImport(Schema):
     name: str = Field(min_length=1, max_length=120)
     source_reference: str = ""
+    consent_attested: bool
     contacts: list[CampaignContactImport] = Field(default_factory=list)
 
 
@@ -65,6 +81,9 @@ class AudienceRead(Schema):
     name: str
     status: str
     source_reference: str
+    consent_attested: bool
+    consent_attested_by_id: UUID | None
+    consent_attested_at: datetime | None
     total_contacts: int
     invalid_contacts: int
 
@@ -75,6 +94,10 @@ class CampaignContactRead(Schema):
     audience_id: UUID | None
     phone_number: str
     priority: int
+    consent_ref: str
+    consent_at: datetime | None
+    consent_purpose: str
+    time_zone: str
     status: str
     attempt_count: int
     last_attempt_at: datetime | None
@@ -111,6 +134,32 @@ class CampaignMetricRead(Schema):
     completed_count: int
     unknown_count: int
     opted_out_count: int
+
+
+class CampaignReviewCheck(Schema):
+    code: str
+    label: str
+    passed: bool
+    blocking: bool
+    message: str
+    affected_contacts: int = 0
+
+
+class CampaignPreviewRead(Schema):
+    campaign_id: UUID
+    status: str
+    can_approve: bool
+    total_contacts: int
+    eligible_contacts: int
+    blocked_contacts: int
+    invalid_contacts: int
+    checks: list[CampaignReviewCheck]
+    expected_charge_credits: int
+    retry_ceiling_credits: int
+    rate_credits_per_connected_minute: int
+    estimated_minutes_per_attempt: int
+    pricing_status: Literal["provisional"]
+    pricing_note: str
 
 
 class ScheduleInput(Schema):

@@ -3,8 +3,6 @@
 Plaintext is encrypted before it is stored and is never returned by the API.
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import json
@@ -39,6 +37,12 @@ def store_secret(*, organisation, payload: dict[str, Any]) -> str:
         ciphertext=token.decode("utf-8"),
     )
     return ref
+
+
+def delete_secret(*, organisation_id, ref: str) -> None:
+    if not ref:
+        return
+    VaultSecret.objects.filter(organisation_id=organisation_id, ref=ref).delete()
 
 
 def load_secret(*, organisation_id, ref: str) -> dict[str, Any]:

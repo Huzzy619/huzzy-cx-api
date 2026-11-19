@@ -1,7 +1,5 @@
 """Voice agent schemas: configuration validation and API contracts."""
 
-from __future__ import annotations
-
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -15,7 +13,6 @@ APPROVED_TOOL_NAMES: frozenset[str] = frozenset(
     {
         "search_approved_knowledge",
         "verify_caller_identity",
-        "get_transaction_status",
         "get_support_case",
         "request_human_handoff",
         "end_interaction",
@@ -29,7 +26,6 @@ APPROVED_TOOL_NAMES: frozenset[str] = frozenset(
 # Tools that require a verified customer before they may run.
 VERIFICATION_REQUIRED_TOOLS: frozenset[str] = frozenset(
     {
-        "get_transaction_status",
         "get_support_case",
     }
 )
@@ -346,28 +342,6 @@ class VerifyIdentityOutput(Schema):
     status: Literal["verified", "failed", "locked_out"]
     attempts_remaining: int
     message: str = ""
-
-
-class TransactionStatusInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    voice_session_id: UUID
-    transaction_reference: str = Field(min_length=1, max_length=120)
-    idempotency_key: str = Field(min_length=1, max_length=255)
-
-
-class TransactionStatusOutput(Schema):
-    transaction_reference: str
-    status: Literal[
-        "pending",
-        "successful",
-        "failed",
-        "reversed",
-        "unknown",
-    ]
-    amount_display: str | None = None
-    currency: str | None = None
-    customer_message: str
 
 
 class KnowledgeSearchInput(BaseModel):

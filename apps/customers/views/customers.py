@@ -1,7 +1,5 @@
 """Customer routes."""
 
-from __future__ import annotations
-
 from uuid import UUID
 
 from ninja import Router
@@ -11,7 +9,7 @@ from ninja.pagination import paginate
 from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
-from apps.common.security import UniversalAuthBearer
+from apps.common.security import UniversalAuthBearer, require_permission
 from apps.customers.schemas import CustomerCreate, CustomerRead
 from apps.customers.services.customers import (
     CreateCustomerService,
@@ -28,16 +26,16 @@ def _http(exc: KoraError) -> HttpError:
 
 @router.get("", response=list[CustomerRead])
 @paginate(PageEnvelope)
+@require_permission(Permission.INTERACTIONS_READ)
 async def list_customers(request, q: str | None = None):
-    request.auth.require(Permission.INTERACTIONS_READ)
     return await ListCustomersService(
         organisation_id=request.auth.organisation_id, q=q
     ).process()
 
 
 @router.post("", response={201: CustomerRead})
+@require_permission(Permission.ORGANISATIONS_MANAGE)
 async def post_customer(request, payload: CustomerCreate):
-    request.auth.require(Permission.ORGANISATIONS_MANAGE)
     try:
         customer = await CreateCustomerService(
             organisation_id=request.auth.organisation_id,
@@ -51,8 +49,8 @@ async def post_customer(request, payload: CustomerCreate):
 
 
 @router.get("/{customer_id}", response=CustomerRead)
+@require_permission(Permission.INTERACTIONS_READ)
 async def get_customer(request, customer_id: UUID):
-    request.auth.require(Permission.INTERACTIONS_READ)
     return await GetCustomerService(
         organisation_id=request.auth.organisation_id,
         customer_id=customer_id,

@@ -10,8 +10,12 @@ from apps.actions.views.actions import router as actions_router
 from apps.actions.views.internal import router as internal_actions_router
 from apps.agents.views.presence import router as agents_router
 from apps.agents.views.workspace import router as workspace_router
+from apps.audit.views.events import router as audit_router
+from apps.billing.views.catalog import router as billing_catalog_router
 from apps.billing.views.credits import router as billing_credits_router
+from apps.billing.views.paystack_callback import router as paystack_callback_router
 from apps.billing.views.paystack_webhooks import router as paystack_webhooks_router
+from apps.billing.views.subscriptions import router as billing_subscriptions_router
 from apps.billing.views.webhooks import router as lago_webhooks_router
 from apps.campaigns.views.campaigns import router as campaigns_router
 from apps.common.exceptions import KoraError
@@ -24,6 +28,7 @@ from apps.identity.views.auth import router as identity_auth_router
 from apps.identity.views.internal import router as internal_auth_router
 from apps.identity.views.organisations import router as identity_org_router
 from apps.integrations.views.internal import router as internal_tools_router
+from apps.integrations.views.knowledge import router as integrations_knowledge_router
 from apps.integrations.views.sources import router as integrations_router
 from apps.interactions.views.interactions import router as interactions_router
 from apps.interactions.views.internal import router as internal_interactions_router
@@ -117,9 +122,7 @@ def _kora_error_handler(request, exc: KoraError):
 
 api.add_router("/auth", identity_auth_router, tags=["auth"])
 api.add_router("/internal/auth", internal_auth_router, tags=["internal-auth"])
-api.add_router(
-    "/internal/voice", voice_discovery_router, tags=["voice-discovery"]
-)
+api.add_router("/internal/voice", voice_discovery_router, tags=["voice-discovery"])
 api.add_router("/internal/svix", internal_svix_router, tags=["svix-internal"])
 api.add_router("/webhooks/telephony", telephony_router, tags=["telephony-webhooks"])
 api.add_router(
@@ -129,7 +132,11 @@ api.add_router(
     "/webhooks/messaging", messaging_webhooks_router, tags=["messaging-webhooks"]
 )
 api.add_router("/webhooks/lago", lago_webhooks_router, tags=["lago-webhooks"])
-api.add_router("/webhooks/paystack", paystack_webhooks_router, tags=["paystack-webhooks"])
+api.add_router(
+    "/webhooks/paystack", paystack_webhooks_router, tags=["paystack-webhooks"]
+)
+api.add_router("/billing", paystack_callback_router, tags=["billing-callback"])
+api.add_router("", billing_catalog_router)
 
 
 def _org(prefix: str, router, **kwargs) -> None:
@@ -172,7 +179,10 @@ _org("/telephony", telephony_trunks_router, tags=["telephony"])
 _org("/messaging", messaging_router, tags=["messaging"])
 _org("/internal/messaging", internal_messaging_router, tags=["messaging-internal"])
 _org("/integrations", integrations_router, tags=["integrations"])
+_org("/integrations", integrations_knowledge_router, tags=["integrations"])
 _org("/internal/tools", internal_tools_router, tags=["internal-tools"])
 _org("/developers", developer_keys_router, tags=["developers"])
 _org("/developers", developer_portal_router, tags=["developers"])
 _org("/billing", billing_credits_router, tags=["billing"])
+_org("/billing", billing_subscriptions_router, tags=["billing"])
+_org("/audit", audit_router, tags=["audit"])
