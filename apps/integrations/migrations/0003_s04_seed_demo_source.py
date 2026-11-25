@@ -7,8 +7,10 @@ def seed_existing_organisations(apps, schema_editor):
     from apps.integrations.services.seed import seed_demo_openapi_source
     from apps.organisations.models import Organisation
 
-    # Select only the id: this runs before later migrations add columns.
-    for organisation in Organisation.objects.only("id"):
+    # Select only the id, and bypass the soft-delete manager: its `archived_at IS NULL` filter
+    # references a column that organisations.0004 adds later, so on a fresh database
+    # (every testcontainers run) the plain `objects` manager fails here.
+    for organisation in Organisation.super_objects.only("id"):
         seed_demo_openapi_source(organisation)
 
 
