@@ -17,17 +17,39 @@ async def evaluate_publish_checklist(
 
     req("name", bool(str(name or "").strip()), "Agent name")
     req("greeting", bool(str(config.get("greeting") or "").strip()), "Greeting")
-    req("model", bool(str(config.get("model") or "").strip()), "Model")
     req(
         "system_prompt",
         bool(str(config.get("system_prompt") or "").strip()),
         "System prompt",
     )
+    pipeline = config.get("pipeline") if isinstance(config.get("pipeline"), dict) else {}
+    llm_sel = pipeline.get("llm") if isinstance(pipeline.get("llm"), dict) else {}
+    tts_sel = pipeline.get("tts") if isinstance(pipeline.get("tts"), dict) else {}
+    model = str(config.get("model") or "").strip()
+    if llm_sel.get("provider") or model:
+        label_model = (
+            f"{llm_sel.get('provider')}/{llm_sel.get('model') or 'default'}"
+            if llm_sel.get("provider")
+            else model
+        )
+        warn("model", True, f"LLM: {label_model}")
+    else:
+        warn("model", True, "LLM: platform default")
     for item in prompt_structure_warnings(config.get("system_prompt")):
         warn(item["key"], False, item["label"])
     mode = str(config.get("mode") or "voice").lower()
     warn("mode", mode in {"voice", "text", "both"}, f"Mode: {mode}")
-    warn("voice", bool(str(config.get("voice") or "").strip()), "Voice")
+    voice = str(
+        tts_sel.get("voice") or config.get("voice") or ""
+    ).strip()
+    if tts_sel.get("provider") or voice:
+        warn(
+            "voice",
+            True,
+            f"TTS: {tts_sel.get('provider') or 'legacy'} / {voice or 'default'}",
+        )
+    else:
+        warn("voice", True, "TTS: platform default")
     tools = config.get("tools") or []
     warn("tools", isinstance(tools, list) and len(tools) > 0, "Tools selected")
 

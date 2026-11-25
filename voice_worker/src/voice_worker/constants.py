@@ -1,10 +1,21 @@
 """Defaults and shared constants for worker-side builders."""
 
-DEFAULT_LLM = "openai/gpt-4o-mini"
-DEFAULT_LLM_FALLBACK = "google/gemini-2.5-flash"
-DEFAULT_STT_MODEL = "deepgram/nova-3:en"
-DEFAULT_TTS_MODEL = "cartesia/sonic-3"
-DEFAULT_TTS_VOICE = "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc"
+from voice_worker.provider_catalog import (
+    AMBIENT_IDS,
+    DEFAULT_LLM_MODEL,
+    DEFAULT_LLM_PROVIDER,
+    DEFAULT_STT_MODEL as CATALOG_STT_MODEL,
+    DEFAULT_STT_PROVIDER,
+    DEFAULT_TTS_MODEL as CATALOG_TTS_MODEL,
+    DEFAULT_TTS_PROVIDER,
+    DEFAULT_TTS_VOICE,
+)
+
+# Legacy Inference-style strings (compat for logs / older code paths).
+DEFAULT_LLM = f"{DEFAULT_LLM_PROVIDER}/{DEFAULT_LLM_MODEL}"
+DEFAULT_LLM_FALLBACK = "openai/gpt-4o-mini"
+DEFAULT_STT_MODEL = f"{DEFAULT_STT_PROVIDER}/{CATALOG_STT_MODEL}"
+DEFAULT_TTS_MODEL = f"{DEFAULT_TTS_PROVIDER}/{CATALOG_TTS_MODEL}"
 
 # Tool ids shared with the platform allow-list.
 TOOL_KNOWLEDGE = "search_approved_knowledge"
@@ -13,5 +24,5 @@ TOOL_GET_SUPPORT_CASE = "get_support_case"
 TOOL_HANDOFF = "request_human_handoff"
 TOOL_END_INTERACTION = "end_interaction"
 
-# LiveKit BuiltinAudioClip names -> worker constant names.
-AMBIENT_SOUND_CLIPS = ("keyboard_typing", "keyboard_typing2", "office", "crowd")
+# Catalog ambient ids (see provider_catalog.AMBIENT).
+AMBIENT_SOUND_CLIPS = tuple(sorted(AMBIENT_IDS))

@@ -113,6 +113,7 @@ async def test_invoice_created_webhook_starts_checkout(organisation):
         external_subscription_id=f"org:{organisation.id}:default",
         lago_wallet_id="w1",
         currency="NGN",
+        plan_code="kora_default",
     )
     gateway = MagicMock()
     gateway.name = "paystack"
@@ -139,6 +140,8 @@ async def test_invoice_created_webhook_starts_checkout(organisation):
     intent = await BillingPaymentIntent.objects.aget(reference="lago-inv-inv-42")
     assert intent.authorization_url
     assert result["checkout_url"] == intent.authorization_url
+    assert intent.amount_cents == 5000
+    assert "kora_seat_charges" not in (intent.provider_payload or {})
     gateway.initialize_checkout.assert_awaited_once()
     assert gateway.initialize_checkout.await_args.kwargs["email"] == (
         "no-reply@example.com"
@@ -146,6 +149,121 @@ async def test_invoice_created_webhook_starts_checkout(organisation):
     assert await OutboxEvent.objects.filter(
         event_type="billing.invoice_ready", aggregate_id=intent.id
     ).aexists()
+
+
+@pytest.mark.django_db
+@override_settings(
+    DEBUG=True,
+    PAYSTACK_SECRET_KEY="sk_test_secret",
+    LAGO_API_URL="",
+    LAGO_API_KEY="",
+    DEFAULT_FROM_EMAIL="no-reply@example.com",
+)
+async def test_subscription_invoice_checkout_adds_kora_seat_charges(organisation):
+    from apps.identity.models import OrganisationMembership
+    from testkit import factories
+
+    await BillingCustomerLink.objects.acreate(
+        organisation=organisation,
+        external_customer_id=f"org:{organisation.id}",
+        external_subscription_id=f"org:{organisation.id}:default",
+        lago_wallet_id="w1",
+        currency="NGN",
+        plan_code="kora_default",
+        pending_plan_code="kora_starter_monthly",
+        pending_subscription_external_id=f"org:{organisation.id}:pending",
+        pending_change_status="awaiting_payment",
+    )
+    for _ in range(2):
+        await factories.MembershipFactory.create(
+            organisation=organisation,
+            status=OrganisationMembership.Status.ACTIVE,
+        )
+    gateway = MagicMock()
+    gateway.name = "paystack"
+    gateway.initialize_checkout = AsyncMock(
+        return_value=CheckoutSession(
+            reference="lago-inv-inv-seats",
+            authorization_url="https://checkout.paystack.com/seats",
+        )
+    )
+    workspace_cents = 4_500_000
+    seat_cents = 3_800_000 * 2
+    with patch("apps.billing.services.checkout.get_gateway", return_value=gateway):
+        result = await handle_lago_webhook(
+            {
+                "webhook_type": "invoice.created",
+                "invoice": {
+                    "lago_id": "inv-seats",
+                    "external_customer_id": f"org:{organisation.id}",
+                    "total_amount_cents": workspace_cents,
+                    "currency": "NGN",
+                    "subscriptions": [
+                        {
+                            "external_id": f"org:{organisation.id}:pending",
+                        }
+                    ],
+                },
+            }
+        )
+    assert result["handled"] is True
+    intent = await BillingPaymentIntent.objects.aget(reference="lago-inv-inv-seats")
+    assert intent.amount_cents == workspace_cents + seat_cents
+    assert intent.provider_payload["kora_seat_charges"] == {
+        "plan_code": "kora_starter_monthly",
+        "units": 2,
+        "unit_amount_cents": 3_800_000,
+        "period_months": 1,
+        "amount_cents": seat_cents,
+    }
+    assert gateway.initialize_checkout.await_args.kwargs["amount_cents"] == (
+        workspace_cents + seat_cents
+    )
+
+
+@pytest.mark.django_db
+@override_settings(
+    DEBUG=True,
+    PAYSTACK_SECRET_KEY="sk_test_secret",
+    LAGO_API_URL="",
+    LAGO_API_KEY="",
+)
+async def test_wallet_top_up_invoice_does_not_add_seat_charges(organisation):
+    await BillingCustomerLink.objects.acreate(
+        organisation=organisation,
+        external_customer_id=f"org:{organisation.id}",
+        external_subscription_id=f"org:{organisation.id}:default",
+        lago_wallet_id="wallet-credit",
+        currency="NGN",
+        plan_code="kora_starter_monthly",
+    )
+    result = await handle_lago_webhook(
+        {
+            "webhook_type": "invoice.paid_credit_added",
+            "object_type": "invoice",
+            "invoice": {
+                "lago_id": "credit-invoice-seats",
+                "invoice_type": "credit",
+                "payment_status": "pending",
+                "currency": "NGN",
+                "total_amount_cents": 10_000,
+                "customer": {"external_id": f"org:{organisation.id}"},
+                "fees": [
+                    {
+                        "units": "100.0",
+                        "item": {"item_type": "WalletTransaction"},
+                    }
+                ],
+            },
+        }
+    )
+    assert result["handled"] is True
+    intent = await BillingPaymentIntent.objects.aget(
+        reference="lago-inv-credit-invoice-seats"
+    )
+    assert intent.amount_cents == 10_000
+    assert intent.purpose == BillingPaymentIntent.Purpose.WALLET_TOP_UP
+    assert "kora_seat_charges" not in (intent.provider_payload or {})
 
 
 @pytest.mark.django_db

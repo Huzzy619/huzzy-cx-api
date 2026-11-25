@@ -24,6 +24,15 @@ spec:
         - name: voice
           image: kora/voice-worker:latest
           imagePullPolicy: IfNotPresent
+          # Speech/LLM path (VOICE_PIPELINE_MODE + provider keys). Same for
+          # voice-worker-cloud — only LIVEKIT_* differs (hosting axis).
+          envFrom:
+            - configMapRef:
+                name: kora-voice-worker
+                optional: true
+            - secretRef:
+                name: kora-voice-worker
+                optional: true
           env:
             - name: KORA_API_BASE_URL
               valueFrom:

@@ -18,6 +18,8 @@ from apps.billing.models import (
 from apps.billing.services import events as billing_events
 from apps.billing.services.checkout import checkout_from_invoice_dict
 from apps.billing.services.credits import top_up_credits
+from apps.billing.services.seat_charges import compute_seat_charges
+from apps.billing.services.subscriptions import active_seat_count
 
 logger = logging.getLogger(__name__)
 
@@ -168,14 +170,14 @@ def _credit_delta(tx: dict) -> int:
             continue
         try:
             value = float(raw)
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             continue
         if value > 0:
             return int(value)
     # Some payloads nest under transaction_type + amount.
     try:
         return max(0, int(float(tx.get("credit_amount") or 0)))
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return 0
 
 
@@ -192,7 +194,7 @@ async def _on_invoice_created(payload: dict) -> dict:
         if is_wallet_top_up
         else BillingPaymentIntent.Purpose.INVOICE
     )
-    amount_cents = int(
+    lago_amount_cents = int(
         invoice.get("total_amount_cents") or invoice.get("fees_amount_cents") or 0
     )
     external_customer_id = str(
@@ -213,16 +215,35 @@ async def _on_invoice_created(payload: dict) -> dict:
     )
 
     email = ""
+    seat_charges = None
+    organisation = None
     if link is not None:
-        email = getattr(link.organisation, "billing_email", "") or ""
+        from apps.organisations.models import Organisation
+
+        organisation = await Organisation.objects.filter(
+            id=link.organisation_id
+        ).afirst()
+        email = getattr(organisation, "billing_email", "") or ""
+        if not is_wallet_top_up:
+            plan_code = link.pending_plan_code or link.plan_code
+            seat_count = await active_seat_count(organisation_id=link.organisation_id)
+            seat_charges = compute_seat_charges(
+                plan_code=plan_code, seat_count=seat_count
+            )
+
+    amount_cents = lago_amount_cents + int(
+        (seat_charges or {}).get("amount_cents") or 0
+    )
 
     if currency == "USD":
         intent = await checkout_from_invoice_dict(
             invoice=invoice,
             link=link,
+            organisation=organisation,
             email=email,
             purpose=purpose,
             intent_payload=intent_payload,
+            seat_charges=seat_charges,
         )
         if intent is not None and amount_cents > 0:
             await billing_events.invoice_ready(intent, invoice)
@@ -236,9 +257,11 @@ async def _on_invoice_created(payload: dict) -> dict:
     intent = await checkout_from_invoice_dict(
         invoice=invoice,
         link=link,
+        organisation=organisation,
         email=email,
         purpose=purpose,
         intent_payload=intent_payload,
+        seat_charges=seat_charges,
     )
     if intent is None:
         return {"handled": False, "reason": "checkout_failed", "invoice_id": lago_id}
@@ -421,7 +444,7 @@ def _wallet_top_up_credits(invoice: dict) -> int:
             continue
         try:
             units = Decimal(str(fee.get("units") or "0"))
-        except InvalidOperation, ValueError:
+        except (InvalidOperation, ValueError):
             continue
         if units > 0 and units == units.to_integral_value():
             total += int(units)

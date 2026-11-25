@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Seed Kora plan pricing, seat charges, usage metrics, and entitlements.
+# Seed Kora plan pricing, usage metrics, and entitlements.
+# Active seats are priced in Kora and charged via Paystack (Free Forever Lago
+# cannot override fixed-charge units per subscription).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -79,37 +81,20 @@ upsert_feature() {
 }
 
 upsert_plan() {
-  local code="$1" name="$2" interval="$3" amount_cents="$4"
-  local bill_fixed_monthly="$5" body
+  local code="$1" name="$2" interval="$3" amount_cents="$4" body
+  # Paid plans must be pay_in_advance so Lago issues an invoice on subscribe;
+  # Free Forever has no pending invoice for pay-in-arrears upgrades, which left
+  # consoles stuck on awaiting_payment with nothing to send to Paystack.
+  local pay_in_advance=true
+  if (( amount_cents == 0 )); then
+    pay_in_advance=false
+  fi
   body="$(jq -n --arg code "$code" --arg name "$name" \
     --arg interval "$interval" --argjson amount "$amount_cents" \
-    --argjson bill_fixed_monthly "$bill_fixed_monthly" \
+    --argjson pia "$pay_in_advance" \
     '{plan:{code:$code,name:$name,interval:$interval,amount_cents:$amount,
-      amount_currency:"NGN",pay_in_advance:false,
-      bill_fixed_charges_monthly:$bill_fixed_monthly}}')"
+      amount_currency:"NGN",pay_in_advance:$pia}}')"
   upsert "/plans" "/plans/${code}" "$body"
-}
-
-upsert_seat_add_on() {
-  local plan_code="$1" plan_name="$2" seat_amount="$3"
-  local add_on_amount_cents=$((seat_amount * 100))
-  local code="kora_seat_fee_${plan_code#kora_}" body response id
-  if (( add_on_amount_cents == 0 )); then
-    add_on_amount_cents=1
-  fi
-  body="$(jq -n --arg code "$code" --arg name "${plan_name} active seat" \
-    --argjson amount "$add_on_amount_cents" \
-    '{add_on:{code:$code,name:$name,amount_cents:$amount,amount_currency:"NGN"}}')"
-  upsert "/add_ons" "/add_ons/${code}" "$body"
-  response="$(request GET "/add_ons/${code}")"
-  id="$(jq -er '.add_on.lago_id' <<<"$response")"
-  body="$(jq -n --arg id "$id" --arg code "kora_agent_seats" \
-    --arg name "${plan_name} active seats" --argjson amount "$seat_amount" \
-    '{fixed_charge:{add_on_id:$id,code:$code,charge_model:"standard",
-      invoice_display_name:$name,units:1,properties:{amount:($amount|tostring)},
-      pay_in_advance:false,prorated:false}}')"
-  upsert "/plans/${plan_code}/fixed_charges" \
-    "/plans/${plan_code}/fixed_charges/kora_agent_seats" "$body"
 }
 
 upsert_usage_charges() {
@@ -166,24 +151,20 @@ upsert_feature "kora_developer" "Kora developer features" \
       {code:"webhooks",value_type:"boolean"}]}}')"
 
 plans=(
-  "${DEFAULT_PLAN_CODE}|Free workspace|monthly|0|0|1|false|false|false|false"
-  "kora_starter_monthly|Starter|monthly|45000|38000|10|true|false|false|false"
-  "kora_starter_yearly|Starter|yearly|456000|32000|10|true|false|false|false"
-  "kora_business_monthly|Business|monthly|78000|38000|50|true|true|true|true"
-  "kora_business_yearly|Business|yearly|792000|32000|50|true|true|true|true"
-  "kora_enterprise_monthly|Enterprise|monthly|120000|38000|1000000|true|true|true|true"
-  "kora_enterprise_yearly|Enterprise|yearly|1224000|32000|1000000|true|true|true|true"
+  "${DEFAULT_PLAN_CODE}|Free workspace|monthly|0|1|false|false|false|false"
+  "kora_starter_monthly|Starter|monthly|45000|10|true|false|false|false"
+  "kora_starter_yearly|Starter|yearly|456000|10|true|false|false|false"
+  "kora_business_monthly|Business|monthly|78000|50|true|true|true|true"
+  "kora_business_yearly|Business|yearly|792000|50|true|true|true|true"
+  "kora_enterprise_monthly|Enterprise|monthly|120000|1000000|true|true|true|true"
+  "kora_enterprise_yearly|Enterprise|yearly|1224000|1000000|true|true|true|true"
 )
 
 for row in "${plans[@]}"; do
-  IFS='|' read -r code name interval workspace_amount seat_amount max_seats \
+  IFS='|' read -r code name interval workspace_amount max_seats \
     whatsapp all_channels developer_api webhooks <<<"$row"
-  bill_fixed_monthly=false
-  [[ "$interval" == "yearly" ]] && bill_fixed_monthly=true
   echo "Seeding ${code}"
-  upsert_plan "$code" "$name" "$interval" \
-    "$((workspace_amount * 100))" "$bill_fixed_monthly"
-  upsert_seat_add_on "$code" "$name" "$seat_amount"
+  upsert_plan "$code" "$name" "$interval" "$((workspace_amount * 100))"
   upsert_usage_charges "$code"
   set_entitlements "$code" "$max_seats" "$whatsapp" "$all_channels" \
     "$developer_api" "$webhooks"

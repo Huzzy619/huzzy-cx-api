@@ -64,14 +64,23 @@ After the API is healthy and you have an API key:
 Creates billable metrics + default plan codes expected by Kora (`seat`, `telephony_minute`, `whatsapp_conversation`, `stt_second`, `llm_token`, `cloud_sim_text_run`, `cloud_sim_audio_run`, plan `kora_default`, wallet code `kora_prepaid`).
 
 The script also seeds the six paid Starter/Business/Enterprise monthly/yearly
-plans, recurring active-seat fixed charges, and Lago entitlement records.
-Plan prices and limits are provisional; [`apps/billing/plan_catalog.py`](../../apps/billing/plan_catalog.py)
-is the Kora-side source for the public catalog and application gates. Run the
+plans and Lago entitlement records. Workspace amounts live on Lago plans;
+**active seat prices live in Kora** ([`apps/billing/plan_catalog.py`](../../apps/billing/plan_catalog.py))
+and are added to Paystack checkout when a subscription invoice arrives.
+Free Forever Lago cannot override fixed-charge units per subscription, so
+seat add-ons are not seeded on Lago plans.
+
+Plan limits and entitlements are provisional; `plan_catalog.py` is the
+Kora-side source for the public catalog and application gates. Run the
 script again after intentional catalog changes; it upserts the resources.
 
-Workspace access is charged at the plan interval. Active seats are charged
-monthly, including seats on annual plans. Usage metrics currently have zero
-Lago charges: Cloud simulations and WhatsApp Voice use Kora's separate prepaid
+Workspace access is charged at the plan interval via Lago when an invoice
+exists. If Lago does not emit a pending subscription invoice (common on Free
+Forever pay-in-arrears plans), Kora starts Paystack directly using catalog
+workspace + seat amounts, then promotes the pending plan after payment.
+Active seats are prepaid with the plan interval on Paystack
+(`seat_amount × seats × months`). Usage metrics currently have zero Lago
+charges: Cloud simulations and WhatsApp Voice use Kora's separate prepaid
 credit wallet, and no approved tariff/producer exists for the other metrics.
 Do not add usage prices until both the rate and an authoritative producer are
 confirmed.
@@ -81,7 +90,8 @@ The console reads `GET /api/v1/plans` and tenant subscription routes under
 until the invoice payment is verified; downgrades and cancellation are
 scheduled for period end. `keep` clears a scheduled cancellation. Kora enforces
 entitlements and seat caps; Lago entitlement records are not a substitute for
-those application-side checks.
+those application-side checks. Mid-cycle seat changes do not call Lago; the
+next subscription invoice uses the current active seat count.
 
 ## Kora env
 

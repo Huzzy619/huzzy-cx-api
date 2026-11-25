@@ -3,6 +3,7 @@
 Every message here bypasses notification opt-outs.
 """
 
+import logging
 from urllib.parse import urlencode
 
 from apps.notifications.messaging.context import frontend_url
@@ -26,6 +27,8 @@ OTP_SMS = {
     "mfa_setup": "mfa_setup_otp",
     "reset_password": "password_reset_otp",
 }
+
+logger = logging.getLogger(__name__)
 
 
 async def _user(user_id):
@@ -90,6 +93,7 @@ async def send_password_reset(envelope: dict) -> None:
         "reset-password?"
         + urlencode({"token": payload.get("token") or "", "email": user.email})
     )
+    logger.info("password reset email prepared user_id=%s", user.id)
     await send_notification(
         user_id=user.id,
         contact=user.email,

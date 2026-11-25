@@ -9,7 +9,11 @@ from django.utils import timezone
 from apps.actions.models import ActionRequest, ApprovalDecision
 from apps.actions.services.ledger import execute_action, load_request
 from apps.common.db import atomic_core
-from apps.common.exceptions import PermissionDeniedError, ValidationError
+from apps.common.exceptions import (
+    PermissionDeniedError,
+    ServiceUnavailableError,
+    ValidationError,
+)
 from apps.identity.models import OrganisationMembership
 
 logger = logging.getLogger(__name__)
@@ -139,18 +143,53 @@ async def _after(request, *, decision: str, quorum: bool, user_id, role: str) ->
         "role": role,
         "decision": decision,
     }
-    await temporal_bridge.signal_workflow(
-        workflow_id=f"hra:{request.id}",
-        name=name,
-        organisation_id=request.organisation_id,
-        payload=payload,
-    )
-    if request.workflow_run_id and _workflows_temporal():
+    from temporalio.service import RPCError, RPCStatusCode
+
+    # The decision is already saved by now, so a failure to notify the workflow must never be
+    # reported as "the decision failed". Degrade explicitly instead of leaking a 500 traceback.
+    try:
         await temporal_bridge.signal_workflow(
-            workflow_id=f"dagrun:{request.workflow_run_id}",
+            workflow_id=f"hra:{request.id}",
             name=name,
             organisation_id=request.organisation_id,
             payload=payload,
+        )
+        if request.workflow_run_id and _workflows_temporal():
+            await temporal_bridge.signal_workflow(
+                workflow_id=f"dagrun:{request.workflow_run_id}",
+                name=name,
+                organisation_id=request.organisation_id,
+                payload=payload,
+            )
+    except RPCError as exc:
+        if exc.status == RPCStatusCode.NOT_FOUND:
+            await _workflow_missing(request, decision=decision, quorum=quorum)
+            return
+        logger.exception("approval signal failed request=%s", request.id)
+        raise _workflow_unreachable() from exc
+    except (OSError, TimeoutError, RuntimeError) as exc:  # Temporal raises RuntimeError on connect failure
+        logger.exception("approval workflow unreachable request=%s", request.id)
+        raise _workflow_unreachable() from exc
+
+
+def _workflow_unreachable() -> ServiceUnavailableError:
+    return ServiceUnavailableError(
+        "Your decision was saved, but the approval workflow could not be notified. "
+        "Try again in a moment or contact support."
+    )
+
+
+async def _workflow_missing(request, *, decision: str, quorum: bool) -> None:
+    """No workflow exists for this request (never started, or already finished).
+
+    A rejection is already terminal in the database, so there is nothing more to do.
+    An approval that completed quorum runs in-process, the same path as ``TEMPORAL_HRA=celery``.
+    """
+
+    logger.warning("no approval workflow for request=%s decision=%s", request.id, decision)
+    if decision == ApprovalDecision.Decision.APPROVED and quorum:
+        await execute_action(
+            request_id=request.id, organisation_id=request.organisation_id
         )
 
 

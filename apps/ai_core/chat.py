@@ -133,5 +133,3 @@ def to_langchain_messages(
         else:
             out.append(HumanMessage(content=content))
     return out
-    return out
-    return out

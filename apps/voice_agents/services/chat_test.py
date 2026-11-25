@@ -1,6 +1,7 @@
 """Included HTTP chat test against a draft or published voice agent version."""
 
 import logging
+import re
 import uuid
 
 from apps.ai_core import (
@@ -26,7 +27,7 @@ def _stub_reply(*, config: dict, user_message: str) -> str:
             "I can connect you with a specialist. In a voice Simulation, ask me to "
             "hand off and an Available agent will receive a Simulation offer."
         )
-    if "hello" in lower or "hi" in lower:
+    if re.search(r"\b(hello|hi|hey)\b", lower) and len(lower.split()) <= 3:
         return greeting
     hint = prompt[:120].strip() if prompt else "your configured assistant"
     return (
@@ -81,7 +82,10 @@ async def run_chat_test(
         if row.get("role") in {"user", "assistant"} and row.get("content")
     ]
     reply = await _llm_reply(config=version.config, messages=history_messages)
+    reply_source = "model"
     if not reply:
+        # No model configured (or the call failed): fall back to a canned reply, but say so.
+        reply_source = "stub"
         reply = _stub_reply(config=version.config, user_message=message.strip())
 
     messages = await _append_turn(
@@ -95,6 +99,7 @@ async def run_chat_test(
         "messages": messages,
         "voice_agent_version_id": version.id,
         "simulation": True,
+        "reply_source": reply_source,
     }
 
 

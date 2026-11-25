@@ -114,6 +114,18 @@ def _bootstrap_organisation(
     return user, membership
 
 
+def _normalise_email(email: str) -> str:
+    from apps.identity.models import UserManager
+
+    return UserManager().normalize_email(email).lower()
+
+
+async def email_available(email: str) -> bool:
+    """True when no account uses this address (case-insensitive)."""
+
+    return not await user_repository.aemail_taken(_normalise_email(email))
+
+
 async def register_organisation(
     request,
     *,
@@ -127,9 +139,7 @@ async def register_organisation(
     require_strong_password(password)
     if not full_name.strip() or not organisation_name.strip():
         raise HttpError(422, "Name is required.")
-    from apps.identity.models import UserManager
-
-    normalised = UserManager().normalize_email(email).lower()
+    normalised = _normalise_email(email)
     if await user_repository.aemail_taken(normalised):
         raise HttpError(409, "An account with this email already exists.")
     country = (country_code or "NG").upper()[:2]
@@ -180,5 +190,17 @@ class RegisterOrganisationService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
         return await register_organisation(self.request, **self.fields)
-        return await register_organisation(self.request, **self.fields)
-        return await register_organisation(self.request, **self.fields)
+
+
+class CheckEmailAvailabilityService(BaseService):
+    def __init__(self, *, email: str):
+        self.email = email
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict:
+        available = await email_available(self.email)
+        return {
+            "available": available,
+            "detail": (
+                "" if available else "An account with this email already exists."
+            ),
+        }

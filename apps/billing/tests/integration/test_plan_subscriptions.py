@@ -10,11 +10,13 @@ from apps.billing.lago_client import LagoAPIError
 from apps.billing.models import BillingCustomerLink, BillingPaymentIntent
 from apps.billing.plan_catalog import LEGACY_PLAN, plan_for_code
 from apps.billing.services.entitlements import plan_allows
+from apps.billing.services.seat_charges import compute_seat_charges
 from apps.billing.services.subscriptions import (
     cancel_subscription,
     change_plan,
     keep_subscription,
     reconcile_paid_subscription_invoice,
+    sync_subscription_seats,
 )
 from apps.billing.services.webhooks import handle_lago_webhook
 from apps.common.exceptions import InvalidTransitionError, PermissionDeniedError
@@ -28,13 +30,50 @@ pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 
 
 def test_plan_entitlements_match_the_selected_tiers():
-    assert not plan_allows(plan_code=LEGACY_PLAN.code, entitlement="developer_api")
+    # Developer API and webhooks are available on every plan, including Free.
+    assert plan_allows(plan_code=LEGACY_PLAN.code, entitlement="developer_api")
+    assert plan_allows(plan_code=LEGACY_PLAN.code, entitlement="webhooks")
+    assert plan_allows(plan_code="kora_starter_monthly", entitlement="developer_api")
     assert plan_allows(
         plan_code="kora_starter_monthly", entitlement="whatsapp_messaging"
     )
     assert not plan_allows(plan_code="kora_starter_monthly", entitlement="all_channels")
     assert plan_allows(plan_code="kora_business_yearly", entitlement="webhooks")
     assert plan_for_code("kora_enterprise_monthly").max_seats is None
+
+
+def test_compute_seat_charges_uses_kora_catalog_not_lago():
+    monthly = compute_seat_charges(plan_code="kora_starter_monthly", seat_count=4)
+    assert monthly == {
+        "plan_code": "kora_starter_monthly",
+        "units": 4,
+        "unit_amount_cents": 3_800_000,
+        "period_months": 1,
+        "amount_cents": 15_200_000,
+    }
+    yearly = compute_seat_charges(plan_code="kora_starter_yearly", seat_count=2)
+    assert yearly["period_months"] == 12
+    assert yearly["amount_cents"] == 2 * 3_200_000 * 12
+    free = compute_seat_charges(plan_code="kora_default", seat_count=3)
+    assert free["amount_cents"] == 0
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+async def test_sync_subscription_seats_is_noop(organisation):
+    await BillingCustomerLink.objects.acreate(
+        organisation=organisation,
+        external_customer_id=f"org:{organisation.id}",
+        external_subscription_id=f"org:{organisation.id}:default",
+        plan_code="kora_starter_monthly",
+    )
+    client = fake_lago_client()
+    with patch(
+        "apps.billing.services.subscriptions.LagoClient",
+        return_value=client,
+    ):
+        await sync_subscription_seats(organisation_id=organisation.id)
+    assert client.update_subscription_fixed_charge.await_count == 0
+    assert client.get_subscription.await_count == 0
 
 
 def test_free_workspace_seat_cap_blocks_inviting_a_second_member(organisation):
@@ -115,38 +154,37 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
 
     client = fake_lago_client()
     client.get_subscription.side_effect = get_subscription
-    client.get_plan.return_value = {
-        "plan": {
-            "fixed_charges": [
-                {
-                    "code": "kora_agent_seats",
-                    "properties": {"amount": "38000"},
-                }
-            ]
-        }
-    }
     client.create_subscription.side_effect = create_subscription
-    client.update_subscription_fixed_charge.return_value = {}
+    client.list_invoices.return_value = {"invoices": []}
 
-    await change_plan(
-        organisation=organisation,
-        plan_code="kora_starter_monthly",
-        idempotency_key="starter-upgrade-1",
-        client=client,
-    )
+    with patch(
+        "apps.billing.services.checkout.ensure_subscription_checkout",
+        return_value=None,
+    ):
+        await change_plan(
+            organisation=organisation,
+            plan_code="kora_starter_monthly",
+            idempotency_key="starter-upgrade-1",
+            client=client,
+        )
+    assert client.update_subscription_fixed_charge.await_count == 0
     link = await BillingCustomerLink.objects.aget(organisation=organisation)
     pending_external_id = link.pending_subscription_external_id
     assert pending_external_id
     assert link.pending_change_status == "awaiting_payment"
     assert link.plan_code == LEGACY_PLAN.code
-    assert plan_allows(plan_code=link.plan_code, entitlement="developer_api") is False
+    assert plan_allows(plan_code=link.plan_code, entitlement="developer_api") is True
 
-    await change_plan(
-        organisation=organisation,
-        plan_code="kora_starter_monthly",
-        idempotency_key="starter-upgrade-1",
-        client=client,
-    )
+    with patch(
+        "apps.billing.services.checkout.ensure_subscription_checkout",
+        return_value=None,
+    ):
+        await change_plan(
+            organisation=organisation,
+            plan_code="kora_starter_monthly",
+            idempotency_key="starter-upgrade-1",
+            client=client,
+        )
     assert client.create_subscription.await_count == 1
 
     intent = await BillingPaymentIntent.objects.acreate(
@@ -190,7 +228,7 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
     link = await BillingCustomerLink.objects.aget(organisation=organisation)
     assert link.plan_code == "kora_starter_monthly"
     assert link.pending_subscription_external_id == ""
-    assert plan_allows(plan_code=link.plan_code, entitlement="developer_api") is False
+    assert plan_allows(plan_code=link.plan_code, entitlement="developer_api") is True
 
 
 async def test_subscription_termination_webhook_reverts_to_free_plan(organisation):
@@ -256,19 +294,8 @@ async def test_downgrade_is_scheduled_for_current_period_end(organisation):
 
     client = fake_lago_client()
     client.get_subscription.side_effect = get_subscription
-    client.get_plan.return_value = {
-        "plan": {
-            "fixed_charges": [
-                {
-                    "code": "kora_agent_seats",
-                    "properties": {"amount": "38000"},
-                }
-            ]
-        }
-    }
     client.create_subscription.side_effect = create_subscription
     client.update_subscription.return_value = {}
-    client.update_subscription_fixed_charge.return_value = {}
 
     await change_plan(
         organisation=organisation,
@@ -276,6 +303,7 @@ async def test_downgrade_is_scheduled_for_current_period_end(organisation):
         idempotency_key="starter-downgrade-1",
         client=client,
     )
+    assert client.update_subscription_fixed_charge.await_count == 0
 
     link = await BillingCustomerLink.objects.aget(organisation=organisation)
     assert link.plan_code == "kora_business_monthly"

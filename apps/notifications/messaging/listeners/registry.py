@@ -61,6 +61,7 @@ async def apublish_direct(
         "occurred_at": timezone.now().isoformat(),
         "payload": payload,
     }
+
     try:
         return await dispatch_event(envelope)
     except Exception:  # noqa: BLE001

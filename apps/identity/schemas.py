@@ -1,11 +1,13 @@
 """Identity API schemas."""
 
+from typing import Literal
+
 from ninja import Schema
-from pydantic import Field
+from pydantic import EmailStr, Field
 
 
 class LoginInput(Schema):
-    email: str
+    email: EmailStr
     password: str
 
 
@@ -136,19 +138,28 @@ class SnoozeOut(Schema):
 
 
 class ForgotPasswordInput(Schema):
-    email: str
+    email: EmailStr
 
 
 class ResetPasswordInput(Schema):
     new_password: str
     token: str | None = None
-    email: str | None = None
+    email: EmailStr | None = None
     code: str | None = None
 
 
 class EmailVerifyInput(Schema):
-    email: str
+    email: EmailStr
     code: str = Field(..., min_length=4, max_length=12)
+
+
+class CheckEmailInput(Schema):
+    email: EmailStr
+
+
+class EmailAvailabilityOut(Schema):
+    available: bool
+    detail: str = ""
 
 
 class StatusOut(Schema):
@@ -167,7 +178,7 @@ class PasswordChange(Schema):
 
 
 class RegisterInput(Schema):
-    email: str
+    email: EmailStr
     password: str
     full_name: str
     organisation_name: str
@@ -217,7 +228,7 @@ class WorkerTokenOut(Schema):
 
 
 class UserInviteInput(Schema):
-    email: str
+    email: EmailStr
     role: str
     full_name: str
 
@@ -240,4 +251,5 @@ class OrganisationUpdate(Schema):
     name: str | None = None
     country_code: str | None = None
     default_timezone: str | None = None
-    billing_email: str | None = None
+    # Empty string clears the billing contact; omit/null leaves it unchanged.
+    billing_email: EmailStr | Literal[""] | None = None

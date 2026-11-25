@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 # Tools the platform understands. Tenant configuration may only select from
 # this set; it can never introduce new executable behaviour.
@@ -53,7 +53,11 @@ class WelcomeConfig(BaseModel):
 
 
 class TranscriptionConfig(BaseModel):
-    """Speech pipeline selection. Endpoints live in worker settings, not here."""
+    """Legacy speech model ids + diarization/denoising flags.
+
+    Prefer ``pipeline.stt`` / ``pipeline.tts``. Endpoints live in worker
+    settings, not here.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -63,13 +67,48 @@ class TranscriptionConfig(BaseModel):
     speaker_diarization: bool = False
 
 
+class LlmSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["openai", "anthropic", "custom_openai"] | None = None
+    model: str | None = Field(default=None, max_length=120)
+    custom_endpoint_id: str | None = Field(default=None, max_length=120)
+
+
+class SttSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["deepgram", "openai", "custom_openai"] | None = None
+    model: str | None = Field(default=None, max_length=120)
+    custom_endpoint_id: str | None = Field(default=None, max_length=120)
+
+
+class TtsSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["cartesia", "elevenlabs", "openai", "custom_openai"] | None = None
+    model: str | None = Field(default=None, max_length=120)
+    voice: str | None = Field(default=None, max_length=120)
+    custom_endpoint_id: str | None = Field(default=None, max_length=120)
+
+
+class PipelineConfig(BaseModel):
+    """Optional advanced LLM / STT / TTS overrides. Null fields → platform defaults."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm: LlmSelection | None = None
+    stt: SttSelection | None = None
+    tts: TtsSelection | None = None
+
+
 class SpeechConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     responsiveness: int = Field(default=5, ge=0, le=10)
     interruption_sensitivity: int = Field(default=5, ge=0, le=10)
     silence_reminder_interval: int = Field(default=5, ge=3, le=10)
-    # Worker maps this to a LiveKit BuiltinAudioClip; unknown values are ignored.
+    # Catalog ambient id; worker maps to LiveKit BuiltinAudioClip.
     ambient_sound: str | None = Field(default=None, max_length=40)
 
 
@@ -99,7 +138,7 @@ class EscalationConfig(BaseModel):
     trigger_conditions: EscalationTriggerConditions | None = None
     call_transfer_number: str | None = Field(default=None, max_length=40)
     handoff_message: str | None = Field(default=None, max_length=600)
-    email_addresses: list[str] = Field(default_factory=list)
+    email_addresses: list[EmailStr] = Field(default_factory=list)
 
 
 class CallSecurityConfig(BaseModel):
@@ -130,9 +169,11 @@ class VoiceAgentConfig(BaseModel):
 
     greeting: str = Field(min_length=1, max_length=600)
     language: str = Field(default="en-NG", max_length=20)
-    model: str = Field(min_length=1, max_length=120)
+    # Legacy LLM model string; prefer ``pipeline.llm``. Empty → platform default.
+    model: str = Field(default="", max_length=120)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
-    voice: str | None = Field(default=None, max_length=80)
+    # Legacy TTS voice; prefer ``pipeline.tts.voice``.
+    voice: str | None = Field(default=None, max_length=120)
     system_prompt: str | None = Field(default=None, max_length=8000)
     # voice | text | both — Simulation UI and worker I/O follow this.
     mode: Literal["voice", "text", "both"] = "voice"
@@ -148,6 +189,7 @@ class VoiceAgentConfig(BaseModel):
     # Sim sessions: optional egress (default off to save storage).
     simulation_recording: bool = False
 
+    pipeline: PipelineConfig | None = None
     welcome_config: WelcomeConfig | None = None
     transcription_config: TranscriptionConfig | None = None
     speech_config: SpeechConfig | None = None
@@ -161,6 +203,15 @@ class VoiceAgentConfig(BaseModel):
         unknown = set(self.tools) - APPROVED_TOOL_NAMES
         if unknown:
             raise ValueError(f"Unsupported tools: {sorted(unknown)}")
+
+
+class ProviderCatalogOutput(Schema):
+    defaults: dict
+    llm: dict
+    stt: dict
+    tts: dict
+    ambient: list[dict]
+    custom_endpoints: list[dict] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -232,6 +283,8 @@ class ChatTestOutput(Schema):
     messages: list[dict]
     voice_agent_version_id: UUID
     simulation: bool = True
+    # "model" when an LLM answered; "stub" when no model is configured and a canned reply was used.
+    reply_source: str = "model"
 
 
 class ScenarioGroupCreateInput(Schema):

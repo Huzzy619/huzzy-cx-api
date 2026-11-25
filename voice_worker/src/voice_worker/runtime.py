@@ -48,7 +48,7 @@ class CallRuntimeState:
     agent: Agent
     room_options: Any
     max_call_duration: int
-    ambient_sound: str | None
+    ambient_sound: BuiltinAudioClip | None
     flags: SessionFlags
     client: KoraClient
     verified_tools: list[str]

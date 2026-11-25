@@ -1,5 +1,8 @@
 """Mapping helpers shared by the pipeline, room, and agent builders."""
 
+from livekit.agents import BuiltinAudioClip
+
+from voice_worker.provider_catalog import ambient_clip_name, normalize_ambient_id
 from voice_worker.schemas import AgentConfig
 
 
@@ -13,11 +16,16 @@ def resolve_language(config: AgentConfig) -> str:
     return config.language or "en-NG"
 
 
-def resolve_ambient_sound(config: AgentConfig) -> str | None:
+def resolve_ambient_sound(config: AgentConfig) -> BuiltinAudioClip | None:
+    """Map catalog ambient id → LiveKit ``BuiltinAudioClip`` (unknown → None)."""
     speech = config.speech_config
-    if speech and speech.ambient_sound:
-        return speech.ambient_sound
-    return None
+    if not speech or not speech.ambient_sound:
+        return None
+    ambient_id = normalize_ambient_id(speech.ambient_sound)
+    clip_name = ambient_clip_name(ambient_id)
+    if not clip_name:
+        return None
+    return getattr(BuiltinAudioClip, clip_name, None)
 
 
 def max_call_seconds(config: AgentConfig) -> int:

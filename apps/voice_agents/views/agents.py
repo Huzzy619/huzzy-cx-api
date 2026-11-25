@@ -10,6 +10,7 @@ from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.voice_agents.provider_catalog import public_catalog
 from apps.voice_agents.schemas import (
     ChatTestInput,
     ChatTestOutput,
@@ -18,6 +19,7 @@ from apps.voice_agents.schemas import (
     DeriveScenarioInput,
     EndSimulationSessionInput,
     EndSimulationSessionOutput,
+    ProviderCatalogOutput,
     PublishChecklistInput,
     PublishChecklistOutput,
     RefinePromptInput,
@@ -56,6 +58,13 @@ router = Router(tags=["voice-agents"], auth=UniversalAuthBearer())
 
 def _http(exc: KoraError) -> HttpError:
     return HttpError(exc.http_status, exc.message)
+
+
+@router.get("/provider-catalog", response=ProviderCatalogOutput)
+@require_permission(Permission.VOICE_AGENTS_READ)
+async def get_provider_catalog(request):
+    """Curated LLM / STT / TTS / ambient options for the Designer."""
+    return public_catalog()
 
 
 @router.get("", response=list[VoiceAgentRead])

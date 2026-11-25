@@ -1,6 +1,7 @@
 """Start PSP checkout for Lago invoices (idempotent by invoice id / reference)."""
 
 import asyncio
+import hashlib
 import logging
 from typing import Any
 
@@ -16,6 +17,7 @@ from apps.billing.models import BillingCustomerLink, BillingPaymentIntent
 from apps.billing.payment_gateways import get_gateway
 from apps.billing.payment_gateways.paystack.client import PaystackError
 from apps.billing.payment_gateways.utils import invoice_reference
+from apps.billing.plan_catalog import plan_for_code
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.organisations.models import Organisation
 
@@ -228,6 +230,226 @@ async def start_invoice_checkout(
     return intent
 
 
+def _invoice_subscription_external_ids(invoice: dict[str, Any]) -> list[str]:
+    candidates: list[str] = []
+
+    def add(value: dict | None, *, allow_external_id: bool = False) -> None:
+        if not isinstance(value, dict):
+            return
+        external_id = value.get("external_subscription_id")
+        if allow_external_id:
+            external_id = external_id or value.get("external_id")
+        if external_id:
+            candidates.append(str(external_id))
+
+    add(invoice)
+    add(invoice.get("subscription"), allow_external_id=True)
+    subscriptions = invoice.get("subscriptions")
+    if isinstance(subscriptions, list):
+        for subscription in subscriptions:
+            add(subscription, allow_external_id=True)
+    fees = invoice.get("fees")
+    if isinstance(fees, list):
+        for fee in fees:
+            if isinstance(fee, dict):
+                add(fee.get("subscription"), allow_external_id=True)
+    return list(dict.fromkeys(candidates))
+
+
+def _is_credit_invoice(invoice: dict[str, Any]) -> bool:
+    if str(invoice.get("invoice_type") or "").lower() == "credit":
+        return True
+    fees = invoice.get("fees")
+    return isinstance(fees, list) and any(
+        isinstance(fee, dict)
+        and isinstance(fee.get("item"), dict)
+        and fee["item"].get("item_type") == "WalletTransaction"
+        for fee in fees
+    )
+
+
+async def resolve_subscription_invoice(
+    *,
+    external_customer_id: str,
+    subscription_external_id: str,
+    client: LagoClient | None = None,
+    attempts: int = 10,
+    delay_seconds: float = 0.4,
+) -> dict[str, Any] | None:
+    """Poll Lago until the subscription invoice for a plan change appears."""
+
+    if not external_customer_id or not subscription_external_id:
+        return None
+    if client is None and not lago_configured():
+        return None
+
+    owns = client is None
+    client = client or LagoClient()
+    try:
+        for _ in range(max(1, attempts)):
+            try:
+                listed = await client.list_invoices(
+                    external_customer_id=external_customer_id,
+                    payment_status="pending",
+                    per_page=10,
+                )
+            except Exception:  # noqa: BLE001
+                logger.info(
+                    "Lago list_invoices failed while waiting for subscription %s",
+                    subscription_external_id,
+                )
+                listed = {}
+            raw_invoices = (
+                listed.get("invoices") if isinstance(listed, dict) else None
+            )
+            invoices = [
+                inv
+                for inv in (raw_invoices or [])
+                if isinstance(inv, dict) and not _is_credit_invoice(inv)
+            ]
+            matched = [
+                inv
+                for inv in invoices
+                if subscription_external_id in _invoice_subscription_external_ids(inv)
+            ]
+            if matched:
+                return max(
+                    matched,
+                    key=lambda inv: str(
+                        inv.get("created_at") or inv.get("lago_id") or ""
+                    ),
+                )
+            # Fresh subscription invoices may omit subscription ids briefly;
+            # once polling is nearly exhausted, take the newest non-credit pending.
+            if invoices and _ == attempts - 1:
+                return max(
+                    invoices,
+                    key=lambda inv: str(
+                        inv.get("created_at") or inv.get("lago_id") or ""
+                    ),
+                )
+            await asyncio.sleep(delay_seconds)
+    finally:
+        if owns:
+            await client.aclose()
+    return None
+
+
+def _direct_subscription_invoice_id(subscription_external_id: str) -> str:
+    digest = hashlib.sha256(subscription_external_id.encode("utf-8")).hexdigest()[:32]
+    return f"kora-sub-{digest}"[:64]
+
+
+async def _direct_subscription_checkout(
+    *,
+    organisation: Organisation,
+    link: BillingCustomerLink,
+    subscription_external_id: str,
+) -> BillingPaymentIntent:
+    """Paystack checkout from Kora catalog amounts when Lago has no invoice.
+
+    Free Forever / pay-in-arrears plans often never emit a pending subscription
+    invoice, which previously left upgrades stuck on awaiting_payment.
+    """
+
+    from apps.billing.services.seat_charges import compute_seat_charges
+    from apps.billing.services.subscriptions import active_seat_count
+
+    spec = plan_for_code(link.pending_plan_code or link.plan_code)
+    seat_count = await active_seat_count(organisation_id=organisation.id)
+    seat_charges = compute_seat_charges(plan_code=spec.code, seat_count=seat_count)
+    amount_cents = int(spec.workspace_amount_cents) + int(
+        seat_charges.get("amount_cents") or 0
+    )
+    email = getattr(organisation, "billing_email", "") or ""
+    return await start_invoice_checkout(
+        lago_invoice_id=_direct_subscription_invoice_id(subscription_external_id),
+        amount_cents=amount_cents,
+        currency=link.currency or "NGN",
+        email=email
+        or getattr(settings, "DEFAULT_FROM_EMAIL", "no-reply@kora.cx"),
+        organisation=organisation,
+        purpose=BillingPaymentIntent.Purpose.INVOICE,
+        intent_payload={
+            "lago_subscription_external_ids": [subscription_external_id],
+            "kora_direct_subscription_checkout": True,
+            "kora_workspace_amount_cents": spec.workspace_amount_cents,
+            "kora_seat_charges": seat_charges,
+        },
+    )
+
+
+async def ensure_subscription_checkout(
+    *,
+    organisation: Organisation,
+    link: BillingCustomerLink,
+    client: LagoClient | None = None,
+) -> BillingPaymentIntent | None:
+    """Create Paystack checkout for a pending plan change.
+
+    Prefer a real Lago invoice when one appears; otherwise charge workspace +
+    seats from the Kora catalog so Free Forever upgrades are not blocked.
+    """
+
+    subscription_external_id = link.pending_subscription_external_id
+    if not subscription_external_id or link.pending_change_status != "awaiting_payment":
+        return None
+
+    existing = BillingPaymentIntent.objects.filter(
+        organisation_id=organisation.id,
+        purpose=BillingPaymentIntent.Purpose.INVOICE,
+        status__in=[
+            BillingPaymentIntent.Status.CREATED,
+            BillingPaymentIntent.Status.PENDING,
+        ],
+    ).order_by("-created_at")
+    async for intent in existing:
+        external_ids = (intent.provider_payload or {}).get(
+            "lago_subscription_external_ids"
+        ) or []
+        if subscription_external_id in external_ids and intent.authorization_url:
+            return intent
+
+    invoice = await resolve_subscription_invoice(
+        external_customer_id=link.external_customer_id,
+        subscription_external_id=subscription_external_id,
+        client=client,
+        attempts=3,
+        delay_seconds=0.35,
+    )
+    from apps.billing.services.seat_charges import compute_seat_charges
+    from apps.billing.services.subscriptions import active_seat_count
+
+    seat_count = await active_seat_count(organisation_id=organisation.id)
+    seat_charges = compute_seat_charges(
+        plan_code=link.pending_plan_code or link.plan_code,
+        seat_count=seat_count,
+    )
+    email = getattr(organisation, "billing_email", "") or ""
+    if invoice is not None:
+        return await checkout_from_invoice_dict(
+            invoice=invoice,
+            link=link,
+            organisation=organisation,
+            email=email,
+            purpose=BillingPaymentIntent.Purpose.INVOICE,
+            intent_payload={
+                "lago_subscription_external_ids": [subscription_external_id],
+            },
+            seat_charges=seat_charges,
+        )
+
+    logger.info(
+        "No Lago subscription invoice for %s; starting direct Paystack checkout",
+        subscription_external_id,
+    )
+    return await _direct_subscription_checkout(
+        organisation=organisation,
+        link=link,
+        subscription_external_id=subscription_external_id,
+    )
+
+
 async def resolve_pending_invoice_for_customer(
     *,
     external_customer_id: str,
@@ -306,6 +528,8 @@ async def checkout_from_invoice_dict(
     purpose: str = BillingPaymentIntent.Purpose.INVOICE,
     idempotency_key: str = "",
     intent_payload: dict[str, Any] | None = None,
+    seat_charges: dict[str, Any] | None = None,
+    organisation: Organisation | None = None,
 ) -> BillingPaymentIntent | None:
     lago_id = str(invoice.get("lago_id") or invoice.get("id") or "")
     if not lago_id:
@@ -313,8 +537,15 @@ async def checkout_from_invoice_dict(
     amount_cents = int(
         invoice.get("total_amount_cents") or invoice.get("fees_amount_cents") or 0
     )
+    payload = dict(intent_payload or {})
+    if seat_charges and int(seat_charges.get("amount_cents") or 0) > 0:
+        amount_cents += int(seat_charges["amount_cents"])
+        payload["kora_seat_charges"] = seat_charges
     currency = str(invoice.get("currency") or (link.currency if link else "NGN"))
-    org = link.organisation if link else None
+    org = organisation
+    if org is None and link is not None and link.organisation_id:
+        # Never touch link.organisation in async code (sync ORM fetch).
+        org = await Organisation.objects.filter(id=link.organisation_id).afirst()
     billing_email = email
     if not billing_email and org is not None:
         billing_email = getattr(org, "billing_email", "") or ""
@@ -327,5 +558,5 @@ async def checkout_from_invoice_dict(
         organisation=org,
         purpose=purpose,
         idempotency_key=idempotency_key,
-        intent_payload=intent_payload,
+        intent_payload=payload or None,
     )

@@ -1,0 +1,33 @@
+# Non-secret voice-worker speech settings. Apply as ConfigMap `kora-voice-worker`
+# (or fold keys into `kora-app`). Mounted on both voice-worker Deployments.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kora-voice-worker
+  labels:
+    app.kubernetes.io/name: kora-voice-worker
+data:
+  # plugins = BYO provider keys; inference = LiveKit Inference.
+  # Independent of LIVEKIT_URL (self-hosted SFU vs Cloud).
+  VOICE_PIPELINE_MODE: plugins
+---
+# Provider API keys + custom endpoints for VOICE_PIPELINE_MODE=plugins.
+# Copy into sealed/external secrets; do not commit real values.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kora-voice-worker
+  labels:
+    app.kubernetes.io/name: kora-voice-worker
+type: Opaque
+stringData:
+  OPENAI_API_KEY: ""
+  ANTHROPIC_API_KEY: ""
+  DEEPGRAM_API_KEY: ""
+  CARTESIA_API_KEY: ""
+  ELEVEN_API_KEY: ""
+  CUSTOM_ENDPOINTS: "{}"
+  CUSTOM_LLM_MODEL: ""
+  CUSTOM_LLM_BASE_URL: ""
+  CUSTOM_LLM_API_KEY: ""
+  CUSTOM_SPEECH_ENDPOINTS: "{}"

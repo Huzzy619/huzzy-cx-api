@@ -144,6 +144,7 @@ async def request_top_up(
     intent = await checkout_from_invoice_dict(
         invoice=invoice,
         link=link,
+        organisation=organisation,
         email=billing_email,
         purpose=BillingPaymentIntent.Purpose.WALLET_TOP_UP,
         idempotency_key=idempotency_key,
@@ -227,7 +228,7 @@ async def _top_up_snapshot(
         "Payment confirmed. Credits have been added to your wallet."
         if succeeded
         else (
-            "Top-up ready. Confirm the amount and continue to Paystack."
+            "Redirecting to Paystack to complete payment."
             if intent.authorization_url
             else "Top-up is waiting for payment confirmation."
         )

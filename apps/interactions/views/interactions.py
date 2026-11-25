@@ -59,8 +59,12 @@ async def list_quality(request):
 @router.get("", response=list[InteractionRead])
 @paginate(PageEnvelope)
 @require_permission(Permission.INTERACTIONS_READ)
-async def list_interactions(request, status: str | None = None):
-    return await ListInteractionsService(request.auth.organisation_id, status).process()
+async def list_interactions(
+    request, status: str | None = None, customer_id: UUID | None = None
+):
+    return await ListInteractionsService(
+        request.auth.organisation_id, status, customer_id
+    ).process()
 
 
 @router.get("/export")

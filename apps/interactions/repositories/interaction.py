@@ -12,13 +12,17 @@ from apps.interactions.models import (
 class InteractionRepository(BaseRepository[Interaction]):
     model = Interaction
 
-    async def for_organisation(self, organisation_id, status: str | None = None):
+    async def for_organisation(
+        self, organisation_id, status: str | None = None, customer_id=None
+    ):
         qs = self.filter(
             organisation_id=organisation_id,
             related_objects=["queue", "customer"],
         )
         if status:
             qs = qs.filter(status=status)
+        if customer_id:
+            qs = qs.filter(customer_id=customer_id)
         return [row async for row in qs.order_by("-created_at")[:100]]
 
     async def in_organisation(

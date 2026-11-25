@@ -7,7 +7,9 @@ keeps an older worker forward-compatible when the platform adds fields.
 Keep this in sync with ``apps.voice_agents.schemas.VoiceAgentConfig``.
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class WelcomeConfig(BaseModel):
@@ -24,6 +26,39 @@ class TranscriptionConfig(BaseModel):
     tts_model: str | None = None
     background_noise_denoising: bool = False
     speaker_diarization: bool = False
+
+
+class LlmSelection(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    provider: Literal["openai", "anthropic", "custom_openai"] | None = None
+    model: str | None = None
+    custom_endpoint_id: str | None = None
+
+
+class SttSelection(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    provider: Literal["deepgram", "openai", "custom_openai"] | None = None
+    model: str | None = None
+    custom_endpoint_id: str | None = None
+
+
+class TtsSelection(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    provider: Literal["cartesia", "elevenlabs", "openai", "custom_openai"] | None = None
+    model: str | None = None
+    voice: str | None = None
+    custom_endpoint_id: str | None = None
+
+
+class PipelineConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    llm: LlmSelection | None = None
+    stt: SttSelection | None = None
+    tts: TtsSelection | None = None
 
 
 class SpeechConfig(BaseModel):
@@ -61,7 +96,7 @@ class EscalationConfig(BaseModel):
     trigger_conditions: EscalationTriggerConditions | None = None
     call_transfer_number: str | None = None
     handoff_message: str | None = None
-    email_addresses: list[str] = Field(default_factory=list)
+    email_addresses: list[EmailStr] = Field(default_factory=list)
 
 
 class CallSecurityConfig(BaseModel):
@@ -85,7 +120,7 @@ class AgentConfig(BaseModel):
 
     greeting: str = "Hello, how can I help?"
     language: str = "en-NG"
-    model: str = "openai/gpt-4o-mini"
+    model: str = ""
     temperature: float = 0.0
     voice: str | None = None
     system_prompt: str | None = None
@@ -98,6 +133,7 @@ class AgentConfig(BaseModel):
     recording_required: bool = False
     simulation_recording: bool = False
 
+    pipeline: PipelineConfig | None = None
     welcome_config: WelcomeConfig | None = None
     transcription_config: TranscriptionConfig | None = None
     speech_config: SpeechConfig | None = None

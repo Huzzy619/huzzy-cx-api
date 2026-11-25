@@ -2,7 +2,6 @@
 
 import hashlib
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 from typing import Any
 
 from django.utils import timezone
@@ -33,8 +32,6 @@ from apps.common.outbox import write_outbox_event
 from apps.identity.models import OrganisationMembership
 from apps.organisations.models import Organisation
 
-SEAT_FIXED_CHARGE_CODE = "kora_agent_seats"
-
 
 def _plan_object(response: dict) -> dict:
     return response.get("plan") or {}
@@ -47,18 +44,6 @@ def _subscription_object(response: dict) -> dict:
 def _subscription_plan_code(subscription: dict) -> str:
     plan = subscription.get("plan") or {}
     return str(plan.get("code") or subscription.get("plan_code") or "")
-
-
-def _fixed_seat_charge(plan_or_subscription: dict) -> dict | None:
-    charges = plan_or_subscription.get("fixed_charges") or []
-    return next(
-        (
-            charge
-            for charge in charges
-            if str(charge.get("code") or "") == SEAT_FIXED_CHARGE_CODE
-        ),
-        None,
-    )
 
 
 def _isoformat(value: datetime) -> str:
@@ -88,19 +73,7 @@ async def _get_subscription_if_present(*, client: LagoClient, external_id: str) 
         return {}
 
 
-def _seat_amount_cents(fixed_charge: dict) -> int:
-    amount = (fixed_charge.get("properties") or {}).get("amount")
-    if amount is None:
-        raise LagoUnavailableError("The plan has no configured seat price.")
-    return int(Decimal(str(amount)) * 100)
-
-
 def _public_plan(spec: PlanSpec, remote: dict) -> dict:
-    fixed_charge = _fixed_seat_charge(remote)
-    if fixed_charge is None:
-        raise LagoUnavailableError(
-            f"The {spec.name} plan is missing its recurring seat charge."
-        )
     currency = str(remote.get("amount_currency") or "").upper()
     if currency != "NGN":
         raise LagoUnavailableError(
@@ -110,11 +83,8 @@ def _public_plan(spec: PlanSpec, remote: dict) -> dict:
         raise LagoUnavailableError(
             f"The {spec.name} plan has an unexpected billing interval."
         )
-    seat_billed_monthly = bool(remote.get("bill_fixed_charges_monthly"))
-    if spec.interval == "yearly" and not seat_billed_monthly:
-        raise LagoUnavailableError(
-            f"The {spec.name} annual plan does not bill seats monthly."
-        )
+    # Seats are priced in Kora and prepaid with the plan interval on Paystack.
+    # Free Forever Lago cannot override fixed-charge units per subscription.
     return {
         "code": spec.code,
         "tier": spec.tier,
@@ -125,8 +95,8 @@ def _public_plan(spec: PlanSpec, remote: dict) -> dict:
         "workspace_amount_cents": int(remote.get("amount_cents") or 0),
         "workspace_monthly_amount_cents": int(remote.get("amount_cents") or 0)
         // spec.interval_months,
-        "seat_amount_cents": _seat_amount_cents(fixed_charge),
-        "seat_billed_monthly": seat_billed_monthly,
+        "seat_amount_cents": spec.seat_amount_cents,
+        "seat_billed_monthly": False,
         "max_seats": spec.max_seats,
         "rank": spec.rank,
         "features": list(spec.features),
@@ -161,11 +131,15 @@ async def public_plan_catalog(*, client: LagoClient | None = None) -> list[dict]
             await client.aclose()
 
 
-async def _active_seat_count(*, organisation_id) -> int:
+async def active_seat_count(*, organisation_id) -> int:
     return await OrganisationMembership.objects.filter(
         organisation_id=organisation_id,
         status=OrganisationMembership.Status.ACTIVE,
     ).acount()
+
+
+# Back-compat alias for older call sites / tests.
+_active_seat_count = active_seat_count
 
 
 def _change_external_id(*, organisation_id, plan_code: str, key: str) -> str:
@@ -459,7 +433,6 @@ async def _load_or_create_subscription(
     spec: PlanSpec,
     external_id: str,
     effective_at: datetime,
-    seat_count: int,
 ) -> dict:
     try:
         existing = _subscription_object(
@@ -469,36 +442,22 @@ async def _load_or_create_subscription(
         if exc.status_code != 404:
             raise
         existing = {}
-    plan = _plan_object(await client.get_plan(code=spec.code))
-    seat_charge = _fixed_seat_charge(plan)
-    if seat_charge is None:
-        raise LagoUnavailableError(
-            f"The {spec.name} plan is missing its recurring seat charge."
-        )
     if existing:
         if _subscription_plan_code(existing) != spec.code:
             raise InvalidTransitionError(
                 "The existing billing request has a different plan.",
                 external_subscription_id=external_id,
             )
-        subscription = existing
-    else:
-        response = await client.create_subscription(
-            external_customer_id=link.external_customer_id,
-            plan_code=spec.code,
-            external_id=external_id,
-            billing_time="anniversary",
-            subscription_at=_isoformat(effective_at),
-            name=f"Kora {spec.name}",
-        )
-        subscription = _subscription_object(response)
-    await client.update_subscription_fixed_charge(
+        return existing
+    response = await client.create_subscription(
+        external_customer_id=link.external_customer_id,
+        plan_code=spec.code,
         external_id=external_id,
-        code=SEAT_FIXED_CHARGE_CODE,
-        units=seat_count,
-        apply_units_immediately=True,
+        billing_time="anniversary",
+        subscription_at=_isoformat(effective_at),
+        name=f"Kora {spec.name}",
     )
-    return subscription
+    return _subscription_object(response)
 
 
 async def change_plan(
@@ -576,14 +535,12 @@ async def change_plan(
             idempotency_key=idempotency_key,
             effective_at=effective_at,
         )
-        seat_count = await _active_seat_count(organisation_id=organisation.id)
         await _load_or_create_subscription(
             client=client,
             link=link,
             spec=spec,
             external_id=external_id,
             effective_at=effective_at,
-            seat_count=seat_count,
         )
 
         is_immediate = effective_at <= timezone.now() + timedelta(seconds=5)
@@ -591,6 +548,16 @@ async def change_plan(
             await _set_pending_status(
                 organisation_id=organisation.id,
                 status="awaiting_payment",
+            )
+            link = await BillingCustomerLink.objects.aget(organisation=organisation)
+            # Don't wait for the Lago webhook — poll for the invoice and start
+            # Paystack so the console can redirect in the same request.
+            from apps.billing.services.checkout import ensure_subscription_checkout
+
+            await ensure_subscription_checkout(
+                organisation=organisation,
+                link=link,
+                client=client,
             )
         else:
             await client.update_subscription(
@@ -739,6 +706,17 @@ async def subscription_snapshot(
                     checkout_url = intent.authorization_url or None
                     payment_reference = intent.reference
                     break
+            if not checkout_url and link.pending_change_status == "awaiting_payment":
+                from apps.billing.services.checkout import ensure_subscription_checkout
+
+                intent = await ensure_subscription_checkout(
+                    organisation=organisation,
+                    link=link,
+                    client=client,
+                )
+                if intent is not None:
+                    checkout_url = intent.authorization_url or None
+                    payment_reference = intent.reference
         return _subscription_read(
             organisation=organisation,
             link=link,
@@ -806,50 +784,10 @@ def _subscription_read(
 
 
 async def sync_subscription_seats(*, organisation_id) -> None:
-    link = await BillingCustomerLink.objects.filter(
-        organisation_id=organisation_id
-    ).afirst()
-    if link is None:
-        return
-    if not lago_configured():
-        raise ServiceUnavailableError(
-            "Billing is not configured for seat synchronization."
-        )
-    seat_count = await _active_seat_count(organisation_id=organisation_id)
-    subscription_ids = [link.external_subscription_id]
-    is_pending = [False]
-    if link.pending_subscription_external_id:
-        subscription_ids.append(link.pending_subscription_external_id)
-        is_pending.append(True)
+    """No-op: seats are billed on Paystack at invoice checkout, not via Lago.
 
-    async with LagoClient() as client:
-        for external_id, pending in zip(subscription_ids, is_pending, strict=True):
-            try:
-                subscription = _subscription_object(
-                    await client.get_subscription(external_id=external_id)
-                )
-            except LagoAPIError as exc:
-                if exc.status_code == 404 and pending:
-                    continue
-                raise
-            plan = subscription.get("plan") or {}
-            charge = _fixed_seat_charge(plan)
-            if charge is None:
-                code = _subscription_plan_code(subscription)
-                if plan_for_code(code).rank == 0:
-                    continue
-                raise LagoUnavailableError(
-                    f"The {code} plan is missing its recurring seat charge."
-                )
-            current_units = charge.get("units")
-            if (
-                current_units is not None
-                and int(Decimal(str(current_units))) == seat_count
-            ):
-                continue
-            await client.update_subscription_fixed_charge(
-                external_id=external_id,
-                code=SEAT_FIXED_CHARGE_CODE,
-                units=seat_count,
-                apply_units_immediately=pending,
-            )
+    Membership changes still emit ``billing.seats_changed``; the next
+    subscription invoice uses the current active seat count.
+    """
+
+    return None

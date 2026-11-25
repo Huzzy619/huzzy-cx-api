@@ -43,5 +43,3 @@ def preview_template(request, template: str) -> HttpResponse:
     if request.GET.get("format") == "txt":
         return HttpResponse(text, content_type="text/plain; charset=utf-8")
     return HttpResponse(html)
-    return HttpResponse(html)
-    return HttpResponse(html)

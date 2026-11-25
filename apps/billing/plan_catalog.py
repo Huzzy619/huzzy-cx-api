@@ -25,6 +25,9 @@ class PlanSpec:
 _COMMON_FEATURES = {
     "standard_workflows": True,
     "whatsapp_messaging": True,
+    # Developer API keys and webhooks are available on every plan, including Free.
+    "developer_api": True,
+    "webhooks": True,
 }
 
 _TIERS = (
@@ -37,14 +40,13 @@ _TIERS = (
         "max_seats": 10,
         "entitlements": {
             **_COMMON_FEATURES,
-            "developer_api": False,
-            "webhooks": False,
             "all_channels": False,
         },
         "features": (
             "Up to 10 active seats",
             "Standard workflows",
             "WhatsApp messaging",
+            "Developer API and webhooks",
         ),
     },
     {
@@ -56,8 +58,6 @@ _TIERS = (
         "max_seats": 50,
         "entitlements": {
             **_COMMON_FEATURES,
-            "developer_api": True,
-            "webhooks": True,
             "all_channels": True,
         },
         "features": (
@@ -76,8 +76,6 @@ _TIERS = (
         "max_seats": None,
         "entitlements": {
             **_COMMON_FEATURES,
-            "developer_api": True,
-            "webhooks": True,
             "all_channels": True,
         },
         "features": (
@@ -133,11 +131,15 @@ LEGACY_PLAN = PlanSpec(
     entitlements={
         "standard_workflows": True,
         "whatsapp_messaging": False,
-        "developer_api": False,
-        "webhooks": False,
+        "developer_api": True,
+        "webhooks": True,
         "all_channels": False,
     },
-    features=("One owner seat", "Choose a paid plan to add seats and integrations"),
+    features=(
+        "One owner seat",
+        "Developer API keys and webhooks",
+        "Choose a paid plan to add seats and channels",
+    ),
 )
 
 

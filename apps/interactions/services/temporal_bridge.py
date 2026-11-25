@@ -38,7 +38,7 @@ async def _resolve(*, workflow_id: str, organisation_id) -> str:
             interaction_id = UUID(raw)
         except ValueError as exc:
             raise NotFoundError("Workflow not found.") from exc
-        if not Interaction.objects.filter(
+        if not await Interaction.objects.filter(
             pk=interaction_id, organisation_id=organisation_id
         ).aexists():
             raise NotFoundError("Workflow not found.")
@@ -48,7 +48,7 @@ async def _resolve(*, workflow_id: str, organisation_id) -> str:
             interaction_id = UUID(raw)
         except ValueError as exc:
             raise NotFoundError("Workflow not found.") from exc
-        if not Interaction.objects.filter(
+        if not await Interaction.objects.filter(
             pk=interaction_id, organisation_id=organisation_id
         ).aexists():
             raise NotFoundError("Workflow not found.")
@@ -60,7 +60,7 @@ async def _resolve(*, workflow_id: str, organisation_id) -> str:
             request_id = UUID(raw)
         except ValueError as exc:
             raise NotFoundError("Workflow not found.") from exc
-        if not ActionRequest.objects.filter(
+        if not await ActionRequest.objects.filter(
             pk=request_id, organisation_id=organisation_id
         ).aexists():
             raise NotFoundError("Workflow not found.")
@@ -72,7 +72,7 @@ async def _resolve(*, workflow_id: str, organisation_id) -> str:
             run_id = UUID(raw)
         except ValueError as exc:
             raise NotFoundError("Workflow not found.") from exc
-        if not WorkflowRun.objects.filter(
+        if not await WorkflowRun.objects.filter(
             pk=run_id, organisation_id=organisation_id
         ).aexists():
             raise NotFoundError("Workflow not found.")

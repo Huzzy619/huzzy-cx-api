@@ -86,6 +86,21 @@ x-app-env: &app-env
   PUBLIC_API_RATE_LIMIT: ${PUBLIC_API_RATE_LIMIT:-600}
   LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
 
+# Speech/LLM path is independent of LiveKit hosting (LIVEKIT_URL).
+# Both voice-worker and voice-worker-cloud share this block.
+x-voice-speech-env: &voice-speech-env
+  VOICE_PIPELINE_MODE: ${VOICE_PIPELINE_MODE:-plugins}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+  CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
+  ELEVEN_API_KEY: ${ELEVEN_API_KEY:-}
+  CUSTOM_ENDPOINTS: ${CUSTOM_ENDPOINTS:-{}}
+  CUSTOM_LLM_MODEL: ${CUSTOM_LLM_MODEL:-}
+  CUSTOM_LLM_BASE_URL: ${CUSTOM_LLM_BASE_URL:-}
+  CUSTOM_LLM_API_KEY: ${CUSTOM_LLM_API_KEY:-}
+  CUSTOM_SPEECH_ENDPOINTS: ${CUSTOM_SPEECH_ENDPOINTS:-{}}
+
 x-voice-worker: &voice-worker
   image: huzzy-cx-voice-worker:dev
   build:
@@ -459,6 +474,7 @@ services:
     profiles: ["voice"]
     container_name: huzzy-cx-voice-worker
     environment:
+      <<: *voice-speech-env
       KORA_API_BASE_URL: http://api:8000/api/v1
       VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
       LIVEKIT_URL: ws://livekit:7880
@@ -474,11 +490,13 @@ services:
         condition: service_started
 
   # Registers the same agent name against LiveKit Cloud for WhatsApp Connector rooms.
+  # Same VOICE_PIPELINE_MODE / provider keys as voice-worker — only LIVEKIT_* differs.
   voice-worker-cloud:
     <<: *voice-worker
     profiles: ["voice-cloud"]
     container_name: huzzy-cx-voice-worker-cloud
     environment:
+      <<: *voice-speech-env
       KORA_API_BASE_URL: http://api:8000/api/v1
       VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
       LIVEKIT_URL: ${LIVEKIT_CLOUD_PROJECT_URL}

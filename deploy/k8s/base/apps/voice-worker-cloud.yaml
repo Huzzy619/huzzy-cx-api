@@ -25,6 +25,14 @@ spec:
         - name: voice-cloud
           image: kora/voice-worker:latest
           imagePullPolicy: IfNotPresent
+          # Same speech/LLM env as voice-worker (VOICE_PIPELINE_MODE + keys).
+          envFrom:
+            - configMapRef:
+                name: kora-voice-worker
+                optional: true
+            - secretRef:
+                name: kora-voice-worker
+                optional: true
           env:
             - name: KORA_API_BASE_URL
               valueFrom:

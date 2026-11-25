@@ -38,7 +38,10 @@ async def create_voice_agent(*, organisation, contact_centre, name: str) -> Voic
 
 def _parse_config(config: dict) -> VoiceAgentConfig:
     try:
-        parsed = VoiceAgentConfig.model_validate(config)
+        from apps.voice_agents.config_normalize import normalize_voice_agent_config
+
+        normalized = normalize_voice_agent_config(config)
+        parsed = VoiceAgentConfig.model_validate(normalized)
         parsed.validate_tools()
     except ValueError as exc:
         raise ValidationError(f"Invalid voice agent config: {exc}") from exc
@@ -49,7 +52,12 @@ def _parse_config(config: dict) -> VoiceAgentConfig:
 def create_voice_agent_version(
     *, voice_agent: VoiceAgent, config: dict
 ) -> VoiceAgentVersion:
-    _parse_config(config)
+    from apps.voice_agents.config_normalize import normalize_voice_agent_config
+
+    try:
+        normalized = normalize_voice_agent_config(config)
+    except ValueError as exc:
+        raise ValidationError(f"Invalid voice agent config: {exc}") from exc
     agent = VoiceAgent.objects.select_for_update().get(pk=voice_agent.pk)
     next_version = (
         agent.versions.order_by("-version").values_list("version", flat=True).first()
@@ -58,7 +66,7 @@ def create_voice_agent_version(
     return VoiceAgentVersion.objects.create(
         voice_agent=agent,
         version=next_version,
-        config=config,
+        config=normalized,
         status=VoiceAgentVersion.Status.DRAFT,
     )
 

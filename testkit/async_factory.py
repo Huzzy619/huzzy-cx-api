@@ -43,7 +43,8 @@ class AsyncFactoryMetaClass(FactoryMetaClass):
 
 
 class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMetaClass):
-    class Meta(factory.django.DjangoModelFactory.Meta):  # type: ignore[misc]
+    # factory-boy >= 3.3 consumes Meta during class creation; options inherit without subclassing it.
+    class Meta:
         abstract = True
 
     @classmethod

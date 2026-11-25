@@ -42,12 +42,22 @@ class ListQualityEvaluationsService(BaseService):
                 "interaction_id": str(row.interaction_id),
                 "rubric_key": row.rubric_key,
                 "total_score": row.total_score,
+                "score_breakdown": row.score_breakdown or {},
                 "status": row.status,
                 "created_at": row.created_at,
+                "channel": row.interaction.channel,
+                "customer_name": (
+                    row.interaction.customer.display_name
+                    if row.interaction.customer_id
+                    else ""
+                ),
+                "interaction_started_at": row.interaction.started_at,
             }
             async for row in QualityEvaluation.objects.filter(
                 organisation_id=self.organisation_id
             )
+            .select_related("interaction", "interaction__customer")
+            .order_by("-created_at")
         ]
 
 
@@ -107,13 +117,14 @@ async def authorised_interaction(
 
 
 class ListInteractionsService(BaseService):
-    def __init__(self, organisation_id, status: str | None):
+    def __init__(self, organisation_id, status: str | None, customer_id=None):
         self.organisation_id = organisation_id
         self.status = status
+        self.customer_id = customer_id
 
     async def process(self, *args: Any, **kwargs: Any):
         return await interaction_repository.for_organisation(
-            self.organisation_id, self.status
+            self.organisation_id, self.status, self.customer_id
         )
 
 

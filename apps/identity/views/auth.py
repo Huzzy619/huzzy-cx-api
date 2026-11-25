@@ -11,6 +11,8 @@ from apps.common.security import SecurityContext, UniversalAuthBearer
 from apps.identity.schemas import (
     AcceptInvitationInput,
     AuthTokensOut,
+    CheckEmailInput,
+    EmailAvailabilityOut,
     EmailVerifyInput,
     ForgotPasswordInput,
     InvitationPreview,
@@ -44,7 +46,10 @@ from apps.identity.services.recovery import (
     send_email_verification,
     verify_email,
 )
-from apps.identity.services.registration import RegisterOrganisationService
+from apps.identity.services.registration import (
+    CheckEmailAvailabilityService,
+    RegisterOrganisationService,
+)
 from apps.identity.services.session import (
     CurrentPrincipalService,
     LoginService,
@@ -106,6 +111,14 @@ def _require_user(context: SecurityContext) -> str:
     if not context.user_id:
         raise HttpError(403, "Human user authorization required.")
     return context.user_id
+
+
+@router.post("/register/check-email", auth=None, response=EmailAvailabilityOut)
+async def register_check_email(request, payload: CheckEmailInput):
+    """Used on signup step 1 before collecting the organisation name."""
+
+    data = await CheckEmailAvailabilityService(email=str(payload.email)).process()
+    return EmailAvailabilityOut(**data)
 
 
 @router.post("/register", auth=None, response={200: AuthTokensOut})

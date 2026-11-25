@@ -184,7 +184,15 @@ async def _on_charge_success(data: dict[str, Any]) -> dict[str, Any]:
 
 async def _mark_lago_invoice_paid(intent: BillingPaymentIntent) -> None:
     provider_payload = intent.provider_payload or {}
-    if lago_configured() and intent.lago_invoice_id:
+    direct_subscription = bool(
+        provider_payload.get("kora_direct_subscription_checkout")
+    )
+    if (
+        lago_configured()
+        and intent.lago_invoice_id
+        and not direct_subscription
+        and not str(intent.lago_invoice_id).startswith("kora-sub-")
+    ):
         if provider_payload.get("lago_payment_status") != "succeeded":
             async with LagoClient() as client:
                 await client.update_invoice_payment_status(
@@ -196,6 +204,14 @@ async def _mark_lago_invoice_paid(intent: BillingPaymentIntent) -> None:
                 "lago_payment_status": "succeeded",
             }
             await intent.asave(update_fields=["provider_payload", "updated_at"])
+    elif direct_subscription or str(intent.lago_invoice_id).startswith("kora-sub-"):
+        # No Lago invoice to mark; treat Paystack success as payment confirmation.
+        intent.provider_payload = {
+            **provider_payload,
+            "lago_payment_status": "succeeded",
+            "kora_direct_payment_confirmed": True,
+        }
+        await intent.asave(update_fields=["provider_payload", "updated_at"])
 
     if intent.organisation_id is not None and intent.lago_invoice_id:
         from apps.billing.services.subscriptions import (

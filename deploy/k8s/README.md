@@ -227,6 +227,18 @@ The `livekit-cloud` provider verifies requests with the same Cloud key pair (`ap
 
 Both workers must be running while WhatsApp is enabled — `telephony_capabilities()` exposes `cloud_worker_required` for that reason.
 
+### Speech / LLM path (independent of LiveKit hosting)
+
+Agent configs store canonical `provider` + `model` + `voice` only. Both worker Deployments share the same speech env (`kora-voice-worker` ConfigMap/Secret — see `configmap-voice-worker.example.yaml`):
+
+| Env | Meaning |
+|-----|---------|
+| `VOICE_PIPELINE_MODE=plugins` | BYO LiveKit plugins + `OPENAI_API_KEY` / `DEEPGRAM_API_KEY` / … |
+| `VOICE_PIPELINE_MODE=inference` | LiveKit Inference (uses LiveKit project credentials) |
+| `CUSTOM_ENDPOINTS` | Named OpenAI-compatible / raw-audio endpoints (local models) |
+
+Flip hosting (`LIVEKIT_URL`) or speech mode without republishing agents. Do **not** bind `plugins` to PSTN and `inference` to Cloud — both workers use the same `VOICE_PIPELINE_MODE`.
+
 ### Local overlay
 
 `overlays/local` sets `voice-worker-cloud` to `replicas: 0`, mirroring Compose's `voice-cloud` profile. Scale it to 1 and fill the Cloud keys in `overlays/local/kora-app.env` to exercise the WhatsApp plane on Kind/Minikube.

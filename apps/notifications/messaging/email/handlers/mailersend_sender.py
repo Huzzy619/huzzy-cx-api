@@ -1,3 +1,6 @@
+import logging
+import re
+
 import httpx
 from django.conf import settings
 
@@ -6,6 +9,8 @@ from apps.notifications.messaging.email.handlers.base_sender import (
     OutgoingEmail,
 )
 from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
+
+logger = logging.getLogger(__name__)
 
 
 class MailerSender(HttpEmailSender):
@@ -22,17 +27,40 @@ class MailerSender(HttpEmailSender):
             "subject": message.subject,
             "html": message.html,
             "text": message.text,
-            "reply_to": {
-                "email": message.reply_to_email or message.from_email,
-                "name": message.reply_to_name or message.from_name,
-            },
         }
+        if message.reply_to_email:
+            body["reply_to"] = {
+                "email": message.reply_to_email,
+                "name": message.reply_to_name or message.from_name,
+            }
+        logger.info(
+            "MailerSend request prepared recipient_count=%s has_html=%s has_text=%s",
+            len(message.recipient_list),
+            bool(message.html),
+            bool(message.text),
+        )
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "X-Requested-With": "XMLHttpRequest",
         }
         return self.API_URL, headers, body
 
     def message_id(self, response: httpx.Response) -> str:
         return response.headers.get("x-message-id", "")
+
+    def check(self, response: httpx.Response) -> str:
+        if response.status_code >= 400:
+            # Validation responses are useful for debugging; mask email addresses
+            # in case the provider echoes request data in its error message.
+            detail = re.sub(
+                r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+                r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?",
+                "[redacted-email]",
+                response.text[:4000],
+            )
+            logger.error(
+                "MailerSend rejected email status=%s response=%s",
+                response.status_code,
+                detail,
+            )
+        return super().check(response)

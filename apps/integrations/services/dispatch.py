@@ -110,16 +110,27 @@ async def fetch_document(source: IntegrationSource, url: str) -> dict[str, Any]:
         raise PermissionDeniedError("Integration authentication failed.")
     if response.status_code >= 400:
         raise ValidationError("Integration spec could not be fetched.")
+    if not (response.text or "").strip():
+        raise ValidationError("Integration spec response was empty.")
     return parse_document(response.text)
 
 
 def parse_document(text: str) -> dict[str, Any]:
+    """Parse an OpenAPI 3.x document from JSON or YAML text."""
+    if not (text or "").strip():
+        raise ValidationError("OpenAPI document is empty.")
+    loaded: Any
     try:
         loaded = json.loads(text)
     except json.JSONDecodeError:
-        import yaml
+        try:
+            import yaml
 
-        loaded = yaml.safe_load(text)
+            loaded = yaml.safe_load(text)
+        except Exception as exc:  # noqa: BLE001 — surface as validation, not transport noise
+            raise ValidationError(
+                "OpenAPI document is not valid JSON or YAML."
+            ) from exc
     if not isinstance(loaded, dict):
         raise ValidationError("OpenAPI document must be an object.")
     version = str(loaded.get("openapi") or "")

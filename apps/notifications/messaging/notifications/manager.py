@@ -103,6 +103,11 @@ class NotificationManager:
                 continue
             await log.asave()
             logs.append(log)
+            logger.info(
+                "notification delivery queued log_id=%s channel=%s",
+                log.id,
+                channel,
+            )
             await sync_to_async(deliver_message.delay)(
                 str(log.id), str(channel), contact, config, data
             )
@@ -169,6 +174,12 @@ def deliver_now(
     if log is not None and log.status == MessageLog.Status.SENT:
         return log
     observer = build_observer(channel, config)
+    logger.info(
+        "notification provider attempt log_id=%s channel=%s provider=%s",
+        log_id,
+        channel,
+        getattr(observer, "name", "configured"),
+    )
     MessageLog.objects.filter(pk=log_id).update(
         attempts=(log.attempts + 1) if log else 1
     )
@@ -178,6 +189,13 @@ def deliver_now(
         mark_failed(log_id, str(exc))
         logger.error("messaging provider not configured channel=%s", channel)
         return MessageLog.objects.filter(pk=log_id).first()
+    except Exception:
+        logger.exception(
+            "notification provider raised log_id=%s channel=%s",
+            log_id,
+            channel,
+        )
+        raise
     MessageLog.objects.filter(pk=log_id).update(
         status=MessageLog.Status.SENT,
         provider=provider[:40],

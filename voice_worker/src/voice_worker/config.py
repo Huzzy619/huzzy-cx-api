@@ -4,33 +4,44 @@ Secrets are read from the environment (or a local ``.env``) and are never sent
 to the model. Only the internal voice API base URL and the worker token are
 required to reach the control plane.
 
-Self-hosted speech endpoints are configured here, by model id, so tenant
-configuration only ever references an approved model id.
+Speech/LLM path (``VOICE_PIPELINE_MODE``) is independent of LiveKit hosting
+(``LIVEKIT_URL``). Custom endpoints are registered by id so tenant config never
+embeds credentials.
 """
 
-import json
+from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+import json
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class CustomSpeechEndpoint(BaseModel):
-    """A self-hosted STT/TTS endpoint keyed by an approved model id."""
+class CustomEndpoint(BaseModel):
+    """A named LLM / STT / TTS endpoint (OpenAI-compatible or raw audio)."""
 
     model_config = ConfigDict(extra="ignore")
 
+    # None = legacy speech row (usable as STT or TTS by id).
+    kind: Literal["llm", "stt", "tts"] | None = None
     model: str = ""
     base_url: str
     transport: str = "openai_compatible"
     api_key: str | None = None
     language: str | None = None
     voice: str | None = None
+    default_model: str | None = None
     response_text_key: str = "text"
     content_type: str = "audio/wav"
     request_text_key: str = "inputs"
     request_format: str = "json"
     response_audio_key: str | None = None
     response_format: str = "wav"
+
+
+# Backward-compatible alias.
+CustomSpeechEndpoint = CustomEndpoint
 
 
 class WorkerSettings(BaseSettings):
@@ -53,34 +64,96 @@ class WorkerSettings(BaseSettings):
 
     tool_timeout_seconds: float = 8.0
 
-    # Optional OpenAI-compatible LLM endpoint for a single model id
-    # (for example a self-hosted model). When unset, LiveKit Inference is used.
+    # plugins = BYO provider plugins; inference = LiveKit Inference.
+    # Independent of LIVEKIT_URL (self-hosted SFU vs Cloud).
+    voice_pipeline_mode: Literal["plugins", "inference"] = "plugins"
+
+    # Provider keys for plugins mode (also used by custom openai clients).
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    deepgram_api_key: str = ""
+    cartesia_api_key: str = ""
+    eleven_api_key: str = ""
+
+    # Unified custom endpoints: id -> endpoint config.
+    # Example:
+    #   {"my-llm":{"kind":"llm","base_url":"...","api_key":"...","default_model":"..."}}
+    custom_endpoints: str = Field(default="{}")
+
+    # Legacy single-LLM + speech maps (merged into custom_endpoints at runtime).
     custom_llm_model: str = ""
     custom_llm_base_url: str = ""
     custom_llm_api_key: str = ""
-
-    # JSON object mapping model id -> endpoint config, used for self-hosted
-    # STT/TTS. Example:
-    #   {"ncair1/yoruba-asr": {"base_url": "...", "transport": "raw_audio"}}
     custom_speech_endpoints: str = Field(default="{}")
 
-    def speech_endpoints(self) -> dict[str, CustomSpeechEndpoint]:
-        try:
-            parsed = json.loads(self.custom_speech_endpoints or "{}")
-        except json.JSONDecodeError:
-            return {}
-        if not isinstance(parsed, dict):
-            return {}
-        endpoints: dict[str, CustomSpeechEndpoint] = {}
-        for model_id, raw in parsed.items():
-            if not isinstance(raw, dict) or not raw.get("base_url"):
-                continue
-            payload = {**raw, "model": str(raw.get("model") or model_id)}
+    @field_validator("voice_pipeline_mode", mode="before")
+    @classmethod
+    def _normalize_mode(cls, value: object) -> str:
+        text = str(value or "plugins").strip().lower()
+        if text in {"plugin", "byo", "plugins"}:
+            return "plugins"
+        if text in {"inference", "livekit_inference", "lk_inference"}:
+            return "inference"
+        return "plugins"
+
+    def endpoints(self) -> dict[str, CustomEndpoint]:
+        """Merged custom endpoint registry (new + legacy env vars)."""
+        endpoints: dict[str, CustomEndpoint] = {}
+
+        def _ingest(raw_json: str, *, default_kind: str | None = None) -> None:
             try:
-                endpoints[str(model_id)] = CustomSpeechEndpoint.model_validate(payload)
-            except Exception:
-                continue
+                parsed = json.loads(raw_json or "{}")
+            except json.JSONDecodeError:
+                return
+            if not isinstance(parsed, dict):
+                return
+            for endpoint_id, raw in parsed.items():
+                if not isinstance(raw, dict) or not raw.get("base_url"):
+                    continue
+                payload = {**raw}
+                if default_kind and not payload.get("kind"):
+                    payload["kind"] = default_kind
+                if not payload.get("model"):
+                    payload["model"] = str(
+                        payload.get("default_model") or endpoint_id
+                    )
+                try:
+                    endpoints[str(endpoint_id)] = CustomEndpoint.model_validate(
+                        payload
+                    )
+                except Exception:
+                    continue
+
+        _ingest(self.custom_endpoints)
+        # Legacy speech map: leave kind unset so STT/TTS lookup by id still works.
+        _ingest(self.custom_speech_endpoints)
+
+        if self.custom_llm_base_url and self.custom_llm_model:
+            endpoints.setdefault(
+                self.custom_llm_model,
+                CustomEndpoint(
+                    kind="llm",
+                    model=self.custom_llm_model,
+                    base_url=self.custom_llm_base_url,
+                    api_key=self.custom_llm_api_key or None,
+                    default_model=self.custom_llm_model,
+                ),
+            )
         return endpoints
+
+    def speech_endpoints(self) -> dict[str, CustomEndpoint]:
+        """Legacy helper: STT/TTS (or untyped) endpoints keyed by id."""
+        return {
+            key: ep
+            for key, ep in self.endpoints().items()
+            if ep.kind in {None, "stt", "tts"}
+        }
+
+    def custom_endpoint_public_list(self) -> list[dict[str, str]]:
+        return [
+            {"id": endpoint_id, "kind": ep.kind or "custom"}
+            for endpoint_id, ep in self.endpoints().items()
+        ]
 
 
 _settings: WorkerSettings | None = None
@@ -91,3 +164,9 @@ def get_settings() -> WorkerSettings:
     if _settings is None:
         _settings = WorkerSettings()
     return _settings
+
+
+def reset_settings() -> None:
+    """Test helper to clear the cached settings singleton."""
+    global _settings
+    _settings = None

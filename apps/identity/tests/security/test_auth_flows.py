@@ -338,6 +338,28 @@ async def test_reset_password_with_email_and_code(db, messaging):
     assert (await _login(user.email, STRONG)).status_code == 200
 
 
+async def test_register_check_email_reports_availability(db):
+    available = await _post(
+        "/api/v1/auth/register/check-email",
+        {"email": "fresh.owner@northstar.ng"},
+    )
+    assert available.status_code == 200, available.content
+    assert available.json() == {"available": True, "detail": ""}
+
+    user = await factories.UserFactory.create(email="taken@northstar.ng")
+    taken = await _post(
+        "/api/v1/auth/register/check-email",
+        {"email": user.email.upper()},
+    )
+    assert taken.status_code == 200
+    body = taken.json()
+    assert body["available"] is False
+    assert "already exists" in body["detail"]
+
+    invalid = await _post("/api/v1/auth/register/check-email", {"email": "not-an-email"})
+    assert invalid.status_code == 422
+
+
 async def test_verify_email_after_registration(db, messaging):
     response = await _post(
         "/api/v1/auth/register",
