@@ -1,0 +1,57 @@
+{
+ "submit": {
+  "code": 200,
+  "body": {
+   "task_id": "afd0675b-870f-4f17-be5d-cd10a6a3f00a",
+   "task_type": "convert",
+   "task_status": "pending",
+   "task_position": 1,
+   "task_meta": null,
+   "error_message": null,
+   "failure": null
+  }
+ },
+ "statuses": [
+  "started",
+  "success"
+ ],
+ "poll": {
+  "code": 200,
+  "body": {
+   "task_id": "afd0675b-870f-4f17-be5d-cd10a6a3f00a",
+   "task_type": "convert",
+   "task_status": "success",
+   "task_position": null,
+   "task_meta": null,
+   "error_message": null,
+   "failure": null
+  }
+ },
+ "result": {
+  "code": 200,
+  "body": {
+   "document": {
+    "filename": "corrupt.pdf",
+    "md_content": null,
+    "json_content": null,
+    "html_content": null,
+    "text_content": null,
+    "doctags_content": null,
+    "doclang_content": null
+   },
+   "status": "failure",
+   "errors": [
+    {
+     "component_type": "user_input",
+     "module_name": "",
+     "error_message": "docling-parse could not load document 1a8e29bc9e8221dbae00b56b36608a91c7f67eb8ca9c31eb7fff9ef6715dc8cc: Failed to load document with key key=1a8e29bc9e8221dbae00b56b36608a91c7f67eb8ca9c31eb7fff9ef6715dc8cc: parsing of key=1a8e29bc9e8221dbae00b56b36608a91c7f67eb8ca9c31eb7fff9ef6715dc8cc from bytesio: unable to find trailer dictionary while recovering damaged file",
+     "category": "backend_failure",
+     "page_no": null
+    }
+   ],
+   "processing_time": 0.009978768001019489,
+   "timings": {},
+   "confidence": null
+  }
+ }
+}

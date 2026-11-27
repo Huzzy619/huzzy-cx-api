@@ -354,6 +354,14 @@ EMBEDDING_BASE_URL = env.str("EMBEDDING_BASE_URL", default="")
 EMBEDDING_API_KEY = env.str("EMBEDDING_API_KEY", default="")
 EMBEDDING_MODEL = env.str("EMBEDDING_MODEL", default="text-embedding-3-small")
 EMBEDDING_TIMEOUT = env.float("EMBEDDING_TIMEOUT", default=5.0)
+# Document conversion runs in docling-serve. Without a URL, uploads and URL
+# imports fail with DoclingNotConfigured.
+DOCLING_SERVE_URL = env.str("DOCLING_SERVE_URL", default="")
+DOCLING_SERVE_API_KEY = env.str("DOCLING_SERVE_API_KEY", default="")
+# A document still pending after this long is marked failed.
+DOCLING_CONVERSION_TIMEOUT_SECONDS = env.int(
+    "DOCLING_CONVERSION_TIMEOUT_SECONDS", default=900
+)
 
 # Identity verification. The demo factor lets a caller be verified in
 # development/tests; empty in production, where a real fintech verification

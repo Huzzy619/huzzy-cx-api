@@ -1,0 +1,90 @@
+# Converts uploaded documents to Markdown for the API and Celery. It receives
+# file bytes over HTTP and needs no outbound network.
+apiVersion: v1
+kind: Service
+metadata:
+  name: docling-serve
+  labels:
+    app.kubernetes.io/name: docling-serve
+    app.kubernetes.io/component: conversion
+spec:
+  ports:
+    - name: http
+      port: 5001
+      targetPort: 5001
+  selector:
+    app.kubernetes.io/name: docling-serve
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: docling-serve
+  labels:
+    app.kubernetes.io/name: docling-serve
+    app.kubernetes.io/component: conversion
+spec:
+  # Tasks live in the pod's memory: with more than one replica a status poll can
+  # reach a pod that never saw the task. Scaling out needs the RQ engine.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: docling-serve
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: docling-serve
+        app.kubernetes.io/component: conversion
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: docling-serve
+          image: ghcr.io/docling-project/docling-serve-cpu:v1.40.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DOCLING_SERVE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: DOCLING_SERVE_API_KEY
+            - name: DOCLING_SERVE_MAX_FILE_SIZE
+              value: "10485760"
+            - name: DOCLING_SERVE_MAX_NUM_PAGES
+              value: "100"
+            - name: DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT
+              value: "600"
+            - name: DOCLING_SERVE_ENABLE_REMOTE_SERVICES
+              value: "false"
+            - name: DOCLING_SERVE_ENABLE_CALLBACKS
+              value: "false"
+            - name: UVICORN_WORKERS
+              value: "1"
+            - name: DOCLING_SERVE_ENG_LOC_NUM_WORKERS
+              value: "1"
+          ports:
+            - containerPort: 5001
+              name: http
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: 5001
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 5001
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 5001
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 500m
+              memory: 2Gi
+            limits:
+              memory: 4Gi

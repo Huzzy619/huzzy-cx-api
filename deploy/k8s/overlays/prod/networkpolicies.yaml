@@ -153,3 +153,28 @@ spec:
         - protocol: UDP
           port: 50000
           endPort: 60000
+---
+# Only the API and Celery may call document conversion, and it may call nothing:
+# it parses files that tenants upload.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-docling-serve
+  labels:
+    app.kubernetes.io/name: network-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: docling-serve
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: app
+      ports:
+        - protocol: TCP
+          port: 5001
+  egress: []

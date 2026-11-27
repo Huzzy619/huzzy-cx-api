@@ -1,0 +1,57 @@
+{
+ "submit": {
+  "code": 200,
+  "body": {
+   "task_id": "be06af3a-e70a-40fd-a525-db929a4e1c32",
+   "task_type": "convert",
+   "task_status": "pending",
+   "task_position": 1,
+   "task_meta": null,
+   "error_message": null,
+   "failure": null
+  }
+ },
+ "statuses": [
+  "started",
+  "success"
+ ],
+ "poll": {
+  "code": 200,
+  "body": {
+   "task_id": "be06af3a-e70a-40fd-a525-db929a4e1c32",
+   "task_type": "convert",
+   "task_status": "success",
+   "task_position": null,
+   "task_meta": null,
+   "error_message": null,
+   "failure": null
+  }
+ },
+ "result": {
+  "code": 200,
+  "body": {
+   "document": {
+    "filename": "pages101.pdf",
+    "md_content": null,
+    "json_content": null,
+    "html_content": null,
+    "text_content": null,
+    "doctags_content": null,
+    "doclang_content": null
+   },
+   "status": "failure",
+   "errors": [
+    {
+     "component_type": "user_input",
+     "module_name": "",
+     "error_message": "Document has 101 pages, exceeding the max_num_pages limit of 100.",
+     "category": "policy",
+     "page_no": null
+    }
+   ],
+   "processing_time": 0.4146743399978732,
+   "timings": {},
+   "confidence": null
+  }
+ }
+}
