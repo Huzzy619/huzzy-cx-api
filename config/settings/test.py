@@ -11,6 +11,10 @@ from .base import *  # noqa: F403
 
 DEBUG = False
 
+# A developer's .env must not turn the pool on under test. Tests that need it
+# enable it themselves.
+DATABASES["default"].get("OPTIONS", {}).pop("pool", None)  # noqa: F405
+
 # WhiteNoise is not needed under test and its staticfiles directory may not
 # exist in a fresh checkout.
 MIDDLEWARE = [m for m in MIDDLEWARE if "whitenoise" not in m]  # noqa: F405

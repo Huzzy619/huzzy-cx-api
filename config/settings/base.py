@@ -10,6 +10,8 @@ from typing import Any, cast
 
 import environ
 
+from config.db_pool import apply_db_pool
+
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 env = environ.Env()
@@ -131,6 +133,15 @@ DATABASES = {
 }
 DATABASES["default"]["ATOMIC_REQUESTS"] = False
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
+# Off unless DB_POOL_MAX_SIZE is set (the API only). Keep the total under the
+# server's limit: API replicas x uvicorn workers x max size, plus Celery and
+# admin sessions, below max_connections (100 locally).
+apply_db_pool(
+    DATABASES["default"],
+    max_size=env.int("DB_POOL_MAX_SIZE", default=0),
+    min_size=env.int("DB_POOL_MIN_SIZE", default=2),
+    timeout=env.float("DB_POOL_TIMEOUT", default=10),
+)
 
 # ---------------------------------------------------------------------------
 # Authentication

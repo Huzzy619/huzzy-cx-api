@@ -55,6 +55,10 @@ spec:
               value: "false"
             - name: DB_CONN_MAX_AGE
               value: "0"
+            # Per pod. Keep replicas x this, plus Celery and admin, under
+            # Postgres max_connections.
+            - name: DB_POOL_MAX_SIZE
+              value: "10"
           readinessProbe:
             httpGet:
               path: /readyz

@@ -404,6 +404,9 @@ services:
       - --reload
     environment:
       <<: *app-env
+      # Pool for this process only. Budget: API replicas x uvicorn workers x
+      # this size, plus Celery and admin, under max_connections (100 here).
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-10}
     ports:
       - "8000:8000"
     healthcheck:
