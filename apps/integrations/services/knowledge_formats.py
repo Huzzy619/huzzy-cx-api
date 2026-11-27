@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFormat:

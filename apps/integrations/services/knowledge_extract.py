@@ -5,11 +5,14 @@ import tempfile
 from pathlib import Path
 
 from apps.common.exceptions import ValidationError
-from apps.integrations.services.knowledge_formats import KnowledgeFormat, resolve_format
+from apps.integrations.services.knowledge_formats import (
+    MAX_UPLOAD_BYTES,
+    KnowledgeFormat,
+    resolve_format,
+)
 
 logger = logging.getLogger(__name__)
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PDF_PAGES = 100
 
 # Map our registry keys → Docling InputFormat enum member names.
