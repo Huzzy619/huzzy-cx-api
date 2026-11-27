@@ -117,6 +117,7 @@ Compose profiles:
 | `voice` | The agent server for browser tests, SIP and the desk. Rebuild it after changing `voice_worker/` (`--build`) |
 | `voice-cloud` | A second agent server connected to LiveKit Cloud, for WhatsApp. Needs the `LIVEKIT_CLOUD_*` variables |
 | `egress` | Call recording into the MinIO bucket `recordings` |
+| `knowledge` | `docling-serve`, which converts uploaded documents (about 7 GB on disk). Also set `DOCLING_SERVE_URL=http://docling-serve:5001` in `.env` |
 | `mocks` | A fake core-banking server (Mockoon) for trying integrations and refunds; also set the variables listed in `.env.example` |
 
 The agent server **stops at startup** if it could not serve a call: in `VOICE_PIPELINE_MODE=plugins` (the default) it needs `OPENAI_API_KEY`, `DEEPGRAM_API_KEY` and `CARTESIA_API_KEY`; in `inference` mode it needs a LiveKit Cloud pair in `LIVEKIT_INFERENCE_API_KEY` / `_API_SECRET`. Calls are not recorded unless the voice agent enables it.
@@ -150,6 +151,22 @@ cp .env.example .env
 uv run python manage.py migrate
 uv run python manage.py runserver
 ```
+
+### Knowledge documents
+
+Uploads and URL imports answer with a `pending` document. Short Celery tasks (`workers/knowledge_tasks.py`) hand the file to `docling-serve`, poll it, save the Markdown and index it.
+
+- **Object storage is required.** The original is stored first and the converter reads it from there; without storage an upload returns 503.
+- **URL imports must be public `https`.** The API downloads them through the egress guard, so `docling-serve` never fetches anything.
+- **A failed document says why** in `last_error_class`: `DoclingNotConfigured`, `DoclingUnavailable`, `ConversionFailed` (also over 100 pages), `ConversionLost` (the converter restarted), `ConversionTimeout`, `NoExtractableText`, `FetchBlocked`, `FetchFailed`, `FileTooLarge`, `StorageUnavailable` or `KnowledgeSearchNotConfigured` (converted and saved, but search is not set up).
+- **Run one `docling-serve` replica.** It keeps tasks in memory. It converts one document at a time here, so large files queue; a 100-page text PDF took 3 to 4 minutes locally.
+- The API image has no conversion libraries. Do not add `docling` back to `pyproject.toml`; a test rejects it.
+
+### Database connections
+
+The API uses a psycopg pool (`DB_POOL_MAX_SIZE`, 10 in Compose and Kubernetes, off when unset). Celery keeps persistent connections instead. Keep API replicas x uvicorn workers x pool size, plus Celery and admin sessions, under Postgres `max_connections`. To turn the pool off, set `DB_POOL_MAX_SIZE=0`.
+
+A pooled connection is otherwise held until the request ends. **Before any slow network call, `await release_db_connection()`** (`apps/common/db.py`). Without it, a few slow tool or model calls use up the pool and other requests fail.
 
 ## Testing
 
