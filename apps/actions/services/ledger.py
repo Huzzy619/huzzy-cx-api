@@ -6,7 +6,7 @@ import httpx
 from django.conf import settings
 
 from apps.actions.models import ActionRequest, ExecutionAttempt
-from apps.common.db import atomic_core
+from apps.common.db import atomic_core, release_db_connection
 from apps.common.exceptions import NotFoundError
 from apps.common.outbox import OutboxEvent, write_outbox_event
 
@@ -204,6 +204,7 @@ async def _post(request: ActionRequest, key: str) -> tuple[str, int | None]:
         logger.error("HRA_LEDGER_BASE_URL is not set; request=%s not sent", request.id)
         return ExecutionAttempt.Outcome.FAILED, None
     try:
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=5.0) as client:
             response = await client.post(
                 url,
@@ -230,6 +231,7 @@ async def _read(key: str) -> tuple[str, str]:
         logger.error("HRA_RECONCILE_URL is not set; the outcome stays unknown")
         return "UNKNOWN", ExecutionAttempt.Outcome.UNKNOWN
     try:
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=5.0) as client:
             response = await client.get(
                 url,

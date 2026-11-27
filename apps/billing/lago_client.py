@@ -10,6 +10,7 @@ from urllib.parse import quote
 import httpx
 from django.conf import settings
 
+from apps.common.db import release_db_connection
 from apps.common.exceptions import KoraError
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,7 @@ class LagoClient:
         params: dict | None = None,
     ) -> dict:
         try:
+            await release_db_connection()
             response = await self._client.request(
                 method, path, json=json, params=params
             )

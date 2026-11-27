@@ -12,6 +12,7 @@ from apps.billing.payment_gateways.paystack.models import (
     PaystackTransaction,
     PaystackTransactionVerify,
 )
+from apps.common.db import release_db_connection
 
 BASE_URL = "https://api.paystack.co"
 
@@ -79,6 +80,7 @@ class PaystackGateway:
             payload["callback_url"] = callback_url
 
         try:
+            await release_db_connection()
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.post(
                     f"{BASE_URL}/transaction/initialize",
@@ -132,6 +134,7 @@ class PaystackGateway:
             raise PaystackNotConfiguredError("PAYSTACK_SECRET_KEY is not set.")
 
         try:
+            await release_db_connection()
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.get(
                     f"{BASE_URL}/transaction/verify/{reference}",

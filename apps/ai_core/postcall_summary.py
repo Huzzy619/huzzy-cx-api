@@ -20,6 +20,7 @@ from apps.ai_core.chat import (
     message_text,
 )
 from apps.ai_core.decisions import decide_postcall_outcome
+from apps.common.db import release_db_connection
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +118,7 @@ class PostCallSummarizer:
         }
         try:
             llm = build_chat_model(model=self._model, temperature=0.2, timeout=30)
+            await release_db_connection()
             response = await llm.ainvoke(
                 [
                     SystemMessage(content=_SYSTEM_PROMPT),

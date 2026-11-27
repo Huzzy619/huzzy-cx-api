@@ -4,6 +4,7 @@ from typing import Any
 
 import httpx
 
+from apps.common.db import release_db_connection
 from apps.common.exceptions import ValidationError
 
 TRUNKING_BASE = "https://trunking.twilio.com/v1"
@@ -101,6 +102,7 @@ class TwilioTrunkingClient:
 
     async def _get(self, url: str) -> dict[str, Any]:
         try:
+            await release_db_connection()
             async with httpx.AsyncClient(auth=self._auth, timeout=30.0) as client:
                 response = await client.get(url)
         except httpx.HTTPError as exc:
@@ -109,6 +111,7 @@ class TwilioTrunkingClient:
 
     async def _post(self, url: str, *, data: dict[str, str]) -> dict[str, Any]:
         try:
+            await release_db_connection()
             async with httpx.AsyncClient(auth=self._auth, timeout=30.0) as client:
                 response = await client.post(url, data=data)
         except httpx.HTTPError as exc:

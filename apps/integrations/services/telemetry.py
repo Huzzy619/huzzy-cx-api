@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 from django.conf import settings
 
+from apps.common.db import release_db_connection
 from apps.common.middleware import current_correlation_id
 from apps.common.outbox import write_outbox_event
 
@@ -144,6 +145,7 @@ async def record_langsmith_run(*, name: str, metadata: dict[str, Any]) -> None:
         "extra": {"metadata": safe},
     }
     try:
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=1.0) as client:
             await client.post(
                 f"{host}/api/v1/runs",
@@ -162,6 +164,7 @@ async def _capture(event: str, properties: dict[str, Any]) -> None:
     if not host:
         return
     try:
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=1.0) as client:
             await client.post(
                 f"{host}/capture/",

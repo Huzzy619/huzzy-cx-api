@@ -9,7 +9,7 @@ from apps.ai_core import (
     message_text,
     to_langchain_messages,
 )
-from apps.common.db import atomic_core
+from apps.common.db import atomic_core, release_db_connection
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.voice_agents.models import ChatTestThread, VoiceAgent
 from apps.voice_agents.services.sessions import resolve_version_for_simulation
@@ -33,6 +33,7 @@ async def _llm_reply(*, config: dict, messages: list[dict]) -> str | None:
             temperature=float(config.get("temperature") or 0.2),
             timeout=30,
         )
+        await release_db_connection()
         response = await llm.ainvoke(to_langchain_messages(messages, system=system))
         text = message_text(response)
         return text or None

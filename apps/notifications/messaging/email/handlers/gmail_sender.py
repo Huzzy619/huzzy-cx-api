@@ -6,6 +6,7 @@ from email.utils import formataddr
 
 from django.conf import settings
 
+from apps.common.db import release_db_connection
 from apps.notifications.messaging.email.handlers.base_sender import (
     TIMEOUT_SECONDS,
     BaseEmailSender,
@@ -65,6 +66,7 @@ class GmailSender(BaseEmailSender):
         user, password = self._credentials()
         email = self.build_message(message)
         try:
+            await release_db_connection()
             await aiosmtplib.send(
                 email,
                 hostname=SMTP_HOST,

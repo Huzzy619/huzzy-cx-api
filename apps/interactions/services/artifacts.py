@@ -15,7 +15,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.utils import timezone
 
-from apps.common.db import atomic_core
+from apps.common.db import atomic_core, release_db_connection
 from apps.interactions.models import CallRecording, CallTranscript, Interaction
 
 logger = logging.getLogger(__name__)
@@ -137,12 +137,14 @@ def _presign(object_key: str, expires_in: int) -> str | None:
 
 
 async def object_exists(object_key: str) -> bool:
+    await release_db_connection()
     return await sync_to_async(_object_exists, thread_sensitive=False)(object_key)
 
 
 async def put_transcript_json(*, interaction_id: UUID | str, payload: dict) -> str:
     """Store transcript JSON in MinIO; return storage key. Falls back to key-only."""
 
+    await release_db_connection()
     return await sync_to_async(_put_transcript_json, thread_sensitive=False)(
         interaction_id=interaction_id, payload=payload
     )
@@ -151,6 +153,7 @@ async def put_transcript_json(*, interaction_id: UUID | str, payload: dict) -> s
 async def get_transcript_text(*, transcript: CallTranscript) -> str:
     if not transcript.storage_key:
         return ""
+    await release_db_connection()
     return await sync_to_async(_read_transcript_text, thread_sensitive=False)(
         transcript.storage_key
     )

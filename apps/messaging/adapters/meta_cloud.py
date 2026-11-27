@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from apps.common.db import release_db_connection
 from apps.messaging.ports import (
     CanonicalInboundMessage,
     CanonicalOutboundMessage,
@@ -128,6 +129,7 @@ class MetaCloudMessagingAdapter:
         }
         if message.idempotency_key:
             headers["X-Idempotency-Key"] = message.idempotency_key
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 url, headers=headers, content=json.dumps(payload)
@@ -153,6 +155,7 @@ class MetaCloudMessagingAdapter:
     ) -> tuple[bytes, str]:
         meta_url = f"{self.GRAPH_BASE}/{api_version}/{media_id}"
         headers = {"Authorization": f"Bearer {access_token}"}
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=60.0) as client:
             meta = await client.get(meta_url, headers=headers)
             meta.raise_for_status()

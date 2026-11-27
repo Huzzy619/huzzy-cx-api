@@ -4,6 +4,7 @@ from uuid import UUID
 
 from django.conf import settings
 
+from apps.common.db import release_db_connection
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.interactions.models import Interaction
 
@@ -83,6 +84,7 @@ async def _resolve(*, workflow_id: str, organisation_id) -> str:
 async def _handle(workflow_id: str):
     from temporalio.client import Client
 
+    await release_db_connection()
     client = await Client.connect(
         settings.TEMPORAL_ADDRESS,
         namespace=settings.TEMPORAL_NAMESPACE,

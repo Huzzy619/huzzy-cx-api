@@ -4,6 +4,8 @@ import logging
 
 from django.conf import settings
 
+from apps.common.db import release_db_connection
+
 logger = logging.getLogger(__name__)
 
 WORKFLOWS_QUEUE = "kora.workflows"
@@ -38,6 +40,7 @@ async def _ensure(*, interaction_id, organisation_id, correlation_id, inbound) -
     from temporalio.exceptions import WorkflowAlreadyStartedError
 
     workflow_id = digital_workflow_id(interaction_id)
+    await release_db_connection()
     client = await Client.connect(
         settings.TEMPORAL_ADDRESS,
         namespace=settings.TEMPORAL_NAMESPACE,

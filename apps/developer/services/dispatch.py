@@ -13,6 +13,7 @@ from asgiref.sync import sync_to_async
 
 from apps.billing.models import BillingCustomerLink
 from apps.billing.services.entitlements import plan_allows
+from apps.common.db import release_db_connection
 from apps.developer.catalog import public_event_type, public_payload
 from apps.developer.models import WebhookSendAudit
 from apps.developer.ports import WebhookDispatcher
@@ -41,6 +42,7 @@ async def aensure_org_application(
 
     uid = organisation.webhook_app_uid
     if organisation.svix_app_uid != uid:
+        await release_db_connection()
         await sync_to_async(provider.ensure_application, thread_sensitive=False)(
             uid=uid, name=organisation.name
         )

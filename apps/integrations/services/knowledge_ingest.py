@@ -6,7 +6,7 @@ from pathlib import Path
 
 from asgiref.sync import sync_to_async
 
-from apps.common.db import atomic_core
+from apps.common.db import atomic_core, release_db_connection
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.integrations.knowledge import (
     build_embedding_client,
@@ -292,6 +292,7 @@ async def _index_document(document: KnowledgeDocument) -> KnowledgeDocument:
                     "embedding": vector,
                 }
             )
+        await release_db_connection()
         await sync_to_async(store.upsert_chunks, thread_sensitive=False)(rows)
     except Exception as exc:  # noqa: BLE001
         logger.exception("knowledge ingest failed document=%s", document.id)
@@ -351,6 +352,7 @@ async def delete_document(*, organisation_id, source_id, document_id) -> None:
     store = build_milvus_store()
     if store is not None:
         try:
+            await release_db_connection()
             await sync_to_async(store.delete_document, thread_sensitive=False)(
                 organisation_id=organisation_id, document_id=str(document.id)
             )
@@ -359,6 +361,7 @@ async def delete_document(*, organisation_id, source_id, document_id) -> None:
     object_key = document.object_key
     await _delete_document_row(organisation_id=organisation_id, document_id=document.id)
     if object_key:
+        await release_db_connection()
         await sync_to_async(knowledge_storage.delete_original, thread_sensitive=False)(
             object_key
         )
@@ -388,6 +391,7 @@ async def delete_source(*, organisation_id, source_id) -> None:
     store = build_milvus_store()
     if store is not None:
         try:
+            await release_db_connection()
             await sync_to_async(store.delete_source, thread_sensitive=False)(
                 organisation_id=organisation_id, source_id=str(source.id)
             )
@@ -403,6 +407,7 @@ async def delete_source(*, organisation_id, source_id) -> None:
     ]
     await _delete_source_row(organisation_id=organisation_id, source_id=source.id)
     for key in object_keys:
+        await release_db_connection()
         await sync_to_async(knowledge_storage.delete_original, thread_sensitive=False)(
             key
         )

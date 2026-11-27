@@ -7,6 +7,7 @@ only a short-lived, org-scoped URL the browser can embed.
 from asgiref.sync import sync_to_async
 from ninja import Router
 
+from apps.common.db import release_db_connection
 from apps.common.security import UniversalAuthBearer
 from apps.developer.catalog import catalog_as_dicts
 from apps.developer.models import WebhookHealth
@@ -31,6 +32,7 @@ async def create_portal_session(request):
     provider = get_webhook_provider()  # 503 svix_not_configured when unset
     organisation = await Organisation.objects.aget(pk=request.auth.organisation_id)
     app_uid = await aensure_org_application(organisation, provider)
+    await release_db_connection()
     session = await sync_to_async(provider.portal_session, thread_sensitive=False)(
         app_uid=app_uid, expiry_seconds=PORTAL_SESSION_SECONDS
     )

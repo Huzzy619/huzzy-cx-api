@@ -8,6 +8,7 @@ from apps.ai_core import (
     chat_model_configured,
     message_text,
 )
+from apps.common.db import release_db_connection
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.voice_agents.prompting import DEFAULT_SYSTEM_PROMPT_TEMPLATE
 
@@ -53,6 +54,7 @@ async def refine_prompt(*, current_prompt: str, instruction: str) -> dict:
     )
     try:
         llm = build_chat_model(temperature=0.3, timeout=45)
+        await release_db_connection()
         response = await llm.ainvoke(
             [
                 SystemMessage(content=_REFINE_SYSTEM),

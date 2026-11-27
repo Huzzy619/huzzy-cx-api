@@ -7,6 +7,7 @@ from urllib.parse import quote, urljoin, urlparse
 
 import httpx
 
+from apps.common.db import release_db_connection
 from apps.common.exceptions import PermissionDeniedError, ValidationError
 from apps.integrations.models import IntegrationSource, ToolDefinition
 from apps.integrations.services.egress import assert_egress_allowed, assert_same_host
@@ -52,6 +53,7 @@ async def call_openapi(
     url = urljoin(source.base_url.rstrip("/") + "/", path.lstrip("/"))
     await assert_same_host(source.base_url, url)
     headers = {"Accept": "application/json", **await authorization_headers(source)}
+    await release_db_connection()
     async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
         response = await client.request(
             tool.http_method or "GET",
@@ -97,6 +99,7 @@ async def probe_health(source: IntegrationSource) -> httpx.Response:
     url = urljoin(source.base_url.rstrip("/") + "/", "health")
     await assert_same_host(source.base_url, url)
     headers = await authorization_headers(source)
+    await release_db_connection()
     async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
         return await client.get(url, headers=headers)
 
@@ -104,6 +107,7 @@ async def probe_health(source: IntegrationSource) -> httpx.Response:
 async def fetch_document(source: IntegrationSource, url: str) -> dict[str, Any]:
     await assert_same_host(source.base_url or url, url)
     headers = await authorization_headers(source)
+    await release_db_connection()
     async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
         response = await client.get(url, headers=headers)
     if response.status_code in {401, 403}:
@@ -191,6 +195,7 @@ async def _rpc(
 async def _post(
     source: IntegrationSource, body: dict[str, Any], headers: dict[str, str]
 ) -> httpx.Response:
+    await release_db_connection()
     async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
         response = await client.post(source.mcp_server_url, json=body, headers=headers)
     if response.status_code in {401, 403}:
@@ -234,6 +239,7 @@ async def _client_credentials_token(
         return cached[0]
     token_url = str(secret.get("token_url") or "")
     await assert_egress_allowed(token_url)
+    await release_db_connection()
     async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
         response = await client.post(
             token_url,

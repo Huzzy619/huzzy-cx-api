@@ -4,6 +4,7 @@ import logging
 
 import httpx
 
+from apps.common.db import release_db_connection
 from apps.notifications.messaging.exceptions import ProviderError
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ async def apost(
     auth: tuple[str, str] | None = None,
 ) -> httpx.Response:
     try:
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
             request_kwargs: dict = {
                 "headers": headers or {},

@@ -35,7 +35,7 @@ from functools import wraps
 from typing import Protocol, cast
 
 from asgiref.sync import sync_to_async
-from django.db import transaction
+from django.db import DEFAULT_DB_ALIAS, connection, connections, transaction
 
 
 class AtomicCore[**P, R](Protocol):
@@ -62,3 +62,26 @@ def atomic_core[**P, R](fn: Callable[P, R]) -> AtomicCore[P, R]:
 
     runner.sync = atomic_fn  # type: ignore[attr-defined]
     return cast(AtomicCore[P, R], runner)
+
+
+async def release_db_connection() -> None:
+    """Give this request's pooled connection back before a slow external call.
+
+    Django otherwise returns it only when the request finishes, so a request
+    waiting on a tool, a model or a provider would keep a pool slot all that
+    time. The next query borrows a connection again.
+
+    Call it just before the network await, after the last ORM or vault read.
+    It does nothing without a pool or inside a transaction.
+    """
+
+    # Read the settings, not ``connection``: touching that here, on the event
+    # loop's thread, would create a wrapper the worker thread cannot use.
+    if not connections.settings[DEFAULT_DB_ALIAS].get("OPTIONS", {}).get("pool"):
+        return
+    await sync_to_async(_release_pooled_connection, thread_sensitive=True)()
+
+
+def _release_pooled_connection() -> None:
+    if not connection.in_atomic_block:
+        connection.close()

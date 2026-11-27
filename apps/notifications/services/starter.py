@@ -10,6 +10,8 @@ from datetime import timedelta
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
+from apps.common.db import release_db_connection
+
 logger = logging.getLogger(__name__)
 
 JOBS_QUEUE = "kora.jobs"
@@ -41,6 +43,7 @@ async def _start(*, inbox_item_id: str, organisation_id: str) -> str:
     from temporalio.exceptions import ActivityAlreadyStartedError
 
     activity_id = notify_activity_id(inbox_item_id)
+    await release_db_connection()
     client = await Client.connect(
         settings.TEMPORAL_ADDRESS,
         namespace=settings.TEMPORAL_NAMESPACE,

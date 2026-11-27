@@ -44,6 +44,8 @@ from livekit.protocol.sip import (
     SIPTransport,
 )
 
+from apps.common.db import release_db_connection
+
 ROOM_PREFIX = "call-"
 _DISPATCH_ATTEMPTS = 3
 
@@ -377,6 +379,7 @@ class _api:
         self._client: LiveKitAPI | None = None
 
     async def __aenter__(self) -> LiveKitAPI:
+        await release_db_connection()
         self._client = LiveKitAPI(
             self._control.url,
             self._control.api_key,

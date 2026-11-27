@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from apps.common.db import release_db_connection
 from apps.messaging.ports import (
     CanonicalInboundMessage,
     CanonicalOutboundMessage,
@@ -149,6 +150,7 @@ class GenericWebhookMessagingAdapter:
                 "locale": message.template_locale,
                 "components": message.template_components,
             }
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(url, headers=headers, content=json.dumps(body))
         response.raise_for_status()

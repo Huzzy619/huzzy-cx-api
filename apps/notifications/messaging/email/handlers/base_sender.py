@@ -9,6 +9,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.template.loader import render_to_string
 
+from apps.common.db import release_db_connection
 from apps.notifications.messaging.context import with_brand
 from apps.notifications.messaging.exceptions import ProviderError
 
@@ -201,6 +202,7 @@ class HttpEmailSender(BaseEmailSender):
     async def adeliver(self, message: OutgoingEmail) -> str:
         url, headers, payload = self.build_request(message)
         try:
+            await release_db_connection()
             async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
                 response = await client.post(url, json=payload, headers=headers)
         except httpx.HTTPError as exc:

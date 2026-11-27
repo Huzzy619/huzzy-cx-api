@@ -17,6 +17,7 @@ import httpx
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
+from apps.common.db import release_db_connection
 from apps.voice_agents.providers import (
     EmptyKnowledgeProvider,
     KnowledgeMatch,
@@ -42,6 +43,7 @@ class EmbeddingClient:
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 f"{self._base_url}/embeddings",
@@ -58,6 +60,7 @@ class EmbeddingClient:
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
+        await release_db_connection()
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 f"{self._base_url}/embeddings",
@@ -247,6 +250,7 @@ class MilvusKnowledgeProvider:
 
         ids = [str(sid) for sid in (source_ids or []) if sid]
         try:
+            await release_db_connection()
             results = await sync_to_async(self._store.search, thread_sensitive=False)(
                 vector=vector,
                 organisation_id=organisation.id,

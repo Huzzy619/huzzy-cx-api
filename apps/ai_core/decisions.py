@@ -11,6 +11,8 @@ from typing import Any
 
 from django.conf import settings
 
+from apps.common.db import release_db_connection
+
 logger = logging.getLogger(__name__)
 
 _ROUTE = "route"
@@ -94,6 +96,7 @@ async def run_jev_decision(
     if not _jev_available():
         return None, "disabled"
     try:
+        await release_db_connection()
         async with get_jev_client() as client:
             response = await client.system_one(
                 state=state,

@@ -6,6 +6,7 @@ import uuid
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
+from apps.common.db import release_db_connection
 from apps.messaging.models import Message, MessageAsset
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ async def store_message_bytes(
         f"{message.id}/{uuid.uuid4().hex}"
     )
     if content:
+        await release_db_connection()
         await sync_to_async(_upload, thread_sensitive=False)(
             key=key, content=content, mime_type=mime_type
         )

@@ -7,6 +7,8 @@ import logging
 
 from django.conf import settings
 
+from apps.common.db import release_db_connection
+
 logger = logging.getLogger(__name__)
 
 ACTIONS_QUEUE = "kora.actions"
@@ -36,6 +38,7 @@ async def _start(*, request_id: str, organisation_id: str, correlation_id: str) 
     from temporalio.exceptions import WorkflowAlreadyStartedError
 
     workflow_id = hra_workflow_id(request_id)
+    await release_db_connection()
     client = await Client.connect(
         settings.TEMPORAL_ADDRESS,
         namespace=settings.TEMPORAL_NAMESPACE,
