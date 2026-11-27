@@ -9,11 +9,11 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 import respx
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 from django.core.cache import cache
 from django.utils import timezone
 
-from apps.common.exceptions import ValidationError
+from apps.common.exceptions import PermissionDeniedError, ValidationError
 from apps.common.outbox import OutboxEvent
 from apps.contact_centres.models import ChannelConnection
 from apps.identity.models import OrganisationMembership
@@ -25,10 +25,10 @@ from apps.messaging.models import (
     MessageAsset,
     MessagingChannel,
 )
-from apps.messaging.ports import CanonicalOutboundMessage
 from apps.messaging.registry import assert_connectable, get_adapter
 from apps.messaging.services import ingest, outbound, sessions
 from apps.messaging.services.agent import escalate as escalate_agent
+from apps.workflows.models import WorkflowDefinition
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 
@@ -68,6 +68,14 @@ def messaging_settings(settings):
     settings.TEMPORAL_WORKFLOWS = "celery"
     settings.META_APP_SECRET = ""
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def paid_plan(organisation):
+    """Messaging channels are a paid feature: Business includes all of them."""
+    return async_to_sync(factories.BillingCustomerLinkFactory.create)(
+        organisation=organisation, plan_code="kora_business_monthly"
+    )
 
 
 @pytest.fixture
@@ -369,18 +377,12 @@ async def test_failed_provider_send_leaves_message_queued(organisation, contact_
     assert message.status == Message.Status.QUEUED
 
 
-async def test_stub_providers_refuse_connect():
-    with pytest.raises(ValidationError, match="coming soon"):
-        assert_connectable("instagram")
-    with pytest.raises(ValidationError, match="coming soon"):
-        assert_connectable("discord")
-    adapter = get_adapter("tiktok")
-    with pytest.raises(ValidationError, match="coming soon"):
-        await adapter.send_outbound(
-            message=CanonicalOutboundMessage(to="x"),
-            channel_config={},
-            access_token="",
-        )
+@pytest.mark.parametrize("provider", ["instagram", "discord", "tiktok"])
+async def test_there_are_no_placeholder_connectors(provider):
+    with pytest.raises(ValidationError, match="Unknown messaging provider"):
+        assert_connectable(provider)
+    with pytest.raises(ValidationError, match="Unknown messaging provider"):
+        get_adapter(provider)
 
 
 async def test_connect_meta_list_and_disable(organisation, contact_centre):
@@ -597,3 +599,47 @@ async def test_cache_claim_release_on_failure(
     # Key released so retry can claim again
     key = f"messaging:webhook:{channel.id}:wamid.TEST001"
     assert await cache.aget(key) is None
+
+
+@pytest.mark.parametrize(
+    ("plan_code", "make_channel"),
+    [
+        ("kora_default", _meta_channel),
+        ("kora_default", _generic_channel),
+        # Starter includes WhatsApp but not the other channels.
+        ("kora_starter_monthly", _generic_channel),
+    ],
+)
+async def test_plan_without_the_channel_refuses_inbound_messages(
+    organisation, contact_centre, paid_plan, agent_starts, plan_code, make_channel
+):
+    paid_plan.plan_code = plan_code
+    await paid_plan.asave(update_fields=["plan_code"])
+    channel = await make_channel(organisation, contact_centre)
+
+    with pytest.raises(PermissionDeniedError):
+        await ingest.handle_webhook(
+            channel_id=channel.id,
+            headers={},
+            body=json.dumps(META_PAYLOAD).encode(),
+        )
+
+    assert not await Message.objects.filter(organisation=organisation).aexists()
+
+
+async def test_inbound_message_on_a_channel_bound_to_a_workflow(
+    organisation, contact_centre, agent_starts
+):
+    channel = await _meta_channel(organisation, contact_centre, name="WA flow")
+    # Unpublished, so the simple agent still answers.
+    channel.workflow_definition = await WorkflowDefinition.objects.acreate(
+        organisation=organisation, name="Chat", draft_json={}
+    )
+    await channel.asave(update_fields=["workflow_definition"])
+
+    result = await ingest.handle_webhook(
+        channel_id=channel.id, headers={}, body=json.dumps(META_PAYLOAD).encode()
+    )
+
+    assert result["accepted"] == 1
+    assert len(agent_starts) == 1

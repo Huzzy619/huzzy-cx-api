@@ -6,22 +6,17 @@ drive the platform's interaction lifecycle. The concrete carrier is decided
 later; this adapter only depends on LiveKit's own webhook contract, so swapping
 carriers does not change platform code.
 
-Outbound calls are requested through LiveKit's SIP API. If credentials or a
-host are not configured, the adapter reports ``unknown`` rather than guessing
-that a call was placed.
+For outbound calls the adapter dispatches the voice agent, which dials through
+LiveKit's SIP API and reports the result. Without credentials the adapter
+reports ``unknown`` rather than guessing that a call was placed.
 
 LiveKit webhooks arrive as ``{"event": ..., "room": {...}, "participant": {...}}``
 and are signed with an HS256 JWT (see ``apps.telephony.signatures``).
 """
 
-import base64
-import hashlib
-import hmac
-import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import httpx
 from django.conf import settings
 from livekit.api import TokenVerifier, WebhookReceiver
 
@@ -31,10 +26,12 @@ from apps.telephony.ports import (
     OutboundCallResult,
     ProviderCapabilities,
 )
+from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
 
 # LiveKit creates the room before this webhook arrives. participant_joined
 # opens the interaction; it is not the platform's "call.started" -> CREATED map.
 _SIP_KINDS = {"SIP", "PARTICIPANT_KIND_SIP", 3}
+OUTBOUND_ROOM_PREFIX = "out-"
 
 
 class LiveKitTelephonyAdapter:
@@ -91,6 +88,9 @@ class LiveKitTelephonyAdapter:
             trunk_phone = attributes.get("sip.trunkPhoneNumber")
             connection_id = str(attributes.get("sip.trunkID") or trunk_phone or "")
             if event_name == "participant_joined":
+                # The number an outbound call dials is a SIP participant too.
+                if room_name.startswith(OUTBOUND_ROOM_PREFIX):
+                    return []
                 if not call_id or not trunk_phone or not connection_id:
                     return []
                 event_type = "call.initiated"
@@ -187,102 +187,63 @@ class LiveKitTelephonyAdapter:
         target_number: str,
         metadata: dict | None = None,
     ) -> OutboundCallResult:
-        if not self._api_key or not self._api_secret:
-            return OutboundCallResult(
-                status="unknown",
-                target_number=target_number,
-                error_code="not_configured",
-                error_message="LiveKit outbound is not configured for this deployment.",
-            )
-        host = getattr(settings, "LIVEKIT_HOST", "") or ""
-        if not host:
-            return OutboundCallResult(
-                status="unknown",
-                target_number=target_number,
-                error_code="not_configured",
-                error_message="LIVEKIT_HOST is not configured for outbound calls.",
-            )
+        """Dispatch the agent into a new room. The agent does the dialling.
 
+        "accepted" therefore means an agent was asked to dial. Whether the
+        person answered arrives later from the agent.
+        """
+
+        control = media_plane(SELF_HOSTED).control()
+        if control is None:
+            return _not_configured(target_number=target_number)
         metadata = metadata or {}
-        trunk_id = str(
-            metadata.get("sip_trunk_id")
-            or getattr(connection, "provider_account_id", "")
-        )
-        from_number = str(
-            metadata.get("caller_id") or getattr(connection, "inbound_number", "")
-        )
-        if not trunk_id:
+        attempt_id = str(metadata.get("attempt_id") or "")
+        trunk_id = await _outbound_trunk_id(connection)
+        if not trunk_id or not attempt_id:
             return OutboundCallResult(
                 status="rejected",
                 target_number=target_number,
-                error_code="missing_sip_trunk",
-                error_message="No SIP trunk is configured for this connection.",
+                error_code="missing_sip_trunk" if not trunk_id else "missing_attempt",
+                error_message="No outbound SIP trunk serves this number."
+                if not trunk_id
+                else "The dial attempt id is missing.",
             )
 
-        token = _api_token(self._api_key, self._api_secret)
-        payload = {
-            "sip_trunk_id": trunk_id,
-            "from": from_number,
-            "to": target_number,
-            "room_config": {
-                "name": f"outbound-{int(time.time())}",
-                "empty_timeout": 300,
+        # The room name doubles as the call id, so a call can be cancelled.
+        room_name = f"{OUTBOUND_ROOM_PREFIX}{attempt_id}"
+        job = {
+            "room_name": room_name,
+            "channel": "voice",
+            "direction": "outbound",
+            "provider_connection_id": connection.provider_account_id,
+            "provider_call_id": room_name,
+            "outbound": {
+                "attempt_id": attempt_id,
+                "channel_connection_id": str(connection.id),
+                "phone_number": target_number,
+                "trunk_id": trunk_id,
             },
-            "metadata": _json_string(
-                {
-                    "provider_connection_id": getattr(
-                        connection, "provider_account_id", ""
-                    ),
-                }
-            ),
         }
-
+        if metadata.get("voice_agent_version_id"):
+            job["voice_agent_version_id"] = str(metadata["voice_agent_version_id"])
         try:
-            async with httpx.AsyncClient(timeout=_api_timeout()) as client:
-                response = await client.post(
-                    f"{host.rstrip('/')}/v1/sip/outbound/call",
-                    json=payload,
-                    headers={"Authorization": f"Bearer {token}"},
-                )
-        except httpx.HTTPError as exc:
+            await control.create_agent_dispatch(
+                room_name=room_name,
+                agent_name=settings.VOICE_AGENT_NAME,
+                metadata=job,
+            )
+        except Exception as exc:  # noqa: BLE001 - the dispatch may have landed
             return OutboundCallResult(
                 status="unknown",
                 target_number=target_number,
-                error_code="transport_error",
+                error_code="dispatch_failed",
                 error_message=f"{type(exc).__name__}: {exc}",
-            )
-
-        if response.status_code >= 400:
-            body = _safe_text(response)
-            return OutboundCallResult(
-                status="rejected",
-                target_number=target_number,
-                error_code="provider_rejected",
-                error_message=body[:500],
-                raw={"status_code": response.status_code},
-            )
-
-        data = _as_dict(response.content)
-        call_id = str(
-            (data.get("sip_call") or {}).get("id")
-            or (data.get("sipCall") or {}).get("id")
-            or data.get("call_id")
-            or ""
-        )
-        if not call_id:
-            return OutboundCallResult(
-                status="unknown",
-                target_number=target_number,
-                error_code="missing_call_id",
-                error_message="Provider accepted the dial but returned no call id.",
-                raw=data,
             )
         return OutboundCallResult(
             status="accepted",
-            provider_call_id=call_id,
-            provider_connection_id=getattr(connection, "provider_account_id", ""),
+            provider_call_id=room_name,
+            provider_connection_id=connection.provider_account_id,
             target_number=target_number,
-            raw=data,
         )
 
     async def cancel_call(
@@ -292,48 +253,23 @@ class LiveKitTelephonyAdapter:
         provider_call_id: str,
         reason: str = "",
     ) -> OutboundCallResult:
-        if not self._api_key or not self._api_secret:
-            return OutboundCallResult(
-                status="unknown",
-                provider_call_id=provider_call_id,
-                error_code="not_configured",
-                error_message="LiveKit outbound is not configured for this deployment.",
-            )
-        host = getattr(settings, "LIVEKIT_HOST", "") or ""
-        if not host:
-            return OutboundCallResult(
-                status="unknown",
-                provider_call_id=provider_call_id,
-                error_code="not_configured",
-                error_message="LIVEKIT_HOST is not configured for outbound calls.",
-            )
-        token = _api_token(self._api_key, self._api_secret)
+        control = media_plane(SELF_HOSTED).control()
+        if control is None:
+            return _not_configured(provider_call_id=provider_call_id)
         try:
-            async with httpx.AsyncClient(timeout=_api_timeout()) as client:
-                response = await client.post(
-                    f"{host.rstrip('/')}/v1/sip/outbound/call/{provider_call_id}/cancel",
-                    json={},
-                    headers={"Authorization": f"Bearer {token}"},
+            await control.delete_room(provider_call_id)
+        except Exception as exc:  # noqa: BLE001
+            if getattr(exc, "code", "") != "not_found":
+                return OutboundCallResult(
+                    status="unknown",
+                    provider_call_id=provider_call_id,
+                    error_code="provider_error",
+                    error_message=f"{type(exc).__name__}: {exc}",
                 )
-        except httpx.HTTPError as exc:
-            return OutboundCallResult(
-                status="unknown",
-                provider_call_id=provider_call_id,
-                error_code="transport_error",
-                error_message=f"{type(exc).__name__}: {exc}",
-            )
-        if response.status_code >= 400:
-            return OutboundCallResult(
-                status="unknown",
-                provider_call_id=provider_call_id,
-                error_code="provider_rejected",
-                error_message=_safe_text(response)[:500],
-                raw={"status_code": response.status_code},
-            )
         return OutboundCallResult(
             status="accepted",
             provider_call_id=provider_call_id,
-            provider_connection_id=getattr(connection, "provider_account_id", ""),
+            provider_connection_id=connection.provider_account_id,
         )
 
     def capabilities(self) -> ProviderCapabilities:
@@ -349,61 +285,26 @@ class LiveKitTelephonyAdapter:
         )
 
 
-def _api_timeout() -> float:
-    return float(getattr(settings, "LIVEKIT_API_TIMEOUT", 5.0))
+async def _outbound_trunk_id(connection) -> str:
+    from apps.telephony.models import InboundDid, SipTrunk
 
-
-def _api_token(api_key: str, api_secret: str) -> str:
-    """Build a short-lived HS256 JWT for the LiveKit server API."""
-    header = _b64url_encode(_json_bytes({"alg": "HS256", "typ": "JWT"}))
-    now = int(time.time())
-    claims = {
-        "api_key": api_key,
-        "exp": now + 120,
-        "nbf": now - 10,
-        "video": {
-            "roomCreate": True,
-            "roomJoin": True,
-            "roomAdmin": True,
-        },
-    }
-    payload = _b64url_encode(_json_bytes(claims))
-    signing_input = f"{header}.{payload}"
-    signature = _b64url_encode(
-        hmac.new(api_secret.encode(), signing_input.encode(), hashlib.sha256).digest()
+    did = await (
+        InboundDid.objects.select_related("trunk")
+        .filter(
+            channel_connection_id=connection.id, trunk__status=SipTrunk.Status.ACTIVE
+        )
+        .afirst()
     )
-    return f"{signing_input}.{signature}"
+    return did.trunk.livekit_outbound_trunk_id if did else ""
 
 
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
-def _json_bytes(value: dict) -> bytes:
-    import json
-
-    return json.dumps(value, separators=(",", ":")).encode()
-
-
-def _json_string(value: dict) -> str:
-    return _json_bytes(value).decode()
-
-
-def _as_dict(content: bytes) -> dict[str, Any]:
-    import json
-
-    try:
-        parsed = json.loads(content)
-    except json.JSONDecodeError:
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
-
-
-def _safe_text(response: httpx.Response) -> str:
-    try:
-        return response.text
-    except Exception:  # noqa: BLE001
-        return ""
+def _not_configured(**fields) -> OutboundCallResult:
+    return OutboundCallResult(
+        status="unknown",
+        error_code="not_configured",
+        error_message="LiveKit is not configured for this deployment.",
+        **fields,
+    )
 
 
 def _occurred_at(value: Any) -> str | None:

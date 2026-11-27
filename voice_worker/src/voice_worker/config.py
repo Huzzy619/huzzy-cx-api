@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +38,9 @@ class CustomEndpoint(BaseModel):
     request_format: str = "json"
     response_audio_key: str | None = None
     response_format: str = "wav"
+    # A custom endpoint may hold data that must not leave it. Falling back to
+    # the platform's providers is therefore something the operator opts into.
+    allow_platform_fallback: bool = False
 
 
 # Backward-compatible alias.
@@ -63,6 +66,12 @@ class WorkerSettings(BaseSettings):
     num_idle_processes: int | None = None
 
     tool_timeout_seconds: float = 8.0
+
+    # Optional LiveKit Cloud pair for Inference and the hosted turn and
+    # interruption models. The Agents SDK reads the same variables.
+    livekit_inference_url: str = ""
+    livekit_inference_api_key: str = ""
+    livekit_inference_api_secret: str = ""
 
     # plugins = BYO provider plugins; inference = LiveKit Inference.
     # Independent of LIVEKIT_URL (self-hosted SFU vs Cloud).
@@ -94,39 +103,43 @@ class WorkerSettings(BaseSettings):
             return "plugins"
         if text in {"inference", "livekit_inference", "lk_inference"}:
             return "inference"
-        return "plugins"
+        raise ValueError(
+            f"VOICE_PIPELINE_MODE must be 'plugins' or 'inference', not {value!r}"
+        )
 
     def endpoints(self) -> dict[str, CustomEndpoint]:
-        """Merged custom endpoint registry (new + legacy env vars)."""
+        """Merged custom endpoint registry (new + legacy env vars).
+
+        Raises ``ValueError`` on anything that cannot be used, so a typo stops
+        the worker at startup instead of failing a call later.
+        """
         endpoints: dict[str, CustomEndpoint] = {}
 
-        def _ingest(raw_json: str, *, default_kind: str | None = None) -> None:
+        def _ingest(raw_json: str, *, source: str) -> None:
             try:
                 parsed = json.loads(raw_json or "{}")
-            except json.JSONDecodeError:
-                return
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{source} is not valid JSON: {exc.msg}") from exc
             if not isinstance(parsed, dict):
-                return
+                raise ValueError(f"{source} must be a JSON object keyed by id")
             for endpoint_id, raw in parsed.items():
                 if not isinstance(raw, dict) or not raw.get("base_url"):
-                    continue
+                    raise ValueError(f"{source}[{endpoint_id!r}] needs a base_url")
                 payload = {**raw}
-                if default_kind and not payload.get("kind"):
-                    payload["kind"] = default_kind
                 if not payload.get("model"):
-                    payload["model"] = str(
-                        payload.get("default_model") or endpoint_id
-                    )
+                    payload["model"] = str(payload.get("default_model") or endpoint_id)
                 try:
-                    endpoints[str(endpoint_id)] = CustomEndpoint.model_validate(
-                        payload
-                    )
-                except Exception:
-                    continue
+                    endpoints[str(endpoint_id)] = CustomEndpoint.model_validate(payload)
+                except ValidationError as exc:
+                    # Field names only: the values may hold credentials.
+                    fields = sorted({str(e["loc"][0]) for e in exc.errors()})
+                    raise ValueError(
+                        f"{source}[{endpoint_id!r}] has invalid {', '.join(fields)}"
+                    ) from None
 
-        _ingest(self.custom_endpoints)
+        _ingest(self.custom_endpoints, source="CUSTOM_ENDPOINTS")
         # Legacy speech map: leave kind unset so STT/TTS lookup by id still works.
-        _ingest(self.custom_speech_endpoints)
+        _ingest(self.custom_speech_endpoints, source="CUSTOM_SPEECH_ENDPOINTS")
 
         if self.custom_llm_base_url and self.custom_llm_model:
             endpoints.setdefault(

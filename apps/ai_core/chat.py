@@ -37,11 +37,17 @@ def resolve_model_name(explicit: str | None = None) -> str:
 def _normalise_model_name(model_name: str) -> str:
     """Return a LangChain ``provider:model`` identifier.
 
-    A bare model keeps the historical OpenAI default; new configuration should
-    spell the provider out explicitly.
+    Voice agents store ``provider/model`` (LiveKit's form). A bare model keeps
+    the historical OpenAI default; new configuration should spell the provider
+    out explicitly.
     """
 
-    return model_name if ":" in model_name else f"openai:{model_name}"
+    if ":" in model_name:
+        return model_name
+    provider, slash, model = model_name.partition("/")
+    if slash and provider in {"openai", "anthropic"}:
+        return f"{provider}:{model}"
+    return f"openai:{model_name}"
 
 
 def provider_credentials_available() -> bool:

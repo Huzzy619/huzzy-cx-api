@@ -283,8 +283,6 @@ class ChatTestOutput(Schema):
     messages: list[dict]
     voice_agent_version_id: UUID
     simulation: bool = True
-    # "model" when an LLM answered; "stub" when no model is configured and a canned reply was used.
-    reply_source: str = "model"
 
 
 class ScenarioGroupCreateInput(Schema):
@@ -297,27 +295,6 @@ class ScenarioGroupRead(Schema):
     name: str
     scenarios: list[dict]
     is_builtin: bool
-
-
-class CloudSimulationRunInput(Schema):
-    version_id: UUID | None = None
-    scenario_group_id: UUID | None = None
-    mode: str = Field(default="text", max_length=20)
-    samples: int = Field(default=1, ge=1, le=3)
-    idempotency_key: str = Field(min_length=1, max_length=255)
-
-
-class CloudSimulationRunRead(Schema):
-    id: UUID
-    status: str
-    mode: str
-    livekit_run_id: str = ""
-    credits_held: int
-    credits_settled: bool
-    summary: dict = Field(default_factory=dict)
-    error: str = ""
-    voice_agent_version_id: UUID
-    scenario_group_id: UUID | None = None
 
 
 class PublishChecklistInput(Schema):
@@ -356,7 +333,32 @@ class ScenariosExportOutput(Schema):
 # ---------------------------------------------------------------------------
 
 
+class SipCallInput(Schema):
+    """Attributes LiveKit puts on the SIP participant."""
+
+    call_id: str = Field(min_length=1, max_length=255)
+    trunk_id: str = Field(min_length=1, max_length=255)
+    trunk_phone_number: str = Field(min_length=1, max_length=40)
+    from_number: str = Field(default="", max_length=40)
+
+
+class OutboundCallInput(Schema):
+    """From the metadata of a dispatch the dialler made."""
+
+    attempt_id: UUID
+    channel_connection_id: UUID
+    phone_number: str = Field(min_length=1, max_length=40)
+
+
+class DialOutcomeInput(Schema):
+    attempt_id: UUID
+    status: Literal["answered", "busy", "no_answer", "failed"]
+    sip_status_code: int = 0
+
+
 class SessionInitializeInput(Schema):
+    outbound: OutboundCallInput | None = None
+    sip: SipCallInput | None = None
     provider_connection_id: str
     provider_call_id: str
     room_name: str = Field(min_length=1, max_length=255)
@@ -380,6 +382,8 @@ class SessionInitializeOutput(Schema):
     language: str
     model: str = ""
     noise_cancellation: str = "BVCTelephony"
+    # name, description and JSON schema of each bound integration tool.
+    integration_tool_specs: list[dict] = Field(default_factory=list)
 
 
 class VerifyIdentityInput(BaseModel):

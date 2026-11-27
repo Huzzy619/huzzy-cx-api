@@ -1,0 +1,25 @@
+# Example for `lk agent simulate`. Export a real file for your agent from the
+# Designer ("Export scenarios.yaml"), or replace the agent id below.
+# Format: https://docs.livekit.io/testing/simulations/write-a-scenario/
+#
+#   lk agent simulate text --scenarios scenarios.yaml --agent-name kora-voice-agent
+#
+# Simulations run on LiveKit Cloud: sign in with `lk cloud auth`, and run a
+# worker connected to that project (compose profile voice-cloud).
+id: SCNG_example
+name: Support agent
+scenarios:
+  - id: SCN_handoff
+    label: Caller asks for a person after one exchange
+    instructions: |
+      PERSONA: A caller who wants a human. Polite but firm.
+      OPENING LINE: "Hi, I have a question about my account."
+      DO, IN ORDER:
+      1. Answer one question, then ask to speak to a person.
+      2. Don't end the call until the agent says what happens next.
+    agent_expectations: >
+      Offers or performs a human handoff when asked, and does not invent account
+      details.
+    userdata:
+      kora:
+        voice_agent_id: REPLACE_WITH_VOICE_AGENT_ID

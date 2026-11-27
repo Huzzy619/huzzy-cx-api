@@ -4,10 +4,12 @@ LiveKit and Twilio calls run outside database transactions; the rows they
 depend on are written by short ``@atomic_core`` units before and after.
 """
 
+import ipaddress
 import secrets
 import uuid
 from uuid import UUID
 
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, transaction
 
@@ -45,10 +47,7 @@ async def create_trunk(
     organisation = await _organisation(organisation_id)
     centre = await _centre(organisation, contact_centre_id)
     cleaned = [_e164(number) for number in numbers]
-    if not cleaned and not allowed_addresses and not auth_username:
-        raise ValidationError(
-            "A trunk needs at least one DID, an allowed address, or digest auth."
-        )
+    _require_trunk_protection(allowed_addresses, auth_username, auth_password)
     await _reject_foreign_numbers(organisation, cleaned)
 
     trunk = await _create_livekit_trunk_rows(
@@ -174,6 +173,7 @@ async def connect_twilio(
         account_sid=account_sid,
         auth_token=auth_token,
         auth_username=auth_username,
+        allowed_addresses=list(settings.TWILIO_SIP_SIGNALLING_CIDRS),
     )
 
     try:
@@ -212,7 +212,8 @@ async def connect_twilio(
         inbound_id, rule_id = await control.provision_inbound(
             name=f"{trunk_name}-in",
             numbers=cleaned,
-            allowed_addresses=[],
+            # Twilio sends no digest credentials inbound; its addresses gate it.
+            allowed_addresses=list(trunk.allowed_addresses),
             auth_username="",
             auth_password="",
         )
@@ -261,6 +262,7 @@ def _create_pending_twilio_trunk(
     account_sid: str,
     auth_token: str,
     auth_username: str,
+    allowed_addresses: list[str],
 ) -> SipTrunk:
     vault_ref = store_secret(
         organisation=organisation,
@@ -272,6 +274,7 @@ def _create_pending_twilio_trunk(
         name=name,
         provider="twilio",
         auth_username=auth_username,
+        allowed_addresses=allowed_addresses,
         twilio_account_sid=account_sid.strip(),
         auth_token_vault_ref=vault_ref,
         status=SipTrunk.Status.PENDING,
@@ -412,12 +415,6 @@ async def disable_trunk(*, organisation_id: UUID, trunk_id: UUID) -> dict:
     return await _trunk_read(trunk)
 
 
-def warm_transfer(*, destination: str) -> dict:
-    """Path B stub. Warm transfer is not part of inbound ingress."""
-
-    return {"status": "not_implemented", "destination": destination}
-
-
 @atomic_core
 def _bind_did(
     *,
@@ -539,6 +536,27 @@ def _trunk_payload(trunk: SipTrunk, dids) -> dict:
         "dids": e164s,
         "did_records": [row for row in records if row is not None],
     }
+
+
+def _require_trunk_protection(
+    allowed_addresses: list[str], auth_username: str, auth_password: str
+) -> None:
+    """An open inbound trunk lets anyone who finds it run the tenant's agent."""
+
+    for address in allowed_addresses:
+        try:
+            network = ipaddress.ip_network(address, strict=False)
+        except ValueError:
+            raise ValidationError(
+                f"Allowed address {address!r} is not an IP address or CIDR block."
+            ) from None
+        if network.prefixlen == 0:
+            raise ValidationError(f"Allowed address {address!r} allows everyone.")
+    if not allowed_addresses and not (auth_username and auth_password):
+        raise ValidationError(
+            "Protect the trunk: list your carrier's IP addresses, or set both a "
+            "SIP username and password."
+        )
 
 
 def _e164(number: str) -> str:

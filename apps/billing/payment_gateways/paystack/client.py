@@ -2,7 +2,6 @@
 
 import hashlib
 import hmac
-import logging
 from typing import Any
 
 import httpx
@@ -13,8 +12,6 @@ from apps.billing.payment_gateways.paystack.models import (
     PaystackTransaction,
     PaystackTransactionVerify,
 )
-
-logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.paystack.co"
 
@@ -67,16 +64,6 @@ class PaystackGateway:
             raise PaystackError("amount_cents must be positive")
 
         if not paystack_configured():
-            if getattr(settings, "DEBUG", False):
-                logger.warning(
-                    "Paystack not configured; stubbing checkout for %s", reference
-                )
-                return CheckoutSession(
-                    reference=reference,
-                    authorization_url=f"https://checkout.paystack.com/stub/{reference}",
-                    access_code="stub",
-                    raw={"stub": True, "reference": reference},
-                )
             raise PaystackNotConfiguredError("PAYSTACK_SECRET_KEY is not set.")
 
         payload: dict[str, Any] = {
@@ -142,14 +129,6 @@ class PaystackGateway:
 
     async def verify_transaction(self, reference: str) -> VerifiedTransaction:
         if not paystack_configured():
-            if getattr(settings, "DEBUG", False):
-                return VerifiedTransaction(
-                    reference=reference,
-                    status="success",
-                    amount_cents=0,
-                    currency="NGN",
-                    raw={"stub": True},
-                )
             raise PaystackNotConfiguredError("PAYSTACK_SECRET_KEY is not set.")
 
         try:

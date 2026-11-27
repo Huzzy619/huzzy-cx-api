@@ -1,26 +1,23 @@
 """Accept, reject, and wrap-up for the escalation desk."""
 
-from django.conf import settings
+import logging
 
 from apps.agents.models import SupervisorIntervention
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.interactions.models import Interaction, InteractionAssignment
 from apps.interactions.services.events import mark_completed
-from apps.routing.bridge import (
-    drop_ai_from_live_room,
-    mint_room_token,
-    remove_ai_participants,
-)
+from apps.routing.bridge import drop_ai_from_live_room, mint_room_token
 from apps.routing.screen_pop import build_screen_pop
 from apps.routing.services import accept_assignment, reject_assignment
 from apps.routing.services.escalate import _step
+from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
 from apps.voice_agents.models import VoiceSession
+from apps.voice_agents.services.hangup import hang_up_call
+from apps.voice_agents.services.sessions import end_human_leg, mark_ai_leg_ended
 from apps.workforce.models import AgentProfile
 
-
-def public_livekit_url() -> str:
-    return getattr(settings, "LIVEKIT_PUBLIC_URL", "") or "ws://127.0.0.1:7880"
+logger = logging.getLogger(__name__)
 
 
 async def agent_for_principal(*, organisation_id, user_id) -> AgentProfile:
@@ -34,48 +31,50 @@ async def agent_for_principal(*, organisation_id, user_id) -> AgentProfile:
     return agent
 
 
-async def _room_name(interaction_id) -> str:
-    session = await (
+async def _voice_session(interaction_id) -> VoiceSession | None:
+    return await (
         VoiceSession.objects.filter(interaction_id=interaction_id)
-        .order_by("-started_at")
+        .order_by("-started_at", "-created_at")
         .afirst()
     )
-    return session.room_name if session else ""
 
 
-async def accept_offer(
-    *,
-    assignment_id,
-    agent: AgentProfile,
-    participants=None,
-    remover=None,
-) -> dict:
+async def accept_offer(*, assignment_id, agent: AgentProfile) -> dict:
     assignment = await InteractionAssignment.objects.filter(pk=assignment_id).afirst()
     if assignment is None:
         raise NotFoundError("Offer not found.")
+    session = await _voice_session(assignment.interaction_id)
+    room_name = session.room_name if session else ""
+    plane = media_plane(session.media_plane if session else SELF_HOSTED)
+    if room_name:
+        # Checked before accepting, so a misconfiguration leaves the offer open.
+        plane.require_token_credentials()
     accepted = await accept_assignment(assignment=assignment, agent=agent)
-    room_name = await _room_name(accepted.interaction_id)
-    token = (
-        mint_room_token(
+    # Before the removal: the worker reports its job ended as soon as it is out.
+    await mark_ai_leg_ended(interaction_id=accepted.interaction_id)
+    token = ""
+    removed: list[str] = []
+    assistant_removed = True
+    if room_name:
+        token = mint_room_token(
+            plane=plane,
             room_name=room_name,
             identity=f"softphone-{agent.id}",
             publish=True,
         )
-        if room_name
-        else ""
-    )
-    removed: list[str] = []
-    if participants is not None and remover is not None:
-        removed = remove_ai_participants(room_name, participants, remover)
-    elif room_name:
-        removed = await drop_ai_from_live_room(room_name)
+        try:
+            removed = await drop_ai_from_live_room(plane, room_name)
+        except Exception:  # noqa: BLE001 - the human still joins; say so
+            logger.exception("Failed to remove the assistant from %s", room_name)
+            assistant_removed = False
     return {
         "assignment_id": accepted.id,
         "interaction_id": accepted.interaction_id,
         "room_name": room_name,
         "token": token,
-        "livekit_url": public_livekit_url(),
+        "livekit_url": plane.public_url,
         "removed_identities": removed,
+        "assistant_removed": assistant_removed,
     }
 
 
@@ -124,8 +123,31 @@ async def screen_pop_for(*, organisation_id, interaction_id) -> dict:
     return await build_screen_pop(interaction)
 
 
+async def wrap_up_interaction(
+    *,
+    organisation_id,
+    interaction_id,
+    code: str,
+    notes: str = "",
+) -> Interaction:
+    finished = await _complete_wrap_up(
+        organisation_id=organisation_id,
+        interaction_id=interaction_id,
+        code=code,
+        notes=notes,
+    )
+    # The agent may confirm before the caller has dropped.
+    async for session in VoiceSession.objects.filter(
+        interaction_id=interaction_id, ai_leg_ended_at__isnull=False
+    ).exclude(status__in=[VoiceSession.Status.ENDED, VoiceSession.Status.FAILED]):
+        # Disconnect a caller who is still in the room, then close our side.
+        await hang_up_call(session)
+        await end_human_leg(session=session, reason="wrap_up")
+    return finished
+
+
 @atomic_core
-def wrap_up_interaction(
+def _complete_wrap_up(
     *,
     organisation_id,
     interaction_id,
@@ -139,7 +161,10 @@ def wrap_up_interaction(
     )
     if interaction is None:
         raise NotFoundError("Interaction not found.")
-    if interaction.status != Interaction.Status.IN_PROGRESS:
+    if interaction.status not in {
+        Interaction.Status.IN_PROGRESS,
+        Interaction.Status.WRAP_UP,
+    }:
         raise ValidationError("Wrap-up is only available on a live human call.")
     metadata = dict(interaction.metadata or {})
     metadata["wrap_up_notes"] = notes
@@ -156,9 +181,12 @@ async def listen_to_interaction(*, organisation_id, user_id, interaction_id) -> 
     ).afirst()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
-    room_name = await _room_name(interaction.id)
+    session = await _voice_session(interaction.id)
+    room_name = session.room_name if session else ""
+    plane = media_plane(session.media_plane if session else SELF_HOSTED)
     token = (
         mint_room_token(
+            plane=plane,
             room_name=room_name,
             identity=f"supervisor-{user_id}",
             publish=False,
@@ -176,5 +204,5 @@ async def listen_to_interaction(*, organisation_id, user_id, interaction_id) -> 
         "room_name": room_name,
         "token": token,
         "can_publish": False,
-        "livekit_url": public_livekit_url(),
+        "livekit_url": plane.public_url,
     }

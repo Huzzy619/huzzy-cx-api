@@ -1,8 +1,9 @@
 """Guard: async ORM methods must be awaited.
 
-`if not Model.objects.filter(...).aexists():` (no `await`) is always False because a coroutine is truthy,
-which silently disabled a tenant-isolation check in the Temporal bridge. This scans application code for
-any async ORM call that is neither awaited, returned, nor handed to a scheduler.
+`if not Model.objects.filter(...).aexists():` (no `await`) is always False because
+a coroutine is truthy, which silently disabled a tenant-isolation check in the
+Temporal bridge. This scans application code for any async ORM call that is
+neither awaited, returned, nor handed to a scheduler.
 """
 
 import ast
@@ -14,18 +15,42 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[3]
 ASYNC_ORM = {
-    "aexists", "acount", "afirst", "alast", "aget", "acreate", "aupdate", "adelete", "asave",
-    "arefresh_from_db", "aget_or_create", "aupdate_or_create", "abulk_create", "aaggregate",
-    "aearliest", "alatest", "ain_bulk", "acontains",
+    "aexists",
+    "acount",
+    "afirst",
+    "alast",
+    "aget",
+    "acreate",
+    "aupdate",
+    "adelete",
+    "asave",
+    "arefresh_from_db",
+    "aget_or_create",
+    "aupdate_or_create",
+    "abulk_create",
+    "aaggregate",
+    "aearliest",
+    "alatest",
+    "ain_bulk",
+    "acontains",
 }
-SCHEDULERS = {"gather", "create_task", "wait_for", "async_to_sync", "ensure_future", "shield"}
+SCHEDULERS = {
+    "gather",
+    "create_task",
+    "wait_for",
+    "async_to_sync",
+    "ensure_future",
+    "shield",
+}
 SKIP_PARTS = {".venv", "migrations", "node_modules", "tests", "testkit", "__pycache__"}
 
 
 def _unawaited(path: Path) -> list[str]:
     source = path.read_text()
     tree = ast.parse(source)
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    parents = {
+        child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
+    }
     found = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
@@ -35,7 +60,11 @@ def _unawaited(path: Path) -> list[str]:
         parent = parents.get(node)
         if isinstance(parent, (ast.Await, ast.Return)):
             continue
-        if isinstance(parent, ast.Call) and getattr(parent.func, "attr", getattr(parent.func, "id", "")) in SCHEDULERS:
+        if (
+            isinstance(parent, ast.Call)
+            and getattr(parent.func, "attr", getattr(parent.func, "id", ""))
+            in SCHEDULERS
+        ):
             continue
         found.append(f"{path.relative_to(ROOT)}:{node.lineno}")
     return found

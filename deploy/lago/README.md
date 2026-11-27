@@ -110,8 +110,6 @@ LAGO_WALLET_CODE=kora_prepaid
 LAGO_WALLET_RATE_AMOUNT=1
 PAYSTACK_SECRET_KEY=...   # NGN invoices + webhook HMAC
 PAYSTACK_PUBLIC_KEY=...
-# Dev only — never in prod:
-# LAGO_MARK_INVOICE_PAID_ON_INIT=true
 ```
 
 Billing links are created automatically: signup enqueues

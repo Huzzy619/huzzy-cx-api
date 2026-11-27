@@ -48,7 +48,7 @@ class ListQualityEvaluationsService(BaseService):
                 "channel": row.interaction.channel,
                 "customer_name": (
                     row.interaction.customer.display_name
-                    if row.interaction.customer_id
+                    if row.interaction.customer
                     else ""
                 ),
                 "interaction_started_at": row.interaction.started_at,

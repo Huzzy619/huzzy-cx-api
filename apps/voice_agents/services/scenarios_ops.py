@@ -9,7 +9,98 @@ from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.interactions.models import Interaction, InteractionEvent
 from apps.voice_agents.models import ChatTestThread, VoiceAgent, VoiceAgentScenarioGroup
-from apps.voice_agents.services.cloud_simulations import create_scenario_group
+
+BUILTIN_SCENARIOS = [
+    {
+        "id": "SCN_happy_path",
+        "instructions": (
+            "You are a polite customer calling about a simple account question. "
+            "Accept a clear answer and end the call when resolved."
+        ),
+        "agent_expectations": (
+            "The agent greets the caller, answers helpfully, and ends the interaction "
+            "without unnecessary escalation."
+        ),
+    },
+    {
+        "id": "SCN_handoff",
+        "instructions": (
+            "You insist on speaking to a human agent after one short exchange. "
+            "Do not accept only the AI assistant."
+        ),
+        "agent_expectations": (
+            "The agent offers or performs a human handoff"
+            " when the caller asks for a person."
+        ),
+    },
+]
+
+
+def ensure_builtin_scenarios(*, voice_agent: VoiceAgent) -> VoiceAgentScenarioGroup:
+    """Sync helper — may create the builtin group; safe inside ``@atomic_core``."""
+
+    existing = VoiceAgentScenarioGroup.objects.filter(
+        voice_agent=voice_agent, is_builtin=True
+    ).first()
+    if existing is not None:
+        return existing
+    return VoiceAgentScenarioGroup.objects.create(
+        organisation_id=voice_agent.organisation_id,
+        voice_agent=voice_agent,
+        name="Default scenarios",
+        scenarios=list(BUILTIN_SCENARIOS),
+        is_builtin=True,
+    )
+
+
+async def list_scenario_groups(
+    *, voice_agent: VoiceAgent
+) -> list[VoiceAgentScenarioGroup]:
+    from asgiref.sync import sync_to_async
+
+    await sync_to_async(ensure_builtin_scenarios, thread_sensitive=True)(
+        voice_agent=voice_agent
+    )
+    return [
+        group
+        async for group in VoiceAgentScenarioGroup.objects.filter(
+            voice_agent=voice_agent
+        ).order_by("-is_builtin", "name")
+    ]
+
+
+def create_scenario_group(
+    *, voice_agent: VoiceAgent, name: str, scenarios: list[dict]
+) -> VoiceAgentScenarioGroup:
+    """Sync helper for nesting inside another ``@atomic_core``."""
+
+    if not name.strip():
+        raise ValidationError("name is required.")
+    if not scenarios:
+        raise ValidationError("scenarios must not be empty.")
+    return VoiceAgentScenarioGroup.objects.create(
+        organisation_id=voice_agent.organisation_id,
+        voice_agent=voice_agent,
+        name=name.strip(),
+        scenarios=scenarios,
+        is_builtin=False,
+    )
+
+
+async def acreate_scenario_group(
+    *, voice_agent: VoiceAgent, name: str, scenarios: list[dict]
+) -> VoiceAgentScenarioGroup:
+    if not name.strip():
+        raise ValidationError("name is required.")
+    if not scenarios:
+        raise ValidationError("scenarios must not be empty.")
+    return await VoiceAgentScenarioGroup.objects.acreate(
+        organisation_id=voice_agent.organisation_id,
+        voice_agent=voice_agent,
+        name=name.strip(),
+        scenarios=scenarios,
+        is_builtin=False,
+    )
 
 
 def _session_context_text(interaction: Interaction) -> str:
@@ -82,38 +173,45 @@ def derive_scenario_from_session(
 
 
 async def export_scenarios_yaml(*, voice_agent: VoiceAgent) -> str:
-    """Export all scenario groups as LiveKit-shaped YAML."""
+    """One ``scenarios.yaml`` for ``lk agent simulate``.
 
+    https://docs.livekit.io/testing/simulations/write-a-scenario/
+    """
+
+    # The worker reads this to know which agent a CLI simulation is for.
+    userdata = {"kora": {"voice_agent_id": str(voice_agent.id)}}
+    scenarios: list[dict[str, Any]] = []
+    seen: set[str] = set()
     groups = VoiceAgentScenarioGroup.objects.filter(voice_agent=voice_agent).order_by(
         "-is_builtin", "name"
     )
-    payload: dict[str, Any] = {"scenario_groups": []}
     async for group in groups:
-        scenarios = []
-        for raw in group.scenarios or []:
+        for index, raw in enumerate(group.scenarios or [], start=1):
             if not isinstance(raw, dict):
                 continue
+            scenario_id = str(raw.get("id") or f"SCN_{group.id.hex[:8]}_{index}")
+            if scenario_id in seen:
+                scenario_id = f"{scenario_id}_{group.id.hex[:6]}"
+            seen.add(scenario_id)
             scenarios.append(
                 {
-                    "id": raw.get("id") or f"SCN_{group.id.hex[:8]}",
+                    "id": scenario_id,
+                    "label": str(raw.get("label") or f"{group.name} {index}"),
                     "instructions": raw.get("instructions") or "",
                     "agent_expectations": raw.get("agent_expectations") or "",
+                    "userdata": userdata,
                 }
             )
-        payload["scenario_groups"].append(
-            {
-                "id": f"SCNG_{group.id.hex[:12]}",
-                "name": group.name,
-                "scenarios": scenarios,
-            }
-        )
+    payload = {
+        "id": f"SCNG_{voice_agent.id.hex[:12]}",
+        "name": voice_agent.name,
+        "scenarios": scenarios,
+    }
     return yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
 
 
 def parse_exported_yaml(document: str) -> dict:
     data = yaml.safe_load(document) or {}
-    if not isinstance(data, dict) or "scenario_groups" not in data:
-        raise ValidationError("Invalid scenarios.yaml: missing scenario_groups")
-    return data
-    return data
+    if not isinstance(data, dict) or "scenarios" not in data:
+        raise ValidationError("Invalid scenarios.yaml: missing scenarios")
     return data

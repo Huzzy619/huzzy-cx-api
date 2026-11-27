@@ -1,9 +1,16 @@
 """Session-scoped context passed through the voice builder tree."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from voice_worker.kora_client import KoraClient
 from voice_worker.schemas import AgentConfig
+
+
+@dataclass
+class HandoffState:
+    """Shared by the tool, triage and silence handling of one call."""
+
+    reserved: bool = False
 
 
 @dataclass(frozen=True)
@@ -14,4 +21,10 @@ class VoiceAgentContext:
     config: AgentConfig
     client: KoraClient
     verified_tools: tuple[str, ...] = ()
-    noise_cancellation: str = "BVCTelephony"
+    # "voice", "whatsapp" or empty; decides how the call is hung up.
+    channel: str = ""
+    # The agent dialled this call, so the other side has not answered yet.
+    outbound: bool = False
+    # name, description and JSON schema of each bound integration tool.
+    integration_tool_specs: list[dict] = field(default_factory=list)
+    handoff: HandoffState = field(default_factory=HandoffState)

@@ -2,6 +2,8 @@
 
 from uuid import UUID
 
+from asgiref.sync import sync_to_async
+
 from apps.workflows.services.mode import resolve_workflow_bind
 from apps.workflows.services.runs import create_run
 
@@ -17,7 +19,7 @@ async def maybe_start_bound_run(
 ):
     """Return the WorkflowRun when orchestrated; None for simple/unbound."""
 
-    binding = resolve_workflow_bind(
+    binding = await sync_to_async(resolve_workflow_bind)(
         organisation_id=organisation_id,
         workflow_definition_id=workflow_definition_id,
         has_simple_agent=has_simple_agent,

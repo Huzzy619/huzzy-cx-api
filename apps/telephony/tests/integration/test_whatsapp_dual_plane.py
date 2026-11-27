@@ -1,5 +1,7 @@
 """WhatsApp voice dual-plane: credits, resolve, accept metadata."""
 
+import hashlib
+import hmac
 import json
 from unittest.mock import AsyncMock
 
@@ -23,6 +25,9 @@ from testkit.client import AuthenticatedTestAsyncClient
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
 
 
+APP_SECRET = "meta-app-secret"
+
+
 @pytest.fixture(autouse=True)
 def whatsapp_settings(settings):
     settings.WHATSAPP_VOICE_PLATFORM_ENABLED = True
@@ -30,7 +35,8 @@ def whatsapp_settings(settings):
     settings.LIVEKIT_CLOUD_API_KEY = "key"
     settings.LIVEKIT_CLOUD_API_SECRET = "secret"
     settings.WHATSAPP_VOICE_CREDITS_PER_CALL = 25
-    settings.META_APP_SECRET = ""
+    settings.RECORDINGS_CLOUD_S3_ENDPOINT = "https://storage.example.com"
+    settings.META_APP_SECRET = APP_SECRET
 
 
 @pytest.fixture
@@ -40,6 +46,10 @@ def control(monkeypatch) -> AsyncMock:
     monkeypatch.setattr(
         "apps.telephony.services.whatsapp.get_livekit_cloud_control",
         lambda: control,
+    )
+    monkeypatch.setattr(
+        "apps.telephony.services.media_plane.MediaPlane.control",
+        lambda self: control,
     )
     return control
 
@@ -96,9 +106,14 @@ def _connect_call(call_id: str, **extra) -> dict:
     }
 
 
+def _signature(body: bytes) -> dict[str, str]:
+    digest = hmac.new(APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    return {"X-Hub-Signature-256": f"sha256={digest}"}
+
+
 async def _post_webhook(row, body: bytes):
     return await AuthenticatedTestAsyncClient().post(
-        f"/api/v1/webhooks/whatsapp/{row.id}", data=body
+        f"/api/v1/webhooks/whatsapp/{row.id}", data=body, headers=_signature(body)
     )
 
 
@@ -182,7 +197,9 @@ async def test_inbound_connect_holds_credits_and_passes_metadata(
     assert hold.reason == CreditLedgerEntry.Reason.WHATSAPP_VOICE_HOLD
     assert hold.delta == -25
     session = await VoiceSession.objects.aget(room_name="wa-call_abc")
-    assert session.egress_id == "EG_wa"
+    # Nothing is recorded until the agent, per its settings, asks for it.
+    assert session.egress_id == ""
+    control.start_audio_egress.assert_not_awaited()
     assert session.hook_error == ""
 
     ended = await _post_webhook(row, _webhook_body(id="call_abc", event="terminate"))
@@ -195,7 +212,7 @@ async def test_inbound_connect_holds_credits_and_passes_metadata(
     assert session.status == VoiceSession.Status.ENDED
 
 
-async def test_business_initiated_answer_only_connects(
+async def test_business_initiated_answer_is_ignored(
     organisation, contact_centre, control
 ):
     await _enable(organisation)
@@ -208,9 +225,8 @@ async def test_business_initiated_answer_only_connects(
             session={"sdp_type": "answer", "sdp": "v=0"},
         ),
     )
-    control.connect_whatsapp_call.assert_awaited_once_with(
-        whatsapp_call_id="call_out", sdp_type="answer", sdp="v=0"
-    )
+    # The platform never dials on WhatsApp, so an answer is not acted on.
+    control.connect_whatsapp_call.assert_not_awaited()
     control.accept_whatsapp_call.assert_not_awaited()
     assert not await CreditLedgerEntry.objects.filter(
         idempotency_key="wa-hold-call_out"
@@ -227,7 +243,7 @@ async def test_inbound_connect_releases_on_accept_failure(
     with pytest.raises(RuntimeError, match="cloud down"):
         await wa_service.handle_webhook(
             connection_id=row.id,
-            headers={},
+            headers=_signature(_webhook_body(**_connect_call("call_fail"))),
             body=_webhook_body(**_connect_call("call_fail")),
         )
 
@@ -244,7 +260,7 @@ async def test_inbound_connect_insufficient_credits(
     with pytest.raises(InsufficientCreditsError):
         await wa_service.handle_webhook(
             connection_id=row.id,
-            headers={},
+            headers=_signature(_webhook_body(**_connect_call("call_broke"))),
             body=_webhook_body(**_connect_call("call_broke")),
         )
     control.accept_whatsapp_call.assert_not_awaited()

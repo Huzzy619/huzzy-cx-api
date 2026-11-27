@@ -5,8 +5,8 @@ Two credential types are accepted:
 * a short-lived, session-bound JWT minted by the control plane
   (``apps.voice_agents.tokens``) that must carry ``token_kind=voice_worker``,
   the ``voice.worker`` scope and a valid signature/lifetime;
-* the legacy shared secret (``VOICE_WORKER_TOKEN``) as a fail-open-free
-  fallback for local development. It is still compared constant-time.
+* the shared secret (``VOICE_WORKER_TOKEN``), accepted only where a worker
+  starts a session or fetches that session's token. Compared in constant time.
 
 Both paths fail closed: anything unexpected is rejected.
 """
@@ -36,6 +36,17 @@ class VoiceWorkerPrincipal:
 
 
 class VoiceWorkerAuth(AsyncHttpBearer):
+    """Session-bound tokens everywhere.
+
+    ``allow_shared`` is for the two routes a worker needs before it has one:
+    starting a session and asking for that session's token. The shared token
+    names no tenant, so it must never reach anything else.
+    """
+
+    def __init__(self, *, allow_shared: bool = False) -> None:
+        super().__init__()
+        self._allow_shared = allow_shared
+
     async def authenticate(self, request, token):  # noqa: ARG002
         if not token:
             return None
@@ -43,8 +54,9 @@ class VoiceWorkerAuth(AsyncHttpBearer):
         if session_bound is not None:
             require_path_organisation(request, session_bound.organisation_id)
             return session_bound
-        legacy = self._authenticate_legacy_shared_secret(token)
-        return legacy
+        if not self._allow_shared:
+            return None
+        return self._authenticate_legacy_shared_secret(token)
 
     def _authenticate_session_bound(self, token: str) -> VoiceWorkerPrincipal | None:
         try:
@@ -56,7 +68,7 @@ class VoiceWorkerAuth(AsyncHttpBearer):
         if CLAIM_SCOPE not in str(payload.get("scope", "")):
             return None
         agent_id = payload.get("agent_id")
-        if not agent_id:
+        if not agent_id or not payload.get("session_id"):
             return None
         org = payload.get("org_id") or payload.get("organisation_id")
         exp = payload.get("exp")

@@ -43,8 +43,9 @@ class AsyncFactoryMetaClass(FactoryMetaClass):
 
 
 class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMetaClass):
-    # factory-boy >= 3.3 consumes Meta during class creation; options inherit without subclassing it.
-    class Meta:
+    # factory-boy >= 3.3 consumes Meta during class creation; options inherit
+    # without subclassing it.
+    class Meta:  # pyright: ignore[reportIncompatibleVariableOverride]
         abstract = True
 
     @classmethod

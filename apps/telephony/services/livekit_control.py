@@ -4,15 +4,18 @@ Room names are chosen by the SIP dispatch rule. This client only attaches
 metadata and starts recording after Django has an interaction id.
 """
 
+import asyncio
 import json
 
+import aiohttp
 from django.conf import settings
-from livekit.api import LiveKitAPI
-from livekit.protocol.agent_dispatch import CreateAgentDispatchRequest
+from livekit.api import LiveKitAPI, TwirpError
+from livekit.protocol.agent_dispatch import (
+    CreateAgentDispatchRequest,
+    RoomAgentDispatch,
+)
 from livekit.protocol.connector_whatsapp import (
     AcceptWhatsAppCallRequest,
-    ConnectWhatsAppCallRequest,
-    DialWhatsAppCallRequest,
     DisconnectWhatsAppCallRequest,
 )
 from livekit.protocol.egress import (
@@ -21,7 +24,14 @@ from livekit.protocol.egress import (
     RoomCompositeEgressRequest,
     S3Upload,
 )
-from livekit.protocol.room import UpdateRoomMetadataRequest
+from livekit.protocol.room import (
+    DeleteRoomRequest,
+    ListParticipantsRequest,
+    ListRoomsRequest,
+    RoomConfiguration,
+    RoomParticipantIdentity,
+    UpdateRoomMetadataRequest,
+)
 from livekit.protocol.sip import (
     CreateSIPDispatchRuleRequest,
     CreateSIPInboundTrunkRequest,
@@ -35,6 +45,43 @@ from livekit.protocol.sip import (
 )
 
 ROOM_PREFIX = "call-"
+_DISPATCH_ATTEMPTS = 3
+
+
+def _never_received(exc: Exception) -> bool:
+    """Safe to retry only when the server cannot have created the dispatch."""
+
+    if isinstance(exc, aiohttp.ClientConnectorError):
+        return True
+    return isinstance(exc, TwirpError) and exc.code == "unavailable"
+
+
+# Job metadata the worker recognises as "learn the call from the SIP caller".
+SIP_RULE_METADATA = {"source": "sip_rule", "channel": "voice"}
+
+
+def sip_dispatch_rule(*, name: str, trunk_ids: list[str]) -> SIPDispatchRuleInfo:
+    """One room per call, with the agent dispatched by the rule itself.
+
+    Dispatching from the rule means an inbound call gets an agent even when the
+    platform's webhook is late or never arrives.
+    """
+
+    return SIPDispatchRuleInfo(
+        name=name,
+        trunk_ids=trunk_ids,
+        rule=SIPDispatchRule(
+            dispatch_rule_individual=SIPDispatchRuleIndividual(room_prefix=ROOM_PREFIX)
+        ),
+        room_config=RoomConfiguration(
+            agents=[
+                RoomAgentDispatch(
+                    agent_name=settings.VOICE_AGENT_NAME,
+                    metadata=json.dumps(SIP_RULE_METADATA, separators=(",", ":")),
+                )
+            ]
+        ),
+    )
 
 
 def _trunk_info(
@@ -105,18 +152,29 @@ class LiveKitControl:
             )
             rule = await lk.sip.create_dispatch_rule(
                 CreateSIPDispatchRuleRequest(
-                    dispatch_rule=SIPDispatchRuleInfo(
+                    dispatch_rule=sip_dispatch_rule(
                         name=f"{name}-dispatch",
                         trunk_ids=[trunk.sip_trunk_id],
-                        rule=SIPDispatchRule(
-                            dispatch_rule_individual=SIPDispatchRuleIndividual(
-                                room_prefix=ROOM_PREFIX,
-                            )
-                        ),
                     )
                 )
             )
             return trunk.sip_trunk_id, rule.sip_dispatch_rule_id
+
+    async def update_dispatch_rule(
+        self, rule_id: str, *, name: str, trunk_ids: list[str]
+    ) -> None:
+        async with _api(self) as lk:
+            await lk.sip.update_dispatch_rule(
+                rule_id, sip_dispatch_rule(name=name, trunk_ids=trunk_ids)
+            )
+
+    async def set_inbound_allowed_addresses(
+        self, trunk_id: str, addresses: list[str]
+    ) -> None:
+        async with _api(self) as lk:
+            await lk.sip.update_inbound_trunk_fields(
+                trunk_id, allowed_addresses=addresses
+            )
 
     async def add_inbound_number(
         self,
@@ -157,16 +215,51 @@ class LiveKitControl:
         agent_name: str,
         metadata: dict,
     ) -> None:
+        request = CreateAgentDispatchRequest(
+            agent_name=agent_name,
+            room=room_name,
+            metadata=json.dumps(metadata, separators=(",", ":")),
+        )
+        for attempt in range(1, _DISPATCH_ATTEMPTS + 1):
+            try:
+                async with _api(self) as lk:
+                    await lk.agent_dispatch.create_dispatch(request)
+                return
+            except Exception as exc:
+                if attempt == _DISPATCH_ATTEMPTS or not _never_received(exc):
+                    raise
+                await asyncio.sleep(0.5 * attempt)
+
+    async def existing_rooms(self, names: list[str]) -> set[str]:
+        if not names:
+            return set()
         async with _api(self) as lk:
-            await lk.agent_dispatch.create_dispatch(
-                CreateAgentDispatchRequest(
-                    agent_name=agent_name,
-                    room=room_name,
-                    metadata=json.dumps(metadata, separators=(",", ":")),
-                )
+            listed = await lk.room.list_rooms(ListRoomsRequest(names=names))
+            return {room.name for room in listed.rooms}
+
+    async def list_participants(self, room_name: str) -> list[dict]:
+        async with _api(self) as lk:
+            listed = await lk.room.list_participants(
+                ListParticipantsRequest(room=room_name)
+            )
+            return [
+                {"identity": row.identity, "kind": row.kind}
+                for row in listed.participants
+            ]
+
+    async def remove_participant(self, room_name: str, identity: str) -> None:
+        async with _api(self) as lk:
+            await lk.room.remove_participant(
+                RoomParticipantIdentity(room=room_name, identity=identity)
             )
 
-    async def start_audio_egress(self, *, room_name: str, interaction_id: str) -> str:
+    async def delete_room(self, room_name: str) -> None:
+        async with _api(self) as lk:
+            await lk.room.delete_room(DeleteRoomRequest(room=room_name))
+
+    async def start_audio_egress(
+        self, *, room_name: str, interaction_id: str, s3_endpoint: str
+    ) -> str:
         async with _api(self) as lk:
             info = await lk.egress.start_room_composite_egress(
                 RoomCompositeEgressRequest(
@@ -180,7 +273,7 @@ class LiveKitControl:
                                 access_key=settings.AWS_ACCESS_KEY_ID,
                                 secret=settings.AWS_SECRET_ACCESS_KEY,
                                 region="us-east-1",
-                                endpoint=settings.AWS_S3_ENDPOINT_URL,
+                                endpoint=s3_endpoint,
                                 bucket=settings.RECORDINGS_BUCKET,
                                 force_path_style=True,
                             ),
@@ -256,23 +349,6 @@ class LiveKitControl:
                 )
             )
 
-    async def connect_whatsapp_call(
-        self,
-        *,
-        whatsapp_call_id: str,
-        sdp_type: str,
-        sdp: str,
-    ) -> object:
-        from livekit.protocol.rtc import SessionDescription
-
-        async with _api(self) as lk:
-            return await lk.connector.connect_whatsapp_call(
-                ConnectWhatsAppCallRequest(
-                    whatsapp_call_id=whatsapp_call_id,
-                    sdp=SessionDescription(type=sdp_type, sdp=sdp),
-                )
-            )
-
     async def disconnect_whatsapp_call(
         self,
         *,
@@ -291,30 +367,6 @@ class LiveKitControl:
                     whatsapp_call_id=whatsapp_call_id,
                     whatsapp_api_key=whatsapp_api_key,
                     disconnect_reason=reason,
-                )
-            )
-
-    async def dial_whatsapp_call(
-        self,
-        *,
-        whatsapp_phone_number_id: str,
-        whatsapp_to_phone_number: str,
-        whatsapp_api_key: str,
-        whatsapp_cloud_api_version: str,
-        room_name: str,
-        agent_name: str,
-    ) -> object:
-        from livekit.protocol.agent_dispatch import RoomAgentDispatch
-
-        async with _api(self) as lk:
-            return await lk.connector.dial_whatsapp_call(
-                DialWhatsAppCallRequest(
-                    whatsapp_phone_number_id=whatsapp_phone_number_id,
-                    whatsapp_to_phone_number=whatsapp_to_phone_number,
-                    whatsapp_api_key=whatsapp_api_key,
-                    whatsapp_cloud_api_version=whatsapp_cloud_api_version,
-                    room_name=room_name,
-                    agents=[RoomAgentDispatch(agent_name=agent_name)],
                 )
             )
 

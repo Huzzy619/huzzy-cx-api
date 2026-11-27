@@ -23,6 +23,7 @@ from apps.voice_agents.services.sessions import (
     mark_authentication_verified,
     publish_voice_agent_version,
 )
+from apps.voice_agents.tokens import issue_voice_worker_token
 from apps.voice_agents.tools import execute_voice_tool
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -240,7 +241,12 @@ async def test_integration_tool_requires_verification(
         provider_call_id="provider-call-int-idv",
         room_name="room-int-idv",
     )
-    client = AuthenticatedTestAsyncClient(token="worker-token")
+    session_token, _ = issue_voice_worker_token(
+        organisation_id=organisation.id,
+        voice_agent_id=agent.id,
+        session_id=session.id,
+    )
+    client = AuthenticatedTestAsyncClient(token=session_token)
     url = f"/api/v1/{organisation.id}/internal/voice/tools/run"
     payload = {
         "voice_session_id": str(session.id),

@@ -13,6 +13,8 @@ from voice_worker.builders.pipeline import (
     TurnHandlingBuilder,
 )
 from voice_worker.builders.utils import resolve_language, resolve_user_away_timeout
+from voice_worker.capabilities import resolve_capabilities
+from voice_worker.config import get_settings
 from voice_worker.constants import DEFAULT_LLM
 
 logger = logging.getLogger(__name__)
@@ -32,16 +34,13 @@ class SessionBuilder:
             "llm": LLMBuilder(self._ctx).build(),
             "tts": TTSBuilder(config).build(),
             "vad": loaded_vad,
-            "turn_handling": TurnHandlingBuilder(config).build(),
+            "turn_handling": TurnHandlingBuilder(
+                config, resolve_capabilities(get_settings())
+            ).build(),
         }
 
-        timeout = resolve_user_away_timeout(config)
-        if timeout is not None:
-            session_kwargs["user_away_timeout"] = timeout
-
-        call = config.call_config
-        if call is not None and call.voice_mail_detection:
-            session_kwargs["ivr_detection"] = True
+        # Passed even when None, which turns the SDK's 15 s default off.
+        session_kwargs["user_away_timeout"] = resolve_user_away_timeout(config)
 
         logger.info(
             "Built AgentSession for organisation=%s session=%s (language=%s, model=%s)",

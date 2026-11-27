@@ -69,6 +69,7 @@ async def test_owner_reads_credit_ledger(organisation):
         organisation=organisation, amount=100, idempotency_key="ledger-top"
     )
     await hold_credits(
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
         organisation=organisation,
         amount=25,
         idempotency_key="ledger-hold",
@@ -301,6 +302,7 @@ def _race(*calls) -> list[object]:
 
 def _hold(organisation, amount: int, key: str):
     return lambda: async_to_sync(hold_credits)(
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
         organisation=organisation,
         amount=amount,
         idempotency_key=key,

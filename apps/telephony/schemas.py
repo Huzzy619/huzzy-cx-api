@@ -61,15 +61,6 @@ class DidOrchestrationPatch(Schema):
     clear_workflow: bool = False
 
 
-class TransferRequest(Schema):
-    destination: str
-
-
-class TransferResult(Schema):
-    status: str
-    destination: str
-
-
 class TwilioConnectRequest(Schema):
     contact_centre_id: UUID
     account_sid: str

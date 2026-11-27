@@ -1,4 +1,4 @@
-"""Credit wallet helpers for Cloud simulation gating.
+"""Prepaid credit wallet helpers.
 
 The balance-changing functions are ``atomic_core`` units: ``await`` them from
 async code, or call ``.sync`` from inside another sync transaction. Each one
@@ -6,42 +6,11 @@ locks the organisation's wallet row before checking its idempotency key, so
 concurrent requests with the same key apply once.
 """
 
-from django.conf import settings
-
 from apps.billing.models import CreditLedgerEntry, OrgCreditWallet
 from apps.billing.services import events as billing_events
 from apps.common.db import atomic_core
 from apps.common.exceptions import InsufficientCreditsError, ValidationError
 from apps.organisations.models import Organisation
-
-DEFAULT_CREDITS_PER_TEXT = 25
-DEFAULT_CREDITS_PER_AUDIO = 80
-
-
-def cloud_simulations_platform_enabled() -> bool:
-    return bool(getattr(settings, "CLOUD_SIMULATIONS_PLATFORM_ENABLED", False))
-
-
-def cloud_settings_for(organisation: Organisation) -> dict:
-    meta = organisation.metadata if isinstance(organisation.metadata, dict) else {}
-    cloud_raw = meta.get("cloud_simulations")
-    cloud = cloud_raw if isinstance(cloud_raw, dict) else {}
-    enabled = bool(cloud.get("enabled", False)) and cloud_simulations_platform_enabled()
-    return {
-        "enabled": enabled,
-        "org_flag": bool(cloud.get("enabled", False)),
-        "platform_enabled": cloud_simulations_platform_enabled(),
-        "credits_per_text_run": int(
-            cloud.get("credits_per_text_run")
-            or getattr(settings, "CLOUD_SIM_CREDITS_PER_TEXT", DEFAULT_CREDITS_PER_TEXT)
-        ),
-        "credits_per_audio_run": int(
-            cloud.get("credits_per_audio_run")
-            or getattr(
-                settings, "CLOUD_SIM_CREDITS_PER_AUDIO", DEFAULT_CREDITS_PER_AUDIO
-            )
-        ),
-    }
 
 
 async def get_or_create_wallet(*, organisation: Organisation) -> OrgCreditWallet:
@@ -55,11 +24,10 @@ async def credits_snapshot(*, organisation: Organisation) -> dict:
     wallet = await get_or_create_wallet(organisation=organisation)
     return {
         "balance": wallet.balance,
-        "cloud_simulations": cloud_settings_for(organisation),
         "whatsapp_voice": whatsapp_voice_settings_for(organisation),
         "message": (
-            "Cloud graded simulations and WhatsApp voice use credits. "
-            "Interactive Kora test calls and chat tests are included at no credit cost."
+            "WhatsApp voice uses credits. "
+            "Browser test calls and chat tests are included at no credit cost."
         ),
     }
 
@@ -126,10 +94,8 @@ def hold_credits(
     ref_type: str,
     ref_id: str,
     metadata: dict | None = None,
-    reason: str = CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
-    insufficient_message: str = (
-        "Insufficient credits. Top up or use included Kora tests."
-    ),
+    reason: str,
+    insufficient_message: str = "Insufficient credits. Top up and try again.",
 ) -> CreditLedgerEntry:
     """Debit credits as a hold. Idempotent on organisation + key."""
 
@@ -170,7 +136,7 @@ def settle_hold(
     organisation: Organisation,
     hold: CreditLedgerEntry,
     idempotency_key: str,
-    reason: str = CreditLedgerEntry.Reason.CLOUD_SIM_SETTLE,
+    reason: str,
 ) -> CreditLedgerEntry:
     """Mark a hold as settled (no further balance change)."""
 
@@ -196,7 +162,7 @@ def release_hold(
     organisation: Organisation,
     hold: CreditLedgerEntry,
     idempotency_key: str,
-    reason: str = CreditLedgerEntry.Reason.CLOUD_SIM_RELEASE,
+    reason: str,
 ) -> CreditLedgerEntry:
     """Refund a hold back to the wallet."""
 
@@ -217,13 +183,6 @@ def release_hold(
         ref_id=hold.ref_id,
         metadata={"hold_id": str(hold.id)},
     )
-
-
-def price_for_mode(*, organisation: Organisation, mode: str) -> int:
-    cloud = cloud_settings_for(organisation)
-    if mode == "audio":
-        return cloud["credits_per_audio_run"]
-    return cloud["credits_per_text_run"]
 
 
 REASON_LABELS = {

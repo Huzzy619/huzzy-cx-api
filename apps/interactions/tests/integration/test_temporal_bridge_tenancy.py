@@ -1,8 +1,9 @@
 """The operator bridge must refuse workflow ids that belong to another organisation.
 
-Regression: `_resolve` used `if not Model.objects.filter(...).aexists():` without `await`. A coroutine
-is always truthy, so the organisation check never ran and an authenticated user could signal another
-tenant's workflow (including `approval.granted` on a high-risk action) by knowing its id.
+Regression: `_resolve` used `if not Model.objects.filter(...).aexists():` without
+`await`. A coroutine is always truthy, so the organisation check never ran and an
+authenticated user could signal another tenant's workflow (including
+`approval.granted` on a high-risk action) by knowing its id.
 """
 
 from decimal import Decimal
@@ -71,7 +72,10 @@ async def test_interaction_workflows_are_scoped_to_the_organisation(
     other = await factories.OrganisationFactory.create()
     workflow_id = f"{prefix}:{interaction.id}"
 
-    assert await _resolve(workflow_id=workflow_id, organisation_id=organisation.id) == prefix
+    assert (
+        await _resolve(workflow_id=workflow_id, organisation_id=organisation.id)
+        == prefix
+    )
     with pytest.raises(NotFoundError):
         await _resolve(workflow_id=workflow_id, organisation_id=other.id)
 
@@ -83,13 +87,21 @@ async def test_approval_workflows_are_scoped_to_the_organisation(
     request = await _approval_request(organisation, interaction)
     workflow_id = f"hra:{request.id}"
 
-    assert await _resolve(workflow_id=workflow_id, organisation_id=organisation.id) == "hra"
+    assert (
+        await _resolve(workflow_id=workflow_id, organisation_id=organisation.id)
+        == "hra"
+    )
     with pytest.raises(NotFoundError):
         await _resolve(workflow_id=workflow_id, organisation_id=other.id)
 
 
 async def test_unknown_ids_are_not_found(db, organisation):
-    for workflow_id in (f"hra:{uuid4()}", f"postcall:{uuid4()}", "hra:not-a-uuid", "nonsense"):
+    for workflow_id in (
+        f"hra:{uuid4()}",
+        f"postcall:{uuid4()}",
+        "hra:not-a-uuid",
+        "nonsense",
+    ):
         with pytest.raises(NotFoundError):
             await _resolve(workflow_id=workflow_id, organisation_id=organisation.id)
 
@@ -99,7 +111,7 @@ async def test_unknown_ids_are_not_found(db, organisation):
 async def test_members_cannot_inject_approval_signals_over_http(
     db, organisation, interaction, name
 ):
-    """Even for their own organisation: approvals must go through the /actions decision rules."""
+    """Even for their own organisation, approvals go through the /actions rules."""
 
     request = await _approval_request(organisation, interaction)
     client = await _member_client(organisation)
@@ -118,7 +130,9 @@ async def test_members_cannot_inject_approval_signals_over_http(
 
 
 @override_settings(**AUTH)
-async def test_non_approval_signals_still_reach_the_workflow(db, organisation, interaction):
+async def test_non_approval_signals_still_reach_the_workflow(
+    db, organisation, interaction
+):
     client = await _member_client(organisation)
     patcher, handle = _fake_temporal()
     with patcher:

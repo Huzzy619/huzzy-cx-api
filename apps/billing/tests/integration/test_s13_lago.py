@@ -252,6 +252,7 @@ async def test_hold_after_bridged_top_up(organisation):
         reason=CreditLedgerEntry.Reason.TOP_UP,
     )
     hold = await hold_credits(
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
         organisation=organisation,
         amount=25,
         idempotency_key="hold-1",

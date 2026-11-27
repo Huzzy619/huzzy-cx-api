@@ -3,11 +3,10 @@
 import asyncio
 import inspect
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from livekit.agents import (
-    Agent,
     AgentSession,
     AudioConfig,
     BackgroundAudioPlayer,
@@ -16,16 +15,27 @@ from livekit.agents import (
 )
 
 from voice_worker.builders import VoiceAgentContext, VoiceAgentFactory
+from voice_worker.builders.agent import KoraVoiceAgent
 from voice_worker.builders.tools.functions import FunctionToolsBuilder
 from voice_worker.builders.utils import max_call_seconds, resolve_ambient_sound
+from voice_worker.capabilities import resolve_capabilities
 from voice_worker.config import get_settings
 from voice_worker.constants import TOOL_GET_SUPPORT_CASE
 from voice_worker.dtmf import DtmfBuffer
+from voice_worker.hangup import enforce_max_duration, hang_up
+from voice_worker.job_metadata import resolve_call, simulation_call_metadata
 from voice_worker.kora_client import KoraClient
 from voice_worker.observability import attach_session_observability
+from voice_worker.outbound import CALLEE_IDENTITY, place_outbound_call
 from voice_worker.schemas import AgentConfig, parse_agent_config
 from voice_worker.session_flags import SessionFlags, get_session_flags
-from voice_worker.triage import apply_handoff_decision, should_interrupt_for_handoff
+from voice_worker.silence import build_silence_monitor
+from voice_worker.takeover import leave_when_a_person_joins
+from voice_worker.triage import (
+    apply_handoff_decision,
+    bridge_line,
+    should_interrupt_for_handoff,
+)
 from voice_worker.verification import unlock_verified_tools
 
 logger = logging.getLogger(__name__)
@@ -45,13 +55,17 @@ class CallRuntimeState:
     organisation_id: str
     agent_config: AgentConfig
     session: AgentSession
-    agent: Agent
+    agent: KoraVoiceAgent
     room_options: Any
     max_call_duration: int
     ambient_sound: BuiltinAudioClip | None
     flags: SessionFlags
     client: KoraClient
     verified_tools: list[str]
+    channel: str = ""
+    # {attempt_id, phone_number, trunk_id} when the agent has to dial.
+    outbound_call: dict[str, str] | None = None
+    context: VoiceAgentContext | None = None
     handoff_started: bool = False
 
     @staticmethod
@@ -65,15 +79,57 @@ class CallRuntimeState:
         return [str(name) for name in value]
 
     async def _enforce_max_call_duration(self, ctx: JobContext) -> None:
-        async def _timer() -> None:
-            await asyncio.sleep(self.max_call_duration)
-            logger.info(
-                "Max call duration of %ss reached; shutting down",
-                self.max_call_duration,
+        ctx.proc.userdata["max_call_task"] = asyncio.create_task(
+            enforce_max_duration(
+                ctx,
+                self.client,
+                voice_session_id=self.voice_session_id,
+                channel=self.channel,
+                seconds=self.max_call_duration,
             )
-            ctx.shutdown()
+        )
 
-        ctx.proc.userdata["max_call_task"] = asyncio.create_task(_timer())
+    def _stand_down(self, ctx: JobContext) -> None:
+        """A person has the call: stop everything that could end it."""
+
+        timer = ctx.proc.userdata.get("max_call_task")
+        if timer is not None:
+            timer.cancel()
+        if self.context is not None:
+            # Pauses the silence reminders and the silence hang-up.
+            self.context.handoff.reserved = True
+
+    def _watch_silence(self, ctx: JobContext) -> None:
+        async def _remind() -> None:
+            await self.session.generate_reply(
+                instructions="The caller has been quiet. Briefly ask whether "
+                "they are still there."
+            )
+
+        async def _hang_up() -> None:
+            logger.info("Silence limit reached; hanging up")
+            try:
+                await hang_up(
+                    ctx,
+                    self.client,
+                    voice_session_id=self.voice_session_id,
+                    channel=self.channel,
+                )
+            finally:
+                ctx.shutdown("silence limit reached")
+
+        monitor = build_silence_monitor(
+            self.agent_config,
+            _remind,
+            _hang_up,
+            lambda: bool(self.context and self.context.handoff.reserved),
+        )
+        if monitor is None:
+            return
+        self.session.on(
+            "user_state_changed",
+            lambda event: monitor.on_user_state(str(event.new_state)),
+        )
 
     def _bind_live_controls(self, ctx: JobContext) -> None:
         buffer = DtmfBuffer()
@@ -108,14 +164,8 @@ class CallRuntimeState:
             logger.exception("DTMF verification failed")
             result = {"status": "failed"}
         if result.get("status") == "verified":
-            context = VoiceAgentContext(
-                organisation_id=self.organisation_id,
-                voice_session_id=self.voice_session_id,
-                interaction_id=self.interaction_id,
-                config=self.agent_config,
-                client=self.client,
-                verified_tools=tuple(self.verified_tools),
-            )
+            context = self.context
+            assert context is not None, "set when the call was prepared"
             tools = FunctionToolsBuilder(context, allowed=self.verified_tools).build()
             await unlock_verified_tools(self.agent, tools)
             await self.session.generate_reply(
@@ -155,10 +205,13 @@ class CallRuntimeState:
             )
 
         async def _handoff() -> dict:
-            return await self.client.request_handoff(
+            outcome = await self.client.request_handoff(
                 voice_session_id=self.voice_session_id,
                 reason="caller asked for a person",
             )
+            if self.context and outcome.get("status") == "AGENT_RESERVED":
+                self.context.handoff.reserved = True
+            return outcome
 
         await apply_handoff_decision(
             route=route,
@@ -166,6 +219,7 @@ class CallRuntimeState:
             interrupt=self.session.interrupt,
             speak=_speak,
             handoff=_handoff,
+            line=bridge_line(self.agent_config),
         )
 
 
@@ -175,7 +229,7 @@ def _detect_simulation(ctx: JobContext, metadata: dict[str, Any]) -> SimulationH
         or metadata.get("preview")
         or metadata.get("direction") == "interactive"
     )
-    # LiveKit Cloud Agent Simulations attach a simulation context when present.
+    # `lk agent simulate` jobs carry a simulation context.
     sim_ctx = None
     if hasattr(ctx, "simulation_context"):
         try:
@@ -237,6 +291,9 @@ async def prepare_context(
     room_name = CallRuntimeState._as_str(metadata.get("room_name")) or ctx.room.name
     hints = _detect_simulation(ctx, metadata)
     if hints.cloud_grading:
+        metadata = simulation_call_metadata(
+            metadata, hints.userdata, room_name=room_name
+        )
         ctx.proc.userdata["simulation_userdata"] = hints.userdata
         ctx.proc.userdata["cloud_grading"] = True
 
@@ -254,6 +311,8 @@ async def prepare_context(
         ),
         voice_agent_id=CallRuntimeState._as_str(metadata.get("voice_agent_id")),
         simulation=hints.simulation,
+        sip=metadata.get("sip"),
+        outbound=metadata.get("outbound"),
     )
 
     config = parse_agent_config(initialised.get("config"))
@@ -262,7 +321,6 @@ async def prepare_context(
     voice_session_id = str(initialised["voice_session_id"])
     interaction_id = str(initialised["interaction_id"])
     organisation_id = str(initialised["organisation_id"])
-    noise = str(initialised.get("noise_cancellation") or "BVCTelephony")
 
     agent_ctx = VoiceAgentContext(
         organisation_id=organisation_id,
@@ -271,7 +329,9 @@ async def prepare_context(
         config=config,
         client=client,
         verified_tools=tuple(verified),
-        noise_cancellation=noise,
+        channel=str(metadata.get("channel") or ""),
+        outbound=bool(metadata.get("outbound")),
+        integration_tool_specs=list(initialised.get("integration_tool_specs") or []),
     )
     factory = VoiceAgentFactory.from_context(agent_ctx)
     session = factory.build_session()
@@ -301,6 +361,9 @@ async def prepare_context(
         flags=flags,
         client=client,
         verified_tools=verified,
+        channel=agent_ctx.channel,
+        outbound_call=metadata.get("outbound"),
+        context=agent_ctx,
     )
 
 
@@ -311,14 +374,26 @@ async def start_media_and_session(ctx: JobContext, state: CallRuntimeState) -> N
         state.voice_session_id,
     )
 
+    room_options = state.room_options
+    if state.outbound_call:
+        await ctx.connect()
+        room_options = replace(room_options, participant_identity=CALLEE_IDENTITY)
+
     await state.session.start(
         agent=state.agent,
         room=ctx.room,
-        room_options=state.room_options,
+        room_options=room_options,
     )
     state._bind_live_controls(ctx)
 
+    if state.outbound_call:
+        if not await _dial(ctx, state, state.outbound_call):
+            return
+
+    # Measured from the answer, not from the ringing.
     await state._enforce_max_call_duration(ctx)
+    state._watch_silence(ctx)
+    leave_when_a_person_joins(ctx, on_takeover=lambda: state._stand_down(ctx))
 
     if state.ambient_sound:
         background_audio = BackgroundAudioPlayer(
@@ -331,6 +406,24 @@ async def start_media_and_session(ctx: JobContext, state: CallRuntimeState) -> N
         await background_audio.start(room=ctx.room, agent_session=state.session)
 
 
+async def _dial(ctx: JobContext, state: CallRuntimeState, call: dict[str, str]) -> bool:
+    call_config = state.agent_config.call_config
+    answered = await place_outbound_call(
+        ctx,
+        state.session,
+        state.client,
+        voice_session_id=state.voice_session_id,
+        call=call,
+        detect_voicemail=bool(call_config and call_config.voice_mail_detection),
+        capabilities=resolve_capabilities(get_settings()),
+    )
+    if answered:
+        # Recording and disclosure only; the person who answered speaks first.
+        await state.agent.open_call(welcome=False)
+    return answered
+
+
 async def run_voice_job(ctx: JobContext, metadata: dict[str, Any]) -> None:
+    metadata = await resolve_call(ctx, metadata)
     state = await prepare_context(ctx, metadata)
     await start_media_and_session(ctx, state)

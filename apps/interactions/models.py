@@ -401,7 +401,7 @@ class QualityEvaluation(BaseModel):
     if TYPE_CHECKING:
         interaction_id: UUID
 
-    """Thin Stage 2 grade. A stub rubric is enough until the QA studio."""
+    """A scored quality review. The platform does not grade calls itself."""
 
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
@@ -416,7 +416,7 @@ class QualityEvaluation(BaseModel):
         on_delete=models.CASCADE,
         related_name="quality_evaluations",
     )
-    rubric_key = models.CharField(max_length=64, default="stub")
+    rubric_key = models.CharField(max_length=64)
     total_score = models.FloatField(default=0)
     score_breakdown = models.JSONField(default=dict, blank=True)
     status = models.CharField(

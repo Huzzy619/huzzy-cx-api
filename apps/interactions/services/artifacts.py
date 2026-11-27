@@ -247,6 +247,9 @@ def history_from_session_report(report: dict | None) -> list[dict[str, Any]]:
         return []
     for key in ("history", "chat_history", "items", "messages"):
         value = report.get(key)
+        # LiveKit Agents nests the turns: {"chat_history": {"items": [...]}}.
+        if isinstance(value, dict):
+            value = value.get("items")
         if isinstance(value, list) and value:
             return value
     # Nested shapes used by some SDK versions

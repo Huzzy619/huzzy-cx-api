@@ -10,6 +10,7 @@ from apps.voice_agents.permissions import VoiceWorkerAuth
 from apps.voice_agents.schemas import (
     CredentialInput,
     CredentialOutput,
+    DialOutcomeInput,
     HandoffInput,
     HandoffOutput,
     KnowledgeSearchInput,
@@ -39,7 +40,9 @@ from apps.voice_agents.services.tool_policy import split_tool_allowlist
 from apps.voice_agents.services.triage import triage_voice_turn
 
 router = Router(tags=["voice-internal"], auth=VoiceWorkerAuth())
-discovery_router = Router(tags=["voice-discovery"], auth=VoiceWorkerAuth())
+discovery_router = Router(
+    tags=["voice-discovery"], auth=VoiceWorkerAuth(allow_shared=True)
+)
 
 
 def _http(exc: KoraError) -> HttpError:
@@ -75,6 +78,8 @@ async def issue_credentials(request, payload: CredentialInput):
 
 @discovery_router.post("/sessions/initialize", response=SessionInitializeOutput)
 async def initialize_session(request, payload: SessionInitializeInput):
+    if request.auth.session_id is not None:
+        raise HttpError(403, "A session credential cannot start another session.")
     try:
         session = await InitializeVoiceSessionService(payload=payload).process()
     except KoraError as exc:
@@ -87,6 +92,12 @@ async def initialize_session(request, payload: SessionInitializeInput):
     config = version.config
     allowlist = [str(name) for name in allowed_tools_for_session(session)]
     unverified, verified = split_tool_allowlist(allowlist)
+    from apps.voice_agents.services.tool_specs import integration_tool_specs
+
+    specs = await integration_tool_specs(
+        organisation_id=session.organisation_id,
+        names=[str(name) for name in config.get("integration_tools") or []],
+    )
     return SessionInitializeOutput(
         interaction_id=session.interaction_id,
         voice_session_id=session.id,
@@ -101,6 +112,7 @@ async def initialize_session(request, payload: SessionInitializeInput):
         language=session.language,
         model=str(config.get("model", "")),
         noise_cancellation=session.noise_cancellation,
+        integration_tool_specs=specs,
     )
 
 
@@ -234,23 +246,45 @@ async def start_session_egress(request, voice_session_id: UUID):
         voice_session_id=voice_session_id, principal=request.auth
     ).process()
 
-    from apps.interactions.services.artifacts import ensure_pending_recording
-    from apps.telephony.services.livekit_control import get_livekit_control
+    from apps.telephony.services.recording import start_session_recording
 
-    await ensure_pending_recording(interaction=session.interaction)
-    if session.egress_id:
-        return {"egress_id": session.egress_id, "started": False}
+    return await start_session_recording(session)
 
-    control = get_livekit_control()
-    if control is None:
-        return {"egress_id": "", "started": False, "error": "livekit_unconfigured"}
-    egress_id = await control.start_audio_egress(
-        room_name=session.room_name,
-        interaction_id=str(session.interaction_id),
+
+@router.post("/sessions/{voice_session_id}/dial-outcome", response={200: dict})
+async def dial_outcome(request, voice_session_id: UUID, payload: DialOutcomeInput):
+    """The agent reporting whether the number it dialled answered."""
+
+    session = await LoadVoiceSessionService(
+        voice_session_id=voice_session_id, principal=request.auth
+    ).process()
+
+    from apps.campaigns.services.dial_outcome import report_dial_outcome
+
+    status = await report_dial_outcome(
+        session=session,
+        attempt_id=payload.attempt_id,
+        status=payload.status,
+        sip_status_code=payload.sip_status_code,
     )
-    session.egress_id = egress_id
-    await session.asave(update_fields=["egress_id", "updated_at"])
-    return {"egress_id": egress_id, "started": True}
+    return {"attempt_status": status}
+
+
+@router.post("/sessions/{voice_session_id}/hangup", response={200: dict})
+async def hang_up_session(request, voice_session_id: UUID):
+    """End the media of this call, including any provider leg."""
+
+    session = await LoadVoiceSessionService(
+        voice_session_id=voice_session_id, principal=request.auth
+    ).process()
+
+    if session.ai_leg_ended_at is not None:
+        # A person has the call now; the assistant may not end it.
+        return {"hung_up": False, "error": "handed_off"}
+
+    from apps.voice_agents.services.hangup import hang_up_call
+
+    return await hang_up_call(session)
 
 
 @router.post("/sessions/{voice_session_id}/end", response=SessionEndOutput)

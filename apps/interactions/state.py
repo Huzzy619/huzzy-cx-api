@@ -43,7 +43,8 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
         }
     ),
     S.IN_PROGRESS: frozenset({S.QUEUED, S.RINGING, S.WRAP_UP, S.FAILED, S.ABANDONED}),
-    S.ACTIVE: frozenset({S.ON_HOLD, S.TRANSFERRING, S.ENDED, S.FAILED}),
+    # QUEUED lets an answered (ACTIVE) outbound call be handed to a person.
+    S.ACTIVE: frozenset({S.ON_HOLD, S.TRANSFERRING, S.QUEUED, S.ENDED, S.FAILED}),
     S.ON_HOLD: frozenset({S.ACTIVE, S.ENDED, S.FAILED}),
     S.TRANSFERRING: frozenset({S.ACTIVE, S.QUEUED, S.ENDED, S.FAILED}),
     S.ENDED: frozenset({S.PROCESSING, S.COMPLETED, S.FAILED}),

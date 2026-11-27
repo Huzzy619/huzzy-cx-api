@@ -1,16 +1,21 @@
-"""LiveKit grants for the same room the caller is already in."""
+"""LiveKit grants and room administration for a call already in progress."""
 
 import logging
+from datetime import timedelta
 
 from django.conf import settings
 from livekit.api import AccessToken, VideoGrants
+from livekit.protocol.models import ParticipantInfo
+
+from apps.telephony.services.media_plane import MediaPlane
 
 logger = logging.getLogger(__name__)
 
 
-def mint_room_token(*, room_name: str, identity: str, publish: bool) -> str:
-    api_key = settings.LIVEKIT_API_KEY or "devkey"
-    api_secret = settings.LIVEKIT_API_SECRET or "secret_dev_key_koracx_32chars_min"
+def mint_room_token(
+    *, plane: MediaPlane, room_name: str, identity: str, publish: bool
+) -> str:
+    plane.require_token_credentials()
     grants = VideoGrants(
         room_join=True,
         room=room_name,
@@ -20,75 +25,36 @@ def mint_room_token(*, room_name: str, identity: str, publish: bool) -> str:
         hidden=not publish,
     )
     return (
-        AccessToken(api_key, api_secret)
+        AccessToken(plane.api_key, plane.api_secret)
         .with_identity(identity)
         .with_grants(grants)
+        # Only joining needs it; LiveKit refreshes tokens for connected clients.
+        .with_ttl(timedelta(seconds=settings.LIVEKIT_ROOM_TOKEN_TTL_SECONDS))
         .to_jwt()
     )
 
 
-def remove_ai_participants(room_name, participants, remover) -> list[str]:
-    """Remove every non-SIP participant. The customer leg stays."""
+def ai_participant_identities(participants: list[dict]) -> list[str]:
+    """The assistant is whoever LiveKit says joined as an agent.
 
-    removed: list[str] = []
-    for participant in participants:
-        kind = str(participant.get("kind", "")).lower()
-        identity = str(participant.get("identity", ""))
-        if kind in {"sip", "3", "participant_kind_sip"} or identity.lower().startswith(
-            "sip"
-        ):
-            continue
-        remover(room_name, identity)
-        removed.append(identity)
-    return removed
-
-
-async def drop_ai_from_live_room(room_name: str) -> list[str]:
-    """Ask LiveKit to remove the assistant once a human has accepted.
-
-    Tests inject their own participant list. This path runs only when the
-    server URL and API credentials are set.
+    Callers are SIP, connector or standard participants, and supervisors and
+    recorders must stay too, so nothing is inferred from names.
     """
 
-    if not room_name:
-        return []
-    url = settings.LIVEKIT_URL
-    api_key = settings.LIVEKIT_API_KEY
-    api_secret = settings.LIVEKIT_API_SECRET
-    if not (url and api_key and api_secret):
-        return []
+    return [
+        str(row.get("identity", ""))
+        for row in participants
+        if row.get("kind") == ParticipantInfo.Kind.AGENT
+    ]
 
-    from livekit.api import LiveKitAPI
-    from livekit.protocol.room import ListParticipantsRequest, RoomParticipantIdentity
 
-    async def _drop() -> list[str]:
-        client = LiveKitAPI(url, api_key, api_secret)
-        try:
-            listed = await client.room.list_participants(
-                ListParticipantsRequest(room=room_name)
-            )
-            participants = [
-                {"identity": row.identity, "kind": row.kind}
-                for row in listed.participants
-            ]
-            pending: list[str] = []
-            removed = remove_ai_participants(
-                room_name,
-                participants,
-                lambda _room, identity: pending.append(identity),
-            )
-            for identity in pending:
-                await client.room.remove_participant(
-                    RoomParticipantIdentity(room=room_name, identity=identity)
-                )
-            return removed
-        finally:
-            await client.aclose()
+async def drop_ai_from_live_room(plane: MediaPlane, room_name: str) -> list[str]:
+    """Remove the assistant once a human has accepted. Raises if it cannot."""
 
-    try:
-        return await _drop()
-    except Exception:
-        logger.exception("Failed to remove the assistant from %s", room_name)
-        return []
-        return []
-        return []
+    control = plane.control()
+    if control is None:
+        raise ConnectionError(f"LiveKit ({plane.name}) is not configured")
+    identities = ai_participant_identities(await control.list_participants(room_name))
+    for identity in identities:
+        await control.remove_participant(room_name, identity)
+    return identities

@@ -12,7 +12,6 @@ from apps.agents.presence import PresenceStatus, set_presence
 from apps.common.outbox import OutboxEvent
 from apps.integrations.models import ToolInvocation
 from apps.interactions.models import Interaction, InteractionAssignment
-from apps.routing.bridge import remove_ai_participants
 from apps.routing.locks import (
     lock_holder,
     presence_key,
@@ -123,20 +122,12 @@ async def test_accept_token_joins_the_same_room(db, organisation, queue, interac
     assert pop.status_code == 200
     assert pop.json()["customer_verified"] is True
     assert pop.json()["tools"][0]["tool_name"] == "getTransaction"
-    removed: list[str] = []
-
-    def _remove(room_name, identity):
-        removed.append(f"{room_name}:{identity}")
-
-    result = await accept_offer(
-        assignment_id=outcome.assignment_id,
-        agent=agent,
-        participants=[
-            {"identity": "sip-caller", "kind": "sip"},
-            {"identity": "agent-job", "kind": "agent"},
-        ],
-        remover=_remove,
-    )
+    with patch(
+        "apps.routing.services.desk.drop_ai_from_live_room",
+        new_callable=AsyncMock,
+        return_value=["agent-job"],
+    ) as drop:
+        result = await accept_offer(assignment_id=outcome.assignment_id, agent=agent)
     claims = jwt.decode(
         result["token"],
         AUTH["LIVEKIT_API_SECRET"],
@@ -145,7 +136,8 @@ async def test_accept_token_joins_the_same_room(db, organisation, queue, interac
     )
     assert claims["video"]["room"] == "call-s06-room"
     assert claims["video"]["canPublish"] is True
-    assert removed == ["call-s06-room:agent-job"]
+    assert drop.await_args.args[1] == "call-s06-room"
+    assert result["removed_identities"] == ["agent-job"]
 
 
 @override_settings(**AUTH)
@@ -250,15 +242,3 @@ async def test_other_organisation_cannot_read_the_desk(
 
     session = await WorkspaceClientSession.objects.aget(user_id=agent.user_id)
     assert session.disconnected_at is not None
-
-
-def test_remove_ai_participants_leaves_sip():
-    removed = remove_ai_participants(
-        "room",
-        [
-            {"identity": "sip_+234", "kind": "sip"},
-            {"identity": "agent-job", "kind": "agent"},
-        ],
-        remover=lambda _room, identity: identity,
-    )
-    assert removed == ["agent-job"]

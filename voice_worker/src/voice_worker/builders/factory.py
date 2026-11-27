@@ -2,12 +2,14 @@
 
 from typing import Self
 
-from livekit.agents import Agent, AgentSession, room_io
+from livekit.agents import AgentSession, room_io
 
-from voice_worker.builders.agent import AgentClassBuilder
+from voice_worker.builders.agent import AgentClassBuilder, KoraVoiceAgent
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.room import RoomOptionsBuilder
 from voice_worker.builders.session import SessionBuilder
+from voice_worker.capabilities import resolve_capabilities
+from voice_worker.config import get_settings
 
 
 class VoiceAgentFactory:
@@ -23,13 +25,12 @@ class VoiceAgentFactory:
     def build_session(self) -> AgentSession:
         return SessionBuilder(self._ctx).build()
 
-    def build_agent(self) -> Agent:
+    def build_agent(self) -> KoraVoiceAgent:
         return AgentClassBuilder(self._ctx).build()
 
     def build_room_options(self) -> room_io.RoomOptions:
         return RoomOptionsBuilder(
-            self._ctx.config,
-            noise_cancellation_mode=self._ctx.noise_cancellation,
+            self._ctx.config, resolve_capabilities(get_settings())
         ).build()
 
     @classmethod

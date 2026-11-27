@@ -138,7 +138,7 @@ async def test_livekit_rejection_disables_the_trunk(owner, contact_centre, monke
             "contact_centre_id": str(contact_centre.id),
             "name": "Main",
             "numbers": [DID],
-            "allowed_addresses": [],
+            "allowed_addresses": ["10.0.0.1"],
         },
     )
 
@@ -217,6 +217,64 @@ async def test_connect_twilio_wires_both_trunks(
     assert body["dids"] == [DID]
     assert FakeTwilio.calls == ["create_trunk", "origination", "number:PN1"]
     assert control.outbound[0]["address"] == "kora.pstn.twilio.com"
+    # Twilio cannot send digest credentials inbound, so its ranges are the gate.
+    assert (
+        control.inbound[0]["allowed_addresses"] == settings.TWILIO_SIP_SIGNALLING_CIDRS
+    )
+    assert "54.172.60.0/30" in settings.TWILIO_SIP_SIGNALLING_CIDRS
     did = await InboundDid.objects.select_related("channel_connection").aget(e164=DID)
     assert did.channel_connection.provider == "twilio"
     assert did.channel_connection.provider_account_id == "ST_out"
+
+
+@pytest.mark.parametrize(
+    "security",
+    [
+        {"allowed_addresses": []},
+        {"allowed_addresses": [], "auth_username": "carrier"},
+        {"allowed_addresses": [], "auth_password": "secret"},
+        {"allowed_addresses": ["not-an-address"]},
+        {"allowed_addresses": ["0.0.0.0/0"]},
+    ],
+)
+async def test_unprotected_trunk_is_refused(
+    owner, contact_centre, monkeypatch, security
+):
+    control = _use_control(monkeypatch, FakeControl())
+
+    response = await owner(
+        "POST",
+        "/trunks",
+        json={
+            "contact_centre_id": str(contact_centre.id),
+            "name": "Open",
+            "numbers": [DID],
+            **security,
+        },
+    )
+
+    assert response.status_code == 400, response.content
+    assert control.inbound == []
+    assert not await SipTrunk.objects.filter(name="Open").aexists()
+
+
+async def test_digest_credentials_alone_protect_a_trunk(
+    owner, contact_centre, monkeypatch
+):
+    control = _use_control(monkeypatch, FakeControl())
+
+    response = await owner(
+        "POST",
+        "/trunks",
+        json={
+            "contact_centre_id": str(contact_centre.id),
+            "name": "Digest",
+            "numbers": [DID],
+            "allowed_addresses": [],
+            "auth_username": "carrier",
+            "auth_password": "secret",
+        },
+    )
+
+    assert response.status_code == 201, response.content
+    assert control.inbound[0]["auth_username"] == "carrier"

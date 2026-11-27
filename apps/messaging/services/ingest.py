@@ -5,8 +5,9 @@ import logging
 from dataclasses import dataclass
 from uuid import UUID
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.billing.services.entitlements import require_plan_entitlement
@@ -140,7 +141,7 @@ async def _ingest_one(
     from apps.workflows.services.ingress_bind import maybe_start_bound_run
     from apps.workflows.services.mode import resolve_workflow_bind
 
-    binding = resolve_workflow_bind(
+    binding = await sync_to_async(resolve_workflow_bind)(
         organisation_id=channel.organisation_id,
         workflow_definition_id=channel.workflow_definition_id,
         has_simple_agent=True,
@@ -197,16 +198,19 @@ def _record_inbound(
         from_customer=True,
     )
     try:
-        message = Message.objects.create(
-            organisation=channel.organisation,
-            interaction=interaction,
-            channel=channel,
-            direction=Message.Direction.INBOUND,
-            provider_message_id=msg.provider_message_id,
-            body=msg.body,
-            status=Message.Status.RECEIVED,
-            raw=msg.raw or {},
-        )
+        # A savepoint: without one, a uniqueness violation aborts the whole
+        # transaction and the lookup below cannot run.
+        with transaction.atomic():
+            message = Message.objects.create(
+                organisation=channel.organisation,
+                interaction=interaction,
+                channel=channel,
+                direction=Message.Direction.INBOUND,
+                provider_message_id=msg.provider_message_id,
+                body=msg.body,
+                status=Message.Status.RECEIVED,
+                raw=msg.raw or {},
+            )
     except IntegrityError:
         existing = (
             Message.objects.select_related("interaction")

@@ -30,9 +30,6 @@ class MessagingChannel(BaseModel):
     class ProviderType(models.TextChoices):
         META_CLOUD = "meta_cloud", "Meta Cloud API"
         GENERIC_WEBHOOK = "generic_webhook", "Generic webhook"
-        INSTAGRAM = "instagram", "Instagram (stub)"
-        DISCORD = "discord", "Discord (stub)"
-        TIKTOK = "tiktok", "TikTok (stub)"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"

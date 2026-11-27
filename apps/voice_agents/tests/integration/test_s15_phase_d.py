@@ -100,4 +100,4 @@ async def test_export_and_derive_scenario(db, organisation, contact_centre, agen
     assert group.scenarios
     yaml_doc = await export_scenarios_yaml(voice_agent=agent)
     parsed = parse_exported_yaml(yaml_doc)
-    assert parsed["scenario_groups"]
+    assert parsed["scenarios"]

@@ -5,7 +5,6 @@ Tenants see booleans only — never LiveKit Cloud credential names.
 
 from django.conf import settings
 
-from apps.billing.services.credits import cloud_simulations_platform_enabled
 from apps.organisations.models import Organisation
 from apps.telephony.services.livekit_control import (
     livekit_sip_uri,
@@ -52,21 +51,11 @@ def telephony_capabilities(*, organisation: Organisation | None = None) -> dict:
         wa_org = wa["enabled"]
         wa_credits = wa["credits_per_call"]
 
-    cloud_sims_platform = cloud_simulations_platform_enabled()
-    cloud_sims_org = False
-    if organisation is not None:
-        from apps.billing.services.credits import cloud_settings_for
-
-        cloud_sims_org = cloud_settings_for(organisation)["enabled"]
-
     return {
         "sip_pstn": sip_ok,
         "sip_uri": livekit_sip_uri() if sip_ok else "",
         "whatsapp_voice": wa_org if organisation is not None else wa_platform,
         "whatsapp_voice_platform": wa_platform,
         "whatsapp_voice_credits_per_call": wa_credits,
-        "cloud_simulations": (
-            cloud_sims_org if organisation is not None else cloud_sims_platform
-        ),
         "cloud_worker_required": wa_platform,
     }

@@ -1,8 +1,7 @@
 """Integration tests for the outbound campaign and callback services.
 
-These exercise the real PostgreSQL constraints, the transactional outbox and
-the mock telephony provider's outbound accepts. The mock provider never guesses
-an outcome: a dial is ``accepted`` and the DialAttempt only moves to
+These exercise the real PostgreSQL constraints and the transactional outbox. A
+test adapter accepts each dial; the DialAttempt then only moves to
 ``connected``/``failed``/``abandoned``/``completed`` through reconciliation.
 """
 
@@ -49,8 +48,19 @@ from apps.telephony.ports import CanonicalVoiceEvent, OutboundCallResult
 from apps.telephony.services.events import ingest_provider_event
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
 from testkit import factories
+from testkit.telephony import AcceptingDialAdapter
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _dial_adapter(monkeypatch):
+    """The dialling engine is under test here, not a provider."""
+
+    monkeypatch.setattr(
+        "apps.campaigns.services.dialler_engine._adapter_for_connection",
+        lambda connection: AcceptingDialAdapter(),
+    )
 
 
 @pytest.fixture

@@ -18,6 +18,7 @@ app = Celery(
         "workers.outbox_tasks",
         "workers.reminder_tasks",
         "workers.retention_tasks",
+        "workers.voice_tasks",
     ],
 )
 app.config_from_object("django.conf:settings", namespace="CELERY")

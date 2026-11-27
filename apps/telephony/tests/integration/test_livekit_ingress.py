@@ -43,7 +43,9 @@ class RecordingControl:
     ) -> None:
         self.dispatches.append((room_name, agent_name, metadata))
 
-    async def start_audio_egress(self, *, room_name: str, interaction_id: str) -> str:
+    async def start_audio_egress(
+        self, *, room_name: str, interaction_id: str, s3_endpoint: str
+    ) -> str:
         self.egress.append((room_name, interaction_id))
         return "EG_test"
 
@@ -130,7 +132,13 @@ async def _did(organisation, contact_centre, e164: str = DID) -> InboundDid:
 
 
 @pytest.fixture
-def livekit_settings(settings):
+def livekit_settings(settings, monkeypatch):
+    settings.AWS_S3_ENDPOINT_URL = "http://storage.test:9000"
+    # Recording picks the session's media plane rather than the ingress client.
+    monkeypatch.setattr(
+        "apps.telephony.services.media_plane.MediaPlane.control",
+        lambda self: RecordingControl(),
+    )
     settings.LIVEKIT_API_KEY = API_KEY
     settings.LIVEKIT_API_SECRET = API_SECRET
     cache.clear()
@@ -207,7 +215,7 @@ async def test_room_name_matches_webhook_and_metadata_carries_interaction(
         room_name=ROOM
     )
     assert session.noise_cancellation == "BVCTelephony"
-    assert session.egress_id == "EG_test"
+    assert session.egress_id == ""  # the agent starts recording, if enabled
     assert session.hook_error == ""
     assert session.voice_agent_version_id is None
     room_name, metadata = control.metadata[0]
@@ -215,11 +223,8 @@ async def test_room_name_matches_webhook_and_metadata_carries_interaction(
     assert metadata["interaction_id"] == str(session.interaction_id)
     assert metadata["correlation_id"] == str(session.interaction.correlation_id)
     assert metadata["provider_call_id"] == CALL_ID
-    assert len(control.dispatches) == 1
-    dispatch_room, agent_name, dispatch_meta = control.dispatches[0]
-    assert dispatch_room == ROOM
-    assert agent_name
-    assert dispatch_meta["provider_connection_id"]
+    # The SIP dispatch rule brings the agent, not this webhook.
+    assert control.dispatches == []
 
 
 @pytest.mark.django_db
@@ -227,8 +232,8 @@ async def test_livekit_failures_are_recorded_not_raised(
     livekit_settings, organisation, contact_centre, monkeypatch
 ):
     class FailingControl(RecordingControl):
-        async def create_agent_dispatch(self, **kwargs) -> None:
-            raise RuntimeError("dispatch down")
+        async def set_room_metadata(self, **kwargs) -> None:
+            raise RuntimeError("metadata down")
 
     await _did(organisation, contact_centre)
     monkeypatch.setattr(
@@ -240,8 +245,8 @@ async def test_livekit_failures_are_recorded_not_raised(
 
     assert response.status_code == 200, response.content
     session = await VoiceSession.objects.aget(room_name=ROOM)
-    assert "dispatch: dispatch down" in session.hook_error
-    assert session.egress_id == "EG_test"
+    assert "metadata: metadata down" in session.hook_error
+    assert session.egress_id == ""  # the agent starts recording, if enabled
 
 
 @pytest.mark.django_db

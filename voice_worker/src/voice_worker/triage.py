@@ -6,6 +6,14 @@ from collections.abc import Awaitable, Callable
 BRIDGE_LINE = "I'll connect you with a colleague now."
 
 
+def bridge_line(config) -> str:
+    """The agent's own handoff message, when it has one."""
+
+    escalation = config.escalation_config
+    configured = (escalation.handoff_message or "").strip() if escalation else ""
+    return configured or BRIDGE_LINE
+
+
 def should_interrupt_for_handoff(
     *,
     route: str,
@@ -23,6 +31,7 @@ async def apply_handoff_decision(
     speak: Callable[[str], Awaitable[object]],
     handoff: Callable[[], Awaitable[object]],
     threshold: float = 0.7,
+    line: str = BRIDGE_LINE,
 ) -> bool:
     """Interrupt and hand off only for a confident handoff. Otherwise do nothing."""
 
@@ -39,5 +48,5 @@ async def apply_handoff_decision(
     outcome = await handoff()
     if isinstance(outcome, dict) and outcome.get("status") != "AGENT_RESERVED":
         return False
-    await speak(BRIDGE_LINE)
+    await speak(line)
     return True

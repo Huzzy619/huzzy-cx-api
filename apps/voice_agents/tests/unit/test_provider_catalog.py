@@ -67,7 +67,9 @@ def test_normalize_rejects_unknown_model():
         normalize_voice_agent_config(
             {
                 "greeting": "Hello",
-                "pipeline": {"llm": {"provider": "openai", "model": "not-a-real-model"}},
+                "pipeline": {
+                    "llm": {"provider": "openai", "model": "not-a-real-model"}
+                },
                 "tools": [],
             }
         )

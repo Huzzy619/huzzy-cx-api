@@ -3,6 +3,12 @@
 from apps.voice_agents.prompting import prompt_structure_warnings
 
 
+def _section(config: dict, key: str) -> dict:
+    """A nested config object, or empty when missing or not an object."""
+    value = config.get(key)
+    return value if isinstance(value, dict) else {}
+
+
 async def evaluate_publish_checklist(
     *, name: str, config: dict, organisation_id=None
 ) -> dict:
@@ -22,9 +28,9 @@ async def evaluate_publish_checklist(
         bool(str(config.get("system_prompt") or "").strip()),
         "System prompt",
     )
-    pipeline = config.get("pipeline") if isinstance(config.get("pipeline"), dict) else {}
-    llm_sel = pipeline.get("llm") if isinstance(pipeline.get("llm"), dict) else {}
-    tts_sel = pipeline.get("tts") if isinstance(pipeline.get("tts"), dict) else {}
+    pipeline = _section(config, "pipeline")
+    llm_sel = _section(pipeline, "llm")
+    tts_sel = _section(pipeline, "tts")
     model = str(config.get("model") or "").strip()
     if llm_sel.get("provider") or model:
         label_model = (
@@ -39,9 +45,7 @@ async def evaluate_publish_checklist(
         warn(item["key"], False, item["label"])
     mode = str(config.get("mode") or "voice").lower()
     warn("mode", mode in {"voice", "text", "both"}, f"Mode: {mode}")
-    voice = str(
-        tts_sel.get("voice") or config.get("voice") or ""
-    ).strip()
+    voice = str(tts_sel.get("voice") or config.get("voice") or "").strip()
     if tts_sel.get("provider") or voice:
         warn(
             "voice",

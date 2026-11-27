@@ -22,9 +22,10 @@ router = Router(
 def _refuse_approval_signal(name: str) -> None:
     """Approval outcomes can't be injected over HTTP.
 
-    This route only checks authentication, so an `approval.*` signal here would skip the role,
-    separation-of-duties and quorum rules. Decisions go through `/actions/{id}/approve|reject`,
-    which enforces them and then signals the workflow in-process.
+    This route only checks authentication, so an `approval.*` signal here would
+    skip the role, separation-of-duties and quorum rules. Decisions go through
+    `/actions/{id}/approve|reject`, which enforces them and then signals the
+    workflow in-process.
     """
 
     if name.startswith("approval."):

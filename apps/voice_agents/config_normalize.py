@@ -30,7 +30,9 @@ from apps.voice_agents.schemas import (
 def _merge_llm(config: VoiceAgentConfig) -> LlmSelection | None:
     pipeline = config.pipeline
     existing = pipeline.llm if pipeline else None
-    if existing and (existing.provider or existing.model or existing.custom_endpoint_id):
+    if existing and (
+        existing.provider or existing.model or existing.custom_endpoint_id
+    ):
         return existing
     provider, model = parse_legacy_model_string(config.model or None)
     if not provider and not model:
@@ -50,7 +52,9 @@ def _merge_llm(config: VoiceAgentConfig) -> LlmSelection | None:
 def _merge_stt(config: VoiceAgentConfig) -> SttSelection | None:
     pipeline = config.pipeline
     existing = pipeline.stt if pipeline else None
-    if existing and (existing.provider or existing.model or existing.custom_endpoint_id):
+    if existing and (
+        existing.provider or existing.model or existing.custom_endpoint_id
+    ):
         return existing
     transcription = config.transcription_config
     raw = transcription.stt_model if transcription else None
@@ -66,7 +70,10 @@ def _merge_tts(config: VoiceAgentConfig) -> TtsSelection | None:
     pipeline = config.pipeline
     existing = pipeline.tts if pipeline else None
     if existing and (
-        existing.provider or existing.model or existing.voice or existing.custom_endpoint_id
+        existing.provider
+        or existing.model
+        or existing.voice
+        or existing.custom_endpoint_id
     ):
         return existing
     transcription = config.transcription_config

@@ -1,7 +1,6 @@
 """Included HTTP chat test against a draft or published voice agent version."""
 
 import logging
-import re
 import uuid
 
 from apps.ai_core import (
@@ -11,29 +10,11 @@ from apps.ai_core import (
     to_langchain_messages,
 )
 from apps.common.db import atomic_core
-from apps.common.exceptions import ValidationError
+from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.voice_agents.models import ChatTestThread, VoiceAgent
 from apps.voice_agents.services.sessions import resolve_version_for_simulation
 
 logger = logging.getLogger(__name__)
-
-
-def _stub_reply(*, config: dict, user_message: str) -> str:
-    greeting = str(config.get("greeting") or "Hello")
-    prompt = str(config.get("system_prompt") or "")
-    lower = user_message.lower()
-    if any(token in lower for token in ("human", "agent", "person", "representative")):
-        return (
-            "I can connect you with a specialist. In a voice Simulation, ask me to "
-            "hand off and an Available agent will receive a Simulation offer."
-        )
-    if re.search(r"\b(hello|hi|hey)\b", lower) and len(lower.split()) <= 3:
-        return greeting
-    hint = prompt[:120].strip() if prompt else "your configured assistant"
-    return (
-        f"(Chat test) I heard: “{user_message[:200]}”. "
-        f"Running as {hint}{'…' if prompt and len(prompt) > 120 else ''}."
-    )
 
 
 async def _llm_reply(*, config: dict, messages: list[dict]) -> str | None:
@@ -82,11 +63,11 @@ async def run_chat_test(
         if row.get("role") in {"user", "assistant"} and row.get("content")
     ]
     reply = await _llm_reply(config=version.config, messages=history_messages)
-    reply_source = "model"
     if not reply:
-        # No model configured (or the call failed): fall back to a canned reply, but say so.
-        reply_source = "stub"
-        reply = _stub_reply(config=version.config, user_message=message.strip())
+        # Nothing is stored: a made-up reply would say nothing about the agent.
+        raise ServiceUnavailableError(
+            "The AI model did not answer. Check AI_MODEL and its API key."
+        )
 
     messages = await _append_turn(
         voice_agent_id=voice_agent.pk,
@@ -99,7 +80,6 @@ async def run_chat_test(
         "messages": messages,
         "voice_agent_version_id": version.id,
         "simulation": True,
-        "reply_source": reply_source,
     }
 
 

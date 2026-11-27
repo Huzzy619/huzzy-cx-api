@@ -38,7 +38,8 @@ def resolve_custom_llm(
     kwargs: dict[str, Any] = {
         "model": resolved_model,
         "base_url": config.base_url.rstrip("/"),
-        "api_key": config.api_key or get_settings().openai_api_key or "unused",
+        # Never another provider's key: it would be sent to this base_url.
+        "api_key": config.api_key or "unused",
         "temperature": temperature,
     }
     return openai.LLM(**kwargs)

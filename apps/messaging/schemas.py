@@ -47,12 +47,6 @@ class GenericConnectRequest(Schema):
     inbound_path_map: dict = {}
 
 
-class StubConnectRequest(Schema):
-    contact_centre_id: UUID
-    provider_type: str
-    name: str = ""
-
-
 class MessageTemplateRead(Schema):
     id: UUID
     channel_id: UUID

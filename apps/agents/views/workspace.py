@@ -70,6 +70,7 @@ async def accept_workspace_offer(request, assignment_id: UUID):
         "token": result["token"],
         "livekit_url": result["livekit_url"],
         "can_publish": True,
+        "assistant_removed": result["assistant_removed"],
     }
 
 

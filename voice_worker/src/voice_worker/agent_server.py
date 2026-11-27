@@ -1,9 +1,14 @@
 """LiveKit Agents worker entrypoint for Kora CX voice sessions."""
 
+import hashlib
 import logging
+import os
+import sys
+from pathlib import Path
 
 from livekit.agents import AgentServer, JobContext, cli
 
+from voice_worker.capabilities import ConfigurationError, check_startup, describe
 from voice_worker.config import get_settings
 from voice_worker.job_metadata import parse_job_metadata
 from voice_worker.runtime import run_voice_job
@@ -28,8 +33,53 @@ async def entrypoint(ctx: JobContext) -> None:
     await run_voice_job(ctx, metadata)
 
 
-def main() -> None:
+# Only these register with LiveKit and take calls.
+_SERVING_COMMANDS = {"start", "dev", "console", "connect"}
+
+
+def export_inference_env(settings) -> None:
+    """Give the SDK exactly the inference overrides that are set.
+
+    It reads ``os.environ`` and falls back to the LiveKit pair only when a
+    variable is absent, so a blank one must be removed.
+    """
+    for name in (
+        "LIVEKIT_INFERENCE_URL",
+        "LIVEKIT_INFERENCE_API_KEY",
+        "LIVEKIT_INFERENCE_API_SECRET",
+    ):
+        value = getattr(settings, name.lower())
+        if value:
+            os.environ[name] = value
+        else:
+            os.environ.pop(name, None)
+
+
+def source_fingerprint(root: Path = Path(__file__).parent) -> str:
+    """Short hash of the worker's source, to spot an image that is out of date."""
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*.py")):
+        digest.update(path.relative_to(root).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO)
+    arguments = sys.argv[1:] if argv is None else argv
+    if _SERVING_COMMANDS.intersection(arguments):
+        settings = get_settings()
+        export_inference_env(settings)
+        try:
+            check_startup(settings)
+        except ConfigurationError as exc:
+            raise SystemExit(f"voice worker cannot start: {exc}") from None
+        logger.info(
+            "voice worker build: git=%s source=%s",
+            os.environ.get("GIT_SHA") or "unknown",
+            source_fingerprint(),
+        )
+        logger.info(describe(settings))
     cli.run_app(server)
 
 

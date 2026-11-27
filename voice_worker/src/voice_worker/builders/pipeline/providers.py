@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from livekit.agents import inference, llm, stt, tts
+from livekit.agents import inference, llm, stt, tts, vad
 
 from voice_worker.builders.pipeline.custom_providers import (
     resolve_custom_llm,
@@ -35,13 +35,23 @@ def _mode() -> str:
     return get_settings().voice_pipeline_mode
 
 
+def _may_fall_back(resolved: ResolvedLlm | ResolvedStt | ResolvedTts) -> bool:
+    if resolved.provider != "custom_openai":
+        return True
+    endpoint = (
+        get_settings().endpoints().get(resolved.custom_endpoint_id or resolved.model)
+    )
+    return bool(endpoint and endpoint.allow_platform_fallback)
+
+
 def build_llm(resolved: ResolvedLlm) -> llm.LLM:
     primary = _build_one_llm(resolved)
+    if not _may_fall_back(resolved):
+        return primary
     fallback_sel = default_resolved_pipeline(temperature=resolved.temperature).llm
     if (
         fallback_sel.provider == resolved.provider
         and fallback_sel.model == resolved.model
-        and resolved.provider != "custom_openai"
     ):
         return primary
     try:
@@ -52,27 +62,25 @@ def build_llm(resolved: ResolvedLlm) -> llm.LLM:
     return llm.FallbackAdapter([primary, secondary])
 
 
-def build_stt(resolved: ResolvedStt) -> stt.STT:
+def build_stt(resolved: ResolvedStt, *, vad_instance: vad.VAD | None = None) -> stt.STT:
     primary = _build_one_stt(resolved)
     if resolved.diarization:
         primary = _maybe_wrap_diarization(primary)
+    if not _may_fall_back(resolved):
+        return primary
 
     fallback_sel = default_resolved_pipeline(language=resolved.language).stt
     if (
         fallback_sel.provider == resolved.provider
         and fallback_sel.model == resolved.model
-        and resolved.provider != "custom_openai"
     ):
         return primary
     try:
         secondary = _build_one_stt(fallback_sel)
         if resolved.diarization:
             secondary = _maybe_wrap_diarization(secondary)
-        # FallbackAdapter exists on STT in recent Agents; degrade gracefully.
-        adapter = getattr(stt, "FallbackAdapter", None)
-        if adapter is None:
-            return primary
-        return adapter([primary, secondary])
+        # The VAD lets the adapter stream through providers that cannot.
+        return stt.FallbackAdapter([primary, secondary], vad=vad_instance)
     except Exception:
         logger.exception("Failed to build STT fallback; using primary only")
         return primary
@@ -80,11 +88,12 @@ def build_stt(resolved: ResolvedStt) -> stt.STT:
 
 def build_tts(resolved: ResolvedTts) -> tts.TTS | tts.FallbackAdapter:
     primary = _build_one_tts(resolved)
+    if not _may_fall_back(resolved):
+        return primary
     fallback_sel = default_resolved_pipeline(language=resolved.language).tts
     if (
         fallback_sel.provider == resolved.provider
         and fallback_sel.model == resolved.model
-        and resolved.provider != "custom_openai"
     ):
         return primary
     try:
@@ -95,7 +104,9 @@ def build_tts(resolved: ResolvedTts) -> tts.TTS | tts.FallbackAdapter:
     return tts.FallbackAdapter([primary, secondary])
 
 
-def build_pipeline_components(pipeline: ResolvedPipeline) -> tuple[llm.LLM, stt.STT, tts.TTS]:
+def build_pipeline_components(
+    pipeline: ResolvedPipeline,
+) -> tuple[llm.LLM, stt.STT, tts.TTS]:
     return build_llm(pipeline.llm), build_stt(pipeline.stt), build_tts(pipeline.tts)
 
 
@@ -159,7 +170,8 @@ def _build_one_stt(resolved: ResolvedStt) -> stt.STT:
         inference_id = resolved.inference_id
         if not inference_id:
             raise RuntimeError(
-                f"STT {resolved.provider}/{resolved.model} has no LiveKit Inference mapping"
+                f"STT {resolved.provider}/{resolved.model} "
+                "has no LiveKit Inference mapping"
             )
         model = inference_id
         if resolved.language:

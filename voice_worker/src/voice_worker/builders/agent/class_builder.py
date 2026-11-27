@@ -28,6 +28,13 @@ class KoraVoiceAgent(Agent):
         )
 
     async def on_enter(self) -> None:
+        # Outbound: the phone is still ringing. open_call runs after the answer.
+        if not self._ctx.outbound:
+            await self.open_call()
+
+    async def open_call(self, *, welcome: bool = True) -> None:
+        """Recording, disclosure and, unless the other side speaks first,
+        the welcome."""
         config = self._ctx.config
         started_egress = False
 
@@ -58,6 +65,8 @@ class KoraVoiceAgent(Agent):
                 except Exception:  # noqa: BLE001
                     logger.exception("Failed to start egress after disclosure")
 
+        if not welcome:
+            return
         try:
             await speak_welcome(self.session, config)
         except Exception:  # noqa: BLE001
@@ -68,7 +77,7 @@ class AgentClassBuilder:
     def __init__(self, ctx: VoiceAgentContext) -> None:
         self._ctx = ctx
 
-    def build(self) -> Agent:
+    def build(self) -> KoraVoiceAgent:
         agent = KoraVoiceAgent(self._ctx)
         logger.info(
             "Built agent for organisation=%s session=%s (tools=%d)",

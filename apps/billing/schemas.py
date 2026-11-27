@@ -2,14 +2,6 @@ from ninja import Schema
 from pydantic import Field
 
 
-class CloudSimPricing(Schema):
-    enabled: bool
-    org_flag: bool = False
-    platform_enabled: bool = False
-    credits_per_text_run: int
-    credits_per_audio_run: int
-
-
 class WhatsAppVoicePricing(Schema):
     enabled: bool
     org_flag: bool = False
@@ -19,7 +11,6 @@ class WhatsAppVoicePricing(Schema):
 
 class CreditsRead(Schema):
     balance: int
-    cloud_simulations: CloudSimPricing
     whatsapp_voice: WhatsAppVoicePricing | None = None
     message: str
     lago_configured: bool = False

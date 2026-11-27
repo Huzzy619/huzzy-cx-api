@@ -1,34 +1,37 @@
 """Room I/O options builder (noise cancellation)."""
 
-from livekit.agents import room_io
-from livekit.plugins import noise_cancellation
+from typing import Any
 
+from livekit import rtc
+from livekit.agents import room_io
+
+from voice_worker.capabilities import Capabilities
 from voice_worker.schemas import AgentConfig
 
 
+def noise_selector(params: Any) -> Any:
+    """LiveKit's telephony model is for phone audio only."""
+    from livekit.plugins import krisp
+
+    if params.participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP:
+        return krisp.voice_isolation_telephony()
+    return krisp.voice_isolation()
+
+
 class RoomOptionsBuilder:
-    def __init__(
-        self,
-        config: AgentConfig,
-        *,
-        noise_cancellation_mode: str = "BVCTelephony",
-    ) -> None:
+    def __init__(self, config: AgentConfig, capabilities: Capabilities) -> None:
         self._config = config
-        self._noise_cancellation_mode = noise_cancellation_mode
+        self._capabilities = capabilities
 
     def build(self) -> room_io.RoomOptions:
-        use_noise_cancellation = True
         transcription = self._config.transcription_config
-        if transcription:
-            use_noise_cancellation = transcription.background_noise_denoising
-
-        if not use_noise_cancellation:
+        wanted = bool(transcription and transcription.background_noise_denoising)
+        if not (wanted and self._capabilities.cloud_transport):
             return room_io.RoomOptions()
-        model = (
-            noise_cancellation.BVCTelephony()
-            if self._noise_cancellation_mode == "BVCTelephony"
-            else noise_cancellation.BVC()
-        )
+        # Plugins register themselves on import and must be imported on the
+        # job's main thread, before the selector runs.
+        from livekit.plugins import krisp  # noqa: F401
+
         return room_io.RoomOptions(
-            audio_input=room_io.AudioInputOptions(noise_cancellation=model)
+            audio_input=room_io.AudioInputOptions(noise_cancellation=noise_selector)
         )

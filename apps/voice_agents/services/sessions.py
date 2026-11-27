@@ -5,8 +5,11 @@ Facade re-exporting focused modules so existing imports stay stable.
 
 from apps.telephony.services.livekit_control import get_livekit_control
 from apps.voice_agents.services.session_events import (
+    end_human_leg,
     end_voice_session,
+    end_worker_leg,
     issue_session_worker_credential,
+    mark_ai_leg_ended,
     record_voice_session_event,
 )
 from apps.voice_agents.services.session_init import (
@@ -37,7 +40,10 @@ __all__ = [
     "archive_voice_agent",
     "create_voice_agent",
     "create_voice_agent_version",
+    "end_human_leg",
     "end_voice_session",
+    "end_worker_leg",
+    "mark_ai_leg_ended",
     "get_active_voice_agent",
     "get_livekit_control",
     "initialize_voice_session",

@@ -4,11 +4,14 @@ from voice_worker.provider_catalog import (
     AMBIENT_IDS,
     DEFAULT_LLM_MODEL,
     DEFAULT_LLM_PROVIDER,
-    DEFAULT_STT_MODEL as CATALOG_STT_MODEL,
     DEFAULT_STT_PROVIDER,
-    DEFAULT_TTS_MODEL as CATALOG_TTS_MODEL,
     DEFAULT_TTS_PROVIDER,
-    DEFAULT_TTS_VOICE,
+)
+from voice_worker.provider_catalog import (
+    DEFAULT_STT_MODEL as CATALOG_STT_MODEL,
+)
+from voice_worker.provider_catalog import (
+    DEFAULT_TTS_MODEL as CATALOG_TTS_MODEL,
 )
 
 # Legacy Inference-style strings (compat for logs / older code paths).

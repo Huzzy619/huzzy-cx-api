@@ -5,6 +5,8 @@ variables. ``DJANGO_SECRET_KEY`` has no usable default here so a misconfigured
 deployment fails fast rather than running with the development key.
 """
 
+from apps.voice_agents.checks import require_strong_worker_token
+
 from .base import *  # noqa: F403
 from .base import env
 
@@ -24,3 +26,6 @@ SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=31536000)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
+
+# Voice workers.
+require_strong_worker_token(VOICE_WORKER_TOKEN)  # noqa: F405

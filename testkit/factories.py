@@ -127,7 +127,7 @@ class ChannelConnectionFactory(AsyncFactory):
         ContactCentreFactory, organisation=SelfAttribute("..organisation")
     )
     channel = ChannelConnection.Channel.VOICE
-    provider = "mock"
+    provider = "livekit"
     provider_account_id = Sequence(lambda n: f"account-{n}")
     inbound_number = Sequence(lambda n: f"+234800000{n:04d}")
     credential_reference = "secret://kora/telephony/mock"

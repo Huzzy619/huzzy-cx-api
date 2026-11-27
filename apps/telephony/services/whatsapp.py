@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from apps.billing.services.usage import emit_whatsapp_voice_usage
 from apps.common.db import atomic_core
 from apps.common.exceptions import (
     NotFoundError,
+    PermissionDeniedError,
     ServiceUnavailableError,
     ValidationError,
 )
@@ -31,6 +33,8 @@ from apps.telephony.models import WhatsAppVoiceConnection
 from apps.telephony.services.capabilities import whatsapp_voice_settings_for
 from apps.telephony.services.livekit_control import get_livekit_cloud_control
 from apps.voice_agents.models import VoiceSession
+
+logger = logging.getLogger(__name__)
 
 
 async def list_connections(*, organisation_id: UUID) -> list[dict]:
@@ -168,8 +172,6 @@ async def verify_webhook(
     if row is None:
         raise NotFoundError("WhatsApp voice connection not found.")
     if mode != "subscribe" or not token or token != row.webhook_verify_token:
-        from apps.common.exceptions import PermissionDeniedError
-
         raise PermissionDeniedError("Webhook verification failed.")
     return challenge
 
@@ -219,6 +221,11 @@ async def _handle_connect(*, row: WhatsAppVoiceConnection, call: dict) -> None:
     direction = str(call.get("direction") or "").lower()
     if not call_id or not sdp:
         raise ValidationError("WhatsApp connect webhook missing call id or SDP.")
+    # An answer means a business-initiated call, which the platform never
+    # places. Calls it did not place are not its to connect.
+    if sdp_type == "answer" or direction == "business_initiated":
+        logger.warning("Ignoring a business-initiated WhatsApp call %s", call_id)
+        return
 
     control = get_livekit_cloud_control()
     if control is None:
@@ -226,18 +233,9 @@ async def _handle_connect(*, row: WhatsAppVoiceConnection, call: dict) -> None:
             "WhatsApp voice is not available on this deployment."
         )
 
-    access_token = await _access_token(row)
+    access_token_value = await access_token(row)
     room_name = f"wa-{call_id}"
     agent_name = row.voice_agent_name or settings.VOICE_AGENT_NAME
-
-    # Outbound dial answer path: Meta returns SDP answer; ConnectWhatsAppCall.
-    if sdp_type == "answer" or direction == "business_initiated":
-        await control.connect_whatsapp_call(
-            whatsapp_call_id=call_id,
-            sdp_type="answer",
-            sdp=sdp,
-        )
-        return
 
     connection = row.channel_connection
     if connection is None:
@@ -276,7 +274,7 @@ async def _handle_connect(*, row: WhatsAppVoiceConnection, call: dict) -> None:
     try:
         await control.accept_whatsapp_call(
             whatsapp_phone_number_id=row.whatsapp_phone_number_id,
-            whatsapp_api_key=access_token,
+            whatsapp_api_key=access_token_value,
             whatsapp_cloud_api_version=row.cloud_api_version or "26.0",
             whatsapp_call_id=call_id,
             sdp_type=sdp_type or "offer",
@@ -336,6 +334,20 @@ async def _handle_terminate(*, row: WhatsAppVoiceConnection, call: dict) -> None
             # LiveKit auto-cleans after 30s; do not fail the webhook.
             pass
     await _settle_terminated_call(row=row, call_id=call_id, call=call)
+    await _finish_handed_off_call(row=row, call_id=call_id)
+
+
+async def _finish_handed_off_call(
+    *, row: WhatsAppVoiceConnection, call_id: str
+) -> None:
+    from apps.voice_agents.services.sessions import end_human_leg
+
+    async for session in VoiceSession.objects.filter(
+        organisation_id=row.organisation_id,
+        interaction__provider_call_id=call_id,
+        ai_leg_ended_at__isnull=False,
+    ):
+        await end_human_leg(session=session, reason="caller_left")
 
 
 @atomic_core
@@ -406,18 +418,11 @@ async def _attach_cloud_hooks(
         await control.set_room_metadata(room_name=room_name, metadata=metadata)
     except Exception as exc:  # noqa: BLE001
         errors.append(f"metadata: {exc}")
-    try:
-        from apps.interactions.services.artifacts import ensure_pending_recording
-
-        await ensure_pending_recording(interaction=interaction)
-        session.egress_id = await control.start_audio_egress(
-            room_name=room_name,
-            interaction_id=str(interaction.id),
-        )
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"egress: {exc}")
     session.hook_error = " ".join(errors)[:2000]
-    await session.asave(update_fields=["egress_id", "hook_error", "updated_at"])
+    # The worker may already be recording: leave egress_id to the recording service.
+    await VoiceSession.objects.filter(pk=session.pk).aupdate(
+        hook_error=session.hook_error
+    )
 
 
 def _get_or_create_interaction(
@@ -486,12 +491,13 @@ def _get_or_create_session(
         interaction=interaction,
         engine_provider="livekit",
         room_name=room_name,
+        media_plane=VoiceSession.MediaPlane.CLOUD,
         status=VoiceSession.Status.ACTIVE,
         started_at=timezone.now(),
     )
 
 
-async def _access_token(row: WhatsAppVoiceConnection) -> str:
+async def access_token(row: WhatsAppVoiceConnection) -> str:
     if not row.access_token_vault_ref:
         raise ValidationError("WhatsApp access token is missing.")
     secret = await aload_secret(
@@ -518,12 +524,14 @@ def _iter_calls(payload: dict) -> list[dict]:
 def _verify_signature(*, headers: dict, body: bytes) -> None:
     app_secret = (getattr(settings, "META_APP_SECRET", "") or "").strip()
     if not app_secret:
-        return
+        # Without the secret nothing proves Meta sent this, and a forged call
+        # would hold the tenant's credits.
+        raise PermissionDeniedError(
+            "WhatsApp webhooks need META_APP_SECRET to be verified."
+        )
     header_map = {str(k).lower(): v for k, v in headers.items()}
     signature = str(header_map.get("x-hub-signature-256") or "")
     if not signature.startswith("sha256="):
-        from apps.common.exceptions import PermissionDeniedError
-
         raise PermissionDeniedError("Missing Meta signature.")
     expected = hmac.new(
         app_secret.encode("utf-8"),
@@ -531,8 +539,6 @@ def _verify_signature(*, headers: dict, body: bytes) -> None:
         hashlib.sha256,
     ).hexdigest()
     if not hmac.compare_digest(signature.removeprefix("sha256="), expected):
-        from apps.common.exceptions import PermissionDeniedError
-
         raise PermissionDeniedError("Invalid Meta signature.")
 
 

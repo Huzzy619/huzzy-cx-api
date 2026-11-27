@@ -1,0 +1,12 @@
+"""Periodic voice housekeeping."""
+
+from asgiref.sync import async_to_sync
+
+from apps.common.tasks import shared_task
+
+
+@shared_task(name="workers.voice_tasks.fail_stale_voice_sessions")
+def fail_stale_voice_sessions() -> int:
+    from apps.voice_agents.services.stale_sessions import fail_stale_sessions
+
+    return async_to_sync(fail_stale_sessions)()

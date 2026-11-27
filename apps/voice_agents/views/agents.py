@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from django.conf import settings
 from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate
@@ -14,8 +15,6 @@ from apps.voice_agents.provider_catalog import public_catalog
 from apps.voice_agents.schemas import (
     ChatTestInput,
     ChatTestOutput,
-    CloudSimulationRunInput,
-    CloudSimulationRunRead,
     DeriveScenarioInput,
     EndSimulationSessionInput,
     EndSimulationSessionOutput,
@@ -42,14 +41,12 @@ from apps.voice_agents.services.control import (
     DeriveScenarioService,
     EndSimulationSessionService,
     ExportScenariosService,
-    GetCloudSimulationRunService,
     GetVoiceAgentService,
     ListScenarioGroupsService,
     ListVoiceAgentsService,
     PublishChecklistService,
     PublishVoiceAgentService,
     RefinePromptService,
-    StartCloudSimulationRunService,
     StartSimulationSessionService,
 )
 
@@ -64,7 +61,9 @@ def _http(exc: KoraError) -> HttpError:
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_provider_catalog(request):
     """Curated LLM / STT / TTS / ambient options for the Designer."""
-    return public_catalog()
+    return public_catalog(
+        custom_endpoints=[{"id": row} for row in settings.VOICE_CUSTOM_ENDPOINT_IDS]
+    )
 
 
 @router.get("", response=list[VoiceAgentRead])
@@ -304,60 +303,3 @@ async def export_scenarios(request, agent_id: UUID):
     except KoraError as exc:
         raise _http(exc) from exc
     return ScenariosExportOutput(**result)
-
-
-@router.post(
-    "/{agent_id}/simulations/runs",
-    response=CloudSimulationRunRead,
-)
-@require_permission(Permission.VOICE_AGENTS_EDIT)
-async def start_cloud_run(request, agent_id: UUID, payload: CloudSimulationRunInput):
-    try:
-        run = await StartCloudSimulationRunService(
-            organisation_id=request.auth.organisation_id,
-            agent_id=agent_id,
-            payload=payload,
-            actor=request.auth,
-        ).process()
-    except KoraError as exc:
-        raise _http(exc) from exc
-    return CloudSimulationRunRead(
-        id=run.id,
-        status=run.status,
-        mode=run.mode,
-        livekit_run_id=run.livekit_run_id,
-        credits_held=run.credits_held,
-        credits_settled=run.credits_settled,
-        summary=run.summary or {},
-        error=run.error,
-        voice_agent_version_id=run.voice_agent_version_id,
-        scenario_group_id=run.scenario_group_id,
-    )
-
-
-@router.get(
-    "/{agent_id}/simulations/runs/{run_id}",
-    response=CloudSimulationRunRead,
-)
-@require_permission(Permission.VOICE_AGENTS_READ)
-async def get_cloud_run(request, agent_id: UUID, run_id: UUID):
-    try:
-        run = await GetCloudSimulationRunService(
-            organisation_id=request.auth.organisation_id, run_id=run_id
-        ).process()
-    except KoraError as exc:
-        raise _http(exc) from exc
-    if str(run.voice_agent_id) != str(agent_id):
-        raise HttpError(404, "Simulation run not found.")
-    return CloudSimulationRunRead(
-        id=run.id,
-        status=run.status,
-        mode=run.mode,
-        livekit_run_id=run.livekit_run_id,
-        credits_held=run.credits_held,
-        credits_settled=run.credits_settled,
-        summary=run.summary or {},
-        error=run.error,
-        voice_agent_version_id=run.voice_agent_version_id,
-        scenario_group_id=run.scenario_group_id,
-    )

@@ -30,6 +30,8 @@ def configure_observability(*, role: ServiceRole = "api", force: bool = False) -
 
     import logfire
 
+    from config.tracing_fixes import close_spans_for_cancelled_requests
+
     service_name = getattr(settings, "LOGFIRE_SERVICE_NAME", "huzzy-cx-api")
     if role == "celery":
         service_name = getattr(
@@ -70,6 +72,7 @@ def configure_observability(*, role: ServiceRole = "api", force: bool = False) -
         return True
 
     logfire.instrument_django()
+    close_spans_for_cancelled_requests()
     # logfire.instrument_psycopg()
     # logfire.instrument_redis()
     # logfire.instrument_httpx()

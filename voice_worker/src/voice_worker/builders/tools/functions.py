@@ -7,7 +7,6 @@ verification and idempotency are enforced server-side.
 """
 
 import inspect
-import json
 import logging
 from typing import Any
 
@@ -24,6 +23,7 @@ from voice_worker.constants import (
     TOOL_KNOWLEDGE,
     TOOL_VERIFY_IDENTITY,
 )
+from voice_worker.hangup import WHATSAPP, hang_up
 from voice_worker.verification import unlock_verified_tools
 
 logger = logging.getLogger(__name__)
@@ -51,13 +51,33 @@ class FunctionToolsBuilder:
         if TOOL_HANDOFF in self._allowed:
             tools.append(self._build_handoff_tool())
         if TOOL_END_INTERACTION in self._allowed:
-            tools.extend(EndCallTool(delete_room=False).tools)
+            tools.append(self._build_end_call_tool())
         if "transfer_to_subagent" in self._allowed:
             tools.append(self._build_transfer_subagent_tool())
-        for name in getattr(self._ctx.config, "integration_tools", []) or []:
-            if name in self._allowed:
-                tools.append(self._build_integration_tool(name))
+        bound = set(self._ctx.config.integration_tools)
+        for spec in self._ctx.integration_tool_specs:
+            if spec["name"] in bound and spec["name"] in self._allowed:
+                tools.append(self._build_integration_tool(spec))
         return tools
+
+    def _build_end_call_tool(self) -> Any:
+        ctx = self._ctx
+        if ctx.channel != WHATSAPP:
+            return EndCallTool(delete_room=True)
+
+        async def _hang_up_after_goodbye(_event: Any) -> None:
+            # This runs before the goodbye plays; shutdown runs after it.
+            get_job_context().add_shutdown_callback(_hang_up)
+
+        async def _hang_up() -> None:
+            await hang_up(
+                get_job_context(),
+                ctx.client,
+                voice_session_id=ctx.voice_session_id,
+                channel=ctx.channel,
+            )
+
+        return EndCallTool(delete_room=False, on_tool_completed=_hang_up_after_goodbye)
 
     def _build_transfer_subagent_tool(self) -> Any:
         ctx = self._ctx
@@ -112,32 +132,30 @@ class FunctionToolsBuilder:
 
         return transfer_to_subagent
 
-    def _build_integration_tool(self, tool_name: str) -> Any:
+    def _build_integration_tool(self, spec: dict) -> Any:
         ctx = self._ctx
+        tool_name = spec["name"]
 
-        @function_tool(name=tool_name)
+        # The tool is defined outside this code, so the model gets its own JSON
+        # schema. The platform validates the arguments again before running it.
         async def integration_tool(
-            run_context: RunContext, arguments_json: str = "{}"
+            raw_arguments: dict[str, object], context: RunContext
         ) -> dict[str, Any]:
-            """Call a bound organisation integration tool.
-
-            Args:
-                arguments_json: JSON object of parameters for the tool.
-            """
-            try:
-                parameters = json.loads(arguments_json or "{}")
-            except json.JSONDecodeError:
-                parameters = {}
-            if not isinstance(parameters, dict):
-                parameters = {}
             return await ctx.client.run_voice_tool(
                 voice_session_id=ctx.voice_session_id,
                 tool_name=tool_name,
                 idempotency_key=idempotency_key(f"int-{tool_name}"),
-                payload=parameters,
+                payload=dict(raw_arguments),
             )
 
-        return integration_tool
+        return function_tool(
+            integration_tool,
+            raw_schema={
+                "name": tool_name,
+                "description": spec["description"],
+                "parameters": spec["parameters"],
+            },
+        )
 
     def _build_verify_identity_tool(self) -> Any:
         ctx = self._ctx
@@ -217,6 +235,8 @@ class FunctionToolsBuilder:
                 voice_session_id=ctx.voice_session_id, reason=reason
             )
             status = str(result.get("status", ""))
+
+            ctx.handoff.reserved = status == "AGENT_RESERVED"
 
             # Speak the bridge only after a human is reserved.
             if status != "AGENT_RESERVED":

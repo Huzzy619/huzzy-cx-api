@@ -9,7 +9,6 @@ from typing import Any
 
 from django.conf import settings
 
-from apps.billing.lago_client import LagoClient, lago_configured
 from apps.billing.models import (
     BillingCustomerLink,
     BillingPaymentIntent,
@@ -170,14 +169,14 @@ def _credit_delta(tx: dict) -> int:
             continue
         try:
             value = float(raw)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             continue
         if value > 0:
             return int(value)
     # Some payloads nest under transaction_type + amount.
     try:
         return max(0, int(float(tx.get("credit_amount") or 0)))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return 0
 
 
@@ -277,22 +276,6 @@ async def _on_invoice_created(payload: dict) -> dict:
                 },
             }
             await intent.asave(update_fields=["provider_payload", "updated_at"])
-
-    # Dev-only escape hatch: mark Lago paid immediately after initialize.
-    if (
-        lago_configured()
-        and amount_cents > 0
-        and (
-            (intent.provider_payload or {}).get("stub")
-            or getattr(settings, "LAGO_MARK_INVOICE_PAID_ON_INIT", False)
-        )
-    ):
-        async with LagoClient() as client:
-            await client.update_invoice_payment_status(
-                lago_invoice_id=lago_id, payment_status="succeeded"
-            )
-        intent.status = BillingPaymentIntent.Status.SUCCEEDED
-        await intent.asave(update_fields=["status", "updated_at"])
 
     if amount_cents > 0 and intent.status != BillingPaymentIntent.Status.SUCCEEDED:
         await billing_events.invoice_ready(intent, invoice)
@@ -444,7 +427,7 @@ def _wallet_top_up_credits(invoice: dict) -> int:
             continue
         try:
             units = Decimal(str(fee.get("units") or "0"))
-        except (InvalidOperation, ValueError):
+        except InvalidOperation, ValueError:
             continue
         if units > 0 and units == units.to_integral_value():
             total += int(units)

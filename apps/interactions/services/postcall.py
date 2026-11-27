@@ -22,7 +22,6 @@ from apps.interactions.models import (
     InteractionEvent,
     InteractionSummary,
     PostCallPipelineJob,
-    QualityEvaluation,
 )
 
 logger = logging.getLogger(__name__)
@@ -223,12 +222,19 @@ def _store_core_summary(
     return _save_job.sync(interaction, PostCallPipelineJob.Stage.CORE, result)
 
 
+def _predates_disposition(result: dict, interaction: Interaction) -> bool:
+    """True for a draft made during after-call work, before the agent chose."""
+
+    chosen = interaction.disposition_code or ""
+    return bool(chosen) and result.get("disposition_draft") != chosen
+
+
 async def extract_core_wrapup(*, interaction_id, organisation_id) -> dict:
     interaction = await _interaction(
         interaction_id=interaction_id, organisation_id=organisation_id
     )
     stored = await _job(interaction, PostCallPipelineJob.Stage.CORE)
-    if stored is not None:
+    if stored is not None and not _predates_disposition(stored.result, interaction):
         return stored.result
 
     redacted = await _job(interaction, PostCallPipelineJob.Stage.REDACTED)
@@ -308,61 +314,38 @@ async def push_summary_ready(*, interaction_id, organisation_id) -> dict:
     return {"pushed": True}
 
 
-@atomic_core
-def _store_deep(interaction: Interaction, stub: dict) -> dict:
-    if _mode() == "temporal":
-        summary = (
-            InteractionSummary.objects.select_for_update()
-            .filter(interaction=interaction, version=1)
-            .first()
-        )
-        if summary is not None:
-            outcome = dict(summary.structured_outcome or {})
-            outcome.update(stub)
-            summary.structured_outcome = outcome
-            summary.save(update_fields=["structured_outcome", "updated_at"])
-    return _save_job.sync(interaction, PostCallPipelineJob.Stage.DEEP, stub)
+async def _skip_stage(*, interaction_id, organisation_id, stage, reason) -> dict:
+    """Record that a stage ran and produced nothing.
+
+    The activities stay in the workflow so histories already running replay.
+    Nothing is written for a result the platform cannot produce.
+    """
+
+    interaction = await _interaction(
+        interaction_id=interaction_id, organisation_id=organisation_id
+    )
+    stored = await _job(interaction, stage)
+    if stored is not None:
+        return stored.result
+    return await _save_job(interaction, stage, {"status": "skipped", "reason": reason})
 
 
 async def extract_deep(*, interaction_id, organisation_id) -> dict:
-    interaction = await _interaction(
-        interaction_id=interaction_id, organisation_id=organisation_id
+    return await _skip_stage(
+        interaction_id=interaction_id,
+        organisation_id=organisation_id,
+        stage=PostCallPipelineJob.Stage.DEEP,
+        reason="deep_extraction_unavailable",
     )
-    stored = await _job(interaction, PostCallPipelineJob.Stage.DEEP)
-    if stored is not None:
-        return stored.result
-    stub = {
-        "actions_taken": [],
-        "commitments_made": [],
-        "pending_follow_ups": [],
-    }
-    return await _store_deep(interaction, stub)
-
-
-@atomic_core
-def _store_qa(interaction: Interaction) -> dict:
-    QualityEvaluation.objects.update_or_create(
-        interaction=interaction,
-        rubric_key="stub",
-        defaults={
-            "organisation": interaction.organisation,
-            "total_score": 0,
-            "score_breakdown": {"stub": 0},
-            "status": QualityEvaluation.Status.DRAFT,
-        },
-    )
-    result = {"rubric_key": "stub", "total_score": 0}
-    return _save_job.sync(interaction, PostCallPipelineJob.Stage.QA, result)
 
 
 async def grade_qa(*, interaction_id, organisation_id) -> dict:
-    interaction = await _interaction(
-        interaction_id=interaction_id, organisation_id=organisation_id
+    return await _skip_stage(
+        interaction_id=interaction_id,
+        organisation_id=organisation_id,
+        stage=PostCallPipelineJob.Stage.QA,
+        reason="automatic_grading_unavailable",
     )
-    stored = await _job(interaction, PostCallPipelineJob.Stage.QA)
-    if stored is not None:
-        return stored.result
-    return await _store_qa(interaction)
 
 
 @atomic_core

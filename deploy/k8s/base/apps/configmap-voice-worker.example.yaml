@@ -27,6 +27,10 @@ stringData:
   CARTESIA_API_KEY: ""
   ELEVEN_API_KEY: ""
   CUSTOM_ENDPOINTS: "{}"
+  # LiveKit Cloud pair for Inference. Leave these keys out entirely, or blank,
+  # to keep a self-hosted worker free of LiveKit Cloud.
+  LIVEKIT_INFERENCE_API_KEY: ""
+  LIVEKIT_INFERENCE_API_SECRET: ""
   CUSTOM_LLM_MODEL: ""
   CUSTOM_LLM_BASE_URL: ""
   CUSTOM_LLM_API_KEY: ""

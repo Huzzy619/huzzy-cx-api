@@ -70,11 +70,14 @@ def _reserve_attempt(
         attempt_number=attempt_number,
         status=S.REQUESTED,
     )
+    version_id = getattr(campaign, "voice_agent_version_id", None)
     return _DialPlan(
         attempt_id=attempt.id,
         connection=connection,
         target_number=target_number,
         metadata={
+            "attempt_id": str(attempt.id),
+            "voice_agent_version_id": str(version_id) if version_id else None,
             "source": "campaign" if campaign else "callback",
             "campaign_id": str(campaign.id) if campaign else None,
             "campaign_contact_id": (
@@ -580,6 +583,8 @@ def reconcile_dial_for_interaction(*, interaction_id, event_type: str) -> list[s
         "interaction.answered",
         "interaction.ended",
         "interaction.failed",
+        # A call a person wrapped up completes without ever being "ended".
+        "interaction.completed",
     }:
         return []
 

@@ -33,6 +33,8 @@ data:
   AWS_S3_PUBLIC_ENDPOINT_URL: http://localhost:9000
   USE_ENTERPRISE_MOCK: "true"
   ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
+  HRA_LEDGER_BASE_URL: http://mockoon:3001/actions/refund
+  HRA_RECONCILE_URL: http://mockoon:3001/actions/status
   NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
   CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://localhost:8000
   CORS_ALLOWED_ORIGINS: http://localhost:3000

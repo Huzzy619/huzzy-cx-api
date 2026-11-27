@@ -29,6 +29,14 @@ from testkit.tokens import aissue_hs256_token
 
 pytestmark = pytest.mark.integration
 
+
+@pytest.fixture(autouse=True)
+def _ledger_urls(settings):
+    # HTTP is patched per test; the ledger only sends when an address is set.
+    settings.HRA_LEDGER_BASE_URL = "http://ledger.test/actions/refund"
+    settings.HRA_RECONCILE_URL = "http://ledger.test/actions/status"
+
+
 SECRET = "s11-high-risk-secret-key-32bytes"
 AUTH = dict(
     AUTH_JWT_SECRET=SECRET,

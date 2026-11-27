@@ -358,10 +358,7 @@ async def reconcile_paid_subscription_invoice(
     if not (
         payment_payload.get("verify")
         or payment_payload.get("lago_payment_status") == "succeeded"
-        or (
-            intent.amount_cents == 0
-            and (payment_payload.get("skipped") or payment_payload.get("stub"))
-        )
+        or (intent.amount_cents == 0 and payment_payload.get("skipped"))
     ):
         return False
     external_ids = (intent.provider_payload or {}).get(

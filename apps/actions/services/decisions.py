@@ -145,8 +145,9 @@ async def _after(request, *, decision: str, quorum: bool, user_id, role: str) ->
     }
     from temporalio.service import RPCError, RPCStatusCode
 
-    # The decision is already saved by now, so a failure to notify the workflow must never be
-    # reported as "the decision failed". Degrade explicitly instead of leaking a 500 traceback.
+    # The decision is already saved by now, so a failure to notify the workflow
+    # must never be reported as "the decision failed". Degrade explicitly instead
+    # of leaking a 500 traceback.
     try:
         await temporal_bridge.signal_workflow(
             workflow_id=f"hra:{request.id}",
@@ -167,7 +168,11 @@ async def _after(request, *, decision: str, quorum: bool, user_id, role: str) ->
             return
         logger.exception("approval signal failed request=%s", request.id)
         raise _workflow_unreachable() from exc
-    except (OSError, TimeoutError, RuntimeError) as exc:  # Temporal raises RuntimeError on connect failure
+    except (
+        OSError,
+        TimeoutError,
+        RuntimeError,
+    ) as exc:  # Temporal raises RuntimeError on connect failure
         logger.exception("approval workflow unreachable request=%s", request.id)
         raise _workflow_unreachable() from exc
 
@@ -183,10 +188,13 @@ async def _workflow_missing(request, *, decision: str, quorum: bool) -> None:
     """No workflow exists for this request (never started, or already finished).
 
     A rejection is already terminal in the database, so there is nothing more to do.
-    An approval that completed quorum runs in-process, the same path as ``TEMPORAL_HRA=celery``.
+    An approval that completed quorum runs in-process, the same path as
+    ``TEMPORAL_HRA=celery``.
     """
 
-    logger.warning("no approval workflow for request=%s decision=%s", request.id, decision)
+    logger.warning(
+        "no approval workflow for request=%s decision=%s", request.id, decision
+    )
     if decision == ApprovalDecision.Decision.APPROVED and quorum:
         await execute_action(
             request_id=request.id, organisation_id=request.organisation_id

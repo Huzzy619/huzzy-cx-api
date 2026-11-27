@@ -2,7 +2,7 @@
 
 Agentic CX control plane for Kora CX. Specialized AI agents execute customer work by default; humans escalate and oversee. This API owns organisations, identity, interactions, telephony ingress, voice-agent configuration, gated tools, escalation workspace APIs, and **outbound campaigns** (audience list → AI agents dial).
 
-A separate LiveKit-based worker (`voice_worker/`) is the real-time voice data plane. Treat its current LangGraph-based runtime as **non-normative** until rewritten to LiveKit `AgentSession` (see `../research/mvp.md`).
+A separate LiveKit agent server (`voice_worker/`) is the real-time voice data plane. See [docs/livekit.md](docs/livekit.md).
 
 ## Architecture
 
@@ -60,6 +60,9 @@ Routes under `/api/v1/` (`config/api.py`), mounted from `apps.*.views`:
 | `/internal/voice/` | Worker-facing session + tools |
 | `/campaigns/` | Outbound campaign / audience / dial APIs |
 | `/webhooks/telephony/` | Inbound telephony events |
+| `/internal/temporal/` | Signal, update, query and cancel for the caller's own workflows. `approval.*` signals are refused (403) |
+
+High-risk approvals are decided only through `/actions/{id}/approve` and `/actions/{id}/reject`, which enforce roles, separation of duties and quorum before signalling the workflow.
 
 ### Greenfield migrations
 
@@ -74,13 +77,15 @@ Operators upload an audience; the runner paces contacts; each attempt is an outb
 
 ## Voice layer
 
+**[docs/livekit.md](docs/livekit.md)** describes the LiveKit setup end to end: self-hosted vs Cloud, how models and keys are chosen, agent dispatch, call flows, security and what has not been verified.
+
 Control plane: `apps/voice_agents` (config, sessions, ID&V gates, tool allowlists).
 
-Data plane: `voice_worker/` — separate deployable (Python 3.12 / LiveKit). Pending `AgentSession` rewrite; do not treat LangGraph supervisor as the target hot path.
+Data plane: `voice_worker/` — separate deployable (Python 3.12) built on LiveKit `AgentSession`. Rebuild its image after source changes; it is not bind-mounted.
 
 ## Local development
 
-The local platform is Docker Compose: API, Postgres, Redis, RabbitMQ, MinIO, LiveKit, a LiveKit SIP service on the same Redis, Temporal (`start-dev`, not for production), a Temporal worker that registers `HealthPingWorkflow` and `PostCallEnrichmentWorkflow`, Mockoon, and Celery. Celery beat publishes the transactional outbox. When `TEMPORAL_POSTCALL` is `dual` or `temporal`, that consumer starts `PostCallEnrichmentWorkflow`. The default `off` keeps the Celery summary. Stack choices live in [`../research/00-stack-lock.md`](../research/00-stack-lock.md); this slice is [`../research/sprints/S02-local-platform-compose.md`](../research/sprints/S02-local-platform-compose.md) and [`../research/sprints/S03-voice-ingress-livekit.md`](../research/sprints/S03-voice-ingress-livekit.md).
+The local platform is Docker Compose: API, Postgres, Redis, RabbitMQ, MinIO, LiveKit, a LiveKit SIP service on the same Redis, Temporal (`start-dev`, not for production), a Temporal worker that registers `HealthPingWorkflow` and `PostCallEnrichmentWorkflow`, and Celery. Celery beat publishes the transactional outbox. When `TEMPORAL_POSTCALL` is `dual` or `temporal`, that consumer starts `PostCallEnrichmentWorkflow`. The default `off` keeps the Celery summary. Stack choices live in [`../research/00-stack-lock.md`](../research/00-stack-lock.md); this slice is [`../research/sprints/S02-local-platform-compose.md`](../research/sprints/S02-local-platform-compose.md) and [`../research/sprints/S03-voice-ingress-livekit.md`](../research/sprints/S03-voice-ingress-livekit.md).
 
 ```bash
 cp .env.example .env
@@ -99,13 +104,22 @@ docker compose exec api python manage.py createsuperuser
 | --- | --- | --- |
 | API | http://localhost:8000 | |
 | Temporal UI | http://localhost:8233 | namespace `default` |
-| Mockoon | http://localhost:3001 | `GET /health`, `GET /v1/transactions/txn_demo_001` |
+| Mockoon (profile `mocks`, off by default) | http://localhost:3001 | `GET /health`, `GET /v1/transactions/txn_demo_001` |
 | RabbitMQ | http://localhost:15672 | `kora` / `kora` |
 | MinIO console | http://localhost:9001 | `minioadmin` / `minioadmin_secret` (`pgsty/silo`; upstream community images no longer pull) |
 | LiveKit | http://localhost:7880 | key `devkey`, secret `secret_dev_key_koracx_32chars_min` |
 | LiveKit SIP | `localhost:5060` (UDP/TCP), RTP `10000-10020/udp` | same key; local range is narrower than production `10000-20000` |
 
-`SVIX_AUTH_TOKEN` is empty in `.env.example` and is not passed to the voice worker or the SIP service. The PSTN voice worker is behind the Compose profile `voice` (`docker compose --profile voice up`). The LiveKit Cloud worker for WhatsApp Connector rooms is behind `voice-cloud` (`docker compose --profile voice-cloud up`) and needs `LIVEKIT_CLOUD_PROJECT_URL`, `LIVEKIT_CLOUD_API_KEY`, and `LIVEKIT_CLOUD_API_SECRET`; both register the same `VOICE_AGENT_NAME`. Speech/LLM path is independent of LiveKit hosting: set `VOICE_PIPELINE_MODE=plugins` (BYO provider keys) or `inference` (LiveKit Inference) on both workers — see `.env.example`. Room recording uses the `egress` profile (`docker compose --profile egress up`), which uploads audio to the MinIO bucket `recordings`. Inbound calls are accepted without that profile; a failed recording is stored on the voice session.
+Compose profiles:
+
+| Profile | Adds |
+| --- | --- |
+| `voice` | The agent server for browser tests, SIP and the desk. Rebuild it after changing `voice_worker/` (`--build`) |
+| `voice-cloud` | A second agent server connected to LiveKit Cloud, for WhatsApp. Needs the `LIVEKIT_CLOUD_*` variables |
+| `egress` | Call recording into the MinIO bucket `recordings` |
+| `mocks` | A fake core-banking server (Mockoon) for trying integrations and refunds; also set the variables listed in `.env.example` |
+
+The agent server **stops at startup** if it could not serve a call: in `VOICE_PIPELINE_MODE=plugins` (the default) it needs `OPENAI_API_KEY`, `DEEPGRAM_API_KEY` and `CARTESIA_API_KEY`; in `inference` mode it needs a LiveKit Cloud pair in `LIVEKIT_INFERENCE_API_KEY` / `_API_SECRET`. Calls are not recorded unless the voice agent enables it.
 
 This Compose file merges the LiveKit server, SIP, and agent guides for **development**: it runs one LiveKit server on shared Redis with a narrow UDP range, no TURN, and no public TLS. Anything reachable from carriers or browsers should follow [`deploy/k8s/README.md`](deploy/k8s/README.md), which wires TURN/TLS, RTC `50000-60000`, SIP RTP `10000-20000`, external IP discovery, and agent drain/scaling.
 
@@ -163,5 +177,5 @@ mocks/             Mockoon environment and OpenAPI stub
 testkit/           Shared factories, containers, AuthenticatedTestClient
 conftest.py        Root fixtures + testcontainers plugin
 docs/              Architecture map
-voice_worker/      Separate voice deployable (non-normative until rewrite)
+voice_worker/      LiveKit agent server (separate deployable)
 ```

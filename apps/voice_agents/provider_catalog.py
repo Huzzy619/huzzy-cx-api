@@ -29,9 +29,17 @@ PROVIDER_CATALOG: dict[str, Any] = {
             "label": "OpenAI",
             "default": DEFAULT_LLM_MODEL,
             "models": [
-                {"id": "gpt-4o-mini", "label": "GPT-4o mini", "inference_id": "openai/gpt-4o-mini"},
+                {
+                    "id": "gpt-4o-mini",
+                    "label": "GPT-4o mini",
+                    "inference_id": "openai/gpt-4o-mini",
+                },
                 {"id": "gpt-4o", "label": "GPT-4o", "inference_id": "openai/gpt-4o"},
-                {"id": "gpt-4.1-mini", "label": "GPT-4.1 mini", "inference_id": "openai/gpt-4.1-mini"},
+                {
+                    "id": "gpt-4.1-mini",
+                    "label": "GPT-4.1 mini",
+                    "inference_id": "openai/gpt-4.1-mini",
+                },
                 {"id": "gpt-4.1", "label": "GPT-4.1", "inference_id": "openai/gpt-4.1"},
             ],
         },
@@ -96,8 +104,16 @@ PROVIDER_CATALOG: dict[str, Any] = {
             "default_model": DEFAULT_TTS_MODEL,
             "default_voice": DEFAULT_TTS_VOICE,
             "models": [
-                {"id": "sonic-3", "label": "Sonic 3", "inference_id": "cartesia/sonic-3"},
-                {"id": "sonic-2", "label": "Sonic 2", "inference_id": "cartesia/sonic-2"},
+                {
+                    "id": "sonic-3",
+                    "label": "Sonic 3",
+                    "inference_id": "cartesia/sonic-3",
+                },
+                {
+                    "id": "sonic-2",
+                    "label": "Sonic 2",
+                    "inference_id": "cartesia/sonic-2",
+                },
             ],
             "voices": [
                 {
@@ -167,8 +183,16 @@ PROVIDER_CATALOG: dict[str, Any] = {
         {"id": "crowd", "label": "Crowded room", "clip": "CROWDED_ROOM"},
         {"id": "forest", "label": "Forest", "clip": "FOREST_AMBIENCE"},
         {"id": "hold", "label": "Hold music", "clip": "HOLD_MUSIC"},
-        {"id": "keyboard_typing", "label": "Keyboard typing", "clip": "KEYBOARD_TYPING"},
-        {"id": "keyboard_typing2", "label": "Keyboard typing 2", "clip": "KEYBOARD_TYPING2"},
+        {
+            "id": "keyboard_typing",
+            "label": "Keyboard typing",
+            "clip": "KEYBOARD_TYPING",
+        },
+        {
+            "id": "keyboard_typing2",
+            "label": "Keyboard typing 2",
+            "clip": "KEYBOARD_TYPING2",
+        },
     ],
 }
 
@@ -180,7 +204,9 @@ AMBIENT_IDS: frozenset[str] = frozenset(
 )
 
 
-def public_catalog(*, custom_endpoints: list[dict[str, str]] | None = None) -> dict[str, Any]:
+def public_catalog(
+    *, custom_endpoints: list[dict[str, str]] | None = None
+) -> dict[str, Any]:
     """Catalog payload for the Designer (no secrets)."""
     return {
         "defaults": {
@@ -275,7 +301,12 @@ def validate_pipeline_selection(
 ) -> list[str]:
     """Return validation error messages (empty if ok)."""
     errors: list[str] = []
-    if provider is None and model is None and voice is None and custom_endpoint_id is None:
+    if (
+        provider is None
+        and model is None
+        and voice is None
+        and custom_endpoint_id is None
+    ):
         return errors
     if provider is None:
         errors.append(f"pipeline.{layer}: provider is required when any field is set")
@@ -288,15 +319,21 @@ def validate_pipeline_selection(
     if entry.get("requires_endpoint"):
         if not custom_endpoint_id:
             errors.append(
-                f"pipeline.{layer}: custom_endpoint_id is required for provider {provider!r}"
+                f"pipeline.{layer}: custom_endpoint_id is required "
+                f"for provider {provider!r}"
             )
-        elif known_custom_endpoint_ids is not None and custom_endpoint_id not in known_custom_endpoint_ids:
+        elif (
+            known_custom_endpoint_ids is not None
+            and custom_endpoint_id not in known_custom_endpoint_ids
+        ):
             errors.append(
                 f"pipeline.{layer}: unknown custom_endpoint_id {custom_endpoint_id!r}"
             )
         return errors
     if model is not None and model not in _model_ids(layer, provider):
-        errors.append(f"pipeline.{layer}: unknown model {model!r} for provider {provider!r}")
+        errors.append(
+            f"pipeline.{layer}: unknown model {model!r} for provider {provider!r}"
+        )
     if layer == "tts" and voice is not None:
         allowed = _voice_ids(provider)
         if allowed and voice not in allowed:

@@ -129,29 +129,6 @@ async def push_usage_metric(*, organisation_id: str, payload: dict) -> None:
 
 
 @atomic_core
-def emit_cloud_sim_usage(
-    *,
-    organisation: Organisation,
-    run_id,
-    mode: str,
-) -> UsageEmissionAudit:
-    """After Cloud sim settle, emit commercial usage event (audit trail)."""
-
-    metric = "cloud_sim_audio_run" if mode == "audio" else "cloud_sim_text_run"
-    key = build_transaction_id(
-        metric_code=metric, organisation_id=organisation.id, ref=str(run_id)
-    )
-    return record_usage.sync(
-        organisation=organisation,
-        metric_code=metric,
-        properties={"run_id": str(run_id), "mode": mode},
-        idempotency_key=key,
-        aggregate_id=run_id if hasattr(run_id, "hex") else None,
-        ref=str(run_id),
-    )
-
-
-@atomic_core
 def emit_whatsapp_voice_usage(
     *,
     organisation: Organisation,

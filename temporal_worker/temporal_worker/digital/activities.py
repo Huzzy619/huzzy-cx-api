@@ -1,6 +1,5 @@
 """Digital agent Activities. LangGraph runs here; Workflow stays I/O-free."""
 
-import os
 import uuid
 from typing import Any, TypedDict, cast
 
@@ -163,9 +162,9 @@ async def _llm(state: DigitalState) -> DigitalState:
 
 
 async def _post_tools(path: str, body: dict) -> dict:
-    """Tool proxy uses VoiceWorkerAuth; prefer VOICE_WORKER_TOKEN."""
+    """The tool proxy accepts the Temporal worker's own token."""
 
-    token = os.environ.get("VOICE_WORKER_TOKEN") or kora_http.worker_token()
+    token = kora_http.worker_token()
     return await kora_http.post(path, body, token=token, timeout=30.0)
 
 

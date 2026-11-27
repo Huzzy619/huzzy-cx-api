@@ -296,6 +296,9 @@ def _on_interaction_wrap_up(envelope: dict) -> None:
 
 
 def _on_interaction_completed(envelope: dict) -> None:
+    from workers.campaign_tasks import reconcile_dial_attempts
+
+    reconcile_dial_attempts.delay(envelope["aggregate_id"], "interaction.completed")
     if _celery_summary_enabled():
         from workers.ai_tasks import generate_interaction_summary
 

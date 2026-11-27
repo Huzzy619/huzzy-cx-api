@@ -1,5 +1,6 @@
 """Voice agent config lifecycle and session initialisation."""
 
+from django.conf import settings
 from django.utils import timezone
 
 from apps.audit.models import record_audit_event
@@ -7,7 +8,7 @@ from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.outbox import write_outbox_event
 from apps.common.tenancy import assert_same_organisation
-from apps.contact_centres.models import Queue
+from apps.contact_centres.models import ChannelConnection, Queue
 from apps.telephony.services.events import (
     get_or_create_interaction,
     resolve_active_voice_connection,
@@ -46,6 +47,19 @@ def _parse_config(config: dict) -> VoiceAgentConfig:
     except ValueError as exc:
         raise ValidationError(f"Invalid voice agent config: {exc}") from exc
     return parsed
+
+
+def _require_registered_endpoints(config: dict) -> None:
+    """Checked at publish only, so a running agent never fails on this."""
+    from apps.voice_agents.config_normalize import normalize_voice_agent_config
+
+    try:
+        normalize_voice_agent_config(
+            config,
+            known_custom_endpoint_ids=set(settings.VOICE_CUSTOM_ENDPOINT_IDS),
+        )
+    except ValueError as exc:
+        raise ValidationError(f"Invalid voice agent config: {exc}") from exc
 
 
 @atomic_core
@@ -87,6 +101,7 @@ def publish_voice_agent_version(
         return locked
 
     _parse_config(locked.config)
+    _require_registered_endpoints(locked.config)
 
     locked.status = VoiceAgentVersion.Status.PUBLISHED
     locked.published_at = timezone.now()
@@ -195,6 +210,19 @@ def _resolve_version_for_session(
     return agent.active_version
 
 
+# What the worker sends for a `lk agent simulate` job, which has no call.
+CLI_SIMULATION_CONNECTION = "cli-simulation"
+
+
+def _cli_simulation_connection(voice_agent_id: str):
+    from apps.voice_agents.services.session_simulation import (
+        _simulation_channel_connection,
+    )
+
+    agent = VoiceAgent.objects.filter(pk=voice_agent_id).first()
+    return _simulation_channel_connection(voice_agent=agent) if agent else None
+
+
 @atomic_core
 def initialize_voice_session(
     *,
@@ -205,6 +233,7 @@ def initialize_voice_session(
     voice_agent_version_id: str | None = None,
     voice_agent_id: str | None = None,
     simulation: bool = False,
+    connection_id=None,
 ) -> VoiceSession:
     """Create or reconcile the session for a provider call.
 
@@ -212,9 +241,23 @@ def initialize_voice_session(
     caller cannot select an organisation.
     """
 
-    connection = resolve_active_voice_connection(
-        provider_connection_id=provider_connection_id
-    )
+    if connection_id is not None:
+        connection = (
+            ChannelConnection.objects.select_related("organisation", "contact_centre")
+            .filter(pk=connection_id, status=ChannelConnection.Status.ACTIVE)
+            .first()
+        )
+    else:
+        connection = resolve_active_voice_connection(
+            provider_connection_id=provider_connection_id
+        )
+    if (
+        connection is None
+        and simulation
+        and voice_agent_id
+        and provider_connection_id == CLI_SIMULATION_CONNECTION
+    ):
+        connection = _cli_simulation_connection(voice_agent_id)
     if connection is None:
         raise NotFoundError(
             "No active voice connection for this provider account.",

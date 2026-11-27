@@ -356,7 +356,9 @@ async def test_register_check_email_reports_availability(db):
     assert body["available"] is False
     assert "already exists" in body["detail"]
 
-    invalid = await _post("/api/v1/auth/register/check-email", {"email": "not-an-email"})
+    invalid = await _post(
+        "/api/v1/auth/register/check-email", {"email": "not-an-email"}
+    )
     assert invalid.status_code == 422
 
 

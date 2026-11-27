@@ -5,6 +5,8 @@ in-memory layer so tests do not require a running Redis. PostgreSQL is still
 required because the domain relies on real constraints and row locking.
 """
 
+import os
+
 from .base import *  # noqa: F403
 
 DEBUG = False
@@ -46,6 +48,19 @@ LOGGING_CONFIG = None
 
 # Do not initialise exporters or instrumentors under pytest.
 LOGFIRE_ENABLED = False
+
+# The suite must never reach a third party, whatever the developer's .env holds.
+# Messages go to the in-memory console senders; every outbound key is blank.
+# Tests that need a provider set it with ``override_settings`` and fake clients.
+EMAIL_PROVIDER = SMS_PROVIDER = WHATSAPP_PROVIDER = PUSH_PROVIDER = "console"
+MAILERSEND_API_KEY = ZEPTO_API_KEY = RESEND_API_KEY = EMAIL_PASSWORD = ""
+TERMII_API_KEY = TWILIO_ACCOUNT_SID = TWILIO_AUTH_TOKEN = FCM_JSON_STR = ""
+PAYSTACK_SECRET_KEY = SVIX_AUTH_TOKEN = TYPESAFE_API_KEY = MILVUS_TOKEN = ""
+LOGFIRE_TOKEN = LANGSMITH_API_KEY = ""
+LANGSMITH_TRACING = False
+# LangChain reads these from the process environment, not from Django settings.
+os.environ["LANGSMITH_TRACING"] = os.environ["LANGCHAIN_TRACING_V2"] = "false"
+os.environ.pop("LANGSMITH_API_KEY", None)
 
 # Billing is linked to Lago automatically at signup and on top-up. Tests run
 # Celery eagerly, so leaving the real credentials visible here would make every

@@ -5,6 +5,7 @@ records one Interaction per ``sip.callID`` and stores the room name LiveKit
 assigned. It does not rename the room.
 """
 
+import logging
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -28,6 +29,8 @@ from apps.telephony.ports import CanonicalVoiceEvent
 from apps.telephony.services.events import IngestOutcome, IngestSummary
 from apps.telephony.services.livekit_control import get_livekit_control
 from apps.voice_agents.models import VoiceSession
+
+logger = logging.getLogger(__name__)
 
 
 async def ingest_livekit_events(*, events: list[CanonicalVoiceEvent]) -> IngestSummary:
@@ -55,14 +58,24 @@ async def ingest_livekit_events(*, events: list[CanonicalVoiceEvent]) -> IngestS
 
 async def _ingest_one(event: CanonicalVoiceEvent) -> IngestOutcome:
     if event.event_type == "call.initiated":
-        return await _open_call(event)
+        return await open_sip_call(event)
     if event.event_type == "call.ended":
         outcome = await _end_call(event)
+        await _finish_handed_off_call(outcome.interaction.id)
         await _signal_workflow_agent_on_end(event)
         return outcome
     if event.event_type == "recording.ready":
         return await _recording_ready(event)
     raise NotFoundError("Unsupported LiveKit telephony event.")
+
+
+async def _finish_handed_off_call(interaction_id) -> None:
+    from apps.voice_agents.services.sessions import end_human_leg
+
+    async for session in VoiceSession.objects.filter(
+        interaction_id=interaction_id, ai_leg_ended_at__isnull=False
+    ):
+        await end_human_leg(session=session, reason="caller_left")
 
 
 async def _signal_workflow_agent_on_end(event: CanonicalVoiceEvent) -> None:
@@ -190,33 +203,60 @@ class _OpenedCall:
     session: VoiceSession
     connection: ChannelConnection
     voice_agent_version_id: str
-    start_egress: bool
     did_id: object | None = None
     workflow_definition_id: object | None = None
     organisation_id: object | None = None
 
 
-async def _open_call(event: CanonicalVoiceEvent) -> IngestOutcome:
+async def open_sip_call(event: CanonicalVoiceEvent) -> IngestOutcome:
+    """Record an inbound SIP call. Safe to run more than once per call."""
+
     opened = await _record_open_call(event)
-    if opened.workflow_definition_id and opened.organisation_id:
-        from uuid import UUID
-
-        from apps.workflows.services.ingress_bind import maybe_start_bound_run
-
-        wf_id = opened.workflow_definition_id
-        workflow_definition_id = (
-            wf_id if isinstance(wf_id, UUID) else UUID(str(wf_id)) if wf_id else None
-        )
-        await maybe_start_bound_run(
-            organisation_id=opened.organisation_id,
-            workflow_definition_id=workflow_definition_id,
-            has_simple_agent=bool(opened.voice_agent_version_id),
-            interaction_id=opened.outcome.interaction.id,
-            trigger_event="inbound.voice",
-            extra_state={"channel": "voice"},
-        )
-    await _attach_hooks(opened=opened, room_name=event.room_name)
+    if not await _claim_ingress_hooks(opened.session):
+        return opened.outcome
+    errors: list[str] = []
+    try:
+        await _start_ingress_workflow(opened)
+    except BaseException as exc:
+        # Nothing started, so the other reporter or a redelivery may try again.
+        await _release_ingress_hooks(opened.session)
+        if not isinstance(exc, Exception):
+            raise
+        # The caller's agent matters more than the workflow.
+        logger.exception("Workflow start failed for session %s", opened.session.pk)
+        errors.append(f"workflow: {type(exc).__name__}: {exc}")
+    await _attach_hooks(opened=opened, room_name=event.room_name, errors=errors)
     return opened.outcome
+
+
+async def _start_ingress_workflow(opened: _OpenedCall) -> None:
+    if not (opened.workflow_definition_id and opened.organisation_id):
+        return
+    from uuid import UUID
+
+    from apps.workflows.services.ingress_bind import maybe_start_bound_run
+
+    wf_id = opened.workflow_definition_id
+    await maybe_start_bound_run(
+        organisation_id=opened.organisation_id,
+        workflow_definition_id=wf_id if isinstance(wf_id, UUID) else UUID(str(wf_id)),
+        has_simple_agent=bool(opened.voice_agent_version_id),
+        interaction_id=opened.outcome.interaction.id,
+        trigger_event="inbound.voice",
+        extra_state={"channel": "voice"},
+    )
+
+
+async def _release_ingress_hooks(session: VoiceSession) -> None:
+    await VoiceSession.objects.filter(pk=session.pk).aupdate(ingress_hooks_at=None)
+
+
+async def _claim_ingress_hooks(session: VoiceSession) -> bool:
+    return bool(
+        await VoiceSession.objects.filter(
+            pk=session.pk, ingress_hooks_at__isnull=True
+        ).aupdate(ingress_hooks_at=timezone.now())
+    )
 
 
 @atomic_core
@@ -280,7 +320,6 @@ def _record_open_call(event: CanonicalVoiceEvent) -> _OpenedCall:
         session=session,
         connection=connection,
         voice_agent_version_id=str(version_id) if version_id else "",
-        start_egress=_should_start_egress(session=session, interaction=interaction),
         did_id=did.id,
         workflow_definition_id=did.workflow_definition_id,
         organisation_id=did.organisation_id,
@@ -418,33 +457,11 @@ def _get_or_create_session(
         )
 
 
-def _should_start_egress(*, session: VoiceSession, interaction: Interaction) -> bool:
-    """Recording starts after disclosure when required; sims default off."""
-
-    config = {}
-    if session.voice_agent_version_id:
-        version = session.voice_agent_version
-        config = (version.config if version is not None else None) or {}
-    if not isinstance(config, dict):
-        config = {}
-
-    if interaction.is_simulation:
-        return bool(config.get("simulation_recording"))
-
-    disclosure = str(config.get("recording_disclosure") or "").strip()
-    read_flag = bool(config.get("read_recording_disclosure"))
-    required = bool(config.get("recording_required"))
-    if required or (disclosure and read_flag):
-        # Worker speaks disclosure then calls start-egress (disclosure-first).
-        return False
-    # Legacy / no disclosure policy: record immediately when LiveKit is up.
-    return True
-
-
-async def _attach_hooks(*, opened: _OpenedCall, room_name: str) -> None:
+async def _attach_hooks(
+    *, opened: _OpenedCall, room_name: str, errors: list[str]
+) -> None:
     session = opened.session
     interaction = opened.outcome.interaction
-    errors: list[str] = []
     control = get_livekit_control()
     if control is None:
         errors.append("LiveKit is not configured.")
@@ -464,29 +481,12 @@ async def _attach_hooks(*, opened: _OpenedCall, room_name: str) -> None:
             await control.set_room_metadata(room_name=room_name, metadata=metadata)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"metadata: {exc}")
-        try:
-            await control.create_agent_dispatch(
-                room_name=room_name,
-                agent_name=settings.VOICE_AGENT_NAME,
-                metadata=metadata,
-            )
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"dispatch: {exc}")
-        if opened.start_egress:
-            try:
-                from apps.interactions.services.artifacts import (
-                    ensure_pending_recording,
-                )
-
-                await ensure_pending_recording(interaction=interaction)
-                session.egress_id = await control.start_audio_egress(
-                    room_name=room_name,
-                    interaction_id=str(interaction.id),
-                )
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"egress: {exc}")
     session.hook_error = " ".join(errors)[:2000]
-    await session.asave(update_fields=["egress_id", "hook_error", "updated_at"])
+    # egress_id is written by the recording service; saving this copy of the
+    # row could undo it or the session state a faster worker has set.
+    await VoiceSession.objects.filter(pk=session.pk).aupdate(
+        hook_error=session.hook_error
+    )
 
 
 async def _claim_event(event_id: str) -> bool:
@@ -506,6 +506,5 @@ def _key(event_id: str) -> str:
 
 
 def settings_ttl() -> int:
-    from django.conf import settings
 
     return int(settings.TELEPHONY_WEBHOOK_IDEMPOTENCY_TTL_SECONDS)

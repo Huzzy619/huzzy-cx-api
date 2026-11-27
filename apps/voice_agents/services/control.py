@@ -153,6 +153,33 @@ class InitializeVoiceSessionService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any):
         payload = self.payload
+        if getattr(payload, "outbound", None) is not None:
+            from apps.voice_agents.services.outbound_session import (
+                initialize_outbound_session,
+            )
+
+            return await initialize_outbound_session(
+                attempt_id=payload.outbound.attempt_id,
+                channel_connection_id=payload.outbound.channel_connection_id,
+                to_number=payload.outbound.phone_number,
+                provider_call_id=payload.provider_call_id,
+                room_name=payload.room_name,
+                voice_agent_version_id=(
+                    str(payload.voice_agent_version_id)
+                    if payload.voice_agent_version_id
+                    else None
+                ),
+            )
+        if getattr(payload, "sip", None) is not None:
+            from apps.voice_agents.services.sip_session import initialize_sip_session
+
+            return await initialize_sip_session(
+                room_name=payload.room_name,
+                call_id=payload.sip.call_id,
+                trunk_id=payload.sip.trunk_id,
+                trunk_phone_number=payload.sip.trunk_phone_number,
+                from_number=payload.sip.from_number,
+            )
         return await sessions.initialize_voice_session(
             provider_connection_id=payload.provider_connection_id,
             provider_call_id=payload.provider_call_id,
@@ -280,7 +307,7 @@ class ListScenarioGroupsService(BaseService):
         self.agent_id = agent_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.cloud_simulations import list_scenario_groups
+        from apps.voice_agents.services.scenarios_ops import list_scenario_groups
 
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
@@ -295,54 +322,13 @@ class CreateScenarioGroupService(BaseService):
         self.payload = payload
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.cloud_simulations import acreate_scenario_group
+        from apps.voice_agents.services.scenarios_ops import acreate_scenario_group
 
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
         ).process()
         return await acreate_scenario_group(
             voice_agent=agent, name=self.payload.name, scenarios=self.payload.scenarios
-        )
-
-
-class StartCloudSimulationRunService(BaseService):
-    def __init__(self, *, organisation_id, agent_id, payload, actor):
-        self.organisation_id = organisation_id
-        self.agent_id = agent_id
-        self.payload = payload
-        self.actor = actor
-
-    async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.cloud_simulations import (
-            start_cloud_simulation_run,
-        )
-
-        agent = await GetVoiceAgentService(
-            organisation_id=self.organisation_id, agent_id=self.agent_id
-        ).process()
-        return await start_cloud_simulation_run(
-            voice_agent=agent,
-            version_id=self.payload.version_id,
-            scenario_group_id=self.payload.scenario_group_id,
-            mode=self.payload.mode,
-            samples=self.payload.samples,
-            idempotency_key=self.payload.idempotency_key,
-            actor_id=getattr(self.actor, "user_id", None),
-        )
-
-
-class GetCloudSimulationRunService(BaseService):
-    def __init__(self, *, organisation_id, run_id):
-        self.organisation_id = organisation_id
-        self.run_id = run_id
-
-    async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.cloud_simulations import (
-            get_cloud_simulation_run,
-        )
-
-        return await get_cloud_simulation_run(
-            organisation_id=self.organisation_id, run_id=self.run_id
         )
 
 
@@ -451,11 +437,11 @@ class RecordVoiceSessionEventService(BaseService):
 
 
 class EndVoiceSessionService(BaseService):
+    """The worker reporting that its job finished."""
+
     def __init__(self, *, session, reason: str):
         self.session = session
         self.reason = reason
 
     async def process(self, *args: Any, **kwargs: Any):
-        return await sessions.end_voice_session(
-            session=self.session, reason=self.reason
-        )
+        return await sessions.end_worker_leg(session=self.session, reason=self.reason)

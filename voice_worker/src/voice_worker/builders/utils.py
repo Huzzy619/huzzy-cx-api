@@ -4,6 +4,7 @@ from livekit.agents import BuiltinAudioClip
 
 from voice_worker.provider_catalog import ambient_clip_name, normalize_ambient_id
 from voice_worker.schemas import AgentConfig
+from voice_worker.silence import silence_settings
 
 
 def scale_to_range(value: int, high: float, low: float) -> float:
@@ -33,15 +34,6 @@ def max_call_seconds(config: AgentConfig) -> int:
 
 
 def resolve_user_away_timeout(config: AgentConfig) -> float | None:
-    """Resolve ``AgentSession.user_away_timeout``.
-
-    ``call.end_call_after_silence`` wins when set; otherwise
-    ``speech.silence_reminder_interval`` is used.
-    """
-    call = config.call_config
-    if call is not None and call.end_call_after_silence is not None:
-        return float(call.end_call_after_silence)
-    speech = config.speech_config
-    if speech is not None:
-        return float(speech.silence_reminder_interval)
-    return None
+    """Silence before LiveKit marks the caller away; ``None`` turns it off."""
+    interval, limit = silence_settings(config)
+    return interval if interval is not None else limit

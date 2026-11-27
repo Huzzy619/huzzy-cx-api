@@ -3,7 +3,12 @@
 from voice_worker.builders.pipeline.resolve import resolve_pipeline
 from voice_worker.config import WorkerSettings, reset_settings
 from voice_worker.provider_catalog import ambient_clip_name
-from voice_worker.schemas import AgentConfig, PipelineConfig, LlmSelection, parse_agent_config
+from voice_worker.schemas import (
+    AgentConfig,
+    LlmSelection,
+    PipelineConfig,
+    parse_agent_config,
+)
 
 
 def test_resolve_defaults_when_pipeline_empty():

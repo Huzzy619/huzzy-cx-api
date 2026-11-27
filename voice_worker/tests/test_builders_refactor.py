@@ -5,9 +5,7 @@ import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
-
-_WORKER_SRC = Path(__file__).resolve().parents[4] / "voice_worker" / "src"
+_WORKER_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_WORKER_SRC) not in sys.path:
     sys.path.insert(0, str(_WORKER_SRC))
 
@@ -25,8 +23,6 @@ from voice_worker.schemas import (  # noqa: E402
     SpeechConfig,
     WelcomeConfig,
 )
-
-pytestmark = pytest.mark.unit
 
 
 def _agent_ctx(*, client: MagicMock | None = None) -> VoiceAgentContext:
@@ -121,12 +117,12 @@ async def test_speak_welcome_generate_reply_when_no_message():
     session.generate_reply.assert_awaited_once()
 
 
-def test_resolve_user_away_timeout_prefers_end_call_after_silence():
+def test_resolve_user_away_timeout_is_the_reminder_interval():
     config = AgentConfig(
         speech_config=SpeechConfig(silence_reminder_interval=7),
         call_config=CallConfig(end_call_after_silence=45),
     )
-    assert resolve_user_away_timeout(config) == 45.0
+    assert resolve_user_away_timeout(config) == 7.0
 
 
 def test_resolve_user_away_timeout_falls_back_to_speech():

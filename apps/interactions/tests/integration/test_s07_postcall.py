@@ -1,5 +1,6 @@
 """S07: outbox starter, desk summary, and the temporal bridge."""
 
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,7 +36,7 @@ AUTH = dict(
 
 def _envelope(interaction, event_type: str) -> dict:
     return {
-        "event_id": "evt-1",
+        "event_id": str(uuid.uuid4()),  # as OutboxEvent.envelope() does
         "event_type": event_type,
         "aggregate_id": str(interaction.id),
         "organisation_id": str(interaction.organisation_id),

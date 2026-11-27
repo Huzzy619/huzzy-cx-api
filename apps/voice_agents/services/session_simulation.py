@@ -10,6 +10,7 @@ from apps.common.exceptions import NotFoundError, ValidationError
 from apps.contact_centres.models import ChannelConnection
 from apps.routing.bridge import mint_room_token
 from apps.telephony.services.livekit_control import get_livekit_control
+from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
 from apps.voice_agents.services.session_init import _parse_config
 
@@ -144,12 +145,14 @@ async def start_simulation_session(
         metadata=metadata,
     )
 
+    plane = media_plane(SELF_HOSTED)
     token = mint_room_token(
+        plane=plane,
         room_name=room_name,
         identity=actor_identity[:64] or "designer",
         publish=True,
     )
-    livekit_url = settings.LIVEKIT_PUBLIC_URL or settings.LIVEKIT_URL
+    livekit_url = plane.public_url or plane.url
     return SimulationSessionStart(
         token=token,
         room_name=room_name,

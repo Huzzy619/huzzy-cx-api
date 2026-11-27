@@ -1,25 +1,22 @@
-"""S15 credits gate, chat test, checklist, mocked Cloud runs."""
+"""S15 credit wallet, chat test and publish checklist."""
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from apps.billing.models import CreditLedgerEntry, OrgCreditWallet
 from apps.billing.services.credits import (
-    credits_snapshot,
     hold_credits,
     release_hold,
     settle_hold,
     top_up_credits,
 )
-from apps.common.exceptions import InsufficientCreditsError, ValidationError
-from apps.voice_agents.livekit_cloud import (
-    MockCloudSimulationsClient,
-    set_cloud_simulations_client,
+from apps.common.exceptions import (
+    InsufficientCreditsError,
+    ServiceUnavailableError,
 )
 from apps.voice_agents.services.chat_test import run_chat_test
 from apps.voice_agents.services.checklist import evaluate_publish_checklist
-from apps.voice_agents.services.cloud_simulations import start_cloud_simulation_run
 from apps.voice_agents.services.sessions import create_voice_agent_version
 from testkit import factories
 
@@ -53,6 +50,7 @@ async def test_top_up_and_hold_credits(db, organisation):
     )
     assert wallet.balance == 100
     hold = await hold_credits(
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
         organisation=organisation,
         amount=25,
         idempotency_key="hold-1",
@@ -63,6 +61,7 @@ async def test_top_up_and_hold_credits(db, organisation):
     await wallet.arefresh_from_db()
     assert wallet.balance == 75
     again = await hold_credits(
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
         organisation=organisation,
         amount=25,
         idempotency_key="hold-1",
@@ -77,6 +76,7 @@ async def test_top_up_and_hold_credits(db, organisation):
 async def test_insufficient_credits(db, organisation):
     with pytest.raises(InsufficientCreditsError):
         await hold_credits(
+            reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
             organisation=organisation,
             amount=10,
             idempotency_key="hold-empty",
@@ -88,6 +88,7 @@ async def test_insufficient_credits(db, organisation):
 async def test_release_and_settle_are_idempotent(db, organisation):
     await top_up_credits(organisation=organisation, amount=40, idempotency_key="g")
     hold = await hold_credits(
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
         organisation=organisation,
         amount=30,
         idempotency_key="h",
@@ -95,15 +96,24 @@ async def test_release_and_settle_are_idempotent(db, organisation):
         ref_id="r",
     )
     released = await release_hold(
-        organisation=organisation, hold=hold, idempotency_key="h:release"
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_RELEASE,
+        organisation=organisation,
+        hold=hold,
+        idempotency_key="h:release",
     )
     again = await release_hold(
-        organisation=organisation, hold=hold, idempotency_key="h:release"
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_RELEASE,
+        organisation=organisation,
+        hold=hold,
+        idempotency_key="h:release",
     )
     assert again.id == released.id
     assert released.balance_after == 40
     settled = await settle_hold(
-        organisation=organisation, hold=hold, idempotency_key="h:settle"
+        reason=CreditLedgerEntry.Reason.CLOUD_SIM_SETTLE,
+        organisation=organisation,
+        hold=hold,
+        idempotency_key="h:settle",
     )
     assert settled.delta == 0
     assert settled.balance_after == 40
@@ -120,6 +130,7 @@ async def test_hold_rolls_back_the_debit_when_the_ledger_write_fails(db, organis
         pytest.raises(RuntimeError),
     ):
         await hold_credits(
+            reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
             organisation=organisation,
             amount=20,
             idempotency_key="h",
@@ -130,20 +141,41 @@ async def test_hold_rolls_back_the_debit_when_the_ledger_write_fails(db, organis
     assert wallet.balance == 50
 
 
+_MODEL = "apps.voice_agents.services.chat_test._llm_reply"
+
+
 async def test_chat_test_included(db, agent_with_draft):
     agent, version = agent_with_draft
     wallets = OrgCreditWallet.objects.filter(organisation=agent.organisation)
     before = await wallets.afirst()
-    result = await run_chat_test(
-        voice_agent=agent,
-        message="Hello",
-        version_id=version.id,
-    )
-    assert result["reply"]
+    with patch(_MODEL, new_callable=AsyncMock, return_value="Hi, how can I help?"):
+        result = await run_chat_test(
+            voice_agent=agent,
+            message="Hello",
+            version_id=version.id,
+        )
+    assert result["reply"] == "Hi, how can I help?"
+    assert "reply_source" not in result
     assert result["simulation"] is True
     assert result["messages"][-1]["role"] == "assistant"
     after = await wallets.afirst()
     assert (before.balance if before else 0) == (after.balance if after else 0)
+
+
+async def test_chat_test_reports_a_model_that_does_not_answer(db, agent_with_draft):
+    from apps.voice_agents.models import ChatTestThread
+
+    agent, version = agent_with_draft
+    with patch(_MODEL, new_callable=AsyncMock, return_value=None):
+        with pytest.raises(ServiceUnavailableError, match="did not answer"):
+            await run_chat_test(
+                voice_agent=agent,
+                message="Hello",
+                thread_id="thread-down",
+                version_id=version.id,
+            )
+    thread = await ChatTestThread.objects.filter(thread_key="thread-down").afirst()
+    assert thread is None or thread.messages == []
 
 
 async def test_publish_checklist_blocks_incomplete():
@@ -159,52 +191,6 @@ async def test_publish_checklist_ready(agent_with_draft):
     agent, version = agent_with_draft
     result = await evaluate_publish_checklist(name=agent.name, config=version.config)
     assert result["ready"] is True
-
-
-async def test_cloud_run_requires_platform(db, agent_with_draft, settings):
-    settings.CLOUD_SIMULATIONS_PLATFORM_ENABLED = False
-    agent, version = agent_with_draft
-    with pytest.raises(ValidationError, match="not enabled on this platform"):
-        await start_cloud_simulation_run(
-            voice_agent=agent,
-            version_id=version.id,
-            scenario_group_id=None,
-            mode="text",
-            idempotency_key="cloud-1",
-        )
-
-
-async def test_cloud_run_holds_and_settles(db, agent_with_draft, settings):
-    settings.CLOUD_SIMULATIONS_PLATFORM_ENABLED = True
-    agent, version = agent_with_draft
-    org = agent.organisation
-    org.metadata = {
-        **(org.metadata or {}),
-        "cloud_simulations": {"enabled": True, "credits_per_text_run": 25},
-    }
-    await org.asave(update_fields=["metadata", "updated_at"])
-    await top_up_credits(organisation=org, amount=100, idempotency_key="grant-cloud")
-    set_cloud_simulations_client(MockCloudSimulationsClient())
-    try:
-        run = await start_cloud_simulation_run(
-            voice_agent=agent,
-            version_id=version.id,
-            scenario_group_id=None,
-            mode="text",
-            idempotency_key="cloud-ok",
-        )
-        assert run.status == "completed"
-        assert run.credits_settled is True
-        assert run.credits_held == 25
-        wallet = await OrgCreditWallet.objects.aget(organisation=org)
-        assert wallet.balance == 75
-        assert await CreditLedgerEntry.objects.filter(
-            organisation=org, reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD
-        ).aexists()
-        snap = await credits_snapshot(organisation=org)
-        assert snap["cloud_simulations"]["enabled"] is True
-    finally:
-        set_cloud_simulations_client(None)
 
 
 async def test_start_session_does_not_debit(

@@ -270,10 +270,7 @@ PUBLIC_WEBHOOK_BASE_URL = env.str(
     "PUBLIC_WEBHOOK_BASE_URL", default="http://localhost:8000"
 )
 
-TELEPHONY_PROVIDER = env.str("TELEPHONY_PROVIDER", default="mock")
-TELEPHONY_WEBHOOK_SECRET = env.str(
-    "TELEPHONY_WEBHOOK_SECRET", default="mock-webhook-secret"
-)
+TELEPHONY_PROVIDER = env.str("TELEPHONY_PROVIDER", default="livekit")
 # Maximum accepted age of a signed webhook, to bound replay.
 TELEPHONY_WEBHOOK_TOLERANCE_SECONDS = env.int(
     "TELEPHONY_WEBHOOK_TOLERANCE_SECONDS", default=300
@@ -283,20 +280,14 @@ TELEPHONY_WEBHOOK_TOLERANCE_SECONDS = env.int(
 # SIP calls; these are also used to verify LiveKit webhooks.
 LIVEKIT_API_KEY = env.str("LIVEKIT_API_KEY", default="")
 LIVEKIT_API_SECRET = env.str("LIVEKIT_API_SECRET", default="")
-LIVEKIT_HOST = env.str("LIVEKIT_HOST", default="")
 # Public SIP URI Twilio Origination must reach
 # (e.g. sip:sip.example.com:5060;transport=tcp).
 LIVEKIT_SIP_URI = env.str("LIVEKIT_SIP_URI", default="")
 VOICE_AGENT_NAME = env.str("VOICE_AGENT_NAME", default="kora-voice-agent")
+# Ids of the CUSTOM_ENDPOINTS registered on the voice workers. Ids only: the
+# URLs and keys stay on the workers. Publishing rejects any other id.
+VOICE_CUSTOM_ENDPOINT_IDS = env_list("VOICE_CUSTOM_ENDPOINT_IDS", default=[])
 
-# LiveKit Cloud Agent Simulations (S15). Off by default; first-party tests stay free.
-CLOUD_SIMULATIONS_PLATFORM_ENABLED = env.bool(
-    "CLOUD_SIMULATIONS_PLATFORM_ENABLED", default=False
-)
-LIVEKIT_CLOUD_URL = env.str(
-    "LIVEKIT_CLOUD_URL", default="https://agents-api.livekit.io"
-)
-LIVEKIT_CLOUD_PROJECT_ID = env.str("LIVEKIT_CLOUD_PROJECT_ID", default="")
 LIVEKIT_CLOUD_API_KEY = env.str("LIVEKIT_CLOUD_API_KEY", default="")
 LIVEKIT_CLOUD_API_SECRET = env.str("LIVEKIT_CLOUD_API_SECRET", default="")
 # Cloud project ws/http URL for Connector APIs (WhatsApp). Distinct from agents-api.
@@ -308,8 +299,6 @@ WHATSAPP_VOICE_PLATFORM_ENABLED = env.bool(
     "WHATSAPP_VOICE_PLATFORM_ENABLED", default=True
 )
 WHATSAPP_VOICE_CREDITS_PER_CALL = env.int("WHATSAPP_VOICE_CREDITS_PER_CALL", default=40)
-CLOUD_SIM_CREDITS_PER_TEXT = env.int("CLOUD_SIM_CREDITS_PER_TEXT", default=25)
-CLOUD_SIM_CREDITS_PER_AUDIO = env.int("CLOUD_SIM_CREDITS_PER_AUDIO", default=80)
 # LangChain init_chat_model reads these directly from the environment.
 OPENAI_API_KEY = env.str("OPENAI_API_KEY", default="")
 ANTHROPIC_API_KEY = env.str("ANTHROPIC_API_KEY", default="")
@@ -325,10 +314,6 @@ LAGO_PLAN_CODE = env.str("LAGO_PLAN_CODE", default="kora_default")
 LAGO_WALLET_CODE = env.str("LAGO_WALLET_CODE", default="kora_prepaid")
 LAGO_WALLET_RATE_AMOUNT = env.str("LAGO_WALLET_RATE_AMOUNT", default="1")
 LAGO_DEFAULT_CURRENCY = env.str("LAGO_DEFAULT_CURRENCY", default="NGN")
-# When True, mark Lago invoice paid right after Paystack initialize (dev only).
-LAGO_MARK_INVOICE_PAID_ON_INIT = env.bool(
-    "LAGO_MARK_INVOICE_PAID_ON_INIT", default=False
-)
 PAYSTACK_SECRET_KEY = env.str("PAYSTACK_SECRET_KEY", default="")
 PAYSTACK_PUBLIC_KEY = env.str("PAYSTACK_PUBLIC_KEY", default="")
 
@@ -374,6 +359,10 @@ IDENTITY_VERIFICATION_MAX_ATTEMPTS = env.int(
 AI_MODEL = env.str("AI_MODEL", default="")
 
 CELERY_BEAT_SCHEDULE = {
+    "fail-stale-voice-sessions": {
+        "task": "workers.voice_tasks.fail_stale_voice_sessions",
+        "schedule": 300.0,
+    },
     "publish-outbox-events": {
         "task": "workers.outbox_tasks.publish_outbox_events",
         "schedule": 5.0,
@@ -438,12 +427,8 @@ TEMPORAL_POSTCALL = env.str("TEMPORAL_POSTCALL", default="off")
 TEMPORAL_JOBS_NOTIFY = env.str("TEMPORAL_JOBS_NOTIFY", default="celery")
 TEMPORAL_HRA = env.str("TEMPORAL_HRA", default="temporal")
 TEMPORAL_WORKFLOWS = env.str("TEMPORAL_WORKFLOWS", default="temporal")
-HRA_LEDGER_BASE_URL = env.str(
-    "HRA_LEDGER_BASE_URL", default="http://mockoon:3001/actions/refund"
-)
-HRA_RECONCILE_URL = env.str(
-    "HRA_RECONCILE_URL", default="http://mockoon:3001/actions/status"
-)
+HRA_LEDGER_BASE_URL = env.str("HRA_LEDGER_BASE_URL", default="")
+HRA_RECONCILE_URL = env.str("HRA_RECONCILE_URL", default="")
 NOTIFY_SMS_DAILY_CAP = env.int("NOTIFY_SMS_DAILY_CAP", default=1000)
 TERMII_API_KEY = env.str("TERMII_API_KEY", default="")
 TERMII_SENDER = env.str("TERMII_SENDER", default="Kora")
@@ -512,6 +497,27 @@ PUBLIC_API_RATE_LIMIT = env.int("PUBLIC_API_RATE_LIMIT", default=600)
 PUBLIC_API_RATE_WINDOW_SECONDS = env.int("PUBLIC_API_RATE_WINDOW_SECONDS", default=60)
 LIVEKIT_URL = env.str("LIVEKIT_URL", default="")
 LIVEKIT_PUBLIC_URL = env.str("LIVEKIT_PUBLIC_URL", default="ws://127.0.0.1:7880")
+# Lifetime of a browser join token (desk, listen-in, test call).
+LIVEKIT_ROOM_TOKEN_TTL_SECONDS = env.int("LIVEKIT_ROOM_TOKEN_TTL_SECONDS", default=3600)
+# Source ranges of Twilio's SIP signalling, from
+# https://www.twilio.com/docs/sip-trunking/ip-addresses (read 26 November 2026).
+# Trunks created by "Connect Twilio" accept calls from these only.
+TWILIO_SIP_SIGNALLING_CIDRS = env_list(
+    "TWILIO_SIP_SIGNALLING_CIDRS",
+    default=[
+        "54.172.60.0/30",  # North America Virginia
+        "54.244.51.0/30",  # North America Oregon
+        "54.171.127.192/30",  # Europe Ireland
+        "35.156.191.128/30",  # Europe Frankfurt
+        "54.65.63.192/30",  # Asia-Pacific Tokyo
+        "54.169.127.128/30",  # Asia-Pacific Singapore
+        "54.252.254.64/30",  # Asia-Pacific Sydney
+        "177.71.206.192/30",  # South America Sao Paulo
+    ],
+)
+# S3 endpoint LiveKit Cloud egress can reach. Empty means calls on the Cloud
+# plane are not recorded.
+RECORDINGS_CLOUD_S3_ENDPOINT = env.str("RECORDINGS_CLOUD_S3_ENDPOINT", default="")
 RECORDINGS_BUCKET = env.str("RECORDINGS_BUCKET", default="recordings")
 TELEPHONY_WEBHOOK_IDEMPOTENCY_TTL_SECONDS = env.int(
     "TELEPHONY_WEBHOOK_IDEMPOTENCY_TTL_SECONDS", default=86400

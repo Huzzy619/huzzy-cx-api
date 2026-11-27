@@ -252,6 +252,15 @@ Both voice workers follow the LiveKit agent deployment guide:
 - **Scaling.** Prod HPA targets 60% CPU for `voice-worker` (2–6) and `voice-worker-cloud` (2–4), deliberately below the agent's `load_threshold` (0.7) so LiveKit stops dispatching before a process is saturated. Scale-down is stabilised for 10 minutes to avoid dropping workers during a lull.
 - **Sizing.** Current requests are 200m CPU / 512Mi with a 2Gi limit, which suits early traffic. The LiveKit guide sizes roughly 4 cores / 8GB per agent host for voice AI, and `NUM_IDLE_PROCESSES` loads the full model stack per pre-warmed process — raise requests and limits together before increasing that value.
 
+## Voice release checks
+
+- Both voice Deployments need the speech keys for their `VOICE_PIPELINE_MODE`; a worker
+  that could not serve a call exits at startup (`docs/livekit.md`, section 1).
+- `VOICE_WORKER_TOKEN` must be random and at least 32 characters with production settings.
+- After upgrading, run `python manage.py reprovision_sip_dispatch --dry-run` in an API pod,
+  then without `--dry-run`, so existing SIP dispatch rules bring an agent.
+- Roll out the API and the voice workers together.
+
 ## Secrets
 
 | Overlay | Mechanism |

@@ -25,7 +25,7 @@ from apps.billing.services.checkout import (
 from apps.billing.services.paystack_webhooks import handle_paystack_webhook
 from apps.billing.services.topup import request_top_up
 from apps.billing.services.webhooks import handle_lago_webhook
-from apps.common.exceptions import ValidationError
+from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.common.models import ProviderLog
 from apps.common.outbox import OutboxEvent
 from testkit.billing import fake_gateway, fake_lago_client
@@ -72,30 +72,43 @@ def _charge(reference: str, event: str = "charge.success") -> dict:
 
 
 @pytest.mark.django_db
-@override_settings(DEBUG=True, PAYSTACK_SECRET_KEY="")
-async def test_start_invoice_checkout_stub_when_paystack_unconfigured(organisation):
-    intent = await start_invoice_checkout(
-        lago_invoice_id="inv-1",
-        amount_cents=10_000,
-        currency="NGN",
-        email="ops@example.com",
-        organisation=organisation,
-        purpose=BillingPaymentIntent.Purpose.WALLET_TOP_UP,
-        idempotency_key="k1",
-    )
-    assert intent.reference == "lago-inv-inv-1"
-    assert intent.status == BillingPaymentIntent.Status.PENDING
-    assert intent.authorization_url
-    assert (intent.provider_payload or {}).get("stub") is True
+@pytest.mark.parametrize("debug", [True, False])
+async def test_checkout_without_paystack_keys_is_an_error_not_a_fake(
+    organisation, debug
+):
+    with override_settings(DEBUG=debug, PAYSTACK_SECRET_KEY=""):
+        with pytest.raises(ServiceUnavailableError):
+            await start_invoice_checkout(
+                lago_invoice_id="inv-1",
+                amount_cents=10_000,
+                currency="NGN",
+                email="ops@example.com",
+                organisation=organisation,
+                purpose=BillingPaymentIntent.Purpose.WALLET_TOP_UP,
+                idempotency_key="k1",
+            )
+    assert not await BillingPaymentIntent.objects.filter(
+        authorization_url__contains="stub"
+    ).aexists()
 
-    again = await start_invoice_checkout(
-        lago_invoice_id="inv-1",
-        amount_cents=10_000,
-        currency="NGN",
-        email="ops@example.com",
-        organisation=organisation,
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["initialize", "verify"])
+async def test_the_gateway_never_invents_a_result(method):
+    from apps.billing.payment_gateways.paystack.client import (
+        PaystackGateway,
+        PaystackNotConfiguredError,
     )
-    assert again.id == intent.id
+
+    with override_settings(DEBUG=True, PAYSTACK_SECRET_KEY=""):
+        client = PaystackGateway()
+        with pytest.raises(PaystackNotConfiguredError):
+            if method == "initialize":
+                await client.initialize_checkout(
+                    email="a@example.com", amount_cents=100, reference="r"
+                )
+            else:
+                await client.verify_transaction("r")
 
 
 @pytest.mark.django_db
@@ -237,26 +250,35 @@ async def test_wallet_top_up_invoice_does_not_add_seat_charges(organisation):
         currency="NGN",
         plan_code="kora_starter_monthly",
     )
-    result = await handle_lago_webhook(
-        {
-            "webhook_type": "invoice.paid_credit_added",
-            "object_type": "invoice",
-            "invoice": {
-                "lago_id": "credit-invoice-seats",
-                "invoice_type": "credit",
-                "payment_status": "pending",
-                "currency": "NGN",
-                "total_amount_cents": 10_000,
-                "customer": {"external_id": f"org:{organisation.id}"},
-                "fees": [
-                    {
-                        "units": "100.0",
-                        "item": {"item_type": "WalletTransaction"},
-                    }
-                ],
-            },
-        }
+    gateway = MagicMock()
+    gateway.name = "paystack"
+    gateway.initialize_checkout = AsyncMock(
+        return_value=CheckoutSession(
+            reference="lago-inv-credit-invoice-seats",
+            authorization_url="https://checkout.paystack.com/credit",
+        )
     )
+    with patch("apps.billing.services.checkout.get_gateway", return_value=gateway):
+        result = await handle_lago_webhook(
+            {
+                "webhook_type": "invoice.paid_credit_added",
+                "object_type": "invoice",
+                "invoice": {
+                    "lago_id": "credit-invoice-seats",
+                    "invoice_type": "credit",
+                    "payment_status": "pending",
+                    "currency": "NGN",
+                    "total_amount_cents": 10_000,
+                    "customer": {"external_id": f"org:{organisation.id}"},
+                    "fees": [
+                        {
+                            "units": "100.0",
+                            "item": {"item_type": "WalletTransaction"},
+                        }
+                    ],
+                },
+            }
+        )
     assert result["handled"] is True
     intent = await BillingPaymentIntent.objects.aget(
         reference="lago-inv-credit-invoice-seats"
@@ -314,26 +336,35 @@ async def test_credit_invoice_webhook_identifies_wallet_top_up(organisation):
         lago_wallet_id="wallet-credit",
         currency="NGN",
     )
-    result = await handle_lago_webhook(
-        {
-            "webhook_type": "invoice.paid_credit_added",
-            "object_type": "invoice",
-            "invoice": {
-                "lago_id": "credit-invoice-1",
-                "invoice_type": "credit",
-                "payment_status": "pending",
-                "currency": "NGN",
-                "total_amount_cents": 10_000,
-                "customer": {"external_id": f"org:{organisation.id}"},
-                "fees": [
-                    {
-                        "units": "100.0",
-                        "item": {"item_type": "WalletTransaction"},
-                    }
-                ],
-            },
-        }
+    gateway = MagicMock()
+    gateway.name = "paystack"
+    gateway.initialize_checkout = AsyncMock(
+        return_value=CheckoutSession(
+            reference="lago-inv-credit-invoice-1",
+            authorization_url="https://checkout.paystack.com/credit-1",
+        )
     )
+    with patch("apps.billing.services.checkout.get_gateway", return_value=gateway):
+        result = await handle_lago_webhook(
+            {
+                "webhook_type": "invoice.paid_credit_added",
+                "object_type": "invoice",
+                "invoice": {
+                    "lago_id": "credit-invoice-1",
+                    "invoice_type": "credit",
+                    "payment_status": "pending",
+                    "currency": "NGN",
+                    "total_amount_cents": 10_000,
+                    "customer": {"external_id": f"org:{organisation.id}"},
+                    "fees": [
+                        {
+                            "units": "100.0",
+                            "item": {"item_type": "WalletTransaction"},
+                        }
+                    ],
+                },
+            }
+        )
     assert result["handled"] is True
     intent = await BillingPaymentIntent.objects.aget(
         reference="lago-inv-credit-invoice-1"
@@ -782,7 +813,6 @@ async def test_top_up_associates_transaction_after_early_payment(organisation):
         )
     )
     with (
-        patch("apps.billing.services.webhooks.lago_configured", return_value=False),
         patch("apps.billing.services.checkout.get_gateway", return_value=gateway),
     ):
         await handle_lago_webhook(

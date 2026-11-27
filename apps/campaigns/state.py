@@ -29,7 +29,10 @@ LIVE_STATES = frozenset({S.DIALING, S.CONNECTED})
 HELD_STATES = LIVE_STATES | {S.REQUESTED}
 
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
-    S.REQUESTED: frozenset({S.DIALING, S.CANCELLED, S.FAILED, S.UNKNOWN}),
+    # CONNECTED and ABANDONED: the agent's report can beat the dialler's own.
+    S.REQUESTED: frozenset(
+        {S.DIALING, S.CONNECTED, S.ABANDONED, S.CANCELLED, S.FAILED, S.UNKNOWN}
+    ),
     S.DIALING: frozenset({S.CONNECTED, S.FAILED, S.ABANDONED, S.UNKNOWN, S.CANCELLED}),
     S.CONNECTED: frozenset({S.COMPLETED, S.FAILED}),
     S.UNKNOWN: frozenset(

@@ -181,6 +181,21 @@ class VoiceSession(BaseModel):
         max_length=20, choices=Status.choices, default=Status.INITIALIZING
     )
     engine_provider = models.CharField(max_length=40, default="livekit")
+
+    class MediaPlane(models.TextChoices):
+        SELF_HOSTED = "self_hosted", "Self-hosted LiveKit"
+        CLOUD = "cloud", "LiveKit Cloud"
+
+    # Which LiveKit server holds the room. See telephony.services.media_plane.
+    media_plane = models.CharField(
+        max_length=20, choices=MediaPlane.choices, default=MediaPlane.SELF_HOSTED
+    )
+    # Set when a human takes over, before the assistant is removed. From then
+    # on the assistant's job ending says nothing about the call.
+    ai_leg_ended_at = models.DateTimeField(null=True, blank=True)
+    # Claimed by whichever of the webhook and the worker reports an inbound
+    # call first, so the workflow and recording hooks run once.
+    ingress_hooks_at = models.DateTimeField(null=True, blank=True)
     room_name = models.CharField(max_length=255, blank=True)
     engine_session_reference = models.CharField(max_length=255, blank=True)
     language = models.CharField(max_length=20, default="en-NG")

@@ -166,11 +166,7 @@ def _resolve_tts(config: AgentConfig) -> ResolvedTts:
     if not model:
         model = provider_default_model("tts", provider) or DEFAULT_TTS_MODEL
     if not voice:
-        voice = (
-            config.voice
-            or provider_default_voice(provider)
-            or DEFAULT_TTS_VOICE
-        )
+        voice = config.voice or provider_default_voice(provider) or DEFAULT_TTS_VOICE
     return ResolvedTts(
         provider=provider,
         model=model,
@@ -188,7 +184,9 @@ def resolve_pipeline(config: AgentConfig) -> ResolvedPipeline:
     )
 
 
-def default_resolved_pipeline(*, temperature: float = 0.0, language: str | None = None) -> ResolvedPipeline:
+def default_resolved_pipeline(
+    *, temperature: float = 0.0, language: str | None = None
+) -> ResolvedPipeline:
     return ResolvedPipeline(
         llm=ResolvedLlm(
             provider=DEFAULT_LLM_PROVIDER,

@@ -5,10 +5,10 @@ from django.core.cache import cache
 from django.test import override_settings
 
 from apps.developer.providers import set_webhook_provider
-from apps.developer.providers.fake import FakeSvixProvider
 from apps.identity.models import OrganisationMembership
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
+from testkit.svix import FakeSvixProvider
 from testkit.tokens import aissue_hs256_token, issue_hs256_token
 
 SECRET = "developer-api-secret-32bytes-min"

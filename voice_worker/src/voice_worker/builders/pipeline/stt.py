@@ -14,4 +14,4 @@ class STTBuilder:
 
     def build(self) -> stt.STT:
         resolved = resolve_pipeline(self._config).stt
-        return build_stt(resolved)
+        return build_stt(resolved, vad_instance=self._vad)

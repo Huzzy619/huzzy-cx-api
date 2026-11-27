@@ -455,7 +455,7 @@ async def test_register_response_does_not_echo_the_secret(db, organisation):
 @override_settings(
     ENTERPRISE_MOCK_BASE_URL=MOCK,
     USE_ENTERPRISE_MOCK=True,
-    VOICE_WORKER_TOKEN="worker-token",
+    TEMPORAL_WORKER_TOKEN="temporal-token",
 )
 async def test_worker_execute_requires_verification(db, organisation, interaction):
     await _seed(organisation)
@@ -467,7 +467,7 @@ async def test_worker_execute_requires_verification(db, organisation, interactio
             "parameters": {"transaction_id": "txn_demo_001"},
             "idempotency_key": "http-1",
         },
-        token="worker-token",
+        token="temporal-token",
     )
     assert response.status_code == 403
     assert response.json()["code"] == "idv_required"

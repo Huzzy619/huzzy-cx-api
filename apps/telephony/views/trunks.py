@@ -10,15 +10,12 @@ from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
-from apps.interactions.models import Interaction
 from apps.telephony.schemas import (
     DidBind,
     DidOrchestrationPatch,
     DidRead,
     SipTrunkCreate,
     SipTrunkRead,
-    TransferRequest,
-    TransferResult,
     TwilioConnectRequest,
     TwilioNumberRead,
     TwilioNumbersRequest,
@@ -107,7 +104,6 @@ async def telephony_config(request):
         "whatsapp_voice_platform": caps["whatsapp_voice_platform"],
         "whatsapp_connector_available": caps["whatsapp_voice"],
         "cloud_worker_required": caps["cloud_worker_required"],
-        "cloud_simulations": caps["cloud_simulations"],
     }
 
 
@@ -213,18 +209,3 @@ async def patch_did(request, did_id: UUID, payload: DidOrchestrationPatch):
         "voice_agent_version_id": did.voice_agent_version_id,
         "workflow_definition_id": did.workflow_definition_id,
     }
-
-
-@router.post(
-    "/interactions/{interaction_id}/transfer",
-    response={501: TransferResult},
-)
-@require_permission(Permission.INTERACTIONS_TRANSFER)
-async def transfer_interaction(request, interaction_id: UUID, payload: TransferRequest):
-    exists = await Interaction.objects.filter(
-        pk=interaction_id,
-        organisation_id=request.auth.organisation_id,
-    ).aexists()
-    if not exists:
-        raise HttpError(404, "Interaction not found.")
-    return 501, provision.warm_transfer(destination=payload.destination)

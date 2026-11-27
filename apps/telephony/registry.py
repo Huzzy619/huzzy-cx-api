@@ -10,16 +10,13 @@ from django.conf import settings
 
 from apps.telephony.ports import TelephonyAdapter
 
-_SUPPORTED = {"mock", "livekit", "livekit-cloud"}
+# Twilio numbers reach the platform through LiveKit SIP.
+_SUPPORTED = {"livekit", "livekit-cloud", "twilio"}
 
 
 def get_telephony_adapter(provider: str | None = None) -> TelephonyAdapter:
     slug = provider or settings.TELEPHONY_PROVIDER
-    if slug == "mock":
-        from apps.telephony.providers.mock import MockTelephonyAdapter  # noqa: PLC0415
-
-        return MockTelephonyAdapter.from_settings()
-    if slug == "livekit":
+    if slug in {"livekit", "twilio"}:
         from apps.telephony.providers.livekit import (
             LiveKitTelephonyAdapter,
         )  # noqa: PLC0415

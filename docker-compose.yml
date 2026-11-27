@@ -48,7 +48,9 @@ x-app-env: &app-env
   AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-dev-auth-jwt-secret-change-me-32b}
   AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-dev-auth-jwt-secret-change-me-32b}
   VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
-  LIVEKIT_URL: ws://livekit:7880
+  VOICE_CUSTOM_ENDPOINT_IDS: ${VOICE_CUSTOM_ENDPOINT_IDS:-}
+  # Set LIVEKIT_URL_DOCKER to move the main media plane to LiveKit Cloud.
+  LIVEKIT_URL: ${LIVEKIT_URL_DOCKER:-ws://livekit:7880}
   LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://127.0.0.1:7880}
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
   LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
@@ -68,8 +70,10 @@ x-app-env: &app-env
   # container "localhost" is the container itself, so .env's host value is
   # overridden here. `extra_hosts` on x-app makes the name work on Linux too.
   LAGO_API_URL: ${LAGO_API_URL_DOCKER:-http://host.docker.internal:3010}
-  USE_ENTERPRISE_MOCK: ${USE_ENTERPRISE_MOCK:-true}
-  ENTERPRISE_MOCK_BASE_URL: http://mockoon:3001
+  # A fake core-banking server for trying integrations and refunds locally.
+  # Off by default: start it with `--profile mocks` and set these in .env.
+  USE_ENTERPRISE_MOCK: ${USE_ENTERPRISE_MOCK:-false}
+  ENTERPRISE_MOCK_BASE_URL: ${ENTERPRISE_MOCK_BASE_URL:-}
   TEMPORAL_ADDRESS: temporal:7233
   TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
   TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-kora.health}
@@ -77,8 +81,8 @@ x-app-env: &app-env
   TEMPORAL_JOBS_NOTIFY: ${TEMPORAL_JOBS_NOTIFY:-celery}
   TEMPORAL_HRA: ${TEMPORAL_HRA:-temporal}
   TEMPORAL_WORKFLOWS: ${TEMPORAL_WORKFLOWS:-temporal}
-  HRA_LEDGER_BASE_URL: http://mockoon:3001/actions/refund
-  HRA_RECONCILE_URL: http://mockoon:3001/actions/status
+  HRA_LEDGER_BASE_URL: ${HRA_LEDGER_BASE_URL:-}
+  HRA_RECONCILE_URL: ${HRA_RECONCILE_URL:-}
   TEMPORAL_WORKER_TOKEN: ${TEMPORAL_WORKER_TOKEN:-dev-temporal-worker-token}
   SVIX_AUTH_TOKEN: ${SVIX_AUTH_TOKEN:-}
   SVIX_OPERATIONAL_WEBHOOK_SECRET: ${SVIX_OPERATIONAL_WEBHOOK_SECRET:-}
@@ -90,6 +94,12 @@ x-app-env: &app-env
 # Both voice-worker and voice-worker-cloud share this block.
 x-voice-speech-env: &voice-speech-env
   VOICE_PIPELINE_MODE: ${VOICE_PIPELINE_MODE:-plugins}
+  # A LiveKit Cloud pair. Needed for inference mode on a self-hosted server;
+  # when set it also turns on the hosted turn and interruption models.
+  # Blank values are ignored by the worker.
+  LIVEKIT_INFERENCE_URL: ${LIVEKIT_INFERENCE_URL:-}
+  LIVEKIT_INFERENCE_API_KEY: ${LIVEKIT_INFERENCE_API_KEY:-}
+  LIVEKIT_INFERENCE_API_SECRET: ${LIVEKIT_INFERENCE_API_SECRET:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
@@ -105,6 +115,8 @@ x-voice-worker: &voice-worker
   image: huzzy-cx-voice-worker:dev
   build:
     context: voice_worker
+    args:
+      GIT_SHA: ${GIT_SHA:-unknown}
   restart: unless-stopped
   logging: *logging
 
@@ -354,6 +366,7 @@ services:
   # Mocks
   # ---------------------------------------------------------------------------
   mockoon:
+    profiles: ["mocks"]
     image: mockoon/cli:latest
     container_name: huzzy-cx-mockoon
     restart: unless-stopped
@@ -413,8 +426,6 @@ services:
         condition: service_healthy
       livekit:
         condition: service_healthy
-      mockoon:
-        condition: service_started
 
   celery-worker:
     <<: *app
@@ -477,7 +488,7 @@ services:
       <<: *voice-speech-env
       KORA_API_BASE_URL: http://api:8000/api/v1
       VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
-      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_URL: ${LIVEKIT_URL_DOCKER:-ws://livekit:7880}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
       VOICE_AGENT_NAME: ${VOICE_AGENT_NAME:-kora-voice-agent}

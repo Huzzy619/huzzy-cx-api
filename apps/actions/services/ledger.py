@@ -199,10 +199,10 @@ def reject_request(*, request_id, organisation_id, reason: str = "signal") -> di
 
 
 async def _post(request: ActionRequest, key: str) -> tuple[str, int | None]:
-    url = str(
-        getattr(settings, "HRA_LEDGER_BASE_URL", "")
-        or "http://mockoon:3001/actions/refund"
-    )
+    url = str(getattr(settings, "HRA_LEDGER_BASE_URL", "") or "")
+    if not url:
+        logger.error("HRA_LEDGER_BASE_URL is not set; request=%s not sent", request.id)
+        return ExecutionAttempt.Outcome.FAILED, None
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             response = await client.post(
@@ -225,10 +225,10 @@ async def _post(request: ActionRequest, key: str) -> tuple[str, int | None]:
 
 
 async def _read(key: str) -> tuple[str, str]:
-    url = str(
-        getattr(settings, "HRA_RECONCILE_URL", "")
-        or "http://mockoon:3001/actions/status"
-    )
+    url = str(getattr(settings, "HRA_RECONCILE_URL", "") or "")
+    if not url:
+        logger.error("HRA_RECONCILE_URL is not set; the outcome stays unknown")
+        return "UNKNOWN", ExecutionAttempt.Outcome.UNKNOWN
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             response = await client.get(

@@ -35,6 +35,8 @@ class KoraClient:
             timeout=settings.tool_timeout_seconds,
         )
         self._organisation_id: str | None = None
+        # Set after initialise. The shared token is refused everywhere else.
+        self._session_headers: dict[str, str] = {}
 
     def _scoped(self, path: str) -> str:
         if self._organisation_id:
@@ -52,7 +54,9 @@ class KoraClient:
         await self.aclose()
 
     async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
-        response = await self._client.post(self._scoped(path), json=payload)
+        response = await self._client.post(
+            self._scoped(path), json=payload, headers=self._session_headers
+        )
         if response.status_code >= 400:
             raise KoraApiError(response.status_code, response.text)
         return response.json()
@@ -67,6 +71,8 @@ class KoraClient:
         voice_agent_version_id: str | None = None,
         voice_agent_id: str | None = None,
         simulation: bool = False,
+        sip: dict[str, str] | None = None,
+        outbound: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "provider_connection_id": provider_connection_id,
@@ -80,16 +86,35 @@ class KoraClient:
             payload["voice_agent_version_id"] = voice_agent_version_id
         if voice_agent_id:
             payload["voice_agent_id"] = voice_agent_id
+        if sip:
+            payload["sip"] = sip
+        if outbound:
+            payload["outbound"] = outbound
         result = await self._client.post(
             "/internal/voice/sessions/initialize", json=payload
         )
         if result.status_code >= 400:
             raise KoraApiError(result.status_code, result.text)
         body = result.json()
+        await self._use_session_token(
+            voice_session_id=str(body.get("voice_session_id") or ""),
+            room_name=room_name,
+        )
         organisation_id = body.get("organisation_id")
         if organisation_id:
             self._organisation_id = str(organisation_id)
         return body
+
+    async def _use_session_token(
+        self, *, voice_session_id: str, room_name: str
+    ) -> None:
+        response = await self._client.post(
+            "/internal/voice/credentials",
+            json={"voice_session_id": voice_session_id, "room_name": room_name},
+        )
+        if response.status_code >= 400:
+            raise KoraApiError(response.status_code, response.text)
+        self._session_headers = {"Authorization": f"Bearer {response.json()['token']}"}
 
     async def search_knowledge(
         self,
@@ -207,6 +232,29 @@ class KoraClient:
             {"reason": reason},
         )
 
+    async def hang_up(self, *, voice_session_id: str) -> dict[str, Any]:
+        return await self._post(
+            f"/internal/voice/sessions/{voice_session_id}/hangup",
+            {},
+        )
+
+    async def report_dial_outcome(
+        self,
+        *,
+        voice_session_id: str,
+        attempt_id: str,
+        status: str,
+        sip_status_code: int = 0,
+    ) -> dict[str, Any]:
+        return await self._post(
+            f"/internal/voice/sessions/{voice_session_id}/dial-outcome",
+            {
+                "attempt_id": attempt_id,
+                "status": status,
+                "sip_status_code": sip_status_code,
+            },
+        )
+
     async def start_egress(self, *, voice_session_id: str) -> dict[str, Any]:
         return await self._post(
             f"/internal/voice/sessions/{voice_session_id}/start-egress",
@@ -229,6 +277,7 @@ class KoraClient:
                 "idempotency_key": idempotency_key,
                 "payload": payload or {},
             },
+            headers=self._session_headers,
         )
         if response.status_code >= 400:
             try:

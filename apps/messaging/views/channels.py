@@ -6,12 +6,11 @@ from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate
 
-from apps.common.exceptions import KoraError, ValidationError
+from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
 from apps.messaging.models import Message
-from apps.messaging.registry import assert_connectable
 from apps.messaging.schemas import (
     GenericConnectRequest,
     MessageRead,
@@ -20,7 +19,6 @@ from apps.messaging.schemas import (
     MessagingChannelOrchestrationPatch,
     MessagingChannelRead,
     MetaConnectRequest,
-    StubConnectRequest,
 )
 from apps.messaging.services import connect
 
@@ -76,19 +74,6 @@ async def connect_generic(request, payload: GenericConnectRequest):
     except KoraError as exc:
         raise _http(exc) from exc
     return 201, row
-
-
-@router.post("/channels/connect", response={201: MessagingChannelRead})
-@require_permission(Permission.ROUTING_MANAGE)
-async def connect_stub_or_dispatch(request, payload: StubConnectRequest):
-    """Unified connect entry — stubs return coming soon."""
-    try:
-        assert_connectable(payload.provider_type)
-        raise ValidationError(
-            "Use /channels/connect/meta or /channels/connect/generic."
-        )
-    except KoraError as exc:
-        raise _http(exc) from exc
 
 
 @router.post("/channels/{channel_id}/disable", response=MessagingChannelRead)

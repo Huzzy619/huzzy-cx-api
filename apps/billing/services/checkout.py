@@ -15,7 +15,10 @@ from apps.billing.lago_client import (
 )
 from apps.billing.models import BillingCustomerLink, BillingPaymentIntent
 from apps.billing.payment_gateways import get_gateway
-from apps.billing.payment_gateways.paystack.client import PaystackError
+from apps.billing.payment_gateways.paystack.client import (
+    PaystackError,
+    PaystackNotConfiguredError,
+)
 from apps.billing.payment_gateways.utils import invoice_reference
 from apps.billing.plan_catalog import plan_for_code
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
@@ -124,6 +127,10 @@ async def start_invoice_checkout(
                 **(metadata or {}),
             },
         )
+    except PaystackNotConfiguredError as exc:
+        raise ServiceUnavailableError(
+            "Payments are not configured on this deployment."
+        ) from exc
     except PaystackError as exc:
         provider_message = exc.body.get("message") if isinstance(exc.body, dict) else ""
         if str(provider_message).casefold() == "duplicate transaction reference":
@@ -299,9 +306,7 @@ async def resolve_subscription_invoice(
                     subscription_external_id,
                 )
                 listed = {}
-            raw_invoices = (
-                listed.get("invoices") if isinstance(listed, dict) else None
-            )
+            raw_invoices = listed.get("invoices") if isinstance(listed, dict) else None
             invoices = [
                 inv
                 for inv in (raw_invoices or [])
@@ -366,8 +371,7 @@ async def _direct_subscription_checkout(
         lago_invoice_id=_direct_subscription_invoice_id(subscription_external_id),
         amount_cents=amount_cents,
         currency=link.currency or "NGN",
-        email=email
-        or getattr(settings, "DEFAULT_FROM_EMAIL", "no-reply@kora.cx"),
+        email=email or getattr(settings, "DEFAULT_FROM_EMAIL", "no-reply@kora.cx"),
         organisation=organisation,
         purpose=BillingPaymentIntent.Purpose.INVOICE,
         intent_payload={
