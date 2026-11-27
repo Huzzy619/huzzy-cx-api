@@ -93,7 +93,7 @@ KNOWLEDGE_FORMATS: tuple[KnowledgeFormat, ...] = (
         label="Plain text",
         extensions=(".txt", ".text"),
         mime_types=("text/plain",),
-        docling_format="txt",  # Docling may map as MD/TEXT depending on version
+        docling_format="md",  # docling has no plain-text input
     ),
     KnowledgeFormat(
         key="csv",
