@@ -23,7 +23,9 @@ class InteractionRepository(BaseRepository[Interaction]):
             qs = qs.filter(status=status)
         if customer_id:
             qs = qs.filter(customer_id=customer_id)
-        return [row async for row in qs.order_by("-created_at")[:100]]
+        # Return the queryset, not a sliced list: the page envelope counts and pages it.
+        # Slicing here capped `count` at 100 and made page 2 unreachable.
+        return qs.order_by("-created_at")
 
     async def in_organisation(
         self, *, organisation_id, interaction_id
