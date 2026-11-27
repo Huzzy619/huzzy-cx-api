@@ -4,14 +4,18 @@ Keys are the standard provider env vars LangChain already reads:
 ``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, ``GOOGLE_API_KEY``. Select the
 provider and model together via ``AI_MODEL`` using the ``provider:model``
 form, e.g. ``openai:gpt-4o-mini``.
+
+LangChain is imported inside the functions that use it, so processes that never
+call a chat model do not load it.
 """
 
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
-from langchain.chat_models import init_chat_model
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+
+if TYPE_CHECKING:
+    from langchain_core.messages import BaseMessage
 
 _PROVIDER_ENV_KEYS = (
     ("OPENAI_API_KEY", "OPENAI_API_KEY"),
@@ -95,6 +99,8 @@ def build_chat_model(
         "timeout": timeout,
         "max_retries": max_retries,
     }
+    from langchain.chat_models import init_chat_model
+
     return init_chat_model(_normalise_model_name(model_name), **kwargs)
 
 
@@ -123,6 +129,8 @@ def to_langchain_messages(
     system: str | None = None,
 ) -> list[BaseMessage]:
     """Convert OpenAI-style role/content dicts into LangChain messages."""
+
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
     out: list[BaseMessage] = []
     if system:

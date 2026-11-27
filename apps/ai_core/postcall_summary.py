@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
-from langchain_core.messages import HumanMessage, SystemMessage
 
 from apps.ai_core.chat import (
     LlmUnavailable,
@@ -117,6 +116,8 @@ class PostCallSummarizer:
             "has_human_handoff": has_human_handoff,
         }
         try:
+            from langchain_core.messages import HumanMessage, SystemMessage
+
             llm = build_chat_model(model=self._model, temperature=0.2, timeout=30)
             await release_db_connection()
             response = await llm.ainvoke(

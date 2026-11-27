@@ -15,7 +15,7 @@ def _capture_model(monkeypatch):
         seen["model"] = model
         return object()
 
-    monkeypatch.setattr("apps.ai_core.chat.init_chat_model", fake_init)
+    monkeypatch.setattr("langchain.chat_models.init_chat_model", fake_init)
     monkeypatch.setattr(
         "apps.ai_core.chat._mirror_provider_keys_into_environ", lambda: None
     )

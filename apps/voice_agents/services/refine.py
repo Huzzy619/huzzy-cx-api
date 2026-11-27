@@ -1,7 +1,5 @@
 """NL prompt refine for draft voice-agent configs (never auto-publishes)."""
 
-from langchain_core.messages import HumanMessage, SystemMessage
-
 from apps.ai_core import (
     LlmUnavailable,
     build_chat_model,
@@ -53,6 +51,8 @@ async def refine_prompt(*, current_prompt: str, instruction: str) -> dict:
         f"Instruction:\n{instruction.strip()}\n"
     )
     try:
+        from langchain_core.messages import HumanMessage, SystemMessage
+
         llm = build_chat_model(temperature=0.3, timeout=45)
         await release_db_connection()
         response = await llm.ainvoke(
