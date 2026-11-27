@@ -244,6 +244,7 @@ CELERY_TASK_ROUTES = {
     "workers.campaign_tasks.*": {"queue": "voice-events"},
     "workers.retention_tasks.*": {"queue": "default"},
     "workers.billing_tasks.*": {"queue": "default"},
+    "workers.knowledge_tasks.*": {"queue": "default"},
 }
 CELERY_TASK_TIME_LIMIT = env.int("CELERY_TASK_TIME_LIMIT", default=300)
 CELERY_TASK_SOFT_TIME_LIMIT = env.int("CELERY_TASK_SOFT_TIME_LIMIT", default=270)
@@ -378,6 +379,10 @@ IDENTITY_VERIFICATION_MAX_ATTEMPTS = env.int(
 AI_MODEL = env.str("AI_MODEL", default="")
 
 CELERY_BEAT_SCHEDULE = {
+    "sweep-stale-knowledge-conversions": {
+        "task": "workers.knowledge_tasks.sweep_stale_conversions",
+        "schedule": 60.0,
+    },
     "fail-stale-voice-sessions": {
         "task": "workers.voice_tasks.fail_stale_voice_sessions",
         "schedule": 300.0,

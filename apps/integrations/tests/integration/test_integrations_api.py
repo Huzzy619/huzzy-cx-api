@@ -165,7 +165,7 @@ async def test_knowledge_catalog_without_milvus(organisation):
 
 @pytest.mark.django_db
 async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
-    from apps.integrations.services import knowledge_extract, knowledge_formats
+    from apps.integrations.services import knowledge_storage
 
     call = await _member(organisation)
     created = await call(
@@ -176,17 +176,10 @@ async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
     assert created.status_code == 201, created.content
     source_id = created.json()["id"]
 
-    def fake_bytes(*, data, filename, content_type=""):
-        fmt = knowledge_formats.resolve_format(
-            filename=filename, content_type=content_type
-        )
-        return f"# From {filename}\n\nbody", fmt
-
-    def fake_url(*, url):
-        return f"Fetched from {url}", "page.html"
-
-    monkeypatch.setattr(knowledge_extract, "extract_markdown_from_bytes", fake_bytes)
-    monkeypatch.setattr(knowledge_extract, "extract_markdown_from_url", fake_url)
+    monkeypatch.setattr(
+        knowledge_storage, "store_original", lambda **kwargs: "knowledge/object"
+    )
+    monkeypatch.setattr(knowledge_storage, "delete_original", lambda key: None)
 
     from django.core.files.uploadedfile import SimpleUploadedFile
 
@@ -204,18 +197,34 @@ async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
     up_body = uploaded.json()
     assert up_body["title"] == "Policy MD"
     assert up_body["original_filename"] == "policy.md"
-    assert up_body["status"] == "failed"
-    assert up_body["last_error_class"] == "KnowledgeSearchNotConfigured"
+    assert up_body["status"] == "pending"
+    assert up_body["last_error_class"] == ""
 
     from_url = await call(
         "POST",
         f"/knowledge/sources/{source_id}/documents/from-url",
-        json={"url": "https://example.com/help.html", "title": "Help"},
+        json={"url": "https://93.184.216.34/help.html", "title": "Help"},
     )
     assert from_url.status_code == 201, from_url.content
     url_body = from_url.json()
     assert url_body["title"] == "Help"
-    assert url_body["source_url"] == "https://example.com/help.html"
+    assert url_body["status"] == "pending"
+    assert url_body["source_url"] == "https://93.184.216.34/help.html"
+
+    refused = await call(
+        "POST",
+        f"/knowledge/sources/{source_id}/documents/from-url",
+        json={"url": "https://169.254.169.254/latest/meta-data/"},
+    )
+    assert refused.status_code == 400, refused.content
+
+    monkeypatch.setattr(knowledge_storage, "store_original", lambda **kwargs: "")
+    unstored = await call(
+        "POST",
+        f"/knowledge/sources/{source_id}/documents/upload",
+        FILES={"file": SimpleUploadedFile("b.md", b"# B\n")},
+    )
+    assert unstored.status_code == 503, unstored.content
 
     listed = await call("GET", f"/knowledge/sources/{source_id}/documents")
     assert listed.status_code == 200

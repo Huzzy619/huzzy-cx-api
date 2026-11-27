@@ -14,6 +14,7 @@ app = Celery(
         "workers.billing_tasks",
         "workers.campaign_tasks",
         "workers.interaction_tasks",
+        "workers.knowledge_tasks",
         "workers.notification_tasks",
         "workers.outbox_tasks",
         "workers.reminder_tasks",

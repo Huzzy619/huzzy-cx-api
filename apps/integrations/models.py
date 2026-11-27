@@ -285,6 +285,8 @@ class KnowledgeDocument(BaseModel):
     size_bytes = models.PositiveIntegerField(default=0)
     object_key = models.CharField(max_length=512, blank=True)
     source_url = models.URLField(max_length=2048, blank=True)
+    # The docling-serve task converting this document, while it is pending.
+    conversion_task_id = models.CharField(max_length=64, blank=True)
 
     class Meta(BaseModel.Meta):
         indexes = [

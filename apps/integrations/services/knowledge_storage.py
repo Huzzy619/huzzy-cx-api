@@ -1,4 +1,7 @@
-"""Optional MinIO/S3 storage for original knowledge uploads."""
+"""MinIO/S3 storage for original knowledge uploads.
+
+Required for uploads and URL imports: the background conversion reads from it.
+"""
 
 import logging
 import uuid
@@ -37,6 +40,21 @@ def store_original(
         logger.exception("Failed to store knowledge original %s", key)
         return ""
     return key
+
+
+class StorageError(Exception):
+    """The stored original could not be read."""
+
+
+def read_original(object_key: str) -> bytes:
+    client = _s3_client()
+    if client is None:
+        raise StorageError("Object storage is not configured.")
+    bucket = getattr(settings, "RECORDINGS_BUCKET", "recordings")
+    try:
+        return client.get_object(Bucket=bucket, Key=object_key)["Body"].read()
+    except Exception as exc:  # noqa: BLE001 - botocore raises many types
+        raise StorageError(f"Could not read {object_key}.") from exc
 
 
 def delete_original(object_key: str) -> None:
