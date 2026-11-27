@@ -397,7 +397,3 @@ def _on_workflow_triggers(envelope: dict) -> None:
     from apps.workflows.services.runs import start_bound_runs
 
     async_to_sync(start_bound_runs)(envelope)
-
-    async_to_sync(start_bound_runs)(envelope)
-
-    async_to_sync(start_bound_runs)(envelope)

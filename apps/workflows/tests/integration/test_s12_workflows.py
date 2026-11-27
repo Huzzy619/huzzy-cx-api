@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from asgiref.sync import async_to_sync
 from django.test import override_settings
 
 from apps.actions.models import ActionRequest, ExecutionAttempt
@@ -11,6 +12,7 @@ from apps.workflows.models import (
     WorkflowDefinition,
     WorkflowDefinitionVersion,
     WorkflowRun,
+    WorkflowTriggerBinding,
 )
 from apps.workflows.services.expressions import ExprError, compile_expression, evaluate
 from apps.workflows.services.nodes import apply_node
@@ -20,6 +22,7 @@ from apps.workflows.services.starter import start_dag_workflow
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
+from workers.outbox_tasks import _on_workflow_triggers
 
 pytestmark = pytest.mark.integration
 
@@ -311,3 +314,30 @@ async def test_other_organisation_cannot_read_or_publish(db, organisation):
     assert listed.status_code == 404
     assert published.status_code == 404
     assert await WorkflowRun.objects.acount() == 0
+
+
+def test_outbox_trigger_creates_one_run_per_binding(db, organisation):
+    definition = async_to_sync(_definition)(organisation)
+    nodes, edges = _line()
+    async_to_sync(save_draft)(
+        organisation_id=organisation.id,
+        definition_id=definition.id,
+        document=_graph(nodes, edges),
+    )
+    async_to_sync(publish_definition)(
+        organisation_id=organisation.id,
+        definition_id=definition.id,
+        user_id=None,
+    )
+    # Publishing binds the trigger node's event to this definition.
+    assert WorkflowTriggerBinding.objects.filter(definition=definition).count() == 1
+
+    _on_workflow_triggers(
+        {
+            "event_type": "interaction.completed",
+            "organisation_id": str(organisation.id),
+            "payload": {},
+        }
+    )
+
+    assert WorkflowRun.objects.filter(definition=definition).count() == 1
