@@ -19,6 +19,9 @@ from apps.integrations.services.knowledge_formats import KnowledgeFormat
 TaskState = Literal["pending", "started", "success", "failure"]
 
 _TIMEOUT_SECONDS = 30.0
+# Status checks are frequent and each holds a Celery slot, which the outbox and
+# voice events share.
+_STATUS_TIMEOUT_SECONDS = 5.0
 _MARKDOWN_SUFFIXES = (".md", ".markdown")
 
 
@@ -28,6 +31,10 @@ class DoclingNotConfigured(Exception):
 
 class DoclingUnavailable(Exception):
     """The server could not answer. Worth trying again."""
+
+
+class DoclingBusy(DoclingUnavailable):
+    """A status check got no answer in time. The server is likely converting."""
 
 
 class DoclingRejected(Exception):
@@ -68,7 +75,14 @@ class DoclingClient:
         return str(task_id)
 
     async def status(self, task_id: str) -> TaskState:
-        response = await self._send("GET", f"/v1/status/poll/{task_id}")
+        try:
+            response = await self._send(
+                "GET", f"/v1/status/poll/{task_id}", timeout=_STATUS_TIMEOUT_SECONDS
+            )
+        except DoclingUnavailable as exc:
+            if isinstance(exc.__cause__, httpx.ReadTimeout):
+                raise DoclingBusy("docling-serve did not answer in time.") from exc
+            raise
         state = self._body(response, task=True).get("task_status")
         if state in ("pending", "started", "failure"):
             return state
@@ -87,10 +101,17 @@ class DoclingClient:
             raise DoclingRejected(errors or f"Conversion {body.get('status')}.")
         return str((body.get("document") or {}).get("md_content") or "")
 
-    async def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        timeout: float = _TIMEOUT_SECONDS,
+        **kwargs: Any,
+    ) -> httpx.Response:
         await release_db_connection()
         try:
-            async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 return await client.request(
                     method, f"{self._base_url}{path}", headers=self._headers, **kwargs
                 )

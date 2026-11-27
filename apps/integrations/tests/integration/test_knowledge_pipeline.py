@@ -15,6 +15,7 @@ from apps.integrations.services import (
     knowledge_storage,
 )
 from apps.integrations.services.docling_client import (
+    DoclingBusy,
     DoclingNotConfigured,
     DoclingRejected,
     DoclingTaskLost,
@@ -385,6 +386,28 @@ async def test_each_poll_is_a_heartbeat(source, storage, docling, scheduled):
     await KnowledgeDocument.objects.filter(pk=document.pk).aupdate(updated_at=long_ago)
     await _poll(document)
     assert (await _fresh(document)).updated_at > long_ago + timedelta(minutes=29)
+
+
+async def test_a_busy_server_is_polled_again_without_counting_as_a_failure(
+    source, storage, docling, scheduled
+):
+    docling.states = [DoclingBusy("slow")]
+    document = await _upload(source)
+    await _convert(document)
+    long_ago = timezone.now() - timedelta(minutes=10)
+    await KnowledgeDocument.objects.filter(pk=document.pk).aupdate(updated_at=long_ago)
+
+    # Even after five earlier failures, a busy answer does not fail it.
+    await _poll(document, delay=5, attempt=5)
+
+    document = await _fresh(document)
+    assert document.status == Status.PENDING
+    assert scheduled["poll"].call_args.kwargs == {
+        "args": [str(document.id), "task-1", 10, 0],
+        "countdown": 10,
+    }
+    # No heartbeat: a server that never answers is still swept in the end.
+    assert document.updated_at == long_ago
 
 
 async def test_a_conversion_older_than_the_cap_stops_being_polled(

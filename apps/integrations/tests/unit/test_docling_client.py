@@ -9,6 +9,7 @@ import respx
 from django.test import override_settings
 
 from apps.integrations.services.docling_client import (
+    DoclingBusy,
     DoclingClient,
     DoclingNotConfigured,
     DoclingRejected,
@@ -135,6 +136,26 @@ async def test_an_unreachable_server_is_unavailable(failure):
     respx.get(f"{BASE}/v1/status/poll/t1").mock(side_effect=failure("down"))
     with pytest.raises(DoclingUnavailable):
         await client().status("t1")
+
+
+@respx.mock
+async def test_a_slow_status_check_gives_up_quickly_and_means_busy():
+    route = respx.get(f"{BASE}/v1/status/poll/t1").mock(
+        side_effect=httpx.ReadTimeout("slow")
+    )
+    with pytest.raises(DoclingBusy):
+        await client().status("t1")
+    # Each check holds a Celery slot, so it must not wait the full 30 seconds.
+    assert route.calls.last.request.extensions["timeout"]["read"] == 5.0
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ConnectTimeout])
+@respx.mock
+async def test_a_server_that_cannot_be_reached_is_not_merely_busy(failure):
+    respx.get(f"{BASE}/v1/status/poll/t1").mock(side_effect=failure("down"))
+    with pytest.raises(DoclingUnavailable) as caught:
+        await client().status("t1")
+    assert not isinstance(caught.value, DoclingBusy)
 
 
 @pytest.mark.parametrize(

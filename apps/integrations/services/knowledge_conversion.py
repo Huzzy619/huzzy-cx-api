@@ -23,6 +23,7 @@ from apps.common.exceptions import ValidationError
 from apps.integrations.models import KnowledgeDocument
 from apps.integrations.services import knowledge_ingest, knowledge_storage
 from apps.integrations.services.docling_client import (
+    DoclingBusy,
     DoclingNotConfigured,
     DoclingRejected,
     DoclingTaskLost,
@@ -137,6 +138,9 @@ async def poll_conversion(document_id, task_id: str) -> bool:
             return False
         # The server drops a result soon after it is read: save it at once.
         markdown = (await client.result(task_id) or "").strip()
+    except DoclingBusy:
+        # Ask again later. No heartbeat, so endless silence is still swept.
+        return True
     except DoclingUnavailable as exc:
         raise Retryable("DoclingUnavailable") from exc
     except DoclingNotConfigured:
