@@ -18,6 +18,9 @@ def apply_db_pool(
 
     if max_size <= 0:
         return
+    # Hands back connections a dead thread was still holding (see the module).
+    if db.get("ENGINE", "").endswith("postgresql"):
+        db["ENGINE"] = "config.db_backend"
     # Django refuses a pool together with persistent connections.
     db["CONN_MAX_AGE"] = 0
     db["CONN_HEALTH_CHECKS"] = True
