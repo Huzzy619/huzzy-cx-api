@@ -200,7 +200,10 @@ async def list_contacts(
     ).process()
 
 
-@router.post("/{campaign_id}/contacts", response={201: CampaignContactRead})
+@router.post(
+    "/{campaign_id}/contacts",
+    response={201: CampaignContactRead, 400: dict, 404: dict, 409: dict},
+)
 @require_permission(Permission.CAMPAIGNS_EDIT)
 async def add_contact(request, campaign_id: UUID, payload: ContactAddInput):
     """Add one contact without a CSV, with the importer's validation."""
@@ -217,7 +220,12 @@ async def add_contact(request, campaign_id: UUID, payload: ContactAddInput):
             actor=request.auth,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        # The form shows the message under the field it names.
+        return exc.http_status, {
+            "detail": exc.message,
+            "code": exc.code,
+            "field": exc.context.get("field", ""),
+        }
     return 201, contact
 
 

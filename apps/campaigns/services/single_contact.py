@@ -60,25 +60,33 @@ def _reject(reason: str, *, phone: str, consent_ref: str) -> None:
     if reason == "invalid_phone":
         raise ValidationError(
             "Enter a valid phone number, including the country code "
-            "(e.g. +2348012345678)."
+            "(e.g. +2348012345678).",
+            field="phone_number",
         )
     if reason == "duplicate":
-        raise DuplicateContactError(f"{phone} is already in this campaign.")
+        raise DuplicateContactError(
+            f"{phone} is already in this campaign.", field="phone_number"
+        )
     if reason == "missing_consent" and not consent_ref:
         raise ValidationError(
-            "Add the consent reference: where this person's consent evidence lives."
+            "Add the consent reference: where this person's consent evidence lives.",
+            field="consent_ref",
         )
     if reason == "missing_consent":
         raise ValidationError(
             "The consent date must be a real date (YYYY-MM-DD) that is not "
-            "in the future."
+            "in the future.",
+            field="consent_at",
         )
     if reason == "invalid_time_zone":
-        raise ValidationError("Choose a valid time zone, e.g. Africa/Lagos.")
+        raise ValidationError(
+            "Choose a valid time zone, e.g. Africa/Lagos.", field="time_zone"
+        )
     if reason == "suppressed":
         raise ValidationError(
             f"{phone} has opted out or is on the suppression list, "
-            "so it can't be added."
+            "so it can't be added.",
+            field="phone_number",
         )
 
 
@@ -97,7 +105,8 @@ def add_contact(
 ) -> CampaignContact:
     if not consent_attested:
         raise ValidationError(
-            "Confirm that this person has documented consent for this campaign."
+            "Confirm that this person has documented consent for this campaign.",
+            field="consent_attested",
         )
     attested_by_id = getattr(actor, "user_id", None)
     if not attested_by_id:
@@ -163,7 +172,9 @@ def add_contact(
                 attributes={"name": name} if name else None,
             )
     except IntegrityError as exc:
-        raise DuplicateContactError(f"{phone} is already in this campaign.") from exc
+        raise DuplicateContactError(
+            f"{phone} is already in this campaign.", field="phone_number"
+        ) from exc
     CampaignAudience.objects.filter(pk=audience.pk).update(
         total_contacts=F("total_contacts") + 1, updated_at=timezone.now()
     )

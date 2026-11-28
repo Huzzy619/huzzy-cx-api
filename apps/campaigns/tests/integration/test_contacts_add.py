@@ -1,6 +1,5 @@
 """Audience template download, template round trip, and single-contact add/remove."""
 
-
 import pytest
 from asgiref.sync import async_to_sync
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -166,23 +165,25 @@ async def test_add_rejects_existing_number_with_conflict(db, organisation, campa
     )
     assert again.status_code == 409
     assert "already in this campaign" in again.json()["detail"]
+    assert again.json()["field"] == "phone_number"
+    assert again.json()["code"] == "duplicate_contact"
     assert await CampaignContact.objects.filter(campaign=campaign).acount() == 1
 
 
 @pytest.mark.parametrize(
-    ("overrides", "message"),
+    ("overrides", "message", "field"),
     [
-        ({"phone_number": "12345"}, "valid phone number"),
-        ({"consent_ref": ""}, "consent reference"),
-        ({"consent_at": "2999-01-01"}, "consent date"),
-        ({"consent_at": "not a date"}, "consent date"),
-        ({"time_zone": "Mars/Base"}, "time zone"),
-        ({"consent_attested": False}, "Confirm"),
+        ({"phone_number": "12345"}, "valid phone number", "phone_number"),
+        ({"consent_ref": ""}, "consent reference", "consent_ref"),
+        ({"consent_at": "2999-01-01"}, "consent date", "consent_at"),
+        ({"consent_at": "not a date"}, "consent date", "consent_at"),
+        ({"time_zone": "Mars/Base"}, "time zone", "time_zone"),
+        ({"consent_attested": False}, "Confirm", "consent_attested"),
     ],
 )
 @override_settings(**AUTH)
 async def test_add_validates_like_the_importer(
-    db, organisation, campaign, overrides, message
+    db, organisation, campaign, overrides, message, field
 ):
     client, token = await _client(organisation)
     response = await client.post(
@@ -192,6 +193,7 @@ async def test_add_validates_like_the_importer(
     )
     assert response.status_code == 400, response.content
     assert message.lower() in response.json()["detail"].lower()
+    assert response.json()["field"] == field
     assert await CampaignContact.objects.filter(campaign=campaign).acount() == 0
 
 
