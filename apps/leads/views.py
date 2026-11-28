@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from django.conf import settings
 from ninja import Router, Schema
 from ninja.errors import HttpError
 from pydantic import EmailStr, Field
@@ -13,7 +14,6 @@ from apps.leads.services import create_lead
 
 router = Router(tags=["public"], auth=None)
 
-LEAD_LIMIT = 5
 LEAD_WINDOW_SECONDS = 3600
 
 
@@ -46,7 +46,9 @@ async def post_lead(request, payload: LeadInput):
     if ip:
         try:
             await throttle.hit(
-                f"public-lead-ip:{ip}", limit=LEAD_LIMIT, window=LEAD_WINDOW_SECONDS
+                f"public-lead-ip:{ip}",
+                limit=int(getattr(settings, "PUBLIC_LEAD_RATE_LIMIT", 5)),
+                window=LEAD_WINDOW_SECONDS,
             )
         except RateLimitedError as exc:
             raise HttpError(429, exc.message) from exc
