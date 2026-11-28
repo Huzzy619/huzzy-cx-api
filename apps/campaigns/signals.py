@@ -4,7 +4,7 @@ import logging
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
-from django.db.models.signals import post_save
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
 from apps.campaigns.models import CampaignContact, DialAttempt
@@ -36,4 +36,9 @@ def attempt_updated(sender, instance: DialAttempt, **kwargs) -> None:
 
 @receiver(post_save, sender=CampaignContact, dispatch_uid="campaigns.contact_updated")
 def contact_updated(sender, instance: CampaignContact, **kwargs) -> None:
+    _publish(instance.organisation_id, instance.campaign_id)
+
+
+@receiver(post_delete, sender=CampaignContact, dispatch_uid="campaigns.contact_removed")
+def contact_removed(sender, instance: CampaignContact, **kwargs) -> None:
     _publish(instance.organisation_id, instance.campaign_id)

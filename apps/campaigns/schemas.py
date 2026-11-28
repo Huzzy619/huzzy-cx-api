@@ -103,6 +103,7 @@ class CampaignContactRead(Schema):
     last_attempt_at: datetime | None
     next_available_at: datetime | None
     finished_reason: str
+    attributes: dict | None = None
 
 
 class DialAttemptRead(Schema):
@@ -234,3 +235,14 @@ class ImportCommitInput(Schema):
 
 class TestCallInput(Schema):
     phone_number: str = Field(min_length=4, max_length=32)
+
+
+class ContactAddInput(Schema):
+    """One contact typed in by hand; validated like a CSV row."""
+
+    phone_number: str = Field(max_length=40)
+    name: str = Field(default="", max_length=200)
+    consent_ref: str = Field(default="", max_length=255)
+    consent_at: str = Field(default="", max_length=40)
+    time_zone: str = Field(default="", max_length=64)
+    consent_attested: bool = False
