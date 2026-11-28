@@ -56,9 +56,13 @@ def _can_read_interaction(principal) -> bool:
 @router.get("/quality", response=list[dict])
 @paginate(PageEnvelope)
 @require_permission(Permission.INTERACTIONS_READ)
-async def list_quality(request, status: str | None = None):
+async def list_quality(
+    request, status: str | None = None, interaction_id: UUID | None = None
+):
     """Reviewers see all evaluations; others see the ones they handled."""
-    return await quality.list_evaluations(principal=request.auth, status=status)
+    return await quality.list_evaluations(
+        principal=request.auth, status=status, interaction_id=interaction_id
+    )
 
 
 @router.get("/quality/{evaluation_id}", response=dict)

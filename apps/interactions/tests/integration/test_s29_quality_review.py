@@ -127,6 +127,8 @@ async def test_review_flow_notes_then_agent_acknowledges(
     assert [r["id"] for r in theirs.json()["items"]] == [str(evaluation.id)]
     assert theirs.json()["items"][0]["can_acknowledge"] is True
     assert (await agent_client.get(f"{base}/{hidden.id}")).status_code == 404
+    scoped = await supervisor.get(f"{base}?{urlencode({'interaction_id': mine.id})}")
+    assert [r["id"] for r in scoped.json()["items"]] == [str(evaluation.id)]
 
     # Agents cannot write reviewer notes.
     denied = await agent_client.post(

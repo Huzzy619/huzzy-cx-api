@@ -84,10 +84,14 @@ def _base():
     )
 
 
-async def list_evaluations(*, principal, status: str | None = None) -> list[dict]:
+async def list_evaluations(
+    *, principal, status: str | None = None, interaction_id: UUID | None = None
+) -> list[dict]:
     qs = _base().filter(organisation_id=principal.organisation_id)
     if status:
         qs = qs.filter(status=status)
+    if interaction_id:
+        qs = qs.filter(interaction_id=interaction_id)
     profile = await _profile(principal)
     if not _is_reviewer(principal):
         if profile is None:
