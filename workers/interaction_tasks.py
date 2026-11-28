@@ -69,3 +69,11 @@ def expire_stale_offers() -> int:
     from apps.routing.services.desk import expire_stale_offers as sweep
 
     return async_to_sync(sweep)()
+
+
+@shared_task
+def close_orphaned_interventions() -> int:
+    """Close supervisor interventions whose call ended without a stop (S26)."""
+    from apps.agents.services.intervention import close_orphaned_interventions as sweep
+
+    return async_to_sync(sweep)()

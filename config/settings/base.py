@@ -394,6 +394,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "workers.interaction_tasks.expire_stale_offers",
         "schedule": 10.0,
     },
+    "close-orphaned-interventions": {
+        "task": "workers.interaction_tasks.close_orphaned_interventions",
+        "schedule": 60.0,
+    },
     "publish-outbox-events": {
         "task": "workers.outbox_tasks.publish_outbox_events",
         "schedule": 5.0,

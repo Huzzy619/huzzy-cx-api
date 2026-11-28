@@ -1,5 +1,6 @@
 """One ordered timeline per conversation (S29 · INS-30/32), secrets redacted."""
 
+from datetime import datetime
 from typing import Any
 
 from apps.integrations.models import ToolInvocation
@@ -125,6 +126,46 @@ async def build_timeline(interaction: Interaction) -> list[dict[str, Any]]:
                 payload=_redact(event.payload),
             )
         )
+
+    # Supervisor interventions (S26 · INT-81): one item per mode and one for the end.
+    from apps.agents.models import SupervisorIntervention
+
+    mode_text = {
+        "monitor": "listened in",
+        "whisper": "whispered to the agent",
+        "barge": "joined the call (everyone hears them)",
+        "takeover": "took over the call",
+    }
+    async for row in SupervisorIntervention.objects.filter(
+        interaction=interaction
+    ).select_related("supervisor"):
+        who = row.supervisor.full_name or row.supervisor.email or "A supervisor"
+        for entry in row.mode_history or []:
+            at = datetime.fromisoformat(entry["at"])
+            items.append(
+                _item(
+                    "intervention",
+                    at,
+                    start,
+                    f"{who} {mode_text.get(entry['mode'], entry['mode'])}",
+                    payload={"intervention_id": str(row.id), "mode": entry["mode"]},
+                )
+            )
+        if row.ended_at:
+            ended_text = (
+                "intervention closed automatically"
+                if row.ended_reason == "orphaned"
+                else "intervention ended"
+            )
+            items.append(
+                _item(
+                    "intervention",
+                    row.ended_at,
+                    start,
+                    f"{who}: {ended_text}",
+                    payload={"intervention_id": str(row.id), "mode": "ended"},
+                )
+            )
 
     if interaction.ended_at:
         items.append(_item("ended", interaction.ended_at, start, "Conversation ended"))

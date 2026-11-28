@@ -61,3 +61,23 @@ async def test_agent_already_in_the_room_counts_and_only_once():
     await asyncio.sleep(0)
     cleanups.assert_called_once()
     job.shutdown.assert_called_once()
+
+
+async def test_supervisor_take_over_attribute_makes_the_assistant_leave():
+    room = _Room("caller")
+    job = _job(room)
+    cleanups = MagicMock()
+    leave_when_a_person_joins(job, on_takeover=cleanups)
+
+    whisper = MagicMock(
+        identity="supervisor-1", attributes={"kora.intervention": "whisper"}
+    )
+    room.handlers["participant_attributes_changed"]({}, whisper)
+    job.shutdown.assert_not_called()
+
+    takeover = MagicMock(
+        identity="supervisor-1", attributes={"kora.intervention": "takeover"}
+    )
+    room.handlers["participant_attributes_changed"]({}, takeover)
+    cleanups.assert_called_once()
+    job.shutdown.assert_called_once()

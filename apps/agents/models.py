@@ -86,7 +86,18 @@ class WorkspaceClientSession(BaseModel):
 
 
 class SupervisorIntervention(BaseModel):
-    """Audit row for a supervisor joining a room listen-only."""
+    """A supervisor in a live room: Monitor, Whisper, Barge or Take over (S26).
+
+    One row per intervention. Mode changes happen in place and are appended to
+    ``mode_history``; ``ended_at`` closes it (by the supervisor, the call ending
+    or the orphan sweep).
+    """
+
+    class Mode(models.TextChoices):
+        MONITOR = "monitor", "Monitor"
+        WHISPER = "whisper", "Whisper"
+        BARGE = "barge", "Barge"
+        TAKEOVER = "takeover", "Take over"
 
     organisation = models.ForeignKey(
         Organisation,
@@ -104,3 +115,13 @@ class SupervisorIntervention(BaseModel):
         related_name="supervisor_interventions",
     )
     action = models.CharField(max_length=32, default="listen")
+    # Nullable / db_default so rows written by older code stay valid.
+    mode = models.CharField(
+        max_length=16, choices=Mode.choices, default=Mode.MONITOR, db_default="monitor"
+    )
+    # [{"mode": "...", "at": iso8601}], oldest first.
+    mode_history = models.JSONField(default=list, null=True, blank=True)
+    room_name = models.CharField(max_length=255, blank=True, db_default="")
+    identity = models.CharField(max_length=128, blank=True, db_default="")
+    ended_at = models.DateTimeField(null=True, blank=True)
+    ended_reason = models.CharField(max_length=32, blank=True, db_default="")

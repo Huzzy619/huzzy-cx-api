@@ -9,6 +9,7 @@ from ninja import NinjaAPI
 from apps.actions.views.actions import router as actions_router
 from apps.actions.views.internal import router as internal_actions_router
 from apps.agents.views.presence import router as agents_router
+from apps.agents.views.interventions import router as interventions_router
 from apps.agents.views.workspace import router as workspace_router
 from apps.audit.views.events import router as audit_router
 from apps.billing.views.catalog import router as billing_catalog_router
@@ -150,6 +151,7 @@ _org("/customers", customers_router, tags=["customers"])
 _org("/workforce", workforce_router, tags=["workforce"])
 _org("/agents", agents_router, tags=["agents"])
 _org("/workspace", workspace_router, tags=["workspace"])
+_org("", interventions_router, tags=["interventions"])
 _org("/internal/routing", internal_routing_router, tags=["routing-internal"])
 _org("/interactions", interactions_router, tags=["interactions"])
 _org("/analytics", analytics_router, tags=["analytics"])

@@ -27,3 +27,9 @@ class RejectInput(Schema):
 class WrapUpInput(Schema):
     code: str
     notes: str = ""
+
+
+class InterventionInput(Schema):
+    """Supervisor intervention mode (S26): monitor | whisper | barge | takeover."""
+
+    mode: str
