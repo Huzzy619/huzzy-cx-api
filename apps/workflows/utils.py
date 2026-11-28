@@ -17,6 +17,9 @@ async def definition_body(row: WorkflowDefinition) -> dict[str, Any]:
         "channel_scope": row.channel_scope,
         "draft": row.draft_json or {"schema_version": 1, "nodes": [], "edges": []},
         "published_version": version,
+        # DAG-31: a draft "exists" when never published or explicitly reopened.
+        "has_open_draft": active is None or bool(row.draft_open),
+        "draft_from_version": row.draft_from_version,
         "trigger": trigger,
         "updated_at": row.updated_at.isoformat(),
     }
@@ -42,8 +45,25 @@ async def run_body(row: WorkflowRun, *, detail: bool = False) -> dict[str, Any]:
                 "status": item.status,
                 "output": item.output_summary,
                 "error": item.error,
+                "started_at": item.started_at.isoformat() if item.started_at else None,
+                "finished_at": (
+                    item.finished_at.isoformat() if item.finished_at else None
+                ),
             }
             async for item in row.nodes.all()
         ]
         body["state"] = row.state_json or {}
+    return body
+
+
+def version_body(row, *, document: bool = False) -> dict[str, Any]:
+    by = row.published_by
+    body: dict[str, Any] = {
+        "id": str(row.id),
+        "version": row.version_int,
+        "published_at": row.published_at.isoformat(),
+        "published_by": (by.full_name or by.email) if by else None,
+    }
+    if document:
+        body["document"] = row.dag_json or {}
     return body

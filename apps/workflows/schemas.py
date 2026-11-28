@@ -8,6 +8,7 @@ from ninja import Schema
 class DefinitionIn(Schema):
     name: str
     channel_scope: str = "any"
+    draft: dict | None = None
 
 
 class DraftIn(Schema):

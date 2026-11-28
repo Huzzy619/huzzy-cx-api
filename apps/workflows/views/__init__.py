@@ -8,18 +8,22 @@ from ninja.pagination import paginate
 from apps.common.exceptions import KoraError
 from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
-from apps.common.security import UniversalAuthBearer
+from apps.common.permissions import Permission
+from apps.common.security import UniversalAuthBearer, require_permission
 from apps.workflows.schemas import DefinitionIn, DraftIn, RunIn
 from apps.workflows.services.publish import (
     create_definition,
+    create_draft_from_version,
     list_definitions,
+    list_versions,
     load_definition,
+    load_version,
     publish_definition,
     save_draft,
     validate_draft,
 )
-from apps.workflows.services.runs import create_run, list_runs, load_run
-from apps.workflows.utils import definition_body, run_body
+from apps.workflows.services.runs import create_run, list_runs, load_run, run_path
+from apps.workflows.utils import definition_body, run_body, version_body
 
 router = Router(tags=["workflows"], auth=UniversalAuthBearer())
 
@@ -38,6 +42,7 @@ async def post_definition(request, payload: DefinitionIn):
             organisation_id=request.auth.organisation_id,
             name=payload.name,
             channel_scope=payload.channel_scope,
+            draft=payload.draft,
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
@@ -85,6 +90,7 @@ async def post_validate(request, definition_id: UUID):
 
 
 @router.post("/definitions/{definition_id}/publish", response={200: dict})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_publish(request, definition_id: UUID):
     try:
         return await publish_definition(
@@ -133,3 +139,59 @@ async def get_run(request, run_id: UUID):
     except KoraError as exc:
         raise kora_http(exc) from exc
     return await run_body(row, detail=True)
+
+
+@router.get("/definitions/{definition_id}/versions", response=list[dict])
+async def get_versions(request, definition_id: UUID):
+    try:
+        rows = await list_versions(
+            organisation_id=request.auth.organisation_id,
+            definition_id=definition_id,
+        )
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+    return [version_body(row) for row in rows]
+
+
+@router.get("/definitions/{definition_id}/versions/{version}", response={200: dict})
+async def get_version(request, definition_id: UUID, version: int):
+    try:
+        row = await load_version(
+            organisation_id=request.auth.organisation_id,
+            definition_id=definition_id,
+            version=version,
+        )
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+    return version_body(row, document=True)
+
+
+@router.post("/definitions/{definition_id}/drafts", response={200: dict})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def post_draft_from_version(request, definition_id: UUID, from_version: int):
+    try:
+        await create_draft_from_version(
+            organisation_id=request.auth.organisation_id,
+            definition_id=definition_id,
+            version=from_version,
+            user_id=request.auth.user_id,
+        )
+        row = await load_definition(
+            organisation_id=request.auth.organisation_id,
+            definition_id=definition_id,
+        )
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+    return await definition_body(row)
+
+
+@router.get("/definitions/{definition_id}/runs/{run_id}/path", response={200: dict})
+async def get_run_path(request, definition_id: UUID, run_id: UUID):
+    try:
+        return await run_path(
+            organisation_id=request.auth.organisation_id,
+            definition_id=definition_id,
+            run_id=run_id,
+        )
+    except KoraError as exc:
+        raise kora_http(exc) from exc
