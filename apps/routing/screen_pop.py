@@ -32,6 +32,8 @@ def _redact(value: Any) -> Any:
 
 async def build_screen_pop(interaction) -> dict:
     from apps.integrations.models import ToolInvocation
+    from apps.interactions.models import Interaction
+    from apps.routing.context import handoff_reason, verification_state
     from apps.voice_agents.models import VoiceSession
 
     tools = [
@@ -46,7 +48,27 @@ async def build_screen_pop(interaction) -> dict:
         .afirst()
     )
     trace = list(session.decision_trace or [])[-5:] if session else []
+    recent = []
+    if interaction.customer_id:
+        recent = [
+            {
+                "id": str(row.id),
+                "channel": row.channel,
+                "status": row.status,
+                "disposition_code": row.disposition_code,
+                "started_at": row.started_at.isoformat() if row.started_at else None,
+            }
+            async for row in Interaction.objects.filter(
+                organisation_id=interaction.organisation_id,
+                customer_id=interaction.customer_id,
+            )
+            .exclude(pk=interaction.pk)
+            .order_by("-created_at")[:3]
+        ]
     return {
+        "verification_state": await verification_state(interaction),
+        "handoff_reason": handoff_reason(trace),
+        "recent_interactions": recent,
         "interaction_id": str(interaction.id),
         "status": interaction.status,
         "from_number": interaction.from_number,

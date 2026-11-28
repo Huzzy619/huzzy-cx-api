@@ -11,6 +11,10 @@ class Permission:
     PRESENCE_OVERRIDE = "presence:override"
     ROUTING_READ = "routing:read"
     ROUTING_MANAGE = "routing:manage"
+    # Live supervisor floor: queues, people and conversations (S19).
+    FLOOR_READ = "floor:read"
+    # Server-side analytics (S27): fleet, reports, agent performance.
+    ANALYTICS_READ = "analytics:read"
     INTERACTIONS_READ = "interactions:read"
     INTERACTIONS_ACTION = "interactions:action"
     INTERACTIONS_RECORD = "interactions:record"
@@ -59,6 +63,8 @@ class Permission:
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "owner": frozenset(
         {
+            Permission.ANALYTICS_READ,
+            Permission.FLOOR_READ,
             Permission.ORGANISATIONS_READ,
             Permission.ORGANISATIONS_MANAGE,
             Permission.WORKFORCE_READ,
@@ -98,6 +104,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     "admin": frozenset(
         {
+            Permission.ANALYTICS_READ,
             Permission.ORGANISATIONS_READ,
             Permission.WORKFORCE_READ,
             Permission.WORKFORCE_MANAGE,
@@ -133,6 +140,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     "supervisor": frozenset(
         {
+            Permission.ANALYTICS_READ,
+            Permission.FLOOR_READ,
             Permission.ORGANISATIONS_READ,
             Permission.WORKFORCE_READ,
             Permission.PRESENCE_OVERRIDE,
@@ -172,6 +181,8 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     "qa": frozenset(
         {
+            Permission.ANALYTICS_READ,
+            Permission.FLOOR_READ,
             Permission.ORGANISATIONS_READ,
             Permission.WORKFORCE_READ,
             Permission.INTERACTIONS_READ,

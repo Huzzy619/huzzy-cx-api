@@ -15,7 +15,9 @@ from apps.agents.utils import principal_ids
 from apps.common.exceptions import KoraError, PermissionDeniedError
 from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
-from apps.common.security import UniversalAuthBearer
+from apps.common.permissions import Permission
+from apps.common.security import UniversalAuthBearer, require_permission
+from apps.routing.dispositions import DISPOSITIONS
 from apps.routing.services.desk import (
     accept_offer,
     agent_for_principal,
@@ -44,6 +46,21 @@ async def renew_presence(request, payload: PresenceInput):
     except KoraError as exc:
         raise kora_http(exc) from exc
     return {"status": "renewed", "agent_id": str(agent.id)}
+
+
+@router.get("/floor", response=dict)
+@require_permission(Permission.FLOOR_READ)
+async def get_floor(request):
+    """Live supervisor floor: queues, people and conversations (S19)."""
+    from apps.routing.services.floor import floor_snapshot
+
+    return await floor_snapshot(organisation_id=request.auth.organisation_id)
+
+
+@router.get("/dispositions", response=list[dict])
+async def list_dispositions(request):
+    """Wrap-up outcomes for this workspace (INT-71)."""
+    return DISPOSITIONS
 
 
 @router.get("/offers", response=list[dict])

@@ -13,7 +13,13 @@ class InteractionRepository(BaseRepository[Interaction]):
     model = Interaction
 
     async def for_organisation(
-        self, organisation_id, status: str | None = None, customer_id=None
+        self,
+        organisation_id,
+        status: str | None = None,
+        customer_id=None,
+        *,
+        view: str | None = None,
+        membership_id=None,
     ):
         qs = self.filter(
             organisation_id=organisation_id,
@@ -23,6 +29,20 @@ class InteractionRepository(BaseRepository[Interaction]):
             qs = qs.filter(status=status)
         if customer_id:
             qs = qs.filter(customer_id=customer_id)
+        # A person took the conversation: an accepted (or since ended) assignment.
+        handled = (
+            InteractionAssignment.Status.ACCEPTED,
+            InteractionAssignment.Status.ENDED,
+        )
+        if view == "mine":
+            qs = qs.filter(
+                assignments__agent__membership_id=membership_id,
+                assignments__status__in=handled,
+            ).distinct()
+        elif view == "escalated":
+            qs = qs.filter(assignments__status__in=handled).distinct()
+        elif view == "simulations":
+            qs = qs.filter(is_simulation=True)
         # Return the queryset, not a sliced list: the page envelope counts and pages it.
         # Slicing here capped `count` at 100 and made page 2 unreachable.
         return qs.order_by("-created_at")

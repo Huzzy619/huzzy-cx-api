@@ -117,14 +117,28 @@ async def authorised_interaction(
 
 
 class ListInteractionsService(BaseService):
-    def __init__(self, organisation_id, status: str | None, customer_id=None):
+    def __init__(
+        self,
+        organisation_id,
+        status: str | None,
+        customer_id=None,
+        *,
+        view: str | None = None,
+        membership_id=None,
+    ):
         self.organisation_id = organisation_id
         self.status = status
         self.customer_id = customer_id
+        self.view = view
+        self.membership_id = membership_id
 
     async def process(self, *args: Any, **kwargs: Any):
         return await interaction_repository.for_organisation(
-            self.organisation_id, self.status, self.customer_id
+            self.organisation_id,
+            self.status,
+            self.customer_id,
+            view=self.view,
+            membership_id=self.membership_id,
         )
 
 

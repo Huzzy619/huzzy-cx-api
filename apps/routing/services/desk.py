@@ -1,6 +1,10 @@
 """Accept, reject, and wrap-up for the escalation desk."""
 
 import logging
+from datetime import timedelta
+
+from django.conf import settings
+from django.utils import timezone
 
 from apps.agents.models import SupervisorIntervention
 from apps.common.db import atomic_core
@@ -8,6 +12,7 @@ from apps.common.exceptions import NotFoundError, ValidationError
 from apps.interactions.models import Interaction, InteractionAssignment
 from apps.interactions.services.events import mark_completed
 from apps.routing.bridge import drop_ai_from_live_room, mint_room_token
+from apps.routing.context import handoff_reason, summary_line, verification_state
 from apps.routing.screen_pop import build_screen_pop
 from apps.routing.services import accept_assignment, reject_assignment
 from apps.routing.services.escalate import _step
@@ -89,19 +94,55 @@ async def list_offers(*, organisation_id, user_id) -> list[dict]:
         agent=agent,
         status=InteractionAssignment.Status.OFFERED,
     ).select_related("interaction", "queue")
-    return [
-        {
-            "id": str(row.id),
-            "interaction_id": str(row.interaction_id),
-            "status": row.status,
-            "queue_id": str(row.queue_id) if row.queue_id else None,
-            "from_number": row.interaction.from_number,
-            "customer_ref": row.interaction.customer_ref,
-            "is_simulation": bool(row.interaction.is_simulation),
-            "created_at": row.created_at,
-        }
-        async for row in rows
-    ]
+    timeout = timedelta(seconds=offer_timeout_seconds())
+    offers = []
+    async for row in rows:
+        session = await (
+            VoiceSession.objects.filter(interaction_id=row.interaction_id)
+            .order_by("-started_at")
+            .afirst()
+        )
+        trace = list(session.decision_trace or []) if session else []
+        offers.append(
+            {
+                "id": str(row.id),
+                "interaction_id": str(row.interaction_id),
+                "status": row.status,
+                "queue_id": str(row.queue_id) if row.queue_id else None,
+                "from_number": row.interaction.from_number,
+                "customer_ref": row.interaction.customer_ref,
+                "is_simulation": bool(row.interaction.is_simulation),
+                "created_at": row.created_at,
+                # Context before accept (SPACE-30).
+                "expires_at": (row.created_at + timeout).isoformat(),
+                "handoff_reason": handoff_reason(trace),
+                "summary_line": summary_line(trace),
+                "verification_state": await verification_state(row.interaction),
+            }
+        )
+    return offers
+
+
+def offer_timeout_seconds() -> int:
+    return int(getattr(settings, "OFFER_TIMEOUT_SECONDS", 45) or 45)
+
+
+async def expire_stale_offers() -> int:
+    """Time out unanswered offers (INT-62); routing then offers the next agent."""
+    from apps.routing.services import timeout_assignment
+
+    cutoff = timezone.now() - timedelta(seconds=offer_timeout_seconds())
+    stale = InteractionAssignment.objects.filter(
+        status=InteractionAssignment.Status.OFFERED, created_at__lt=cutoff
+    )
+    count = 0
+    async for assignment in stale:
+        try:
+            await timeout_assignment(assignment=assignment)
+            count += 1
+        except Exception:  # noqa: BLE001 - one bad row must not stop the sweep
+            logger.exception("Could not time out offer %s", assignment.pk)
+    return count
 
 
 async def reject_offer(*, assignment_id, agent: AgentProfile, reason: str = "") -> dict:

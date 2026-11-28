@@ -30,6 +30,7 @@ from apps.identity.views.organisations import router as identity_org_router
 from apps.integrations.views.internal import router as internal_tools_router
 from apps.integrations.views.knowledge import router as integrations_knowledge_router
 from apps.integrations.views.sources import router as integrations_router
+from apps.interactions.views.analytics import router as analytics_router
 from apps.interactions.views.interactions import router as interactions_router
 from apps.interactions.views.internal import router as internal_interactions_router
 from apps.interactions.views.postcall import router as internal_postcall_router
@@ -151,6 +152,7 @@ _org("/agents", agents_router, tags=["agents"])
 _org("/workspace", workspace_router, tags=["workspace"])
 _org("/internal/routing", internal_routing_router, tags=["routing-internal"])
 _org("/interactions", interactions_router, tags=["interactions"])
+_org("/analytics", analytics_router, tags=["analytics"])
 _org(
     "/internal/interactions",
     internal_interactions_router,

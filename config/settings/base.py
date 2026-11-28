@@ -378,6 +378,9 @@ IDENTITY_VERIFICATION_MAX_ATTEMPTS = env.int(
 # Keys come from OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY above.
 AI_MODEL = env.str("AI_MODEL", default="")
 
+# Seconds an escalation offer rings before it returns to the queue (INT-62).
+OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)
+
 CELERY_BEAT_SCHEDULE = {
     "sweep-stale-knowledge-conversions": {
         "task": "workers.knowledge_tasks.sweep_stale_conversions",
@@ -386,6 +389,10 @@ CELERY_BEAT_SCHEDULE = {
     "fail-stale-voice-sessions": {
         "task": "workers.voice_tasks.fail_stale_voice_sessions",
         "schedule": 300.0,
+    },
+    "expire-stale-offers": {
+        "task": "workers.interaction_tasks.expire_stale_offers",
+        "schedule": 10.0,
     },
     "publish-outbox-events": {
         "task": "workers.outbox_tasks.publish_outbox_events",

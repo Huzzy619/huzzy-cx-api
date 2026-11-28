@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from django.utils import timezone
 from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate
@@ -10,6 +11,7 @@ from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.interactions.models import InteractionEvent
 from apps.interactions.schemas import (
     DispositionInput,
     InteractionRead,
@@ -60,10 +62,18 @@ async def list_quality(request):
 @paginate(PageEnvelope)
 @require_permission(Permission.INTERACTIONS_READ)
 async def list_interactions(
-    request, status: str | None = None, customer_id: UUID | None = None
+    request,
+    status: str | None = None,
+    customer_id: UUID | None = None,
+    view: str | None = None,
 ):
+    """`view`: all (default), mine (assigned to the caller), escalated, simulations."""
     return await ListInteractionsService(
-        request.auth.organisation_id, status, customer_id
+        request.auth.organisation_id,
+        status,
+        customer_id,
+        view=view,
+        membership_id=request.auth.membership_id,
     ).process()
 
 
@@ -132,9 +142,26 @@ async def post_disposition(request, interaction_id: UUID, payload: DispositionIn
     return {"id": str(updated.id), "disposition_code": updated.disposition_code}
 
 
+@router.get("/{interaction_id}/timeline", response=dict)
+@require_permission(Permission.INTERACTIONS_READ)
+async def get_interaction_timeline(request, interaction_id: UUID):
+    """Lifecycle, AI steps, tools, people and events on one ordered axis (INS-30)."""
+    from apps.interactions.services.timeline import build_timeline
+
+    interaction = await GetInteractionService(
+        request.auth.organisation_id, interaction_id
+    ).process()
+    return {"items": await build_timeline(interaction)}
+
+
 @router.post("/{interaction_id}/transfer", response={202: dict})
 @require_permission(Permission.INTERACTIONS_TRANSFER)
 async def post_transfer(request, interaction_id: UUID, payload: TransferInput):
+    note = payload.handover_note.strip()
+    if payload.mode == "warm" and not note:
+        raise HttpError(
+            422, "A warm transfer needs a handover note for the next person."
+        )
     interaction = await GetInteractionService(
         request.auth.organisation_id, interaction_id
     ).process()
@@ -146,6 +173,22 @@ async def post_transfer(request, interaction_id: UUID, payload: TransferInput):
         ).process()
     except KoraError as exc:
         raise _http(exc) from exc
+    # The note and mode are part of the record, never dropped in the client (INT-21).
+    await InteractionEvent.objects.acreate(
+        organisation_id=interaction.organisation_id,
+        interaction=interaction,
+        source=InteractionEvent.Source.AGENT,
+        source_scope="transfer",
+        source_event_id=str(result.transfer_request_id),
+        event_type="transfer.requested",
+        occurred_at=timezone.now(),
+        payload={
+            "mode": payload.mode,
+            "handover_note": note,
+            "destination_queue_id": str(payload.queue_id),
+            "requested_by": str(request.auth.user_id or ""),
+        },
+    )
     return {
         "status": "accepted",
         "interaction_id": str(interaction.id),

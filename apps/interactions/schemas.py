@@ -5,6 +5,7 @@ public API contracts.
 """
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from ninja import Schema
@@ -50,6 +51,9 @@ class DispositionInput(Schema):
 
 class TransferInput(Schema):
     queue_id: UUID
+    # Warm transfers brief the next person; cold ones go without a briefing (INT-21).
+    mode: Literal["warm", "cold"] = "cold"
+    handover_note: str = Field(default="", max_length=2000)
 
 
 class RejectAssignmentInput(Schema):

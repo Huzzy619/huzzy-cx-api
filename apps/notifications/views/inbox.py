@@ -51,6 +51,17 @@ async def list_notifications(request):
     )
 
 
+@router.post("/read-all", response=dict)
+async def mark_all_read(request):
+    """Mark every unread item of the signed-in user read; returns how many changed."""
+    marked = await (
+        owned_inbox(request)
+        .filter(read_at__isnull=True)
+        .aupdate(read_at=timezone.now(), updated_at=timezone.now())
+    )
+    return {"marked": marked}
+
+
 @router.post("/{item_id}/read", response=InboxOut)
 async def mark_read(request, item_id: UUID):
     row = await owned_inbox(request).filter(pk=item_id).afirst()

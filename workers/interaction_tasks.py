@@ -61,3 +61,11 @@ def verify_recording_object(interaction_id: str) -> None:
     )
     if updated is None or updated.status != CallRecording.Status.AVAILABLE:
         raise TimeoutError("recording object not in MinIO yet")
+
+
+@shared_task
+def expire_stale_offers() -> int:
+    """Return unanswered offers to the queue after OFFER_TIMEOUT_SECONDS (INT-62)."""
+    from apps.routing.services.desk import expire_stale_offers as sweep
+
+    return async_to_sync(sweep)()

@@ -18,6 +18,9 @@ from apps.workforce.models import AgentProfile
 
 logger = logging.getLogger(__name__)
 
+# Console personas with live surfaces (RT-01).
+LIVE_ROLES = {"agent", "supervisor", "qa", "owner", "admin"}
+
 
 class WorkspaceConsumer(AsyncJsonWebsocketConsumer):
     def __init__(self, *args, **kwargs) -> None:
@@ -38,7 +41,9 @@ class WorkspaceConsumer(AsyncJsonWebsocketConsumer):
             logger.info("Rejected workspace socket: %s", exc)
             await self.close(code=4001)
             return
-        if principal.role not in {"agent", "supervisor"}:
+        # Groups stay scoped: owners and admins join only the org and user
+        # groups, never another agent's offers.
+        if principal.role not in LIVE_ROLES:
             await self.close(code=4003)
             return
         self._principal = principal

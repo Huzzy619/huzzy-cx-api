@@ -49,3 +49,70 @@ async def test_list_counts_every_interaction_and_serves_the_second_page(
     assert len(second.json()["items"]) == 5
     first_ids = {row["id"] for row in first.json()["items"]}
     assert first_ids.isdisjoint({row["id"] for row in second.json()["items"]})
+
+
+@override_settings(**AUTH_SETTINGS)
+async def test_list_views_mine_escalated_and_simulations(
+    db, organisation, contact_centre, channel_connection
+):
+    from apps.contact_centres.models import Queue
+    from apps.interactions.models import InteractionAssignment
+    from apps.workforce.models import AgentProfile
+
+    user = await factories.UserFactory.create()
+    membership = await factories.MembershipFactory.create(
+        organisation=organisation, user=user, role=OrganisationMembership.Role.AGENT
+    )
+    other_user = await factories.UserFactory.create()
+    other_membership = await factories.MembershipFactory.create(
+        organisation=organisation,
+        user=other_user,
+        role=OrganisationMembership.Role.AGENT,
+    )
+    me = await AgentProfile.objects.acreate(
+        membership=membership, organisation=organisation
+    )
+    them = await AgentProfile.objects.acreate(
+        membership=other_membership, organisation=organisation
+    )
+    queue = await Queue.objects.acreate(
+        organisation=organisation, contact_centre=contact_centre, name="Views queue"
+    )
+
+    async def make(**kwargs):
+        return await factories.InteractionFactory.create(
+            organisation=organisation,
+            contact_centre=contact_centre,
+            channel_connection=channel_connection,
+            **kwargs,
+        )
+
+    mine = await make()
+    theirs = await make()
+    offered_only = await make()
+    simulation = await make(is_simulation=True)
+    await make()  # AI-only, never escalated
+    for interaction, agent, status in (
+        (mine, me, InteractionAssignment.Status.ENDED),
+        (theirs, them, InteractionAssignment.Status.ACCEPTED),
+        (offered_only, me, InteractionAssignment.Status.REJECTED),
+    ):
+        await InteractionAssignment.objects.acreate(
+            interaction=interaction, agent=agent, queue=queue, status=status
+        )
+
+    token = await aissue_hs256_token(
+        subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
+    )
+    client = AuthenticatedTestAsyncClient(token=token)
+    base = f"/api/v1/{organisation.id}/interactions"
+
+    async def ids(view):
+        response = await client.get(f"{base}?view={view}&page_size=100")
+        assert response.status_code == 200, response.content
+        return {row["id"] for row in response.json()["items"]}
+
+    assert await ids("mine") == {str(mine.id)}
+    assert await ids("escalated") == {str(mine.id), str(theirs.id)}
+    assert await ids("simulations") == {str(simulation.id)}
+    assert len(await ids("all")) == 5

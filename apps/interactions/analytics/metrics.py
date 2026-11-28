@@ -1,0 +1,204 @@
+"""One definition per metric (insights.md §5, INS-50–60), over every row in range."""
+
+from collections import Counter
+from datetime import datetime
+
+from django.db.models import Q
+
+from apps.interactions.analytics.reasons import LABELS, classify_reason
+from apps.interactions.models import Interaction, InteractionAssignment
+from apps.routing.context import handoff_reason
+from apps.routing.dispositions import DISPOSITIONS
+
+FINISHED = {
+    Interaction.Status.COMPLETED,
+    Interaction.Status.ABANDONED,
+    Interaction.Status.FAILED,
+}
+HANDLED = (InteractionAssignment.Status.ACCEPTED, InteractionAssignment.Status.ENDED)
+RESOLVED_CODES = {row["code"] for row in DISPOSITIONS if row["counts_as_resolved"]}
+
+
+def _in_range(
+    organisation_id,
+    frm: datetime,
+    to: datetime,
+    *,
+    include_simulation=False,
+    sample=False,
+):
+    qs = Interaction.objects.filter(organisation_id=organisation_id).filter(
+        Q(started_at__gte=frm, started_at__lt=to)
+        | Q(started_at__isnull=True, created_at__gte=frm, created_at__lt=to)
+    )
+    if not include_simulation:
+        qs = qs.filter(is_simulation=False)
+    # Sample rows (ACT-32) only ever appear in sample mode.
+    # exclude(metadata__is_sample=True) alone drops rows without the key (SQL NULL).
+    is_sample = Q(metadata__has_key="is_sample") & Q(metadata__is_sample=True)
+    qs = qs.filter(is_sample) if sample else qs.exclude(is_sample)
+    return qs
+
+
+def ai_outcome(row: Interaction, escalated: bool) -> str | None:
+    """resolved | unresolved | customer_left (FLEET-23); a stored outcome wins."""
+    stored = (row.metadata or {}).get("ai_outcome")
+    if stored in {"resolved", "unresolved", "customer_left"}:
+        return stored
+    if escalated:
+        return None
+    if row.status == Interaction.Status.ABANDONED:
+        return "customer_left"
+    if row.status == Interaction.Status.FAILED:
+        return "unresolved"
+    if row.status == Interaction.Status.COMPLETED:
+        return "resolved"
+    return None
+
+
+def _rate(part: int, whole: int) -> float | None:
+    return round(part * 100 / whole, 1) if whole else None
+
+
+async def _rows(qs):
+    rows = [
+        row
+        async for row in qs.only(
+            "id",
+            "status",
+            "started_at",
+            "answered_at",
+            "ended_at",
+            "disposition_code",
+            "metadata",
+            "created_at",
+        )
+    ]
+    ids = [row.id for row in rows]
+    escalated = {
+        pk
+        async for pk in InteractionAssignment.objects.filter(
+            interaction_id__in=ids, status__in=HANDLED
+        ).values_list("interaction_id", flat=True)
+    }
+    return rows, escalated
+
+
+async def summary(organisation_id, frm, to, **flags) -> dict:
+    rows, escalated = await _rows(_in_range(organisation_id, frm, to, **flags))
+    finished = [row for row in rows if row.status in FINISHED]
+    esc_finished = [row for row in finished if row.id in escalated]
+    ai_resolved = [
+        r
+        for r in finished
+        if r.id not in escalated and ai_outcome(r, False) == "resolved"
+    ]
+    abandoned = [
+        r
+        for r in finished
+        if r.id not in escalated
+        and (
+            r.status == Interaction.Status.ABANDONED
+            or ai_outcome(r, False) == "customer_left"
+        )
+    ]
+    human_resolved = [r for r in esc_finished if r.disposition_code in RESOLVED_CODES]
+    durations = [
+        (r.ended_at - r.answered_at).total_seconds()
+        for r in finished
+        if r.ended_at and r.answered_at and r.ended_at >= r.answered_at
+    ]
+    return {
+        "conversations": len(rows),  # INS-50
+        "finished": len(finished),
+        "ai_resolved_rate": _rate(len(ai_resolved), len(finished)),  # INS-51
+        "escalated_rate": _rate(len(esc_finished), len(finished)),  # INS-52
+        "abandoned_rate": _rate(len(abandoned), len(finished)),  # INS-53
+        "human_resolved_rate": _rate(len(human_resolved), len(esc_finished)),  # INS-53a
+        "avg_handle_seconds": round(sum(durations) / len(durations), 1)
+        if durations
+        else None,  # INS-54
+        # INS-58: needs per-interaction usage attribution (FLEET-22); not yet.
+        "credits_used": None,
+    }
+
+
+def delta(current: dict, previous: dict) -> dict:
+    out = {}
+    for key, value in current.items():
+        other = previous.get(key)
+        out[key] = (
+            round(value - other, 1)
+            if isinstance(value, (int, float)) and isinstance(other, (int, float))
+            else None
+        )
+    return out
+
+
+async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
+    from apps.voice_agents.models import VoiceSession
+
+    rows, escalated = await _rows(_in_range(organisation_id, frm, to, **flags))
+    counts: Counter[str] = Counter()
+    examples: dict[str, str] = {}
+    traces = {
+        session.interaction_id: list(session.decision_trace or [])
+        async for session in VoiceSession.objects.filter(
+            interaction_id__in=list(escalated)
+        ).order_by("started_at")
+    }
+    for row in rows:
+        if row.id not in escalated:
+            continue
+        meta = row.metadata or {}
+        text = meta.get("escalation_reason") or handoff_reason(traces.get(row.id, []))
+        key = meta.get("escalation_reason_key") or classify_reason(text) or "other"
+        counts[key] += 1
+        examples.setdefault(key, text or "")
+    return [
+        {
+            "key": key,
+            "label": LABELS.get(key, key),
+            "count": count,
+            "example": examples.get(key, ""),
+        }
+        for key, count in counts.most_common()
+    ]
+
+
+async def by_agent(organisation_id, frm, to, **flags) -> list[dict]:
+    from apps.voice_agents.models import VoiceSession
+
+    rows, escalated = await _rows(_in_range(organisation_id, frm, to, **flags))
+    by_id = {row.id: row for row in rows}
+    groups: dict[str, dict] = {}
+    async for session in VoiceSession.objects.filter(
+        interaction_id__in=list(by_id)
+    ).select_related("voice_agent_version__voice_agent"):
+        version = session.voice_agent_version
+        if version is None:
+            continue
+        agent = version.voice_agent
+        entry = groups.setdefault(
+            str(agent.id), {"agent_id": str(agent.id), "name": agent.name, "rows": {}}
+        )
+        entry["rows"][session.interaction_id] = by_id[session.interaction_id]
+    out = []
+    for entry in groups.values():
+        rows_ = list(entry.pop("rows").values())
+        finished = [r for r in rows_ if r.status in FINISHED]
+        esc = [r for r in finished if r.id in escalated]
+        resolved = [
+            r
+            for r in finished
+            if r.id not in escalated and ai_outcome(r, False) == "resolved"
+        ]
+        out.append(
+            entry
+            | {
+                "conversations": len(rows_),
+                "ai_resolved_rate": _rate(len(resolved), len(finished)),
+                "escalated_rate": _rate(len(esc), len(finished)),
+            }
+        )
+    return sorted(out, key=lambda row: row["conversations"], reverse=True)
