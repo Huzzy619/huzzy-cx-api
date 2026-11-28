@@ -21,6 +21,9 @@ KINDS = frozenset(
 
 _AGENT_EXIT_DEFAULT = "end_interaction,handoff,fallback"
 
+# Every path leaving these steps must say which outcome it is for (DAG-22/51).
+BRANCHING_KINDS = frozenset({"condition", "agent", "jev"})
+
 
 def issues_for(document: dict) -> list[dict]:
     issues: list[dict] = []
@@ -106,6 +109,7 @@ def issues_for(document: dict) -> list[dict]:
             issues.append(_error("Some connections reference missing nodes."))
             continue
         adjacency[source].append(target)
+    _check_branch_labels(issues, nodes, edges)
     if _has_cycle(adjacency):
         issues.append(_error("Cycle detected."))
     if len(triggers) == 1:
@@ -175,6 +179,30 @@ def issues_for(document: dict) -> list[dict]:
     if not any(item["severity"] == "error" for item in issues):
         issues.append(_info("No structural problems found in this draft."))
     return issues
+
+
+def _check_branch_labels(issues: list[dict], nodes: list, edges: list) -> None:
+    labels: dict[str, str] = {}
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        data = node.get("data") if isinstance(node.get("data"), dict) else {}
+        if data.get("kind") in BRANCHING_KINDS:
+            labels[str(node.get("id") or "")] = str(data.get("label") or node.get("id"))
+    flagged: set[str] = set()
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        source = str(edge.get("source") or "")
+        if source in labels and source not in flagged:
+            if not str(edge.get("label") or "").strip():
+                flagged.add(source)
+                issues.append(
+                    _error(
+                        f'"{labels[source]}" has a path with no label. Name it on '
+                        "the line so the run knows when to take it."
+                    )
+                )
 
 
 def blocking(issues: list[dict]) -> list[dict]:

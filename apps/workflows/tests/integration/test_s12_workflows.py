@@ -16,7 +16,11 @@ from apps.workflows.models import (
 )
 from apps.workflows.services.expressions import ExprError, compile_expression, evaluate
 from apps.workflows.services.nodes import apply_node
-from apps.workflows.services.publish import publish_definition, save_draft
+from apps.workflows.services.publish import (
+    create_draft_from_version,
+    publish_definition,
+    save_draft,
+)
 from apps.workflows.services.runs import create_run, start_bound_runs
 from apps.workflows.services.starter import start_dag_workflow
 from testkit import factories
@@ -105,6 +109,10 @@ async def test_publish_freezes_the_canvas_and_keeps_the_inflight_version(
         definition_id=definition.id,
     )
     nodes[1]["data"]["config"]["outcome"] = "second"
+    # S20: a published graph is changed through an explicit draft (DAG-30).
+    await create_draft_from_version(
+        organisation_id=organisation.id, definition_id=definition.id, version=1
+    )
     await save_draft(
         organisation_id=organisation.id,
         definition_id=definition.id,

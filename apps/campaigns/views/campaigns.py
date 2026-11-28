@@ -1,9 +1,12 @@
 """Campaign and callback routes."""
 
+import json
 from uuid import UUID
 
-from ninja import Router
+from django.http import HttpResponse
+from ninja import File, Form, Router
 from ninja.errors import HttpError
+from ninja.files import UploadedFile
 from ninja.pagination import paginate
 
 from apps.campaigns.schemas import (
@@ -19,11 +22,15 @@ from apps.campaigns.schemas import (
     CampaignPreviewRead,
     CampaignRead,
     DialAttemptRead,
+    ImportCommitInput,
+    LimitsInput,
     OptOutInput,
     PauseInput,
     ScheduleInput,
     SuppressionInput,
+    TestCallInput,
 )
+from apps.campaigns.services import audience_import, insights
 from apps.campaigns.services.board import (
     AddSuppressionService,
     ApproveCampaignService,
@@ -49,7 +56,7 @@ from apps.campaigns.services.board import (
     ScheduleCampaignService,
     StartCampaignService,
 )
-from apps.common.exceptions import KoraError
+from apps.common.exceptions import KoraError, ValidationError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
@@ -68,6 +75,21 @@ async def list_campaigns(request, status: str | None = None):
     return await ListCampaignsService(
         organisation_id=request.auth.organisation_id, status=status
     ).process()
+
+
+@router.get("/board", response=dict)
+@require_permission(Permission.CAMPAIGNS_READ)
+async def campaign_board(
+    request, page: int = 1, page_size: int = 25, q: str = "", status: str = ""
+):
+    """STUDIO-60: one server page of the campaign table with progress columns."""
+    return await insights.campaign_board(
+        request.auth.organisation_id,
+        page=page,
+        page_size=page_size,
+        q=q,
+        status=status,
+    )
 
 
 @router.post("", response={201: CampaignRead})
@@ -363,5 +385,160 @@ async def cancel_callback(
             reason=(payload.reason if payload else ""),
             actor=request.auth,
         ).process()
+    except KoraError as exc:
+        raise _http(exc) from exc
+
+
+# ---------------------------------------------------------------------------
+# S32: audience import, estimate, limits, funnel, contact drawer, test call
+# ---------------------------------------------------------------------------
+
+
+@router.post("/{campaign_id}/audience/imports", response={201: dict})
+@require_permission(Permission.CAMPAIGNS_EDIT)
+async def post_audience_import(
+    request,
+    campaign_id: UUID,
+    file: UploadedFile = File(...),  # noqa: B008 - ninja's multipart marker
+    mapping: str = Form(...),
+    default_time_zone: str = Form(""),
+):
+    try:
+        try:
+            parsed = json.loads(mapping or "{}")
+        except ValueError as exc:
+            raise ValidationError("Column mapping must be JSON.") from exc
+        if not isinstance(parsed, dict):
+            raise ValidationError("Column mapping must be an object.")
+        if (file.size or 0) > audience_import.MAX_BYTES:
+            raise ValidationError("The file is larger than 5 MB.")
+        row = await audience_import.validate_import(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            content=file.read(),
+            file_name=file.name or "",
+            mapping=parsed,
+            default_time_zone=default_time_zone,
+            actor=request.auth,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return 201, audience_import.import_body(row)
+
+
+@router.get("/{campaign_id}/audience/imports/{import_id}", response=dict)
+@require_permission(Permission.CAMPAIGNS_READ)
+async def get_audience_import(request, campaign_id: UUID, import_id: UUID):
+    try:
+        row = await audience_import.load_import(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            import_id=import_id,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return audience_import.import_body(row)
+
+
+@router.post("/{campaign_id}/audience/imports/{import_id}/commit", response=dict)
+@require_permission(Permission.CAMPAIGNS_EDIT)
+async def commit_audience_import(
+    request, campaign_id: UUID, import_id: UUID, payload: ImportCommitInput
+):
+    try:
+        row = await audience_import.commit_import(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            import_id=import_id,
+            name=payload.name,
+            consent_attested=payload.consent_attested,
+            actor=request.auth,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return audience_import.import_body(row)
+
+
+@router.get("/{campaign_id}/audience/imports/{import_id}/errors.csv")
+@require_permission(Permission.CAMPAIGNS_READ)
+async def get_audience_import_errors(request, campaign_id: UUID, import_id: UUID):
+    try:
+        row = await audience_import.load_import(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            import_id=import_id,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    if not row.error_csv:
+        raise HttpError(404, "No rejected rows, or the error file has expired.")
+    response = HttpResponse(row.error_csv, content_type="text/csv; charset=utf-8")
+    base = (row.file_name or "audience").rsplit(".", 1)[0][:80]
+    response["Content-Disposition"] = f'attachment; filename="{base}-errors.csv"'
+    return response
+
+
+@router.get("/{campaign_id}/estimate", response=dict)
+@require_permission(Permission.CAMPAIGNS_READ)
+async def get_estimate(request, campaign_id: UUID):
+    try:
+        return await insights.campaign_estimate(
+            organisation_id=request.auth.organisation_id, campaign_id=campaign_id
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+
+
+@router.patch("/{campaign_id}/limits", response=CampaignRead)
+@require_permission(Permission.CAMPAIGNS_EDIT)
+async def patch_limits(request, campaign_id: UUID, payload: LimitsInput):
+    try:
+        await insights.update_limits(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            data=payload.dict(),
+            actor=request.auth,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return await GetCampaignService(
+        organisation_id=request.auth.organisation_id, campaign_id=campaign_id
+    ).process()
+
+
+@router.get("/{campaign_id}/funnel", response=dict)
+@require_permission(Permission.CAMPAIGNS_READ)
+async def get_funnel(request, campaign_id: UUID):
+    try:
+        return await insights.campaign_funnel(
+            organisation_id=request.auth.organisation_id, campaign_id=campaign_id
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+
+
+@router.get("/{campaign_id}/contacts/{contact_id}", response=dict)
+@require_permission(Permission.CAMPAIGNS_READ)
+async def get_contact_detail(request, campaign_id: UUID, contact_id: UUID):
+    try:
+        return await insights.contact_detail(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            contact_id=contact_id,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{campaign_id}/test-call", response=dict)
+@require_permission(Permission.CAMPAIGNS_EDIT)
+async def post_test_call(request, campaign_id: UUID, payload: TestCallInput):
+    try:
+        return await insights.place_test_call(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            phone_number=payload.phone_number,
+            actor=request.auth,
+        )
     except KoraError as exc:
         raise _http(exc) from exc

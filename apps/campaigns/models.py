@@ -328,6 +328,8 @@ class CampaignContact(BaseModel):
     consent_at = models.DateTimeField(null=True, blank=True)
     consent_purpose = models.CharField(max_length=24, blank=True)
     time_zone = models.CharField(max_length=64, blank=True)
+    # S32: name and custom columns mapped at import. Nullable for older code.
+    attributes = models.JSONField(null=True, blank=True)
 
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.PENDING
@@ -615,3 +617,69 @@ class CampaignMetric(BaseModel):
 
     def __str__(self) -> str:
         return f"metric:{self.campaign_id}:{self.period_start}"
+
+
+class AudienceImport(BaseModel):
+    """A CSV staged for a campaign audience (S32): mapping, validation report,
+    the valid rows awaiting commit, and a downloadable error file. The source
+    text and rows are purged after ``expires_at`` (7 days)."""
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        campaign_id: UUID
+        audience_id: UUID | None
+
+    class Status(models.TextChoices):
+        VALIDATED = "validated", "Validated"
+        IMPORTED = "imported", "Imported"
+        EXPIRED = "expired", "Expired"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="campaign_audience_imports",
+    )
+    campaign = models.ForeignKey(
+        OutboundCampaign,
+        on_delete=models.CASCADE,
+        related_name="audience_imports",
+    )
+    audience = models.ForeignKey(
+        CampaignAudience,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="imports",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="campaign_audience_imports",
+    )
+    file_name = models.CharField(max_length=255, blank=True)
+    mapping = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.VALIDATED
+    )
+    total_rows = models.PositiveIntegerField(default=0)
+    valid_rows = models.PositiveIntegerField(default=0)
+    invalid_rows = models.PositiveIntegerField(default=0)
+    duplicate_rows = models.PositiveIntegerField(default=0)
+    missing_consent_rows = models.PositiveIntegerField(default=0)
+    suppressed_rows = models.PositiveIntegerField(default=0)
+    report = models.JSONField(default=dict, blank=True)
+    staged_contacts = models.JSONField(default=list, blank=True)
+    error_csv = models.TextField(blank=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    imported_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["organisation", "campaign", "-created_at"],
+                name="aud_import_org_campaign_idx",
+            ),
+        ]

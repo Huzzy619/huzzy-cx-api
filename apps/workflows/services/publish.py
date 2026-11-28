@@ -1,15 +1,24 @@
 """Drafts stay mutable. Publish freezes a copy the interpreter will walk."""
 
+import logging
+
 from django.utils import timezone
 
+from apps.audit.models import AuditEvent, record_audit_event
 from apps.common.db import atomic_core
-from apps.common.exceptions import NotFoundError, ValidationError
+from apps.common.exceptions import (
+    InvalidTransitionError,
+    NotFoundError,
+    ValidationError,
+)
 from apps.workflows.models import (
     WorkflowDefinition,
     WorkflowDefinitionVersion,
     WorkflowTriggerBinding,
 )
 from apps.workflows.services.graph import blocking, issues_for
+
+logger = logging.getLogger(__name__)
 
 
 async def list_definitions(*, organisation_id) -> list[WorkflowDefinition]:
@@ -24,16 +33,33 @@ async def list_definitions(*, organisation_id) -> list[WorkflowDefinition]:
     ]
 
 
-async def create_definition(*, organisation_id, name: str, channel_scope: str):
+async def create_definition(
+    *, organisation_id, name: str, channel_scope: str, draft: dict | None = None
+):
+    """Create the draft in one step, optionally seeded from a template (DAG-26)."""
     cleaned = (name or "").strip()
     if not cleaned:
         raise ValidationError("Workflow name is required.")
+    document = _clean_document(draft) if draft else _EMPTY
     return await WorkflowDefinition.objects.acreate(
         organisation_id=organisation_id,
         name=cleaned[:160],
         channel_scope=(channel_scope or "any")[:32] or "any",
-        draft_json={"schema_version": 1, "nodes": [], "edges": []},
+        draft_json=document,
     )
+
+
+_EMPTY = {"schema_version": 1, "nodes": [], "edges": []}
+
+
+def _clean_document(document) -> dict:
+    if not isinstance(document, dict):
+        raise ValidationError("Workflow document must be an object.")
+    nodes = document.get("nodes")
+    edges = document.get("edges")
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        raise ValidationError("Workflow needs nodes and edges.")
+    return {"schema_version": 1, "nodes": nodes, "edges": edges}
 
 
 async def load_definition(*, organisation_id, definition_id) -> WorkflowDefinition:
@@ -54,22 +80,77 @@ async def load_definition(*, organisation_id, definition_id) -> WorkflowDefiniti
 async def save_draft(
     *, organisation_id, definition_id, document: dict
 ) -> WorkflowDefinition:
-    if not isinstance(document, dict):
-        raise ValidationError("Workflow document must be an object.")
-    nodes = document.get("nodes")
-    edges = document.get("edges")
-    if not isinstance(nodes, list) or not isinstance(edges, list):
-        raise ValidationError("Workflow needs nodes and edges.")
+    cleaned = _clean_document(document)
     definition = await load_definition(
         organisation_id=organisation_id,
         definition_id=definition_id,
     )
-    definition.draft_json = {
-        "schema_version": 1,
-        "nodes": nodes,
-        "edges": edges,
-    }
+    if definition.active_version_id and not definition.draft_open:
+        # DAG-30: a published graph is never edited in place.
+        raise InvalidTransitionError(
+            "This workflow is live. Create a draft from the live version first."
+        )
+    definition.draft_json = cleaned
     await definition.asave(update_fields=["draft_json", "updated_at"])
+    return definition
+
+
+async def list_versions(*, organisation_id, definition_id) -> list:
+    definition = await load_definition(
+        organisation_id=organisation_id, definition_id=definition_id
+    )
+    return [
+        row
+        async for row in definition.versions.select_related("published_by").order_by(
+            "-version_int"
+        )
+    ]
+
+
+async def load_version(*, organisation_id, definition_id, version: int):
+    definition = await load_definition(
+        organisation_id=organisation_id, definition_id=definition_id
+    )
+    row = (
+        await definition.versions.select_related("published_by")
+        .filter(version_int=version)
+        .afirst()
+    )
+    if row is None:
+        raise NotFoundError("Workflow version not found.")
+    return row
+
+
+@atomic_core
+def create_draft_from_version(
+    *, organisation_id, definition_id, version: int, user_id=None
+) -> WorkflowDefinition:
+    """The explicit path to change a published graph (DAG-30/31)."""
+    definition = (
+        WorkflowDefinition.objects.select_for_update()
+        .filter(pk=definition_id, organisation_id=organisation_id)
+        .first()
+    )
+    if definition is None:
+        raise NotFoundError("Workflow not found.")
+    source = definition.versions.filter(version_int=version).first()
+    if source is None:
+        raise NotFoundError("Workflow version not found.")
+    definition.draft_json = _clean_document(source.dag_json or _EMPTY)
+    definition.draft_open = True
+    definition.draft_from_version = source.version_int
+    definition.save(
+        update_fields=["draft_json", "draft_open", "draft_from_version", "updated_at"]
+    )
+    record_audit_event(
+        organisation=definition.organisation,
+        actor_type=AuditEvent.ActorType.USER,
+        actor_id=str(user_id or ""),
+        action="workflow.draft_created",
+        resource_type="workflow_definition",
+        resource_id=str(definition.id),
+        metadata={"from_version": source.version_int, "name": definition.name},
+    )
     return definition
 
 
@@ -95,6 +176,11 @@ def publish_definition(*, organisation_id, definition_id, user_id) -> dict:
     issues = issues_for(document)
     errors = blocking(issues)
     if errors:
+        logger.info(
+            "workflow publish refused definition=%s errors=%s",
+            definition.id,
+            len(errors),
+        )
         return {"ok": False, "issues": issues}
     previous = (
         definition.versions.order_by("-version_int")
@@ -124,7 +210,37 @@ def publish_definition(*, organisation_id, definition_id, user_id) -> dict:
     )
     definition.status = WorkflowDefinition.Status.ACTIVE
     definition.active_version_id = version.id
-    definition.save(update_fields=["status", "active_version", "updated_at"])
+    definition.draft_open = False
+    definition.draft_from_version = None
+    definition.save(
+        update_fields=[
+            "status",
+            "active_version",
+            "draft_open",
+            "draft_from_version",
+            "updated_at",
+        ]
+    )
+    # DAG-42: who published which version.
+    record_audit_event(
+        organisation=definition.organisation,
+        actor_type=AuditEvent.ActorType.USER,
+        actor_id=str(user_id or ""),
+        action="workflow.published",
+        resource_type="workflow_definition",
+        resource_id=str(definition.id),
+        metadata={
+            "version": version.version_int,
+            "name": definition.name,
+            "nodes": len(version.dag_json.get("nodes") or []),
+            "warnings": len([i for i in issues if i["severity"] == "warning"]),
+        },
+    )
+    logger.info(
+        "workflow published definition=%s version=%s",
+        definition.id,
+        version.version_int,
+    )
     return {
         "ok": True,
         "issues": issues,

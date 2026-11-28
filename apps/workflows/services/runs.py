@@ -151,3 +151,77 @@ def _matches(expression: str, payload: dict) -> bool:
     except ExprError:
         logger.error("workflow trigger filter rejected")
         return False
+
+
+def _step_state(status: str, *, waiting: bool) -> str:
+    if status == "failed":
+        return "failed"
+    if status == "succeeded":
+        return "succeeded"
+    return "waiting" if waiting else "active"
+
+
+async def run_path(*, organisation_id, definition_id, run_id) -> dict:
+    """The actual path of one run, on the graph of the version it ran (DAG-61)."""
+    run = await (
+        WorkflowRun.objects.filter(
+            pk=run_id,
+            organisation_id=organisation_id,
+            definition_id=definition_id,
+        )
+        .select_related("dag_version")
+        .afirst()
+    )
+    if run is None:
+        raise NotFoundError("Workflow run not found.")
+    snapshot = run.snapshot or {}
+    current = snapshot.get("node_id")
+    phase = str(snapshot.get("phase") or run.status)
+    waiting = phase.startswith("waiting")
+    rows = [row async for row in run.nodes.all().order_by("started_at", "created_at")]
+    steps = []
+    for row in rows:
+        output = row.output_summary or {}
+        steps.append(
+            {
+                "node_id": row.node_id,
+                "status": row.status,
+                "state": _step_state(
+                    row.status, waiting=waiting and row.node_id == current
+                ),
+                "started_at": row.started_at.isoformat() if row.started_at else None,
+                "finished_at": (
+                    row.finished_at.isoformat() if row.finished_at else None
+                ),
+                "error": row.error,
+                "exit_reason": str(output.get("exit_reason") or ""),
+            }
+        )
+    if current and current not in {step["node_id"] for step in steps}:
+        steps.append(
+            {
+                "node_id": current,
+                "status": run.status,
+                "state": "failed"
+                if run.status == WorkflowRun.Status.FAILED
+                else ("waiting" if waiting else "active"),
+                "started_at": None,
+                "finished_at": None,
+                "error": "",
+                "exit_reason": "",
+            }
+        )
+    state = run.state_json or {}
+    return {
+        "id": str(run.id),
+        "definition_id": str(run.definition_id),
+        "status": run.status,
+        "phase": phase,
+        "node_id": current,
+        "version": run.dag_version.version_int,
+        "document": run.dag_version.dag_json or {},
+        "steps": steps,
+        "interaction_id": str(state.get("interaction_id") or "") or None,
+        "created_at": run.created_at.isoformat(),
+        "updated_at": run.updated_at.isoformat(),
+    }

@@ -39,6 +39,10 @@ class WorkflowDefinition(BaseModel):
         default=Status.DRAFT,
     )
     draft_json = models.JSONField(default=dict, blank=True)
+    # S20 (DAG-30/31): after publish there is no open draft until the designer
+    # explicitly creates one from a version. db_default keeps older code working.
+    draft_open = models.BooleanField(default=True, db_default=True)
+    draft_from_version = models.PositiveIntegerField(null=True, blank=True)
     active_version = models.ForeignKey(
         "workflows.WorkflowDefinitionVersion",
         on_delete=models.SET_NULL,

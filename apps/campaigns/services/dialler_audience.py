@@ -103,6 +103,7 @@ def import_campaign_audience(
                 "consent_at": consent_at,
                 "consent_purpose": consent_purpose,
                 "time_zone": time_zone,
+                "attributes": entry.get("attributes") or None,
             }
         )
 
@@ -132,6 +133,7 @@ def import_campaign_audience(
                     consent_at=row["consent_at"],
                     consent_purpose=row["consent_purpose"],
                     time_zone=row["time_zone"],
+                    attributes=row["attributes"],
                 )
                 for row in rows
             ],
