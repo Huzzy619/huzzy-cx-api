@@ -99,6 +99,14 @@ class VoiceAgentVersion(BaseModel):
         blank=True,
         related_name="kora_published_voice_versions",
     )
+    # Set on a rollback: the version whose config this one republished (STUDIO-42).
+    source_version = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
 
     class Meta(BaseModel.Meta):
         constraints = [
@@ -487,5 +495,190 @@ class ChatTestThread(BaseModel):
             models.UniqueConstraint(
                 fields=["organisation", "voice_agent", "thread_key"],
                 name="uniq_chat_test_thread",
+            ),
+        ]
+
+
+class VoiceAgentScenario(BaseModel):
+    """One test-suite scenario (STUDIO-30): a caller, a goal and assertions.
+
+    ``assertions`` holds only deterministic checks the scorer understands:
+    ``outcome`` (resolved | handoff), ``must_call`` / ``must_not_call`` (tool
+    names), ``idv_state`` (verified | not_verified), ``max_turns`` and
+    ``banned_phrases``.
+    """
+
+    if TYPE_CHECKING:
+        voice_agent_id: UUID
+        group_id: UUID | None
+
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        TEMPLATE = "template", "Template"
+        CONVERSATION = "conversation", "Conversation"
+        TRY_IT = "try_it", "Try it session"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="voice_agent_scenarios",
+    )
+    voice_agent = models.ForeignKey(
+        VoiceAgent, on_delete=models.CASCADE, related_name="scenarios"
+    )
+    group = models.ForeignKey(
+        VoiceAgentScenarioGroup,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="suite_scenarios",
+    )
+    name = models.CharField(max_length=120)
+    persona = models.TextField(blank=True, default="")
+    goal = models.TextField(blank=True, default="")
+    opening = models.TextField(blank=True, default="")
+    # Optional scripted caller turns after the opening; used instead of the
+    # simulated-caller model while lines remain.
+    script = models.JSONField(default=list, blank=True)
+    assertions = models.JSONField(default=dict, blank=True)
+    critical = models.BooleanField(default=False)
+    judge_enabled = models.BooleanField(default=False)
+    source = models.CharField(
+        max_length=20, choices=Source.choices, default=Source.MANUAL
+    )
+    source_interaction_id = models.UUIDField(null=True, blank=True)
+    created_by_id = models.UUIDField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["organisation", "voice_agent"],
+                name="va_suite_scenario_agent_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class SuiteRun(BaseModel):
+    """One run of an agent's test suite against a draft or version (STUDIO-31)."""
+
+    if TYPE_CHECKING:
+        voice_agent_id: UUID
+        voice_agent_version_id: UUID
+
+    class Mode(models.TextChoices):
+        TEXT = "text", "Text"
+        AUDIO = "audio", "Audio"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        RUNNING = "running", "Running"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="suite_runs",
+    )
+    voice_agent = models.ForeignKey(
+        VoiceAgent, on_delete=models.CASCADE, related_name="suite_runs"
+    )
+    voice_agent_version = models.ForeignKey(
+        VoiceAgentVersion, on_delete=models.PROTECT, related_name="suite_runs"
+    )
+    # Hash of the exact config that ran; the publish gate matches on it, so an
+    # autosave after the run makes the run stale.
+    config_hash = models.CharField(max_length=64, db_index=True)
+    mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.TEXT)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.QUEUED
+    )
+    total = models.PositiveIntegerField(default=0)
+    completed = models.PositiveIntegerField(default=0)
+    passed = models.PositiveIntegerField(default=0)
+    failed = models.PositiveIntegerField(default=0)
+    critical_failed = models.PositiveIntegerField(default=0)
+    credits_charged = models.PositiveIntegerField(default=0)
+    allowance_used = models.PositiveIntegerField(default=0)
+    hold_ledger_id = models.UUIDField(null=True, blank=True)
+    created_by_id = models.UUIDField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True, default="")
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["voice_agent", "-created_at"], name="suite_run_agent_idx"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"suite-run:{self.id}:{self.status}"
+
+
+class ScenarioResult(BaseModel):
+    if TYPE_CHECKING:
+        run_id: UUID
+        scenario_id: UUID | None
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        PASSED = "passed", "Passed"
+        FAILED = "failed", "Failed"
+        ERROR = "error", "Error"
+
+    run = models.ForeignKey(SuiteRun, on_delete=models.CASCADE, related_name="results")
+    scenario = models.ForeignKey(
+        VoiceAgentScenario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="results",
+    )
+    # What ran, so a later edit to the scenario does not rewrite history.
+    scenario_snapshot = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    passed = models.BooleanField(null=True, blank=True)
+    critical = models.BooleanField(default=False)
+    assertion_results = models.JSONField(default=list, blank=True)
+    judge = models.JSONField(default=dict, blank=True)
+    transcript = models.JSONField(default=list, blank=True)
+    thread_key = models.CharField(max_length=120, blank=True, default="")
+    cost_credits = models.PositiveIntegerField(default=0)
+    charged_from = models.CharField(max_length=20, blank=True, default="")
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    error = models.TextField(blank=True, default="")
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(fields=["run", "status"], name="scenario_result_run_idx"),
+        ]
+
+
+class WorkspaceUsageCounter(BaseModel):
+    """Monthly included-run counter (STUDIO-33a)."""
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="suite_usage_counters",
+    )
+    month = models.DateField()
+    text_runs = models.PositiveIntegerField(default=0)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organisation", "month"], name="uniq_usage_counter_month"
             ),
         ]

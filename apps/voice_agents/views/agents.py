@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from django.conf import settings
+from django.http import JsonResponse
 from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate
@@ -131,14 +132,34 @@ async def latest_version(request, agent_id: UUID):
 
 @router.post("/{agent_id}/publish", response=VoiceAgentVersionRead)
 @require_permission(Permission.VOICE_AGENTS_PUBLISH)
-async def publish_version(request, agent_id: UUID, version_id: UUID | None = None):
+async def publish_version(
+    request,
+    agent_id: UUID,
+    version_id: UUID | None = None,
+    acknowledgement: str = "",
+):
+    """Publish a version. The suite gate (STUDIO-33) answers 409 with reasons."""
+
+    from apps.voice_agents.services.suites import PublishGateError
+
     try:
         return await PublishVoiceAgentService(
             organisation_id=request.auth.organisation_id,
             agent_id=agent_id,
             version_id=version_id,
             actor=request.auth,
+            acknowledgement=acknowledgement,
         ).process()
+    except PublishGateError as exc:
+        return JsonResponse(
+            {
+                "detail": exc.message,
+                "code": exc.code,
+                "reasons": exc.context.get("reasons", []),
+                "gate": exc.context.get("gate"),
+            },
+            status=409,
+        )
     except KoraError as exc:
         raise _http(exc) from exc
 

@@ -30,6 +30,8 @@ def _in_range(
     *,
     include_simulation=False,
     sample=False,
+    voice_agent_id=None,
+    version_id=None,
 ):
     qs = Interaction.objects.filter(organisation_id=organisation_id).filter(
         Q(started_at__gte=frm, started_at__lt=to)
@@ -41,6 +43,18 @@ def _in_range(
     # exclude(metadata__is_sample=True) alone drops rows without the key (SQL NULL).
     is_sample = Q(metadata__has_key="is_sample") & Q(metadata__is_sample=True)
     qs = qs.filter(is_sample) if sample else qs.exclude(is_sample)
+    if voice_agent_id or version_id:
+        # STUDIO-50: one agent's (or one version's) conversations.
+        from apps.voice_agents.models import VoiceSession
+
+        sessions = VoiceSession.objects.filter(organisation_id=organisation_id)
+        if voice_agent_id:
+            sessions = sessions.filter(
+                voice_agent_version__voice_agent_id=voice_agent_id
+            )
+        if version_id:
+            sessions = sessions.filter(voice_agent_version_id=version_id)
+        qs = qs.filter(id__in=sessions.values("interaction_id"))
     return qs
 
 
@@ -156,6 +170,7 @@ async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
     rows, escalated = await _rows(_in_range(organisation_id, frm, to, **flags))
     counts: Counter[str] = Counter()
     examples: dict[str, str] = {}
+    samples: dict[str, list[str]] = {}
     traces = {
         session.interaction_id: list(session.decision_trace or [])
         async for session in VoiceSession.objects.filter(
@@ -170,12 +185,17 @@ async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
         key = meta.get("escalation_reason_key") or classify_reason(text) or "other"
         counts[key] += 1
         examples.setdefault(key, text or "")
+        bucket = samples.setdefault(key, [])
+        if len(bucket) < 5:
+            bucket.append(str(row.id))
     return [
         {
             "key": key,
             "label": LABELS.get(key, key),
             "count": count,
             "example": examples.get(key, ""),
+            # Replay links and "add to suite" (STUDIO-51).
+            "interaction_ids": samples.get(key, []),
         }
         for key, count in counts.most_common()
     ]
@@ -217,3 +237,68 @@ async def by_agent(organisation_id, frm, to, **flags) -> list[dict]:
             }
         )
     return sorted(out, key=lambda row: row["conversations"], reverse=True)
+
+
+async def by_version(
+    organisation_id, frm, to, *, voice_agent_id, **flags
+) -> list[dict]:
+    """One agent's figures split by the version that handled each conversation."""
+
+    from apps.voice_agents.models import VoiceSession
+
+    rows, escalated = await _rows(
+        _in_range(organisation_id, frm, to, voice_agent_id=voice_agent_id, **flags)
+    )
+    by_id = {row.id: row for row in rows}
+    groups: dict[str, dict] = {}
+    async for session in VoiceSession.objects.filter(
+        interaction_id__in=list(by_id),
+        voice_agent_version__voice_agent_id=voice_agent_id,
+    ).select_related("voice_agent_version"):
+        version = session.voice_agent_version
+        entry = groups.setdefault(
+            str(version.id),
+            {"version_id": str(version.id), "version": version.version, "rows": {}},
+        )
+        entry["rows"][session.interaction_id] = by_id[session.interaction_id]
+    out = []
+    for entry in groups.values():
+        rows_ = list(entry.pop("rows").values())
+        finished = [r for r in rows_ if r.status in FINISHED]
+        esc = [r for r in finished if r.id in escalated]
+        resolved = [
+            r
+            for r in finished
+            if r.id not in escalated and ai_outcome(r, False) == "resolved"
+        ]
+        out.append(
+            entry
+            | {
+                "conversations": len(rows_),
+                "ai_resolved_rate": _rate(len(resolved), len(finished)),
+                "escalated_rate": _rate(len(esc), len(finished)),
+            }
+        )
+    return sorted(out, key=lambda row: row["version"], reverse=True)
+
+
+async def tool_errors(organisation_id, frm, to, *, voice_agent_id) -> list[dict]:
+    """Tool calls and failures by tool for one agent (STUDIO-50)."""
+
+    from apps.voice_agents.models import VoiceToolInvocation
+
+    counts: dict[str, dict] = {}
+    async for name, status in VoiceToolInvocation.objects.filter(
+        organisation_id=organisation_id,
+        voice_session__voice_agent_version__voice_agent_id=voice_agent_id,
+        created_at__gte=frm,
+        created_at__lt=to,
+    ).values_list("tool_name", "status"):
+        entry = counts.setdefault(name, {"tool": name, "calls": 0, "failed": 0})
+        entry["calls"] += 1
+        if status == VoiceToolInvocation.Status.FAILED:
+            entry["failed"] += 1
+    return [
+        entry | {"error_rate": _rate(entry["failed"], entry["calls"])}
+        for entry in sorted(counts.values(), key=lambda e: e["calls"], reverse=True)
+    ]

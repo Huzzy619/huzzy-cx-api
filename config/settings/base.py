@@ -247,6 +247,9 @@ CELERY_TASK_ROUTES = {
     "workers.retention_tasks.*": {"queue": "default"},
     "workers.billing_tasks.*": {"queue": "default"},
     "workers.knowledge_tasks.*": {"queue": "default"},
+    # S31 test-suite runs: their own queue so long simulations never delay
+    # desk events. Workers must consume it (docker-compose -Q list).
+    "workers.suite_tasks.*": {"queue": "suite-runs"},
 }
 CELERY_TASK_TIME_LIMIT = env.int("CELERY_TASK_TIME_LIMIT", default=300)
 CELERY_TASK_SOFT_TIME_LIMIT = env.int("CELERY_TASK_SOFT_TIME_LIMIT", default=270)
@@ -313,6 +316,14 @@ WHATSAPP_VOICE_PLATFORM_ENABLED = env.bool(
     "WHATSAPP_VOICE_PLATFORM_ENABLED", default=True
 )
 WHATSAPP_VOICE_CREDITS_PER_CALL = env.int("WHATSAPP_VOICE_CREDITS_PER_CALL", default=40)
+
+# Agent Studio test suites (S31, STUDIO-33a owner decision 27 Nov 2026).
+SUITE_TEXT_MONTHLY_ALLOWANCE = env.int("SUITE_TEXT_MONTHLY_ALLOWANCE", default=500)
+SUITE_TEXT_RUN_CREDITS = env.int("SUITE_TEXT_RUN_CREDITS", default=25)
+SUITE_AUDIO_RUN_CREDITS = env.int("SUITE_AUDIO_RUN_CREDITS", default=80)
+# Deterministic "scripted" model for suite runs (dev and e2e only): an agent
+# whose config model is "scripted" uses it instead of a real provider.
+AI_SCRIPTED_MODEL_ENABLED = env.bool("AI_SCRIPTED_MODEL_ENABLED", default=DEBUG)
 # LangChain init_chat_model reads these directly from the environment.
 OPENAI_API_KEY = env.str("OPENAI_API_KEY", default="")
 ANTHROPIC_API_KEY = env.str("ANTHROPIC_API_KEY", default="")

@@ -91,11 +91,14 @@ class CreateVoiceAgentVersionService(BaseService):
 
 
 class PublishVoiceAgentService(BaseService):
-    def __init__(self, *, organisation_id, agent_id, version_id, actor):
+    def __init__(
+        self, *, organisation_id, agent_id, version_id, actor, acknowledgement=""
+    ):
         self.organisation_id = organisation_id
         self.agent_id = agent_id
         self.version_id = version_id
         self.actor = actor
+        self.acknowledgement = acknowledgement
 
     async def process(self, *args: Any, **kwargs: Any):
         agent = await GetVoiceAgentService(
@@ -120,6 +123,12 @@ class PublishVoiceAgentService(BaseService):
                 "This agent uses mock-data tools "
                 f"({', '.join(mocks)}). Replace or confirm them before publishing.",
                 mock_tools=mocks,
+            )
+        if version.status != version.Status.PUBLISHED:
+            from apps.voice_agents.services.suites import enforce_gate
+
+            await enforce_gate(
+                voice_agent=agent, version=version, acknowledgement=self.acknowledgement
             )
         return await sessions.publish_voice_agent_version(
             version=version, actor=self.actor

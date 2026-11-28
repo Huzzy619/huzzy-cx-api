@@ -56,6 +56,7 @@ from apps.voice_agents.views.internal import (
 from apps.voice_agents.views.internal import (
     router as voice_internal_router,
 )
+from apps.voice_agents.views.studio import suite_router as voice_suite_router
 from apps.workflows.views import router as workflows_router
 from apps.workflows.views.internal import router as internal_workflows_router
 from apps.workforce.views.workforce import router as workforce_router
@@ -177,6 +178,7 @@ _org(
 _org("/voice-agents", activation_agents_router, tags=["voice-agents"])
 _org("/voice-agents", voice_agents_router, tags=["voice-agents"])
 _org("", activation_router, tags=["activation"])
+_org("/suite", voice_suite_router, tags=["voice-agents"])
 _org("/internal/voice", voice_internal_router, tags=["voice-internal"])
 _org("/campaigns", campaigns_router, tags=["campaigns"])
 _org("/actions", actions_router, tags=["actions"])
