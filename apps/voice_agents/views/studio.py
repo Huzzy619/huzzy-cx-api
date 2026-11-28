@@ -389,11 +389,20 @@ async def publish_gate(
     )
     gate["diff"] = studio.diff_configs(live.config if live else {}, target.config)
     gate["usage"] = await suites.usage_quote(voice_agent=agent)
+    gate["numbers"] = await sync_to_async(studio.bound_numbers)(agent)
     return gate
 
 
 class SuiteSettingsIn(Schema):
     publish_requires_all_pass: bool
+
+
+@suite_router.get("/agents", response=list[dict])
+@require_permission(Permission.VOICE_AGENTS_READ)
+async def agents_overview(request):
+    """STUDIO-01 list columns that need studio data (draft, channels, suite)."""
+
+    return await studio.agents_overview(organisation_id=request.auth.organisation_id)
 
 
 @suite_router.get("/settings", response=dict)

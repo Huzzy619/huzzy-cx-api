@@ -470,3 +470,60 @@ async def lint_for_agent(*, voice_agent: VoiceAgent, config: dict) -> list[dict]
     return lint_config(
         config=config, integration_tools=integration, covered_tools=covered
     )
+
+
+# ---------------------------------------------------------------------------
+# Agent list (STUDIO-01) and bound channels (STUDIO-43)
+# ---------------------------------------------------------------------------
+
+
+def bound_numbers(agent: VoiceAgent) -> list[dict]:
+    from apps.telephony.models import InboundDid
+
+    return [
+        {"e164": e164, "version": version}
+        for e164, version in InboundDid.objects.filter(
+            organisation_id=agent.organisation_id,
+            voice_agent_version__voice_agent=agent,
+        )
+        .order_by("e164")
+        .values_list("e164", "voice_agent_version__version")
+    ]
+
+
+@atomic_core
+def agents_overview(*, organisation_id) -> list[dict]:
+    from apps.voice_agents.models import SuiteRun
+
+    out = []
+    for agent in VoiceAgent.objects.filter(organisation_id=organisation_id).order_by(
+        "name"
+    ):
+        state = _state(agent)
+        draft, live = state["draft"], state["live"]
+        current = draft or live
+        run = (
+            SuiteRun.objects.filter(voice_agent=agent)
+            .exclude(status__in=[SuiteRun.Status.QUEUED, SuiteRun.Status.RUNNING])
+            .order_by("-created_at")
+            .first()
+        )
+        suite = "never_run"
+        if run is not None:
+            suite = "pass" if run.failed == 0 else "fail"
+            if current is not None and run.config_hash != config_hash(current.config):
+                suite += "_stale"
+        out.append(
+            {
+                "id": str(agent.id),
+                "name": agent.name,
+                "status": agent.status,
+                "live_version": live.version if live else None,
+                "has_draft": draft is not None,
+                "changes_ahead": state["changes_ahead"] if live and draft else None,
+                "channels": len(bound_numbers(agent)),
+                "suite_status": suite,
+                "last_edited_at": current.updated_at if current else agent.updated_at,
+            }
+        )
+    return out

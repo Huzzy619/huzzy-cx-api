@@ -43,7 +43,9 @@ def _url(org, agent, tail=""):
 @override_settings(**AUTH)
 async def test_autosave_edits_one_draft_and_is_idempotent(db, organisation, agent):
     client = await _client(organisation)
-    first = await client.patch(_url(organisation, agent, "/draft"), json={"config": BASE})
+    first = await client.patch(
+        _url(organisation, agent, "/draft"), json={"config": BASE}
+    )
     assert first.status_code == 200, first.content
     body = first.json()
     assert body["draft"]["version"] == 1 and body["saved"] is True
@@ -162,3 +164,18 @@ def test_lint_rules():
         covered_tools={"request_human_handoff"},
     )
     assert ok == []
+
+
+@override_settings(**AUTH)
+async def test_agents_overview_columns(db, organisation, agent):
+    client = await _client(organisation)
+    await client.patch(_url(organisation, agent, "/draft"), json={"config": BASE})
+    await client.post(_url(organisation, agent, "/publish"))
+    await client.patch(
+        _url(organisation, agent, "/draft"), json={"config": BASE | {"greeting": "Yo"}}
+    )
+    rows = (await client.get(f"/api/v1/{organisation.id}/suite/agents")).json()
+    [row] = [r for r in rows if r["id"] == str(agent.id)]
+    assert row["live_version"] == 1 and row["has_draft"] is True
+    assert row["changes_ahead"] == 1
+    assert row["suite_status"] == "never_run" and row["channels"] == 0

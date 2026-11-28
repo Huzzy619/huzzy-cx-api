@@ -243,14 +243,18 @@ async def test_publish_gate(db, organisation, agent):
     organisation.metadata = {"publish_requires_all_pass": True}
     await organisation.asave()
     strict = await client.post(
-        _url(organisation, agent, "/publish?" + urlencode({"acknowledgement": "PUBLISH"}))
+        _url(
+            organisation, agent, "/publish?" + urlencode({"acknowledgement": "PUBLISH"})
+        )
     )
     assert strict.json()["reasons"][0]["code"] == "failures_blocking"
     organisation.metadata = {}
     await organisation.asave()
 
     ok = await client.post(
-        _url(organisation, agent, "/publish?" + urlencode({"acknowledgement": "publish"}))
+        _url(
+            organisation, agent, "/publish?" + urlencode({"acknowledgement": "publish"})
+        )
     )
     assert ok.status_code == 200, ok.content
     assert critical.critical
