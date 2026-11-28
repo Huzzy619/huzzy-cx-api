@@ -1,4 +1,4 @@
-"""Public lead capture (S34 · ACT-52): rate-limited, honeypot, server-side validation."""
+"""Public lead capture (S34 · ACT-52): rate-limited, honeypot, server validation."""
 
 from typing import Literal
 

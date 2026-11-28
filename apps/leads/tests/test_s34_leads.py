@@ -1,4 +1,4 @@
-"""S34: POST /public/leads saves the lead, emails sales when configured, confirms to the visitor."""
+"""S34: POST /public/leads saves the lead, emails sales, confirms to the visitor."""
 
 from unittest import mock
 

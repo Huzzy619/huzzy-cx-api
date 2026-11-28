@@ -30,7 +30,6 @@ from apps.identity.views.auth import router as identity_auth_router
 from apps.identity.views.internal import router as internal_auth_router
 from apps.identity.views.organisations import router as identity_org_router
 from apps.integrations.views.internal import router as internal_tools_router
-from apps.leads.views import router as leads_router
 from apps.integrations.views.knowledge import router as integrations_knowledge_router
 from apps.integrations.views.sources import router as integrations_router
 from apps.interactions.views.analytics import router as analytics_router
@@ -38,6 +37,7 @@ from apps.interactions.views.interactions import router as interactions_router
 from apps.interactions.views.internal import router as internal_interactions_router
 from apps.interactions.views.postcall import router as internal_postcall_router
 from apps.interactions.views.temporal import router as internal_temporal_router
+from apps.leads.views import router as leads_router
 from apps.messaging.views.channels import router as messaging_router
 from apps.messaging.views.internal import router as internal_messaging_router
 from apps.messaging.views.webhooks import router as messaging_webhooks_router
