@@ -192,6 +192,27 @@ EMAIL_FIXTURES: dict[str, dict[str, Any]] = {
             "action_url": frontend_url("app"),
         },
     },
+    "leads/sales_notification": {
+        "subject": "Book a demo: Ada Obi",
+        "context": {
+            "source_label": "Book a demo",
+            "name": "Ada Obi",
+            "email": "ada@example.com",
+            "company": "Lagos Lending",
+            "role": "Head of support",
+            "team_size": "11-50",
+            "phone": "+234 801 234 5678",
+            "message": "We take 2,000 calls a day and want AI on the first line.",
+            "received_at": "28 Nov 2026, 14:05",
+        },
+    },
+    "leads/confirmation": {
+        "subject": "We got your message — Kora CX",
+        "context": {
+            "first_name": "Ada",
+            "source_noun": "demo request",
+        },
+    },
 }
 
 SMS_FIXTURES: dict[str, dict[str, Any]] = {
