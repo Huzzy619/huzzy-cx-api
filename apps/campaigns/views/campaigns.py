@@ -21,6 +21,7 @@ from apps.campaigns.schemas import (
     CampaignOrchestrationPatch,
     CampaignPreviewRead,
     CampaignRead,
+    ContactAddInput,
     DialAttemptRead,
     ImportCommitInput,
     LimitsInput,
@@ -30,7 +31,12 @@ from apps.campaigns.schemas import (
     SuppressionInput,
     TestCallInput,
 )
-from apps.campaigns.services import audience_import, insights
+from apps.campaigns.services import (
+    audience_columns,
+    audience_import,
+    insights,
+    single_contact,
+)
 from apps.campaigns.services.board import (
     AddSuppressionService,
     ApproveCampaignService,
@@ -90,6 +96,26 @@ async def campaign_board(
         q=q,
         status=status,
     )
+
+
+@router.get("/audience-template", response=dict)
+@require_permission(Permission.CAMPAIGNS_READ)
+async def get_audience_template(request):
+    """The columns the audience importer accepts (labels, required, hints)."""
+    return audience_columns.columns_body()
+
+
+@router.get("/audience-template.csv")
+@require_permission(Permission.CAMPAIGNS_READ)
+async def get_audience_template_csv(request):
+    """A CSV with the importer's headings and one example row it skips."""
+    response = HttpResponse(
+        audience_columns.template_csv(), content_type="text/csv; charset=utf-8"
+    )
+    response["Content-Disposition"] = (
+        f'attachment; filename="{audience_columns.TEMPLATE_FILE_NAME}"'
+    )
+    return response
 
 
 @router.post("", response={201: CampaignRead})
@@ -172,6 +198,51 @@ async def list_contacts(
         status=status,
         limit=limit,
     ).process()
+
+
+@router.post(
+    "/{campaign_id}/contacts",
+    response={201: CampaignContactRead, 400: dict, 404: dict, 409: dict},
+)
+@require_permission(Permission.CAMPAIGNS_EDIT)
+async def add_contact(request, campaign_id: UUID, payload: ContactAddInput):
+    """Add one contact without a CSV, with the importer's validation."""
+    try:
+        contact = await single_contact.add_contact(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            phone_number=payload.phone_number,
+            name=payload.name,
+            consent_ref=payload.consent_ref,
+            consent_at=payload.consent_at,
+            time_zone=payload.time_zone,
+            consent_attested=payload.consent_attested,
+            actor=request.auth,
+        )
+    except KoraError as exc:
+        # The form shows the message under the field it names.
+        return exc.http_status, {
+            "detail": exc.message,
+            "code": exc.code,
+            "field": exc.context.get("field", ""),
+        }
+    return 201, contact
+
+
+@router.delete("/{campaign_id}/contacts/{contact_id}", response={204: None})
+@require_permission(Permission.CAMPAIGNS_EDIT)
+async def delete_contact(request, campaign_id: UUID, contact_id: UUID):
+    """Remove a contact that has not been called yet."""
+    try:
+        await single_contact.remove_contact(
+            organisation_id=request.auth.organisation_id,
+            campaign_id=campaign_id,
+            contact_id=contact_id,
+            actor=request.auth,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return 204, None
 
 
 @router.get("/{campaign_id}/attempts", response=list[DialAttemptRead])

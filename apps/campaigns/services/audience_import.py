@@ -5,6 +5,11 @@ outcome each, in this order: invalid phone, duplicate (in the file or already in
 the campaign), missing consent reference, invalid time zone (counted as
 invalid), opt-out or suppression match, otherwise valid. Only valid rows are
 imported; every rejected row goes to a downloadable error file with its reason.
+
+Columns come from ``audience_columns`` (shared with the template and the web).
+A header that is exactly a column key maps itself when the mapping leaves that
+key out, and the template's example row is skipped. ``check_contact`` is the
+per-row rule, reused by the single-contact add.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from apps.campaigns.models import (
     OutboundCampaign,
     SuppressionEntry,
 )
+from apps.campaigns.services import audience_columns
 from apps.campaigns.services.dialler_audience import import_campaign_audience
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.phone import normalise_phone
@@ -47,7 +53,7 @@ REASONS = {
     "suppressed": "Opted out or suppressed",
 }
 
-MAPPABLE = ("phone_number", "name", "consent_ref", "consent_at", "time_zone")
+MAPPABLE = audience_columns.KEYS
 
 
 def _zone_ok(name: str) -> bool:
@@ -73,6 +79,30 @@ def _parse_consent_at(raw: str, fallback: datetime) -> datetime | None:
     if timezone.is_naive(value):
         value = timezone.make_aware(value, ZoneInfo("UTC"))
     return value
+
+
+def check_contact(
+    *,
+    phone: str,
+    consent_ref: str,
+    consent_at: datetime | None,
+    zone: str,
+    seen: set[str],
+    existing: set[str],
+    blocked: set[str],
+) -> str:
+    """Return the first rejection reason for one contact, or "" when valid."""
+    if not phone:
+        return "invalid_phone"
+    if phone in seen or phone in existing:
+        return "duplicate"
+    if not consent_ref or consent_at is None or consent_at > timezone.now():
+        return "missing_consent"
+    if not _zone_ok(zone):
+        return "invalid_time_zone"
+    if phone in blocked:
+        return "suppressed"
+    return ""
 
 
 def _blocked_numbers(organisation_id, phones: set[str]) -> set[str]:
@@ -120,7 +150,14 @@ def _validate(
         raise ValidationError("The CSV needs a header row.")
     reader.fieldnames = headers
 
-    columns = {key: str(mapping.get(key) or "").strip() for key in MAPPABLE}
+    # A key the mapping leaves out maps to a header with exactly that name
+    # (the template's headings); an explicit "" means "not in this file".
+    columns = {
+        key: str(
+            mapping[key] if key in mapping else (key if key in headers else "")
+        ).strip()
+        for key in MAPPABLE
+    }
     custom = [str(c).strip() for c in (mapping.get("custom") or []) if str(c).strip()]
     if not columns["phone_number"]:
         raise ValidationError("Map a column to the phone number.")
@@ -136,12 +173,16 @@ def _validate(
     existing = set(campaign.contacts.values_list("phone_number", flat=True))
     attested_at = timezone.now()
     parsed: list[dict[str, Any]] = []
+    examples = 0
     for index, row in enumerate(reader, start=2):
         if index - 1 > MAX_ROWS:
             raise ValidationError(f"The file has more than {MAX_ROWS:,} rows.")
         if not any(
             (value or "").strip() for value in row.values() if isinstance(value, str)
         ):
+            continue
+        if audience_columns.is_example_row(str(row.get(columns["consent_ref"]) or "")):
+            examples += 1
             continue
         parsed.append({"line": index, "row": row})
 
@@ -166,19 +207,15 @@ def _validate(
         phone = normalise_phone(raw_phone)
         zone = cell("time_zone") or default_zone
         consent_at = _parse_consent_at(cell("consent_at"), attested_at)
-        reason = ""
-        if not phone:
-            reason = "invalid_phone"
-        elif phone in seen or phone in existing:
-            reason = "duplicate"
-        elif (
-            not cell("consent_ref") or consent_at is None or consent_at > timezone.now()
-        ):
-            reason = "missing_consent"
-        elif not _zone_ok(zone):
-            reason = "invalid_time_zone"
-        elif phone in blocked:
-            reason = "suppressed"
+        reason = check_contact(
+            phone=phone,
+            consent_ref=cell("consent_ref"),
+            consent_at=consent_at,
+            zone=zone,
+            seen=seen,
+            existing=existing,
+            blocked=blocked,
+        )
         if phone:
             seen.add(phone)
         if reason:
@@ -226,6 +263,7 @@ def _validate(
             for r in rejected[:REPORT_SAMPLE]
         ],
         "consent_at_source": "column" if columns["consent_at"] else "attestation_time",
+        "example_rows_skipped": examples,
     }
     duration = int((time.monotonic() - started) * 1000)
     row = AudienceImport.objects.create(
