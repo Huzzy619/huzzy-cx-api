@@ -120,6 +120,30 @@ def _read_transcript_text(storage_key: str) -> str:
         return ""
 
 
+def _read_transcript_payload(storage_key: str) -> dict:
+    client = _s3_client()
+    if client is None:
+        return {}
+    try:
+        obj = client.get_object(Bucket=_bucket(), Key=storage_key)
+        data = json.loads(obj["Body"].read().decode("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        logger.exception("Failed to read transcript %s", storage_key)
+        return {}
+
+
+async def get_transcript_payload(*, transcript: CallTranscript) -> dict:
+    """The stored JSON (text, lines, history with per-turn timestamps)."""
+
+    if not transcript.storage_key:
+        return {}
+    await release_db_connection()
+    return await sync_to_async(_read_transcript_payload, thread_sensitive=False)(
+        transcript.storage_key
+    )
+
+
 def _presign(object_key: str, expires_in: int) -> str | None:
     # Sign against the browser-reachable endpoint (localhost), not the Docker DNS name.
     client = _s3_client(public=True)

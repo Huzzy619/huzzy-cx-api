@@ -149,7 +149,36 @@ def generate_interaction_summary(interaction_id: str) -> str:
         },
         correlation_id=interaction.correlation_id,
     )
+    grade_interaction_quality.delay(str(interaction.id))
     return summary.summary
+
+
+class GradingRetry(RuntimeError):
+    """A retryable grading failure; Celery backs off and tries again."""
+
+
+@shared_task(
+    autoretry_for=(GradingRetry,),
+    retry_backoff=60,
+    retry_jitter=True,
+    max_retries=3,
+    acks_late=True,
+    reject_on_worker_lost=True,
+)
+def grade_interaction_quality(interaction_id: str) -> str:
+    """Grade a finished conversation against service-v1 (INS-40a)."""
+
+    from apps.interactions.services.grading import grade_interaction
+
+    interaction = Interaction.objects.filter(pk=interaction_id).first()
+    if interaction is None:
+        return "skipped: missing"
+    result = async_to_sync(grade_interaction)(
+        interaction_id=interaction.id, organisation_id=interaction.organisation_id
+    )
+    if result["status"] == "failed" and result.get("retryable"):
+        raise GradingRetry(result["reason"])
+    return result["status"]
 
 
 @shared_task

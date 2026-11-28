@@ -16,12 +16,15 @@ from apps.interactions.schemas import (
     DispositionInput,
     InteractionRead,
     InteractionSummaryRead,
+    QualityAckInput,
+    QualityNoteInput,
     RecordingPlaybackRead,
     RecordingRead,
     RejectAssignmentInput,
     TranscriptRead,
     TransferInput,
 )
+from apps.interactions.services import quality
 from apps.interactions.services.access import (
     AcceptAssignmentService,
     GetInteractionService,
@@ -29,7 +32,6 @@ from apps.interactions.services.access import (
     GetRecordingPlaybackService,
     ListInteractionsService,
     ListInteractionToolsService,
-    ListQualityEvaluationsService,
     ListRecordingsService,
     ListTranscriptsService,
     RejectAssignmentService,
@@ -54,8 +56,46 @@ def _can_read_interaction(principal) -> bool:
 @router.get("/quality", response=list[dict])
 @paginate(PageEnvelope)
 @require_permission(Permission.INTERACTIONS_READ)
-async def list_quality(request):
-    return await ListQualityEvaluationsService(request.auth.organisation_id).process()
+async def list_quality(
+    request, status: str | None = None, interaction_id: UUID | None = None
+):
+    """Reviewers see all evaluations; others see the ones they handled."""
+    return await quality.list_evaluations(
+        principal=request.auth, status=status, interaction_id=interaction_id
+    )
+
+
+@router.get("/quality/{evaluation_id}", response=dict)
+@require_permission(Permission.INTERACTIONS_READ)
+async def get_quality(request, evaluation_id: UUID):
+    return await quality.get_evaluation(
+        principal=request.auth, evaluation_id=evaluation_id
+    )
+
+
+@router.post("/quality/{evaluation_id}/notes", response=dict)
+@require_permission(Permission.INTERACTIONS_READ)
+async def add_quality_note(request, evaluation_id: UUID, payload: QualityNoteInput):
+    return await quality.add_note(
+        principal=request.auth, evaluation_id=evaluation_id, body=payload.body
+    )
+
+
+@router.post("/quality/{evaluation_id}/ack", response=dict)
+@require_permission(Permission.INTERACTIONS_READ)
+async def acknowledge_quality(request, evaluation_id: UUID, payload: QualityAckInput):
+    return await quality.acknowledge(
+        principal=request.auth,
+        evaluation_id=evaluation_id,
+        decision=payload.decision,
+        note=payload.note,
+    )
+
+
+@router.post("/quality/{evaluation_id}/retry", response={202: dict})
+@require_permission(Permission.INTERACTIONS_READ)
+async def retry_quality(request, evaluation_id: UUID):
+    return 202, await quality.retry(principal=request.auth, evaluation_id=evaluation_id)
 
 
 @router.get("", response=list[InteractionRead])

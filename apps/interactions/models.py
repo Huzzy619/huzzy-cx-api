@@ -401,10 +401,22 @@ class QualityEvaluation(BaseModel):
     if TYPE_CHECKING:
         interaction_id: UUID
 
-    """A scored quality review. The platform does not grade calls itself."""
+    """A scored quality review (INS-40/40a).
+
+    The platform grades finished conversations against ``service-v1``. A failed
+    grade keeps no score (``total_score`` is null) and records why, so it can be
+    retried; it is never filled with placeholder numbers.
+    """
 
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
+        FINAL = "final", "Final"
+        FAILED = "failed", "Failed"
+
+    class AgentAck(models.TextChoices):
+        NONE = "none", "None"
+        ACKNOWLEDGED = "acknowledged", "Acknowledged"
+        DISPUTED = "disputed", "Disputed"
 
     organisation = models.ForeignKey(
         Organisation,
@@ -417,11 +429,32 @@ class QualityEvaluation(BaseModel):
         related_name="quality_evaluations",
     )
     rubric_key = models.CharField(max_length=64)
-    total_score = models.FloatField(default=0)
+    total_score = models.FloatField(default=0, null=True, blank=True)
     score_breakdown = models.JSONField(default=dict, blank=True)
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.DRAFT
     )
+    # [{dimension, turn, start_ms, end_ms, note}] on the timeline's time axis.
+    evidence = models.JSONField(null=True, blank=True)
+    failure_reason = models.CharField(max_length=200, blank=True, db_default="")
+    attempts = models.PositiveSmallIntegerField(db_default=0)
+    graded_at = models.DateTimeField(null=True, blank=True)
+    model_name = models.CharField(max_length=128, blank=True, db_default="")
+    prompt_version = models.CharField(max_length=64, blank=True, db_default="")
+    latency_ms = models.PositiveIntegerField(null=True, blank=True)
+    input_tokens = models.PositiveIntegerField(null=True, blank=True)
+    output_tokens = models.PositiveIntegerField(null=True, blank=True)
+    cost_usd = models.DecimalField(
+        max_digits=12, decimal_places=6, null=True, blank=True
+    )
+    # [{author_user_id, author_name, body, created_at}]
+    reviewer_notes = models.JSONField(null=True, blank=True)
+    agent_ack = models.CharField(
+        max_length=20, choices=AgentAck.choices, db_default=AgentAck.NONE
+    )
+    dispute_note = models.TextField(blank=True, db_default="")
+    acked_at = models.DateTimeField(null=True, blank=True)
+    acked_by_user_id = models.UUIDField(null=True, blank=True)
 
     class Meta(BaseModel.Meta):
         constraints = [

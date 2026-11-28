@@ -210,3 +210,45 @@ async def test_agents_cannot_read_org_analytics(db, organisation):
     client = await _client(organisation, role="agent")
     response = await client.get(f"/api/v1/{organisation.id}/analytics/summary")
     assert response.status_code == 403
+
+
+@override_settings(**AUTH)
+async def test_quality_score_is_the_mean_of_final_grades_only(
+    db, organisation, contact_centre, channel_connection, queue
+):
+    from apps.interactions.models import QualityEvaluation
+
+    now = timezone.now()
+    rows = await _seed(
+        organisation,
+        contact_centre,
+        channel_connection,
+        queue,
+        when=now - timedelta(hours=1),
+    )
+    client = await _client(organisation)
+    query = "?" + urlencode(
+        {"from": (now - timedelta(days=1)).isoformat(), "to": now.isoformat()}
+    )
+    url = f"/api/v1/{organisation.id}/analytics/summary{query}"
+
+    empty = (await client.get(url)).json()["current"]
+    assert empty["quality_score"] is None  # INS-59: no grades -> no number
+    assert empty["quality_scored"] == 0
+
+    for row, score, status in (
+        (rows[0], 80, "final"),
+        (rows[1], 60, "final"),
+        (rows[2], None, "failed"),
+        (rows[10], 10, "final"),  # simulation: excluded by default
+    ):
+        await QualityEvaluation.objects.acreate(
+            organisation=organisation,
+            interaction=row,
+            rubric_key="service-v1",
+            total_score=score,
+            status=status,
+        )
+    m = (await client.get(url)).json()["current"]
+    assert m["quality_score"] == 70.0
+    assert m["quality_scored"] == 2

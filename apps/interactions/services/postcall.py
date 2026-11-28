@@ -340,12 +340,23 @@ async def extract_deep(*, interaction_id, organisation_id) -> dict:
 
 
 async def grade_qa(*, interaction_id, organisation_id) -> dict:
-    return await _skip_stage(
-        interaction_id=interaction_id,
-        organisation_id=organisation_id,
-        stage=PostCallPipelineJob.Stage.QA,
-        reason="automatic_grading_unavailable",
+    """Grade against service-v1. A failure is returned, not raised, so the
+    workflow still finalises; the job row is kept only for a final grade."""
+
+    from apps.interactions.services.grading import grade_interaction
+
+    interaction = await _interaction(
+        interaction_id=interaction_id, organisation_id=organisation_id
     )
+    stored = await _job(interaction, PostCallPipelineJob.Stage.QA)
+    if stored is not None and stored.result.get("status") == "final":
+        return stored.result
+    result = await grade_interaction(
+        interaction_id=interaction_id, organisation_id=organisation_id
+    )
+    if result["status"] == "final":
+        return await _save_job(interaction, PostCallPipelineJob.Stage.QA, result)
+    return result
 
 
 @atomic_core
