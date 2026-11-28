@@ -37,6 +37,8 @@ async def run_body(row: WorkflowRun, *, detail: bool = False) -> dict[str, Any]:
         "phase": snapshot.get("phase") or row.status,
         "snapshot": snapshot,
         "created_at": row.created_at.isoformat(),
+        "updated_at": row.updated_at.isoformat(),
+        "outcome": str((row.state_json or {}).get("outcome") or ""),
     }
     if detail:
         body["nodes"] = [

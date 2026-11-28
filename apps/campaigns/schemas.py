@@ -218,3 +218,19 @@ class CallbackRead(Schema):
     cancel_reason: str
     fail_reason: str
     created_at: datetime
+
+
+class LimitsInput(Schema):
+    contact_hours_start: time | None = None
+    contact_hours_end: time | None = None
+    max_calls_per_minute: int | None = Field(default=None, ge=1)
+    max_concurrent_calls: int | None = Field(default=None, ge=1)
+
+
+class ImportCommitInput(Schema):
+    name: str = Field(default="", max_length=120)
+    consent_attested: bool
+
+
+class TestCallInput(Schema):
+    phone_number: str = Field(min_length=4, max_length=32)
