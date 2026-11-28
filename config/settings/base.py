@@ -87,6 +87,8 @@ INSTALLED_APPS = [
     "apps.actions",
     "apps.workflows",
     "apps.billing",
+    "apps.activation",
+    "apps.leads",
 ]
 
 MIDDLEWARE = [
@@ -481,6 +483,10 @@ SMS_PROVIDER = env.str("SMS_PROVIDER", default="auto")
 WHATSAPP_PROVIDER = env.str("WHATSAPP_PROVIDER", default="auto")
 PUSH_PROVIDER = env.str("PUSH_PROVIDER", default="auto")
 DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="info@teeketafrica.com")
+# Public site leads (S34): each lead is emailed here. Unset: saved, not emailed.
+SALES_LEADS_EMAIL = env.str("SALES_LEADS_EMAIL", default="")
+# Lead submissions per IP per hour.
+PUBLIC_LEAD_RATE_LIMIT = env.int("PUBLIC_LEAD_RATE_LIMIT", default=5)
 DEFAULT_FROM_NAME = env.str("DEFAULT_FROM_NAME", default="Kora CX")
 DEFAULT_REPLY_TO_EMAIL = env.str("DEFAULT_REPLY_TO_EMAIL", default="")
 ZEPTO_API_KEY = env.str("ZEPTO_API_KEY", default="")

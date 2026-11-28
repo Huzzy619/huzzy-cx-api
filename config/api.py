@@ -8,6 +8,8 @@ from ninja import NinjaAPI
 
 from apps.actions.views.actions import router as actions_router
 from apps.actions.views.internal import router as internal_actions_router
+from apps.activation.views import agents_router as activation_agents_router
+from apps.activation.views import router as activation_router
 from apps.agents.views.desk_channels import router as desk_channels_router
 from apps.agents.views.interventions import router as interventions_router
 from apps.agents.views.presence import router as agents_router
@@ -37,6 +39,7 @@ from apps.interactions.views.interactions import router as interactions_router
 from apps.interactions.views.internal import router as internal_interactions_router
 from apps.interactions.views.postcall import router as internal_postcall_router
 from apps.interactions.views.temporal import router as internal_temporal_router
+from apps.leads.views import router as leads_router
 from apps.messaging.views.channels import router as messaging_router
 from apps.messaging.views.internal import router as internal_messaging_router
 from apps.messaging.views.webhooks import router as messaging_webhooks_router
@@ -140,6 +143,7 @@ api.add_router(
 )
 api.add_router("/billing", paystack_callback_router, tags=["billing-callback"])
 api.add_router("", billing_catalog_router)
+api.add_router("", leads_router)
 
 
 def _org(prefix: str, router, **kwargs) -> None:
@@ -170,7 +174,9 @@ _org(
     internal_notifications_router,
     tags=["notifications-internal"],
 )
+_org("/voice-agents", activation_agents_router, tags=["voice-agents"])
 _org("/voice-agents", voice_agents_router, tags=["voice-agents"])
+_org("", activation_router, tags=["activation"])
 _org("/internal/voice", voice_internal_router, tags=["voice-internal"])
 _org("/campaigns", campaigns_router, tags=["campaigns"])
 _org("/actions", actions_router, tags=["actions"])

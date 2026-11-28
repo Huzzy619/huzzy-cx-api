@@ -35,6 +35,10 @@ def filtered_interactions(
         qs = qs.filter(created_at__lte=end)
     if is_simulation is not None:
         qs = qs.filter(is_simulation=is_simulation)
+    # Sample rows never leave the workspace in an export (ACT-31).
+    from apps.activation.sample import SAMPLE_Q
+
+    qs = qs.exclude(SAMPLE_Q)
     return qs[:5000]
 
 

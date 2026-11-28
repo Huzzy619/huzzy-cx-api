@@ -111,6 +111,16 @@ class PublishVoiceAgentService(BaseService):
             version = await voice_agent_version_repository.for_agent(agent)
             if version is None:
                 raise HttpError(400, "No draft version to publish.")
+        from apps.activation.services.templates import unconfirmed_mock_tools
+        from apps.common.exceptions import InvalidTransitionError
+
+        mocks = await unconfirmed_mock_tools(agent.id, version.config or {})
+        if mocks:
+            raise InvalidTransitionError(
+                "This agent uses mock-data tools "
+                f"({', '.join(mocks)}). Replace or confirm them before publishing.",
+                mock_tools=mocks,
+            )
         return await sessions.publish_voice_agent_version(
             version=version, actor=self.actor
         )
@@ -215,11 +225,15 @@ class StartSimulationSessionService(BaseService):
             or getattr(self.actor, "user_id", None)
             or "designer"
         )
-        return await sessions.start_simulation_session(
+        started = await sessions.start_simulation_session(
             voice_agent=agent,
             version_id=self.payload.version_id if self.payload else None,
             actor_identity=str(identity),
         )
+        from apps.activation.services.onboarding import mark_first_test
+
+        await mark_first_test(self.organisation_id)
+        return started
 
 
 class EndSimulationSessionService(BaseService):
@@ -293,12 +307,16 @@ class ChatTestService(BaseService):
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
         ).process()
-        return await run_chat_test(
+        result = await run_chat_test(
             voice_agent=agent,
             message=self.payload.message,
             thread_id=self.payload.thread_id,
             version_id=self.payload.version_id,
         )
+        from apps.activation.services.onboarding import mark_first_test
+
+        await mark_first_test(self.organisation_id)
+        return result
 
 
 class ListScenarioGroupsService(BaseService):
@@ -344,11 +362,25 @@ class PublishChecklistService(BaseService):
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
         ).process()
-        return await evaluate_publish_checklist(
+        result = await evaluate_publish_checklist(
             name=agent.name,
             config=self.payload.config,
             organisation_id=self.organisation_id,
         )
+        # ACT-12: a template's mock tools block publishing until replaced or confirmed.
+        from apps.activation.services.templates import unconfirmed_mock_tools
+
+        mocks = await unconfirmed_mock_tools(agent.id, self.payload.config)
+        if mocks:
+            result["required"].append(
+                {
+                    "key": "mock_tools",
+                    "ok": False,
+                    "label": f"Replace or confirm mock-data tools: {', '.join(mocks)}",
+                }
+            )
+            result["ready"] = False
+        return result
 
 
 class RefinePromptService(BaseService):

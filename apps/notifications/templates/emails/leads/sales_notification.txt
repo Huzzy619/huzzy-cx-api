@@ -1,0 +1,13 @@
+{% autoescape off %}New lead: {{ source_label }} from {{ name }}
+
+Name: {{ name }}
+Email: {{ email }}
+Company: {{ company|default:'-' }}
+Role: {{ role|default:'-' }}
+Phone: {{ phone|default:'-' }}
+Team size: {{ team_size|default:'-' }}
+
+{{ message|default:'No message.' }}
+
+Received {{ received_at }}. Reply to this email to answer the visitor directly.
+{% endautoescape %}
