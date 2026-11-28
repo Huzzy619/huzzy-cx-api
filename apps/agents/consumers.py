@@ -20,13 +20,14 @@ from apps.agents.presence import (
 )
 from apps.common.exceptions import KoraError
 from apps.common.security import SecurityContext, resolve_security_context_from_token
+from apps.common.ws import ReleasesDbConnections
 from apps.identity.tokens import TokenError
 from apps.workforce.models import AgentProfile
 
 logger = logging.getLogger(__name__)
 
 
-class AgentOpsConsumer(AsyncJsonWebsocketConsumer):
+class AgentOpsConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._principal: SecurityContext | None = None

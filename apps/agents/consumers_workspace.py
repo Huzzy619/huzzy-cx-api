@@ -13,6 +13,7 @@ from django.utils import timezone
 from apps.agents.models import WorkspaceClientSession
 from apps.common.exceptions import KoraError
 from apps.common.security import SecurityContext, resolve_security_context_from_token
+from apps.common.ws import ReleasesDbConnections
 from apps.identity.tokens import TokenError
 from apps.workforce.models import AgentProfile
 
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 LIVE_ROLES = {"agent", "supervisor", "qa", "owner", "admin"}
 
 
-class WorkspaceConsumer(AsyncJsonWebsocketConsumer):
+class WorkspaceConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._principal: SecurityContext | None = None
