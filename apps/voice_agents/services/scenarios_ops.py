@@ -202,6 +202,27 @@ async def export_scenarios_yaml(*, voice_agent: VoiceAgent) -> str:
                     "userdata": userdata,
                 }
             )
+    # Suite scenarios (S31) export too, so the CLI path stays complete (STUDIO-34).
+    from apps.voice_agents.models import VoiceAgentScenario
+
+    async for row in VoiceAgentScenario.objects.filter(
+        voice_agent=voice_agent
+    ).order_by("name"):
+        scenario_id = f"SCN_suite_{row.id.hex[:12]}"
+        expectations = "; ".join(
+            f"{key}: {value}" for key, value in (row.assertions or {}).items()
+        )
+        scenarios.append(
+            {
+                "id": scenario_id,
+                "label": row.name,
+                "instructions": (
+                    f"{row.persona}\nGoal: {row.goal}\nOpen with: {row.opening}"
+                ).strip(),
+                "agent_expectations": expectations or "The agent helps the caller.",
+                "userdata": userdata,
+            }
+        )
     payload = {
         "id": f"SCNG_{voice_agent.id.hex[:12]}",
         "name": voice_agent.name,

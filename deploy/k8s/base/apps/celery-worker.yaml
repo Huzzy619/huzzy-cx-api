@@ -28,7 +28,7 @@ spec:
             - -l
             - info
             - -Q
-            - default,outbox,voice-events,ai-enrichment
+            - default,outbox,voice-events,ai-enrichment,suite-runs
             # Prefork sizes to the node's CPUs, not the pod limit.
             - --concurrency=4
             - --max-tasks-per-child=500

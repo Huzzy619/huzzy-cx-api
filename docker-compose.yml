@@ -478,7 +478,7 @@ services:
       - -l
       - info
       - -Q
-      - default,outbox,voice-events,ai-enrichment
+      - default,outbox,voice-events,ai-enrichment,suite-runs
       - --concurrency=${CELERY_WORKER_CONCURRENCY:-2}
       - --max-tasks-per-child=${CELERY_WORKER_MAX_TASKS_PER_CHILD:-500}
       - --max-memory-per-child=${CELERY_WORKER_MAX_MEMORY_PER_CHILD_KB:-262144}
