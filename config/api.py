@@ -8,8 +8,8 @@ from ninja import NinjaAPI
 
 from apps.actions.views.actions import router as actions_router
 from apps.actions.views.internal import router as internal_actions_router
-from apps.agents.views.presence import router as agents_router
 from apps.agents.views.interventions import router as interventions_router
+from apps.agents.views.presence import router as agents_router
 from apps.agents.views.workspace import router as workspace_router
 from apps.audit.views.events import router as audit_router
 from apps.billing.views.catalog import router as billing_catalog_router
