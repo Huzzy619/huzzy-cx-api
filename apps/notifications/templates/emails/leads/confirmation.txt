@@ -1,0 +1,11 @@
+{% autoescape off %}Thanks, {{ first_name }}.
+
+We received your {{ source_noun }} and will reply within one business day.
+
+What happens next: someone from our team reads your note, then emails you from a real inbox{% if is_demo %} to agree a time for a 30-minute demo{% endif %}.
+
+If you did not fill in a form on our website, you can ignore this email.
+
+--
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}
