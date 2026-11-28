@@ -125,3 +125,19 @@ class SupervisorIntervention(BaseModel):
     identity = models.CharField(max_length=128, blank=True, db_default="")
     ended_at = models.DateTimeField(null=True, blank=True)
     ended_reason = models.CharField(max_length=32, blank=True, db_default="")
+
+
+class DeskPreference(BaseModel):
+    """Per-user desk preferences (S21 · TOK-40/41). One row per user."""
+
+    class Density(models.TextChoices):
+        COMFORTABLE = "comfortable", "Comfortable"
+        COMPACT = "compact", "Compact"
+
+    user = models.OneToOneField(
+        "identity.User",
+        on_delete=models.CASCADE,
+        related_name="desk_preference",
+    )
+    # Blank = follow the channel default (Compact for WhatsApp, else Comfortable).
+    density = models.CharField(max_length=16, choices=Density.choices, blank=True)
