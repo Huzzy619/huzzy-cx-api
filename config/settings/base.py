@@ -220,10 +220,12 @@ CACHES = {
 # ---------------------------------------------------------------------------
 # Django Channels
 # ---------------------------------------------------------------------------
+from config.channel_layer import channel_layer_hosts  # noqa: E402
+
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
-        "CONFIG": {"hosts": [REDIS_URL]},
+        "CONFIG": {"hosts": channel_layer_hosts(REDIS_URL)},
     },
 }
 
