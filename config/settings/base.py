@@ -87,6 +87,8 @@ INSTALLED_APPS = [
     "apps.actions",
     "apps.workflows",
     "apps.billing",
+    "apps.activation",
+    "apps.leads",
 ]
 
 MIDDLEWARE = [

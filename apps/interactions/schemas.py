@@ -41,7 +41,14 @@ class InteractionRead(Schema):
     disposition_code: str = ""
     ai_enrichment_status: str
     is_simulation: bool = False
+    # Sample data (ACT-32): shown with a Sample badge, never counted as real.
+    is_sample: bool = False
     capabilities: InteractionCapabilities = InteractionCapabilities()
+
+    @staticmethod
+    def resolve_is_sample(obj) -> bool:
+        meta = getattr(obj, "metadata", None) or {}
+        return bool(meta.get("is_sample")) if isinstance(meta, dict) else False
 
 
 class DispositionInput(Schema):

@@ -8,6 +8,8 @@ from ninja import NinjaAPI
 
 from apps.actions.views.actions import router as actions_router
 from apps.actions.views.internal import router as internal_actions_router
+from apps.activation.views import agents_router as activation_agents_router
+from apps.activation.views import router as activation_router
 from apps.agents.views.presence import router as agents_router
 from apps.agents.views.workspace import router as workspace_router
 from apps.audit.views.events import router as audit_router
@@ -166,7 +168,9 @@ _org(
     internal_notifications_router,
     tags=["notifications-internal"],
 )
+_org("/voice-agents", activation_agents_router, tags=["voice-agents"])
 _org("/voice-agents", voice_agents_router, tags=["voice-agents"])
+_org("", activation_router, tags=["activation"])
 _org("/internal/voice", voice_internal_router, tags=["voice-internal"])
 _org("/campaigns", campaigns_router, tags=["campaigns"])
 _org("/actions", actions_router, tags=["actions"])
