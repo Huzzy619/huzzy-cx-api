@@ -6,7 +6,11 @@ from datetime import datetime
 from django.db.models import Q
 
 from apps.interactions.analytics.reasons import LABELS, classify_reason
-from apps.interactions.models import Interaction, InteractionAssignment
+from apps.interactions.models import (
+    Interaction,
+    InteractionAssignment,
+    QualityEvaluation,
+)
 from apps.routing.context import handoff_reason
 from apps.routing.dispositions import DISPOSITIONS
 
@@ -108,6 +112,14 @@ async def summary(organisation_id, frm, to, **flags) -> dict:
         for r in finished
         if r.ended_at and r.answered_at and r.ended_at >= r.answered_at
     ]
+    graded = [
+        score
+        async for score in QualityEvaluation.objects.filter(
+            interaction_id__in=[row.id for row in rows],
+            status=QualityEvaluation.Status.FINAL,
+            total_score__isnull=False,
+        ).values_list("total_score", flat=True)
+    ]
     return {
         "conversations": len(rows),  # INS-50
         "finished": len(finished),
@@ -118,6 +130,9 @@ async def summary(organisation_id, frm, to, **flags) -> dict:
         "avg_handle_seconds": round(sum(durations) / len(durations), 1)
         if durations
         else None,  # INS-54
+        # INS-59: mean final evaluation total; None until something is graded.
+        "quality_score": round(sum(graded) / len(graded), 1) if graded else None,
+        "quality_scored": len(graded),
         # INS-58: needs per-interaction usage attribution (FLEET-22); not yet.
         "credits_used": None,
     }

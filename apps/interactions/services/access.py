@@ -10,7 +10,7 @@ from ninja.errors import HttpError
 from apps.common.base_service import BaseService
 from apps.common.permissions import Permission
 from apps.integrations.models import ToolInvocation
-from apps.interactions.models import Interaction, InteractionSummary, QualityEvaluation
+from apps.interactions.models import Interaction, InteractionSummary
 from apps.interactions.repositories import (
     call_recording_repository,
     call_transcript_repository,
@@ -29,36 +29,6 @@ def _card_status(status: str) -> str:
     if status in {"succeeded", "success"}:
         return "succeeded"
     return "failed"
-
-
-class ListQualityEvaluationsService(BaseService):
-    def __init__(self, organisation_id):
-        self.organisation_id = organisation_id
-
-    async def process(self, *args: Any, **kwargs: Any):
-        return [
-            {
-                "id": str(row.id),
-                "interaction_id": str(row.interaction_id),
-                "rubric_key": row.rubric_key,
-                "total_score": row.total_score,
-                "score_breakdown": row.score_breakdown or {},
-                "status": row.status,
-                "created_at": row.created_at,
-                "channel": row.interaction.channel,
-                "customer_name": (
-                    row.interaction.customer.display_name
-                    if row.interaction.customer
-                    else ""
-                ),
-                "interaction_started_at": row.interaction.started_at,
-            }
-            async for row in QualityEvaluation.objects.filter(
-                organisation_id=self.organisation_id
-            )
-            .select_related("interaction", "interaction__customer")
-            .order_by("-created_at")
-        ]
 
 
 class ListInteractionToolsService(BaseService):

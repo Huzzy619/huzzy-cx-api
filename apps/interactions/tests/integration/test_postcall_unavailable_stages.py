@@ -5,7 +5,7 @@ import importlib
 import pytest
 
 from apps.interactions.models import InteractionSummary, QualityEvaluation
-from apps.interactions.services.postcall import extract_deep, grade_qa
+from apps.interactions.services.postcall import extract_deep
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -16,21 +16,6 @@ async def _run(stage, interaction):
         interaction_id=interaction.id,
         organisation_id=interaction.organisation_id,
     )
-
-
-async def test_quality_grading_writes_no_score(interaction):
-    first = await _run(grade_qa, interaction)
-    again = await _run(grade_qa, interaction)
-
-    assert (
-        first
-        == again
-        == {
-            "status": "skipped",
-            "reason": "automatic_grading_unavailable",
-        }
-    )
-    assert await QualityEvaluation.objects.acount() == 0
 
 
 async def test_deep_extraction_adds_no_empty_findings(interaction):

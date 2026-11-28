@@ -49,6 +49,15 @@ class DispositionInput(Schema):
     notes: str = Field(default="", max_length=4000)
 
 
+class QualityNoteInput(Schema):
+    body: str = Field(min_length=1, max_length=4000)
+
+
+class QualityAckInput(Schema):
+    decision: Literal["acknowledged", "disputed"]
+    note: str = Field(default="", max_length=4000)
+
+
 class TransferInput(Schema):
     queue_id: UUID
     # Warm transfers brief the next person; cold ones go without a briefing (INT-21).
