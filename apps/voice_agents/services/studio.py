@@ -88,14 +88,56 @@ def field_label(path: str) -> str:
     return " › ".join(part.replace("_", " ").capitalize() for part in path.split("."))
 
 
+def with_defaults(config: dict | None) -> dict:
+    """The config as the runtime sees it: every default filled in.
+
+    The editor sends whole sub-objects (speech, call, escalation …) while an
+    API-made config may omit them; both mean the same, so diffs compare this.
+    """
+
+    from pydantic import BaseModel
+    from pydantic import ValidationError as PydanticValidationError
+
+    from apps.voice_agents.schemas import VoiceAgentConfig
+
+    raw = dict(config or {})
+    try:
+        parsed = VoiceAgentConfig.model_validate(raw)
+    except PydanticValidationError:
+        return raw
+
+    def fill(model: BaseModel) -> dict:
+        out = {}
+        for name, info in type(model).model_fields.items():
+            value = getattr(model, name)
+            annotation = info.annotation
+            nested = next(
+                (
+                    arg
+                    for arg in getattr(annotation, "__args__", (annotation,))
+                    if isinstance(arg, type) and issubclass(arg, BaseModel)
+                ),
+                None,
+            )
+            if value is None and nested is not None:
+                try:
+                    value = nested()
+                except PydanticValidationError:
+                    value = None
+            out[name] = fill(value) if isinstance(value, BaseModel) else value
+        return out
+
+    return json.loads(json.dumps(fill(parsed), default=str))
+
+
 def diff_configs(before: dict | None, after: dict | None) -> list[dict]:
     """Field-by-field changes from ``before`` to ``after``.
 
-    Missing and empty values are treated alike, so normalisation noise (an
-    absent key vs ``null``) never counts as a change.
+    Defaults are filled on both sides and missing and empty values are treated
+    alike, so normalisation noise never counts as a change.
     """
 
-    a, b = _flatten(before or {}), _flatten(after or {})
+    a, b = _flatten(with_defaults(before)), _flatten(with_defaults(after))
     changes: list[dict] = []
     for path in sorted(set(a) | set(b)):
         old, new = a.get(path), b.get(path)

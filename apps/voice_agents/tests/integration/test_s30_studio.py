@@ -137,8 +137,17 @@ async def test_agents_cannot_autosave(db, organisation, agent):
     assert response.status_code == 403
 
 
-def test_diff_ignores_empty_vs_missing():
+def test_diff_ignores_empty_vs_missing_and_defaults():
     assert diff_configs({"voice": None, "tools": []}, {}) == []
+    base = {"greeting": "Hi"}
+    explicit = base | {
+        "speech_config": {"responsiveness": 5},
+        "call_security_config": {"sensitive_data_masking": False},
+        "recording_required": False,
+    }
+    assert diff_configs(base, explicit) == []
+    [change] = diff_configs(base, base | {"speech_config": {"responsiveness": 7}})
+    assert change["field"] == "speech_config.responsiveness"
 
 
 def test_lint_rules():
