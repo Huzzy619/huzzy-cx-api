@@ -57,6 +57,11 @@ LOGFIRE_ENABLED = False
 # Messages go to the in-memory console senders; every outbound key is blank.
 # Tests that need a provider set it with ``override_settings`` and fake clients.
 EMAIL_PROVIDER = SMS_PROVIDER = WHATSAPP_PROVIDER = PUSH_PROVIDER = "console"
+# Provider unit tests post to mocked HTTP with example.com recipients; the guard's
+# own tests switch it back on with override_settings.
+EMAIL_SUPPRESS_RESERVED_DOMAINS = False
+# Same for phone: provider tests use mocked transports; guard tests override this.
+PHONE_SANDBOX = False
 MAILERSEND_API_KEY = ZEPTO_API_KEY = RESEND_API_KEY = EMAIL_PASSWORD = ""
 TERMII_API_KEY = TWILIO_ACCOUNT_SID = TWILIO_AUTH_TOKEN = FCM_JSON_STR = ""
 PAYSTACK_SECRET_KEY = SVIX_AUTH_TOKEN = TYPESAFE_API_KEY = MILVUS_TOKEN = ""

@@ -643,3 +643,90 @@ async def test_inbound_message_on_a_channel_bound_to_a_workflow(
 
     assert result["accepted"] == 1
     assert len(agent_starts) == 1
+
+
+# Phone guard: WhatsApp replies outside production only reach allowlisted numbers.
+
+META_SEND = "https://graph.facebook.com/v21.0/pn_msg/messages"
+WA_CUSTOMER = "2348011111111"
+
+
+async def _open_whatsapp_window(organisation, contact_centre):
+    channel = await _meta_channel(organisation, contact_centre, name="WA guard")
+    interaction = await _chat_interaction(
+        organisation, contact_centre, channel, WA_CUSTOMER
+    )
+    await sync_to_async(sessions.open_or_extend_session)(
+        channel=channel,
+        interaction=interaction,
+        customer_key=WA_CUSTOMER,
+        from_customer=True,
+    )
+    return interaction
+
+
+@respx.mock
+async def test_sandboxed_whatsapp_reply_never_reaches_meta(
+    organisation, contact_centre, settings
+):
+    settings.PHONE_SANDBOX = True
+    settings.PHONE_SANDBOX_ALLOWLIST = []
+    interaction = await _open_whatsapp_window(organisation, contact_centre)
+    route = respx.post(META_SEND).mock(
+        return_value=httpx.Response(200, json={"messages": [{"id": "wamid.X"}]})
+    )
+    sent = await outbound.send_outbound(
+        organisation_id=organisation.id,
+        interaction_id=interaction.id,
+        body="Checking now",
+        idempotency_key="guard-1",
+    )
+    assert not route.called
+    assert sent["status"] == Message.Status.FAILED
+    message = await Message.objects.aget(idempotency_key="guard-1")
+    assert message.raw == {"suppressed": "sandbox", "provider_called": False}
+
+
+@respx.mock
+async def test_allowlisted_whatsapp_reply_is_sent(
+    organisation, contact_centre, settings
+):
+    settings.PHONE_SANDBOX = True
+    settings.PHONE_SANDBOX_ALLOWLIST = [f"+{WA_CUSTOMER}"]
+    interaction = await _open_whatsapp_window(organisation, contact_centre)
+    route = respx.post(META_SEND).mock(
+        return_value=httpx.Response(200, json={"messages": [{"id": "wamid.Y"}]})
+    )
+    sent = await outbound.send_outbound(
+        organisation_id=organisation.id,
+        interaction_id=interaction.id,
+        body="Checking now",
+        idempotency_key="guard-2",
+    )
+    assert route.called
+    assert sent["status"] == Message.Status.SENT
+
+
+@respx.mock
+async def test_sandbox_does_not_touch_non_phone_channels(
+    organisation, contact_centre, settings
+):
+    settings.PHONE_SANDBOX = True
+    settings.PHONE_SANDBOX_ALLOWLIST = []
+    channel = await _generic_channel(
+        organisation, contact_centre, outbound_url="https://chat.example/guard"
+    )
+    interaction = await _chat_interaction(
+        organisation, contact_centre, channel, "user-7"
+    )
+    route = respx.post("https://chat.example/guard").mock(
+        return_value=httpx.Response(200, json={"id": "chat-1"})
+    )
+    sent = await outbound.send_outbound(
+        organisation_id=organisation.id,
+        interaction_id=interaction.id,
+        body="hi",
+        idempotency_key="guard-3",
+    )
+    assert route.called
+    assert sent["status"] == Message.Status.SENT

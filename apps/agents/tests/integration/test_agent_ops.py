@@ -6,12 +6,14 @@ from django.test import override_settings
 
 from apps.agents.consumers import AgentOpsConsumer
 from apps.agents.presence import PresenceStatus, get_presence, set_presence
+from apps.common.ws import CloseCode
 from apps.interactions.models import InteractionAssignment
 from apps.routing.services import request_human_handoff
 from apps.workforce.models import AgentProfile
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
+from testkit.ws import open_socket
 
 pytestmark = pytest.mark.integration
 
@@ -145,16 +147,14 @@ async def test_websocket_sets_presence_and_gets_hello(db, organisation):
     user, agent = await _make_agent(organisation=organisation)
     token = await _token(user=user, organisation_id=organisation.id)
 
-    communicator = WebsocketCommunicator(
-        AgentOpsConsumer.as_asgi(), f"/ws/agents/?token={token}"
-    )
-    connected, _ = await communicator.connect(timeout=15)
-    assert connected
+    communicator = await open_socket(AgentOpsConsumer.as_asgi(), "/ws/agents/", token)
     hello = await communicator.receive_json_from()
     assert hello["type"] == "agent.hello"
     assert hello["organisation_id"] == str(organisation.id)
 
-    await communicator.send_json_to({"action": "presence.set", "status": "busy"})
+    await communicator.send_json_to(
+        {"type": "presence.set", "payload": {"status": "busy"}}
+    )
     message = await communicator.receive_json_from()
     assert message["type"] == "agent.presence"
     assert message["status"] == PresenceStatus.BUSY.value
@@ -169,13 +169,14 @@ async def test_websocket_sets_presence_and_gets_hello(db, organisation):
 @override_settings(**AUTH_SETTINGS)
 @pytest.mark.django_db(transaction=True)
 async def test_websocket_rejects_bad_token(db, organisation):  # noqa: ARG001
-    communicator = WebsocketCommunicator(
-        AgentOpsConsumer.as_asgi(), "/ws/agents/?token=bogus"
-    )
+    communicator = WebsocketCommunicator(AgentOpsConsumer.as_asgi(), "/ws/agents/")
     connected, _ = await communicator.connect(timeout=15)
-    # A rejected token closes the socket before accept.
-    assert connected is False
-    await communicator.wait()
+    assert connected
+    await communicator.send_json_to({"type": "auth", "token": "bogus"})
+    error = await communicator.receive_json_from()
+    assert error["payload"]["code"] == "unauthenticated"
+    closed = await communicator.receive_output(timeout=5)
+    assert closed == {"type": "websocket.close", "code": CloseCode.UNAUTHENTICATED}
 
 
 @pytest.fixture

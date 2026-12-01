@@ -18,6 +18,7 @@ from django.urls import path  # noqa: E402
 
 from apps.agents.consumers import AgentOpsConsumer  # noqa: E402
 from apps.agents.consumers_workspace import WorkspaceConsumer  # noqa: E402
+from apps.common.ws import websocket_application  # noqa: E402
 
 websocket_urlpatterns = [
     path("ws/agents/", cast(Any, AgentOpsConsumer.as_asgi())),
@@ -27,6 +28,8 @@ websocket_urlpatterns = [
 application = ProtocolTypeRouter(
     {
         "http": django_application,
-        "websocket": URLRouter(websocket_urlpatterns),
+        # Origin guard, then routing. Consumers authenticate via SecureConsumer:
+        # first-frame auth or an Authorization header, never a URL token.
+        "websocket": websocket_application(URLRouter(websocket_urlpatterns)),
     }
 )

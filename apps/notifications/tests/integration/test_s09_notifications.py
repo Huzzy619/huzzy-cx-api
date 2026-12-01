@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import pytest
 from asgiref.sync import sync_to_async
-from channels.testing import WebsocketCommunicator
 from django.test import override_settings
 from temporalio.common import ActivityIDConflictPolicy, ActivityIDReusePolicy
 from temporalio.exceptions import ActivityAlreadyStartedError
@@ -25,6 +24,7 @@ from apps.notifications.services.starter import start_notification_dispatch
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
+from testkit.ws import open_socket
 from workers.outbox_tasks import handle_domain_event
 
 pytestmark = pytest.mark.integration
@@ -86,10 +86,7 @@ async def test_online_user_gets_a_toast_and_no_sms(db, organisation):
     )
     envelope = _envelope(organisation, uuid.uuid4())
 
-    desk = WebsocketCommunicator(
-        WorkspaceConsumer.as_asgi(), f"/ws/v1/workspace?token={token}"
-    )
-    assert (await desk.connect(timeout=15))[0] is True
+    desk = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await desk.receive_json_from()
     await sync_to_async(handle_domain_event)(envelope)
     frame = await desk.receive_json_from()

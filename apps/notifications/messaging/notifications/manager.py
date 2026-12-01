@@ -11,8 +11,15 @@ from uuid import UUID
 from asgiref.sync import sync_to_async
 from django.utils import timezone
 
+from apps.notifications.messaging.email.guard import (
+    is_reserved_address,
+    suppression_enabled,
+)
 from apps.notifications.messaging.enums import NotificationChannel
-from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
+from apps.notifications.messaging.exceptions import (
+    ProviderNotConfiguredError,
+    RecipientSuppressed,
+)
 from apps.notifications.messaging.notifications.observers import (
     OBSERVER_TYPES,
     NotificationObserver,
@@ -171,8 +178,23 @@ def deliver_now(
     """Send one queued message. Raises ``ProviderError`` for retryable failures."""
 
     log = MessageLog.objects.filter(pk=log_id).first()
-    if log is not None and log.status == MessageLog.Status.SENT:
+    # Only a queued message is sent. A pending Celery retry must not resend one that was
+    # already sent, skipped or cancelled (failed) in the meantime.
+    if log is not None and log.status != MessageLog.Status.QUEUED:
         return log
+    if (
+        channel == NotificationChannel.EMAIL
+        and suppression_enabled()
+        and is_reserved_address(contact)
+    ):
+        MessageLog.objects.filter(pk=log_id).update(
+            status=MessageLog.Status.SKIPPED,
+            provider="test-domain",
+            error="Reserved test domain; not sent to a provider.",
+            updated_at=timezone.now(),
+        )
+        logger.info("notification skipped for reserved test domain log_id=%s", log_id)
+        return MessageLog.objects.filter(pk=log_id).first()
     observer = build_observer(channel, config)
     logger.info(
         "notification provider attempt log_id=%s channel=%s provider=%s",
@@ -185,6 +207,19 @@ def deliver_now(
     )
     try:
         provider, message_id = observer.notify(contact, data)
+    except RecipientSuppressed as exc:
+        MessageLog.objects.filter(pk=log_id).update(
+            status=MessageLog.Status.SKIPPED,
+            provider=exc.reason[:40],
+            error="Recipient blocked by the phone guard; not sent to a provider.",
+            updated_at=timezone.now(),
+        )
+        logger.info(
+            "notification skipped by phone guard log_id=%s reason=%s",
+            log_id,
+            exc.reason,
+        )
+        return MessageLog.objects.filter(pk=log_id).first()
     except ProviderNotConfiguredError as exc:
         mark_failed(log_id, str(exc))
         logger.error("messaging provider not configured channel=%s", channel)

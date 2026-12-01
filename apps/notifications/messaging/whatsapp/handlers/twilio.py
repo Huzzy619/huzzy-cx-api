@@ -2,6 +2,7 @@ from django.conf import settings
 
 from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
 from apps.notifications.messaging.http import apost, json_id, post
+from apps.notifications.messaging.phone_guard import guard_recipient
 from apps.notifications.messaging.sms.handlers.twilio import twilio_request
 
 
@@ -17,9 +18,11 @@ class TwilioWhatsAppSender:
         )
 
     def send_message(self, message: str, to: str) -> str:
+        guard_recipient(to)
         url, form, auth = self._request(message, to)
         return json_id(post(self.name, url, data=form, auth=auth), "sid")
 
     async def asend_message(self, message: str, to: str) -> str:
+        guard_recipient(to)
         url, form, auth = self._request(message, to)
         return json_id(await apost(self.name, url, data=form, auth=auth), "sid")

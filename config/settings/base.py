@@ -492,6 +492,15 @@ TWILIO_WHATSAPP_NUMBER = env.str("TWILIO_WHATSAPP_NUMBER", default="")
 # ---------------------------------------------------------------------------
 # console logs messages instead of sending them; use it for local stacks.
 EMAIL_PROVIDER = env.str("EMAIL_PROVIDER", default="mailersend")
+# Never send to reserved test domains (example.com, *.test, *.invalid …) through a
+# real provider: Cypress and seed users live there. See messaging/email/guard.py.
+EMAIL_SUPPRESS_RESERVED_DOMAINS = env.bool(
+    "EMAIL_SUPPRESS_RESERVED_DOMAINS", default=True
+)
+# SMS/WhatsApp sandbox: when on, only allowlisted numbers reach a real provider. Off in
+# production; development turns it on. See apps/notifications/messaging/phone_guard.py.
+PHONE_SANDBOX = env.bool("PHONE_SANDBOX", default=False)
+PHONE_SANDBOX_ALLOWLIST = env.list("PHONE_SANDBOX_ALLOWLIST", default=[])
 SMS_PROVIDER = env.str("SMS_PROVIDER", default="auto")
 WHATSAPP_PROVIDER = env.str("WHATSAPP_PROVIDER", default="auto")
 PUSH_PROVIDER = env.str("PUSH_PROVIDER", default="auto")

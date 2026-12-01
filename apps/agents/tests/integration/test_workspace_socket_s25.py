@@ -2,13 +2,13 @@
 
 import pytest
 from channels.layers import get_channel_layer
-from channels.testing import WebsocketCommunicator
 from django.test import override_settings
 
 from apps.agents.consumers_workspace import WorkspaceConsumer
 from apps.identity.models import OrganisationMembership
 from testkit import factories
 from testkit.tokens import aissue_hs256_token
+from testkit.ws import open_socket
 
 pytestmark = pytest.mark.integration
 
@@ -34,11 +34,7 @@ async def test_owner_connects_and_gets_org_frames_but_not_agent_frames(
     db, organisation
 ):
     token = await _token(organisation, OrganisationMembership.Role.OWNER)
-    owner = WebsocketCommunicator(
-        WorkspaceConsumer.as_asgi(), f"/ws/v1/workspace?token={token}"
-    )
-    connected, _ = await owner.connect(timeout=15)
-    assert connected is True
+    owner = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await owner.receive_json_from()  # presence hello
 
     layer = get_channel_layer()
@@ -66,11 +62,7 @@ async def test_owner_connects_and_gets_org_frames_but_not_agent_frames(
 @override_settings(**AUTH)
 async def test_admin_connects(db, organisation):
     token = await _token(organisation, OrganisationMembership.Role.ADMIN)
-    admin = WebsocketCommunicator(
-        WorkspaceConsumer.as_asgi(), f"/ws/v1/workspace?token={token}"
-    )
-    connected, _ = await admin.connect(timeout=15)
-    assert connected is True
+    admin = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await admin.disconnect()
 
 
@@ -80,10 +72,7 @@ async def test_saving_an_interaction_publishes_interaction_updated(
     db, organisation, contact_centre, channel_connection
 ):
     token = await _token(organisation, OrganisationMembership.Role.OWNER)
-    owner = WebsocketCommunicator(
-        WorkspaceConsumer.as_asgi(), f"/ws/v1/workspace?token={token}"
-    )
-    assert (await owner.connect(timeout=15))[0] is True
+    owner = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await owner.receive_json_from()
 
     interaction = await factories.InteractionFactory.create(

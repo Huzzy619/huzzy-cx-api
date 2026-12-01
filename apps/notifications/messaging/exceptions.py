@@ -4,3 +4,16 @@ class ProviderError(Exception):
 
 class ProviderNotConfiguredError(ProviderError):
     """The selected provider is missing credentials."""
+
+
+class RecipientSuppressed(Exception):  # noqa: N818 - reads as an outcome, not an error
+    """The guard refused this recipient; the provider was never called.
+
+    Not a ``ProviderError``: nothing failed, so callers record it as skipped and never
+    retry it.
+    """
+
+    def __init__(self, reason: str, recipient: str = "") -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.recipient = recipient

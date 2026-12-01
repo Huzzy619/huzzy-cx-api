@@ -15,5 +15,9 @@ CORS_ALLOWED_ORIGINS = env_list(  # noqa: F405
     default=["http://localhost:3000", "http://127.0.0.1:3000"],
 )
 
+# Cypress and seeds use realistic Nigerian numbers that may belong to real people:
+# only numbers in PHONE_SANDBOX_ALLOWLIST get real SMS/WhatsApp here.
+PHONE_SANDBOX = env.bool("PHONE_SANDBOX", default=True)  # noqa: F405
+
 # Local runs and e2e suites submit the contact form many times an hour.
 PUBLIC_LEAD_RATE_LIMIT = env.int("PUBLIC_LEAD_RATE_LIMIT", default=500)  # noqa: F405

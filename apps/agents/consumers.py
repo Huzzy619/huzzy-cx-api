@@ -1,14 +1,13 @@
-"""Real-time agent operations WebSocket consumers.
+"""Real-time agent operations WebSocket consumer.
 
-A browser connects with ``?token=<bearer token>``. The token is validated and
-the consumer subscribes to the organisation's agent group so it receives
-presence changes, handoff offers and assignment updates live.
+The client authenticates through ``SecureConsumer`` (first ``auth`` frame or an
+``Authorization`` header; never the URL). Once in, the consumer subscribes to
+the organisation's agent group so it receives presence changes, handoff offers
+and assignment updates live.
+
+Client frames: ``{"type": "presence.heartbeat"}`` and
+``{"type": "presence.set", "payload": {"status": "<status>"}}``.
 """
-
-import logging
-from urllib.parse import parse_qs
-
-from channels.generic.websocket import AsyncJsonWebsocketConsumer
 
 from apps.agents.presence import (
     PresenceStatus,
@@ -18,49 +17,30 @@ from apps.agents.presence import (
     set_presence,
     touch_presence,
 )
-from apps.common.exceptions import KoraError
-from apps.common.security import SecurityContext, resolve_security_context_from_token
-from apps.common.ws import ReleasesDbConnections
-from apps.identity.tokens import TokenError
+from apps.common.security import SecurityContext
+from apps.common.ws import SecureConsumer
+from apps.common.ws.schemas import ClientFrame
 from apps.workforce.models import AgentProfile
 
-logger = logging.getLogger(__name__)
 
+class AgentOpsConsumer(SecureConsumer):
+    ALLOWED_ROLES = frozenset({"agent", "supervisor"})
 
-class AgentOpsConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self._principal: SecurityContext | None = None
         self._agent: AgentProfile | None = None
-        self._org_group = ""
-        self._agent_group = ""
 
-    async def connect(self) -> None:
-        token = self.token_from_query()
-        if not token:
-            await self.close(code=4001)
-            return
-        try:
-            principal = await resolve_security_context_from_token(token=token)
-        except (TokenError, KoraError) as exc:
-            logger.info("Rejected agent websocket: %s", exc)
-            await self.close(code=4001)
-            return
-        if principal.role not in {"agent", "supervisor"}:
-            await self.close(code=4003)
-            return
-        self._principal = principal
-        agent = await self._load_agent()
-        if agent is None:
-            await self.close(code=4003)
-            return
-        self._agent = agent
+    async def authorise(self, principal: SecurityContext) -> bool:
+        self._agent = await AgentProfile.objects.filter(
+            organisation_id=principal.organisation_id,
+            membership__user_id=principal.user_id,
+        ).afirst()
+        return self._agent is not None
 
-        self._org_group = f"org.{principal.organisation_id}.agents"
-        self._agent_group = f"agent.{agent.id}"
-        await self.channel_layer.group_add(self._org_group, self.channel_name)
-        await self.channel_layer.group_add(self._agent_group, self.channel_name)
-        await self.accept()
+    async def on_authenticated(self) -> None:
+        principal, agent = self._require_session()
+        await self.join(f"org.{principal.organisation_id}.agents")
+        await self.join(f"agent.{agent.id}")
         await self.send_json(
             {
                 "type": "agent.hello",
@@ -70,31 +50,11 @@ class AgentOpsConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
             }
         )
 
-    async def disconnect(self, code) -> None:  # noqa: ARG002
-        if self._org_group and self._agent_group:
-            await self.channel_layer.group_discard(self._org_group, self.channel_name)
-            await self.channel_layer.group_discard(self._agent_group, self.channel_name)
-
-    def token_from_query(self) -> str | None:
-        query = parse_qs(self.scope.get("query_string", b"").decode())
-        values = query.get("token")
-        return values[0] if values else None
-
     def _require_session(self) -> tuple[SecurityContext, AgentProfile]:
-        principal = self._principal
         agent = self._agent
-        if principal is None or agent is None:
+        if agent is None:
             raise RuntimeError("Agent websocket is not connected.")
-        return principal, agent
-
-    async def _load_agent(self) -> AgentProfile | None:
-        principal = self._principal
-        if principal is None:
-            return None
-        return await AgentProfile.objects.filter(
-            organisation_id=principal.organisation_id,
-            membership__user_id=principal.user_id,
-        ).afirst()
+        return self.require_principal, agent
 
     async def _current_presence(self) -> PresenceStatus:
         principal, agent = self._require_session()
@@ -103,29 +63,23 @@ class AgentOpsConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
             agent_id=agent.id,
         )
 
-    async def receive_json(self, content: dict, **kwargs) -> None:  # noqa: ARG002
+    async def handle_frame(self, frame: ClientFrame) -> None:
         principal, agent = self._require_session()
-        action = content.get("action")
-        if action == "presence.heartbeat":
+        if frame.type == "presence.heartbeat":
             await touch_presence(
                 organisation_id=principal.organisation_id,
                 agent_id=agent.id,
             )
-            await self.send_json(
-                {
-                    "type": "agent.presence",
-                    "status": (await self._current_presence()).value,
-                    "active_interactions": await self._active_interactions(),
-                }
-            )
+            await self._send_presence()
             return
-        if action == "presence.set":
-            status = content.get("status")
+        if frame.type == "presence.set":
             try:
-                requested = PresenceStatus(status)
+                requested = PresenceStatus(frame.payload.get("status"))
             except ValueError:
-                await self.send_json(
-                    {"type": "agent.error", "message": "Invalid presence status."}
+                await self.send_error(
+                    "invalid_payload",
+                    "Invalid presence status.",
+                    request_id=frame.request_id,
                 )
                 return
             effective = effective_status(
@@ -138,15 +92,19 @@ class AgentOpsConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
                 status=effective,
             )
             await self._broadcast_presence(effective)
-            await self.send_json(
-                {
-                    "type": "agent.presence",
-                    "status": effective.value,
-                    "active_interactions": await self._active_interactions(),
-                }
-            )
+            await self._send_presence(effective)
             return
-        await self.send_json({"type": "agent.error", "message": "Unknown action."})
+        await super().handle_frame(frame)
+
+    async def _send_presence(self, status: PresenceStatus | None = None) -> None:
+        status = status or await self._current_presence()
+        await self.send_json(
+            {
+                "type": "agent.presence",
+                "status": status.value,
+                "active_interactions": await self._active_interactions(),
+            }
+        )
 
     async def _active_interactions(self) -> int:
         principal, agent = self._require_session()

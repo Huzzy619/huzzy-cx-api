@@ -5,7 +5,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from channels.testing import WebsocketCommunicator
 from django.test import override_settings
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -22,6 +21,7 @@ from apps.interactions.services.temporal_starter import start_postcall_workflow
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
+from testkit.ws import open_socket
 from workers.outbox_tasks import handle_domain_event
 
 pytestmark = pytest.mark.integration
@@ -135,10 +135,7 @@ async def test_summary_ready_reaches_the_desk(db, organisation, interaction):
         secret=SECRET,
     )
 
-    desk = WebsocketCommunicator(
-        WorkspaceConsumer.as_asgi(), f"/ws/v1/workspace?token={token}"
-    )
-    assert (await desk.connect(timeout=15))[0] is True
+    desk = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await desk.receive_json_from()
     await push_summary_ready(
         interaction_id=interaction.id,
