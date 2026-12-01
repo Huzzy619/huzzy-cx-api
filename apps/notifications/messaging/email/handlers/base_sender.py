@@ -11,6 +11,7 @@ from django.template.loader import render_to_string
 
 from apps.common.db import release_db_connection
 from apps.notifications.messaging.context import with_brand
+from apps.notifications.messaging.email.guard import SUPPRESSED_MESSAGE_ID, deliverable
 from apps.notifications.messaging.exceptions import ProviderError
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,26 @@ class BaseEmailSender:
         self, template_file_name: str, context: dict[str, Any] | None
     ) -> tuple[str, str]:
         return render_email(template_file_name, context)
+
+    def suppress_reserved(self, message: OutgoingEmail) -> bool:
+        """Drop reserved test recipients before a real provider sees them.
+
+        Returns True when nobody is left, so the caller must not deliver.
+        """
+
+        if self.name == "console":
+            return False
+        keep, dropped = deliverable(message.recipient_list)
+        if dropped:
+            logger.info(
+                "email suppressed for reserved test domain "
+                "provider=%s suppressed=%s kept=%s",
+                self.name,
+                len(dropped),
+                len(keep),
+            )
+        message.recipient_list = keep
+        return not keep
 
     async def arender(
         self, template_file_name: str, context: dict[str, Any] | None
@@ -110,6 +131,8 @@ class BaseEmailSender:
             reply_to_name=reply_to_name,
             client_reference=client_reference,
         )
+        if self.suppress_reserved(message):
+            return SUPPRESSED_MESSAGE_ID
         try:
             return self.deliver(message)
         except Exception:
@@ -148,6 +171,8 @@ class BaseEmailSender:
             reply_to_name=reply_to_name,
             client_reference=client_reference,
         )
+        if self.suppress_reserved(message):
+            return SUPPRESSED_MESSAGE_ID
         try:
             return await self.adeliver(message)
         except Exception:

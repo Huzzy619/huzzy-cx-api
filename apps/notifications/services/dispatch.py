@@ -14,6 +14,8 @@ from apps.common.cache import cache
 from apps.common.exceptions import NotFoundError
 from apps.integrations.services.telemetry import capture_event
 from apps.notifications.messaging.context import frontend_url
+from apps.notifications.messaging.email.guard import SUPPRESSED_MESSAGE_ID
+from apps.notifications.messaging.exceptions import RecipientSuppressed
 from apps.notifications.models import (
     NotificationDispatch,
     NotificationInboxItem,
@@ -90,8 +92,14 @@ async def _deliver_channel(
                     "action_url": frontend_url("app"),
                 },
             )
+    except RecipientSuppressed as exc:
+        status = NotificationDispatch.Status.SKIPPED
+        return await _finish(item, row, status, exc.reason), False
     except ProviderError:
         return await _finish(item, row, NotificationDispatch.Status.FAILED), True
+    if message_id == SUPPRESSED_MESSAGE_ID:
+        status = NotificationDispatch.Status.SKIPPED
+        return await _finish(item, row, status, "test-domain"), False
     status = NotificationDispatch.Status.SENT
     return await _finish(item, row, status, provider, message_id), False
 

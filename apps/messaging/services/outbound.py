@@ -1,5 +1,6 @@
 """Outbound message send via adapter (called from Temporal Activity / internal API)."""
 
+import logging
 from uuid import UUID
 
 from django.db import IntegrityError
@@ -12,6 +13,9 @@ from apps.messaging.models import Message, MessagingChannel
 from apps.messaging.ports import CanonicalOutboundMessage
 from apps.messaging.registry import get_adapter
 from apps.messaging.services import sessions as session_svc
+from apps.notifications.messaging.phone_guard import blocked_reason
+
+logger = logging.getLogger(__name__)
 
 
 async def send_outbound(
@@ -95,6 +99,26 @@ async def send_outbound(
     )
     if not created:
         return _result(message, duplicate=True)
+
+    # Only WhatsApp is addressed by phone number; web chat, Instagram and custom
+    # channels use other customer keys and are never sandboxed.
+    suppressed = (
+        blocked_reason(customer_key)
+        if channel.channel_type == MessagingChannel.ChannelType.WHATSAPP
+        else None
+    )
+    if suppressed:
+        # Never reaches Meta or the tenant's webhook (see phone_guard). The message is
+        # kept, so the agent sees it in the thread, and marked failed with the reason.
+        logger.info(
+            "outbound message blocked by phone guard message=%s reason=%s",
+            message.id,
+            suppressed,
+        )
+        message.status = Message.Status.FAILED
+        message.raw = {"suppressed": suppressed, "provider_called": False}
+        await message.asave(update_fields=["status", "raw", "updated_at"])
+        return _result(message, duplicate=False)
 
     result = await adapter.send_outbound(
         message=CanonicalOutboundMessage(

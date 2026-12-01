@@ -2,6 +2,7 @@ from django.conf import settings
 
 from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
 from apps.notifications.messaging.http import apost, json_id, post
+from apps.notifications.messaging.phone_guard import guard_recipient
 from apps.notifications.messaging.sms.handlers.base_sender import BaseSMSSender
 
 
@@ -23,9 +24,11 @@ class TermiiSMS(BaseSMSSender):
         }
 
     def send_sms(self, *, to: str, text: str) -> str:
+        guard_recipient(to)
         response = post(self.name, self.API_URL, json=self._payload(to, text))
         return json_id(response, "message_id", "id")
 
     async def send_sms_async(self, *, to: str, text: str) -> str:
+        guard_recipient(to)
         response = await apost(self.name, self.API_URL, json=self._payload(to, text))
         return json_id(response, "message_id", "id")
