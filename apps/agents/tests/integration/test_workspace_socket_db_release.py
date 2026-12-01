@@ -8,7 +8,6 @@ request then failed with PoolTimeout.
 
 import pytest
 from asgiref.sync import sync_to_async
-from channels.testing import WebsocketCommunicator
 from django.db import connection
 from django.test import override_settings
 
@@ -16,6 +15,7 @@ from apps.agents.consumers_workspace import WorkspaceConsumer
 from apps.identity.models import OrganisationMembership
 from testkit import factories
 from testkit.tokens import aissue_hs256_token
+from testkit.ws import open_socket
 
 pytestmark = pytest.mark.integration
 
@@ -45,11 +45,7 @@ async def test_open_socket_releases_its_db_connection(db, organisation):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
-    socket = WebsocketCommunicator(
-        WorkspaceConsumer.as_asgi(), f"/ws/v1/workspace?token={token}"
-    )
-    connected, _ = await socket.connect(timeout=15)
-    assert connected is True
+    socket = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await socket.receive_json_from()  # presence hello
 
     assert await _connection_is_open() is False

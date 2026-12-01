@@ -25,6 +25,7 @@ from apps.routing.services.desk import accept_offer, wrap_up_interaction
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
+from testkit.ws import open_socket
 
 pytestmark = pytest.mark.integration
 
@@ -209,18 +210,10 @@ async def test_other_organisation_cannot_read_the_desk(
         secret=SECRET,
     )
 
-    from channels.testing import WebsocketCommunicator
-
     from apps.agents.consumers_workspace import WorkspaceConsumer
 
-    desk = WebsocketCommunicator(
-        WorkspaceConsumer.as_asgi(), f"/ws/v1/workspace?token={own}"
-    )
-    stranger = WebsocketCommunicator(
-        WorkspaceConsumer.as_asgi(), f"/ws/v1/workspace?token={token}"
-    )
-    assert (await desk.connect(timeout=15))[0] is True
-    assert (await stranger.connect(timeout=15))[0] is True
+    desk = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", own)
+    stranger = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await desk.receive_json_from()
     await stranger.receive_json_from()
     from channels.layers import get_channel_layer

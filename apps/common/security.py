@@ -262,14 +262,21 @@ async def _access_token_revoked(jti: str) -> bool:
     ).aexists()
 
 
-async def resolve_security_context_from_token(*, token: str) -> SecurityContext:
-    """Resolve a SecurityContext for WebSocket / non-Ninja callers."""
+async def resolve_security_context_from_token(
+    *, token: str, allow_api_keys: bool = True
+) -> SecurityContext:
+    """Resolve a SecurityContext for WebSocket / non-Ninja callers.
+
+    WebSockets pass ``allow_api_keys=False``: they serve user sessions only.
+    """
 
     class _Req:
         security_context = None
         path = ""
 
-    context = await UniversalAuthBearer().authenticate(_Req(), token)
+    context = await UniversalAuthBearer(allow_api_keys=allow_api_keys).authenticate(
+        _Req(), token
+    )
     if context is None:
         raise TokenError("Invalid or expired authentication token.")
     return context
