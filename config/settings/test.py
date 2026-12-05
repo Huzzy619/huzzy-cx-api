@@ -67,6 +67,24 @@ TERMII_API_KEY = TWILIO_ACCOUNT_SID = TWILIO_AUTH_TOKEN = FCM_JSON_STR = ""
 PAYSTACK_SECRET_KEY = SVIX_AUTH_TOKEN = TYPESAFE_API_KEY = MILVUS_TOKEN = ""
 LOGFIRE_TOKEN = LANGSMITH_API_KEY = ""
 DOCLING_SERVE_URL = DOCLING_SERVE_API_KEY = ""
+POSTHOG_API_KEY = EMBEDDING_API_KEY = EMBEDDING_BASE_URL = MILVUS_URI = ""
+# No test may place a call, dispatch an agent or touch a SIP trunk. Tests that
+# need a LiveKit plane set one with fake values and a fake client.
+LIVEKIT_URL = LIVEKIT_API_KEY = LIVEKIT_API_SECRET = LIVEKIT_SIP_URI = ""
+LIVEKIT_CLOUD_PROJECT_URL = LIVEKIT_CLOUD_API_KEY = LIVEKIT_CLOUD_API_SECRET = ""
+# The Temporal client is native code, so a local dev server must not be found.
+TEMPORAL_ADDRESS = "temporal.invalid:7233"
+# SDKs read provider keys from the process environment, past these settings.
+for _name in list(os.environ):
+    if _name.startswith("LIVEKIT_") or _name in {
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GOOGLE_API_KEY",
+        "DEEPGRAM_API_KEY",
+        "CARTESIA_API_KEY",
+        "ELEVEN_API_KEY",
+    }:
+        del os.environ[_name]
 LANGSMITH_TRACING = False
 # LangChain reads these from the process environment, not from Django settings.
 os.environ["LANGSMITH_TRACING"] = os.environ["LANGCHAIN_TRACING_V2"] = "false"

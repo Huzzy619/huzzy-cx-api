@@ -1,0 +1,11 @@
+# The whole folder is copied into the image as the voice_worker package.
+.venv/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+tests/
+.env
+.env.*
+scenarios*.yaml
+Dockerfile
+.dockerignore

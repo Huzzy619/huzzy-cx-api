@@ -1,6 +1,5 @@
 """S05: tool unlock, DTMF, Jev fail-open, and the published version pin."""
 
-import sys
 from pathlib import Path
 
 import pytest
@@ -17,14 +16,9 @@ from apps.voice_agents.services.sessions import (
 )
 from apps.voice_agents.services.tool_policy import split_tool_allowlist
 from testkit import factories
-
-_WORKER_SRC = Path(__file__).resolve().parents[4] / "voice_worker" / "src"
-if str(_WORKER_SRC) not in sys.path:
-    sys.path.insert(0, str(_WORKER_SRC))
-
-from voice_worker.dtmf import DtmfBuffer  # noqa: E402
-from voice_worker.triage import apply_handoff_decision  # noqa: E402
-from voice_worker.verification import unlock_verified_tools  # noqa: E402
+from voice_worker.dtmf import DtmfBuffer
+from voice_worker.triage import apply_handoff_decision
+from voice_worker.verification import unlock_verified_tools
 
 pytestmark = pytest.mark.integration
 
@@ -253,7 +247,8 @@ def test_voice_worker_has_no_langgraph_import():
     offenders = [
         str(path.relative_to(root))
         for path in root.rglob("*.py")
-        if "langgraph" in path.read_text(encoding="utf-8").lower()
+        if ".venv" not in path.parts
+        and "langgraph" in path.read_text(encoding="utf-8").lower()
     ]
     assert offenders == []
 

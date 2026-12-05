@@ -8,7 +8,7 @@ from asgiref.sync import async_to_sync
 from apps.telephony.ports import CanonicalVoiceEvent
 from testkit import factories
 
-pytest_plugins = ["testkit.containers"]
+pytest_plugins = ["testkit.network", "testkit.containers"]
 
 
 @pytest.hookimpl(tryfirst=True)

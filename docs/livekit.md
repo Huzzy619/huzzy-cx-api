@@ -332,7 +332,17 @@ Removed: `LIVEKIT_HOST`, `TELEPHONY_WEBHOOK_SECRET`, `CLOUD_SIMULATIONS_PLATFORM
 | `CUSTOM_ENDPOINTS` (and legacy `CUSTOM_LLM_*`, `CUSTOM_SPEECH_ENDPOINTS`) | Custom endpoints |
 | `VOICE_AGENT_NAME`, `NUM_IDLE_PROCESSES`, `TOOL_TIMEOUT_SECONDS` | Dispatch name, pre-warmed jobs, API timeout |
 
-Under Compose the worker has no `env_file`: only variables listed in `docker-compose.yml` reach it.
+The API and the worker share one `.env`, at the repository root. Under Compose the worker has no `env_file`: only variables listed in `docker-compose.yml` reach it, and `NUM_IDLE_PROCESSES` is set there as `VOICE_NUM_IDLE_PROCESSES`.
+
+To run the worker on the host, start it from the repository root:
+
+```bash
+uv run --project voice_worker --env-file .env python -m voice_worker dev
+```
+
+Keep `--env-file`: the LiveKit SDK reads `LIVEKIT_URL` and its keys from the process environment.
+
+Automated tests never place calls or use provider credit: both suites ignore the credentials in `.env` and refuse outbound connections. Only a worker you start yourself, and `lk agent simulate`, use real services.
 
 ---
 

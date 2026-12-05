@@ -1,28 +1,25 @@
 """Unit tests for voice_worker refactor helpers (knowledge, welcome, timeouts)."""
 
 import ast
-import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
-_WORKER_SRC = Path(__file__).resolve().parents[1] / "src"
-if str(_WORKER_SRC) not in sys.path:
-    sys.path.insert(0, str(_WORKER_SRC))
-
-from voice_worker.builders.agent.welcome import speak_welcome  # noqa: E402
-from voice_worker.builders.context import VoiceAgentContext  # noqa: E402
-from voice_worker.builders.tools.knowledge_search import (  # noqa: E402
+from voice_worker.builders.agent.welcome import speak_welcome
+from voice_worker.builders.context import VoiceAgentContext
+from voice_worker.builders.tools.knowledge_search import (
     search_with_status_update,
 )
-from voice_worker.builders.utils import resolve_user_away_timeout  # noqa: E402
-from voice_worker.config import WorkerSettings  # noqa: E402
-from voice_worker.job_metadata import parse_job_metadata  # noqa: E402
-from voice_worker.schemas import (  # noqa: E402
+from voice_worker.builders.utils import resolve_user_away_timeout
+from voice_worker.config import WorkerSettings
+from voice_worker.job_metadata import parse_job_metadata
+from voice_worker.schemas import (
     AgentConfig,
     CallConfig,
     SpeechConfig,
     WelcomeConfig,
 )
+
+_WORKER_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _agent_ctx(*, client: MagicMock | None = None) -> VoiceAgentContext:
@@ -54,9 +51,7 @@ async def test_knowledge_search_uses_closed_over_context():
 
 
 def test_build_knowledge_tool_requires_context():
-    source = (
-        _WORKER_SRC / "voice_worker" / "builders" / "tools" / "knowledge_base.py"
-    ).read_text()
+    source = (_WORKER_ROOT / "builders" / "tools" / "knowledge_base.py").read_text()
     tree = ast.parse(source)
     fn = next(
         node
@@ -67,9 +62,7 @@ def test_build_knowledge_tool_requires_context():
     assert arg_names == ["ctx"]
     assert (
         "build_knowledge_tool(self._ctx)"
-        in (
-            _WORKER_SRC / "voice_worker" / "builders" / "tools" / "functions.py"
-        ).read_text()
+        in (_WORKER_ROOT / "builders" / "tools" / "functions.py").read_text()
     )
 
 

@@ -475,7 +475,7 @@ wheels = [
 [[package]]
 name = "kora-voice-worker"
 version = "0.1.0"
-source = { editable = "." }
+source = { virtual = "." }
 dependencies = [
     { name = "email-validator" },
     { name = "httpx" },

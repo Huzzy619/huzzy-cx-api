@@ -240,7 +240,7 @@ async def test_other_organisation_cannot_read_the_inbox(db, organisation):
 
 def test_voice_worker_has_no_temporal_import():
     root = Path(__file__).resolve().parents[4] / "voice_worker"
-    files = list((root / "src").rglob("*.py"))
+    files = [path for path in root.rglob("*.py") if ".venv" not in path.parts]
     files.append(root / "pyproject.toml")
     for path in files:
         assert "temporalio" not in path.read_text(encoding="utf-8")

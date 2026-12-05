@@ -196,18 +196,22 @@ async def test_publish_checklist_ready(agent_with_draft):
 async def test_start_session_does_not_debit(
     db, agent_with_draft, settings, monkeypatch
 ):
-    from apps.voice_agents.services import sessions
+    from apps.voice_agents.services import session_simulation, sessions
 
     agent, version = agent_with_draft
     await top_up_credits(
         organisation=agent.organisation, amount=50, idempotency_key="grant-free"
     )
 
+    dispatched = []
+
     class FakeControl:
         async def create_agent_dispatch(self, **kwargs):
-            return None
+            dispatched.append(kwargs)
 
-    monkeypatch.setattr(sessions, "get_livekit_control", lambda: FakeControl())
+    # Patched where it is looked up: a miss would dispatch a real agent.
+    monkeypatch.setattr(session_simulation, "get_livekit_control", FakeControl)
+    settings.LIVEKIT_URL = "ws://livekit.invalid"
     settings.LIVEKIT_PUBLIC_URL = "ws://127.0.0.1:7880"
     settings.LIVEKIT_API_KEY = "devkey"
     settings.LIVEKIT_API_SECRET = "secret_dev_key_koracx_32chars_min"
@@ -218,5 +222,6 @@ async def test_start_session_does_not_debit(
         voice_agent=agent, version_id=version.id, actor_identity="tester"
     )
     assert result.token
+    assert len(dispatched) == 1
     after = (await wallets.aget()).balance
     assert after == before
