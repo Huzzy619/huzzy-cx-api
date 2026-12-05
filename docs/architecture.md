@@ -30,7 +30,7 @@ See [`.cursor/rules.md`](../.cursor/rules.md) for Murya layout and **do's / don'
 
 ## Async conventions
 
-The API runs under ASGI and is async end to end. `scripts/check_async_conventions.py` enforces the rules marked *(checked)*; it runs in CI and in `make lint`.
+The API runs under ASGI and is async end to end.
 
 ```mermaid
 flowchart LR
@@ -43,10 +43,10 @@ flowchart LR
 
 ### Handlers and services
 
-- Ninja handlers are `async def` *(checked)*. Services are `async def` and use the async ORM: `aget`, `afirst`, `acreate`, `asave`, `aupdate`, `acount`, `aexists`, `async for`.
+- Ninja handlers are `async def`. Services are `async def` and use the async ORM: `aget`, `afirst`, `acreate`, `asave`, `aupdate`, `acount`, `aexists`, `async for`.
 - Lazy foreign-key access raises `SynchronousOnlyOperation` in async code. Load every relation the code or response schema touches with `select_related`/`prefetch_related`, or read the `*_id` column.
 - `BaseService` subclasses keep `async def process(self, *args, **kwargs)`, which awaits the async implementation directly.
-- Outbound HTTP uses `httpx.AsyncClient`. Blocking HTTP calls and `time.sleep` are banned inside `async def` *(checked)*.
+- Outbound HTTP uses `httpx.AsyncClient`. Blocking HTTP calls and `time.sleep` are banned inside `async def`.
 
 ### Transactions: `@atomic_core`
 
@@ -54,7 +54,7 @@ Django has no async transaction API, so a transactional unit of work is a short 
 
 **When to use it:** multi-row commits, `select_for_update` then write, state change + outbox/audit together, or `other_core.sync(...)` nesting. **When not to:** read-only queries, previews/lists, or a single `acreate`/`asave` — use the async ORM instead (see docstring on `apps.common.db.atomic_core`).
 
-- `transaction.atomic` and `on_commit` never appear inside an `async def` *(checked)*. Nested sync helpers defined inside one are fine.
+- `transaction.atomic` and `on_commit` never appear inside an `async def`. Nested sync helpers defined inside one are fine.
 - Inside a core, use the plain sync ORM. Lock rows that are read and then written with `select_for_update()`; when the query joins nullable foreign keys, use `select_for_update(of=("self",))`. Lock several rows in sorted primary-key order.
 - Write outbox rows in the same core as the state change.
 - A core that calls another core uses `other_core.sync(...)`, so both share one transaction. Sync callers outside a transaction (Celery tasks) may also use `.sync(...)`.
@@ -65,7 +65,7 @@ Django has no async transaction API, so a transactional unit of work is a short 
 
 ### `sync_to_async`
 
-Only use it for blocking third-party libraries that have no async API, such as boto3, the Svix SDK, pymilvus, Celery broker publishes and password hashing. Pass `thread_sensitive=False` unless the wrapped code touches the ORM. Every use outside `atomic_core` needs an entry in `SYNC_TO_ASYNC_ALLOWED`, keyed by file and wrapped callable *(checked)*. Don't use it to call app code that could itself be async.
+Only use it for blocking third-party libraries that have no async API, such as boto3, the Svix SDK, pymilvus, Celery broker publishes and password hashing. Pass `thread_sensitive=False` unless the wrapped code touches the ORM. Don't use it to call app code that could itself be async.
 
 ### Celery
 
@@ -74,7 +74,7 @@ Tasks stay sync. They call async services through `async_to_sync(service)(...)` 
 ### Tests
 
 - Tests are `async def`. The root `conftest.py` runs them through `async_to_sync`, so the async ORM shares the test's connection and `django_db` rollback isolation still applies. Fixtures stay sync and build data with `async_to_sync(Factory.create)(...)`.
-- Endpoint tests use `testkit.client.AuthenticatedTestAsyncClient`, which calls Ninja operations directly. Pass `token=` for a ready-made bearer token, or `user_id` and `organisation_id` to mint one. `django.test.Client` is banned in tests except for the plain-Django admin and control-room pages in `tests/test_dcr_panels.py` and `tests/test_backoffice.py` *(checked)*.
+- Endpoint tests use `testkit.client.AuthenticatedTestAsyncClient`, which calls Ninja operations directly. Pass `token=` for a ready-made bearer token, or `user_id` and `organisation_id` to mint one. `django.test.Client` is banned in tests except for the plain-Django admin and control-room pages in `tests/test_dcr_panels.py` and `tests/test_backoffice.py`.
 
 ## Backoffice
 

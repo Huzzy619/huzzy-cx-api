@@ -2,7 +2,7 @@
 
 Research docs under `../research/` (especially `mvp.md` and `main_features.md`) supersede this file on product intent. This file defines **code structure**.
 
-Async / transaction detail lives in [`docs/architecture.md`](../docs/architecture.md) (`scripts/check_async_conventions.py` enforces the checked rules).
+Async / transaction detail lives in [`docs/architecture.md`](../docs/architecture.md).
 
 ---
 
@@ -86,7 +86,6 @@ Ninja API composition: `config/api.py` mounts routers from `apps.*.views`.
 - Per-app tests under `apps/<domain>/tests/` (`unit`, `integration`, `security`, …).
 - Use `testkit.client.AuthenticatedTestAsyncClient` for authenticated API calls.
 - Markers: `unit`, `integration`, `contract`, `security`.
-- After layering or ingest/transaction changes, run `scripts/check_async_conventions.py` / `tests/test_async_conventions.py`.
 
 ---
 
