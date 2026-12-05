@@ -342,6 +342,8 @@ uv run --project voice_worker --env-file .env python -m voice_worker dev
 
 Keep `--env-file`: the LiveKit SDK reads `LIVEKIT_URL` and its keys from the process environment.
 
+Automated tests never place calls or use provider credit: both suites ignore the credentials in `.env` and refuse outbound connections. Only a worker you start yourself, and `lk agent simulate`, use real services.
+
 ---
 
 ## 10. Running and deploying

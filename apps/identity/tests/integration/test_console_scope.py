@@ -142,7 +142,12 @@ async def test_lists_use_the_page_envelope_and_a_foreign_path_is_hidden(
     assert hidden.status_code == 404
 
 
-@override_settings(**AUTH)
+@override_settings(
+    **AUTH,
+    LIVEKIT_URL="ws://livekit.invalid",
+    LIVEKIT_API_KEY="devkey",
+    LIVEKIT_API_SECRET="secret_dev_key_koracx_32chars_min",
+)
 async def test_accept_returns_the_public_livekit_url(db):
     organisation = await factories.OrganisationFactory.create()
     user = await factories.UserFactory.create()
