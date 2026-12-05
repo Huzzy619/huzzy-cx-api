@@ -6,6 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
+    PYTHONPATH=/app \
     PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
@@ -13,11 +14,10 @@ WORKDIR /app
 # The lockfile decides every version; --locked fails the build if it is stale.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-install-project
-
-COPY src ./src
-RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
+
+# The build context is the package itself; .dockerignore trims it.
+COPY . ./voice_worker
 
 RUN useradd --create-home --uid 10001 appuser
 USER appuser

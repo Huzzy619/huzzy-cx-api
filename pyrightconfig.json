@@ -34,7 +34,7 @@
       "pythonVersion": "3.12",
       "pythonPlatform": "All",
       "extraPaths": [
-        "voice_worker/src",
+        ".",
         "voice_worker/.venv/lib/python3.12/site-packages"
       ]
     },

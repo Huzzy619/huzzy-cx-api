@@ -59,6 +59,9 @@ def source_fingerprint(root: Path = Path(__file__).parent) -> str:
     """Short hash of the worker's source, to spot an image that is out of date."""
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*.py")):
+        # A checkout also holds the virtualenv and tests; the image does not.
+        if path.relative_to(root).parts[0] in {".venv", "tests"}:
+            continue
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()[:12]

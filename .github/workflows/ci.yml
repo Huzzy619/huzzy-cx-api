@@ -56,4 +56,4 @@ jobs:
         run: uv sync
 
       - name: Compile checks
-        run: uv run python -m compileall -q src
+        run: uv run python -m compileall -q -x '[.]venv' .

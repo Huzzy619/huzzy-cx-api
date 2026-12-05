@@ -273,6 +273,7 @@ def test_voice_worker_has_no_svix_import():
         str(path.relative_to(root))
         for path in root.rglob("*")
         if path.is_file()
+        and ".venv" not in path.parts
         and path.suffix in {".py", ".toml", ".txt"}
         and "svix" in path.read_text(errors="ignore").lower()
     ]
