@@ -113,6 +113,7 @@ x-voice-speech-env: &voice-speech-env
   CUSTOM_LLM_BASE_URL: ${CUSTOM_LLM_BASE_URL:-}
   CUSTOM_LLM_API_KEY: ${CUSTOM_LLM_API_KEY:-}
   CUSTOM_SPEECH_ENDPOINTS: ${CUSTOM_SPEECH_ENDPOINTS:-{}}
+  TOOL_TIMEOUT_SECONDS: ${TOOL_TIMEOUT_SECONDS:-8}
 
 x-voice-worker: &voice-worker
   image: huzzy-cx-voice-worker:dev
