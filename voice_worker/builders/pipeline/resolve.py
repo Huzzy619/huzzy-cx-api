@@ -1,10 +1,18 @@
-"""Resolve agent config + catalog into concrete pipeline selections."""
+"""Resolve agent config + catalog into concrete pipeline selections.
+
+A resolved selection holds only what the chosen model accepts: a language the
+model does not list raises ``PipelineConfigError``, and an optional feature it
+lacks (diarization) is switched off. Switching provider therefore never sends
+the new provider a setting that only the old one understood.
+"""
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
-from voice_worker.provider_catalog import (
+from voice_worker.builders.pipeline.errors import PipelineConfigError
+from voice_worker.config.provider_catalog import (
     DEFAULT_LLM_MODEL,
     DEFAULT_LLM_PROVIDER,
     DEFAULT_STT_MODEL,
@@ -13,11 +21,73 @@ from voice_worker.provider_catalog import (
     DEFAULT_TTS_PROVIDER,
     DEFAULT_TTS_VOICE,
     inference_id_for,
+    model_languages,
     parse_legacy_model_string,
     provider_default_model,
     provider_default_voice,
+    supports_feature,
 )
-from voice_worker.schemas import AgentConfig, LlmSelection, SttSelection, TtsSelection
+from voice_worker.config.schemas import (
+    AgentConfig,
+    LlmSelection,
+    SttSelection,
+    TtsSelection,
+)
+from voice_worker.config.settings import get_settings
+
+logger = logging.getLogger(__name__)
+
+CUSTOM_PROVIDER = "custom_openai"
+
+
+def _custom_endpoint(endpoint_id: str | None):
+    if not endpoint_id:
+        return None
+    return get_settings().endpoints().get(endpoint_id)
+
+
+def accepted_languages(
+    layer: str, provider: str, model: str, *, endpoint_id: str | None = None
+) -> list[str] | None:
+    """Codes this model accepts; None when nothing restricts them."""
+    if provider == CUSTOM_PROVIDER:
+        endpoint = _custom_endpoint(endpoint_id or model)
+        return endpoint.languages if endpoint else None
+    return model_languages(layer, provider, model)
+
+
+def has_feature(
+    layer: str,
+    provider: str,
+    model: str,
+    feature: str,
+    *,
+    endpoint_id: str | None = None,
+) -> bool:
+    if provider == CUSTOM_PROVIDER:
+        endpoint = _custom_endpoint(endpoint_id or model)
+        return bool(endpoint and endpoint.features.get(feature, False))
+    return supports_feature(layer, provider, model, feature)
+
+
+def check_language(
+    layer: str,
+    provider: str,
+    model: str,
+    language: str | None,
+    *,
+    endpoint_id: str | None = None,
+) -> None:
+    if not language:
+        return
+    allowed = accepted_languages(layer, provider, model, endpoint_id=endpoint_id)
+    if allowed is None or language in allowed:
+        return
+    raise PipelineConfigError(
+        f"{layer.upper()} {provider}/{model or endpoint_id} does not accept "
+        f"language {language!r}. Set the agent language to one of: "
+        f"{', '.join(allowed)}"
+    )
 
 
 @dataclass(frozen=True)
@@ -77,7 +147,7 @@ class ResolvedPipeline:
     tts: ResolvedTts
 
 
-def _resolve_llm(config: AgentConfig) -> ResolvedLlm:
+def resolve_llm(config: AgentConfig) -> ResolvedLlm:
     sel: LlmSelection | None = config.pipeline.llm if config.pipeline else None
     provider = sel.provider if sel else None
     model = sel.model if sel else None
@@ -107,13 +177,13 @@ def _resolve_llm(config: AgentConfig) -> ResolvedLlm:
     )
 
 
-def _resolve_stt(config: AgentConfig) -> ResolvedStt:
+def resolve_stt(config: AgentConfig) -> ResolvedStt:
     sel: SttSelection | None = config.pipeline.stt if config.pipeline else None
     provider = sel.provider if sel else None
     model = sel.model if sel else None
     endpoint = sel.custom_endpoint_id if sel else None
     transcription = config.transcription_config
-    diarization = bool(transcription and transcription.speaker_diarization)
+    wants_diarization = bool(transcription and transcription.speaker_diarization)
 
     if not provider and not model and not endpoint:
         raw = transcription.stt_model if transcription else None
@@ -121,26 +191,34 @@ def _resolve_stt(config: AgentConfig) -> ResolvedStt:
 
     if not provider:
         provider = DEFAULT_STT_PROVIDER
-    if provider == "custom_openai":
-        return ResolvedStt(
-            provider=provider,
-            model=model or "",
-            custom_endpoint_id=endpoint,
-            language=config.language or None,
-            diarization=diarization,
+    if provider == CUSTOM_PROVIDER:
+        model = model or ""
+    else:
+        endpoint = None
+        if not model:
+            model = provider_default_model("stt", provider) or DEFAULT_STT_MODEL
+
+    language = config.language or None
+    check_language("stt", provider, model, language, endpoint_id=endpoint)
+    diarization = wants_diarization and has_feature(
+        "stt", provider, model, "diarization", endpoint_id=endpoint
+    )
+    if wants_diarization and not diarization:
+        logger.info(
+            "Speaker diarization is off: STT %s/%s does not support it",
+            provider,
+            model or endpoint,
         )
-    if not model:
-        model = provider_default_model("stt", provider) or DEFAULT_STT_MODEL
     return ResolvedStt(
         provider=provider,
         model=model,
-        custom_endpoint_id=None,
-        language=config.language or None,
+        custom_endpoint_id=endpoint,
+        language=language,
         diarization=diarization,
     )
 
 
-def _resolve_tts(config: AgentConfig) -> ResolvedTts:
+def resolve_tts(config: AgentConfig) -> ResolvedTts:
     sel: TtsSelection | None = config.pipeline.tts if config.pipeline else None
     provider = sel.provider if sel else None
     model = sel.model if sel else None
@@ -155,32 +233,35 @@ def _resolve_tts(config: AgentConfig) -> ResolvedTts:
 
     if not provider:
         provider = DEFAULT_TTS_PROVIDER
-    if provider == "custom_openai":
+    language = config.language or None
+    if provider == CUSTOM_PROVIDER:
+        check_language("tts", provider, model or "", language, endpoint_id=endpoint)
         return ResolvedTts(
             provider=provider,
             model=model or "",
             voice=voice or "",
             custom_endpoint_id=endpoint,
-            language=config.language or None,
+            language=language,
         )
     if not model:
         model = provider_default_model("tts", provider) or DEFAULT_TTS_MODEL
     if not voice:
         voice = config.voice or provider_default_voice(provider) or DEFAULT_TTS_VOICE
+    check_language("tts", provider, model, language)
     return ResolvedTts(
         provider=provider,
         model=model,
         voice=voice,
         custom_endpoint_id=None,
-        language=config.language or None,
+        language=language,
     )
 
 
 def resolve_pipeline(config: AgentConfig) -> ResolvedPipeline:
     return ResolvedPipeline(
-        llm=_resolve_llm(config),
-        stt=_resolve_stt(config),
-        tts=_resolve_tts(config),
+        llm=resolve_llm(config),
+        stt=resolve_stt(config),
+        tts=resolve_tts(config),
     )
 
 

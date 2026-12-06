@@ -111,8 +111,24 @@ def _escalation_section(escalation: Mapping[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
-def _language_section(language: str | None) -> str:
+def _spoken_locale(language: str | None, locale: str | None) -> str:
+    """The caller's locale when it refines the spoken language.
+
+    ``language`` is the provider code (en); ``locale`` may refine it (en-NG).
+    A language that already names a region (en-US) wins, and so does one the
+    locale is not a variant of: such a locale is stale.
+    """
     lang = (language or "").strip()
+    loc = (locale or "").strip()
+    if not loc or "-" in lang:
+        return lang
+    if not lang or loc.split("-", 1)[0].lower() == lang.lower():
+        return loc
+    return lang
+
+
+def _language_section(language: str | None, locale: str | None = None) -> str:
+    lang = _spoken_locale(language, locale)
     if not lang:
         return ""
     lines = [f"Speak with the caller in the appropriate language for {lang}."]
@@ -150,7 +166,8 @@ def compose_prompt(
     *,
     system_prompt: str | None,
     mode: str = "voice",
-    language: str | None = "en-NG",
+    language: str | None = "en",
+    locale: str | None = "en-NG",
     tools: Sequence[str] | None = None,
     escalation_config: Any = None,
     sensitive_data_masking: bool = False,
@@ -162,7 +179,7 @@ def compose_prompt(
         default_identity or DEFAULT_IDENTITY
     ).strip()
     escalation = _escalation_section(_as_mapping(escalation_config))
-    language_text = _language_section(language)
+    language_text = _language_section(language, locale)
     privacy = _privacy_section(bool(sensitive_data_masking))
     tools_text = _tools_named_hint(tools)
 
@@ -190,6 +207,7 @@ def compose_prompt_from_config(config: Any) -> ComposedPrompt:
         system_prompt=data.get("system_prompt"),
         mode=str(data.get("mode") or "voice"),
         language=data.get("language"),
+        locale=data.get("locale"),
         tools=data.get("tools"),
         escalation_config=data.get("escalation_config"),
         sensitive_data_masking=bool(security.get("sensitive_data_masking")),

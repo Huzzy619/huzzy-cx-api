@@ -18,7 +18,7 @@ Imports that need LiveKit are resolved lazily so lightweight helpers
 from typing import TYPE_CHECKING, Any
 
 from voice_worker.builders.context import VoiceAgentContext
-from voice_worker.schemas import AgentConfig, parse_agent_config
+from voice_worker.config.schemas import AgentConfig, parse_agent_config
 
 if TYPE_CHECKING:
     from voice_worker.builders import pipeline as _pipeline

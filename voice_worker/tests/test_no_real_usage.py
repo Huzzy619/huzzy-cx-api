@@ -5,7 +5,7 @@ import socket
 
 import pytest
 
-from voice_worker.config import WorkerSettings
+from voice_worker.config.settings import WorkerSettings
 
 
 def test_a_dotenv_file_is_not_read(tmp_path, monkeypatch):

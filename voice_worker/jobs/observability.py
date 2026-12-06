@@ -15,7 +15,7 @@ from livekit.agents import (
 )
 from livekit.agents.llm import ChatMessage
 
-from voice_worker.session_flags import get_session_flags
+from voice_worker.call.session_flags import get_session_flags
 
 logger = logging.getLogger(__name__)
 

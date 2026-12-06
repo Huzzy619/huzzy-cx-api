@@ -7,6 +7,8 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from apps.voice_agents.provider_catalog import DEFAULT_LANGUAGE, DEFAULT_LOCALE
+
 # Tools the platform understands. Tenant configuration may only select from
 # this set; it can never introduce new executable behaviour.
 APPROVED_TOOL_NAMES: frozenset[str] = frozenset(
@@ -168,7 +170,12 @@ class VoiceAgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     greeting: str = Field(min_length=1, max_length=600)
-    language: str = Field(default="en-NG", max_length=20)
+    # Speech-provider language code (en, en-US…). STT and TTS receive it as-is,
+    # so it must be a code the chosen models list (see provider_catalog).
+    # ``locale`` is the caller's regional variant and only shapes the prompt:
+    # en-NG adds Nigerian English / Pidgin guidance.
+    language: str = Field(default=DEFAULT_LANGUAGE, max_length=20)
+    locale: str | None = Field(default=DEFAULT_LOCALE, max_length=20)
     # Legacy LLM model string; prefer ``pipeline.llm``. Empty → platform default.
     model: str = Field(default="", max_length=120)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)

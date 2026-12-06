@@ -5,7 +5,7 @@ from typing import Any
 
 from livekit.agents import JobContext
 
-from voice_worker.session_flags import get_session_flags
+from voice_worker.call.session_flags import get_session_flags
 
 logger = logging.getLogger(__name__)
 

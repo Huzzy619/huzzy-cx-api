@@ -5,8 +5,8 @@ from livekit.agents import stt
 from livekit.plugins import silero
 
 from voice_worker.builders.pipeline.stt import STTBuilder
-from voice_worker.config import reset_settings
-from voice_worker.schemas import AgentConfig, PipelineConfig, SttSelection
+from voice_worker.config.schemas import AgentConfig, PipelineConfig, SttSelection
+from voice_worker.config.settings import reset_settings
 
 
 @pytest.fixture(autouse=True)
@@ -22,7 +22,7 @@ def _keys(monkeypatch):
 async def test_non_streaming_primary_is_wrapped_with_its_fallback():
     config = AgentConfig(
         pipeline=PipelineConfig(
-            stt=SttSelection(provider="openai", model="gpt-4o-mini-transcribe")
+            stt=SttSelection(provider="openai", model="gpt-4o-transcribe")
         )
     )
 

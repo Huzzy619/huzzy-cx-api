@@ -10,14 +10,14 @@ from voice_worker.builders.tools.knowledge_search import (
     search_with_status_update,
 )
 from voice_worker.builders.utils import resolve_user_away_timeout
-from voice_worker.config import WorkerSettings
-from voice_worker.job_metadata import parse_job_metadata
-from voice_worker.schemas import (
+from voice_worker.config.schemas import (
     AgentConfig,
     CallConfig,
     SpeechConfig,
     WelcomeConfig,
 )
+from voice_worker.config.settings import WorkerSettings
+from voice_worker.jobs.job_metadata import parse_job_metadata
 
 _WORKER_ROOT = Path(__file__).resolve().parents[1]
 

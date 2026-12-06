@@ -18,25 +18,25 @@ from voice_worker.builders import VoiceAgentContext, VoiceAgentFactory
 from voice_worker.builders.agent import KoraVoiceAgent
 from voice_worker.builders.tools.functions import FunctionToolsBuilder
 from voice_worker.builders.utils import max_call_seconds, resolve_ambient_sound
-from voice_worker.capabilities import resolve_capabilities
-from voice_worker.config import get_settings
-from voice_worker.constants import TOOL_GET_SUPPORT_CASE
-from voice_worker.dtmf import DtmfBuffer
-from voice_worker.hangup import enforce_max_duration, hang_up
-from voice_worker.job_metadata import resolve_call, simulation_call_metadata
-from voice_worker.kora_client import KoraClient
-from voice_worker.observability import attach_session_observability
-from voice_worker.outbound import CALLEE_IDENTITY, place_outbound_call
-from voice_worker.schemas import AgentConfig, parse_agent_config
-from voice_worker.session_flags import SessionFlags, get_session_flags
-from voice_worker.silence import build_silence_monitor
-from voice_worker.takeover import leave_when_a_person_joins
-from voice_worker.triage import (
+from voice_worker.call.dtmf import DtmfBuffer
+from voice_worker.call.hangup import enforce_max_duration, hang_up
+from voice_worker.call.outbound import CALLEE_IDENTITY, place_outbound_call
+from voice_worker.call.session_flags import SessionFlags, get_session_flags
+from voice_worker.call.silence import build_silence_monitor
+from voice_worker.call.takeover import leave_when_a_person_joins
+from voice_worker.call.triage import (
     apply_handoff_decision,
     bridge_line,
     should_interrupt_for_handoff,
 )
-from voice_worker.verification import unlock_verified_tools
+from voice_worker.call.verification import unlock_verified_tools
+from voice_worker.clients.kora_client import KoraClient
+from voice_worker.config.capabilities import resolve_capabilities
+from voice_worker.config.constants import TOOL_GET_SUPPORT_CASE
+from voice_worker.config.schemas import AgentConfig, parse_agent_config
+from voice_worker.config.settings import get_settings
+from voice_worker.jobs.job_metadata import resolve_call, simulation_call_metadata
+from voice_worker.jobs.observability import attach_session_observability
 
 logger = logging.getLogger(__name__)
 

@@ -4,8 +4,8 @@ from livekit.agents import TurnHandlingOptions, inference
 from livekit.agents.voice.turn import InterruptionOptions
 
 from voice_worker.builders.utils import scale_to_range
-from voice_worker.capabilities import Capabilities
-from voice_worker.schemas import AgentConfig
+from voice_worker.config.capabilities import Capabilities
+from voice_worker.config.schemas import AgentConfig
 
 
 class TurnHandlingBuilder:

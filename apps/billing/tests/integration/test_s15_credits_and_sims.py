@@ -32,8 +32,9 @@ def agent_with_draft(db, organisation, contact_centre):
         voice_agent=agent,
         config={
             "greeting": "Hello there.",
-            "language": "en-NG",
-            "model": "gpt-4o-mini",
+            "language": "en",
+            "locale": "en-NG",
+            "model": "gpt-6-sol",
             "system_prompt": "Be helpful.",
             "voice": "alloy",
             "tools": ["request_human_handoff", "end_interaction"],

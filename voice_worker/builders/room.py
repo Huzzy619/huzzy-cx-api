@@ -5,8 +5,8 @@ from typing import Any
 from livekit import rtc
 from livekit.agents import room_io
 
-from voice_worker.capabilities import Capabilities
-from voice_worker.schemas import AgentConfig
+from voice_worker.config.capabilities import Capabilities
+from voice_worker.config.schemas import AgentConfig
 
 
 def noise_selector(params: Any) -> Any:

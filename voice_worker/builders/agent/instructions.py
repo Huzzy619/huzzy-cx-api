@@ -3,7 +3,7 @@
 from typing import Any
 
 from voice_worker.builders.agent.prompting import compose_prompt_from_config
-from voice_worker.schemas import AgentConfig
+from voice_worker.config.schemas import AgentConfig
 
 try:
     from livekit.agents.beta import Instructions

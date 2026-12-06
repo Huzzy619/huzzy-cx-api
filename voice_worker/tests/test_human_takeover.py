@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from voice_worker.takeover import leave_when_a_person_joins
+from voice_worker.call.takeover import leave_when_a_person_joins
 
 
 class _Room:

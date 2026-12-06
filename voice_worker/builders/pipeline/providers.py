@@ -1,34 +1,29 @@
-"""Build LiveKit LLM / STT / TTS from resolved selections + pipeline mode."""
+"""Build LiveKit LLM / STT / TTS from resolved selections + pipeline mode.
+
+Provider specifics live in ``specs``; this module picks the spec, and adds
+the platform fallback when the fallback can serve the same agent.
+"""
 
 from __future__ import annotations
 
+import dataclasses
 import logging
-from typing import Any
 
-from livekit.agents import inference, llm, stt, tts, vad
+from livekit.agents import llm, stt, tts, vad
 
-from voice_worker.builders.pipeline.custom_providers import (
-    resolve_custom_llm,
-    resolve_custom_stt,
-    resolve_custom_tts,
-)
 from voice_worker.builders.pipeline.resolve import (
     ResolvedLlm,
     ResolvedPipeline,
     ResolvedStt,
     ResolvedTts,
+    accepted_languages,
     default_resolved_pipeline,
+    has_feature,
 )
-from voice_worker.config import get_settings
+from voice_worker.builders.pipeline.specs import llm_spec, stt_spec, tts_spec
+from voice_worker.config.settings import get_settings
 
 logger = logging.getLogger(__name__)
-
-_DIARIZATION_INFERENCE_KWARGS: dict[str, dict[str, Any]] = {
-    "deepgram": {"diarize": True},
-    "assemblyai": {"speaker_labels": True},
-    "speechmatics": {"diarization": "speaker"},
-    "xai": {"diarize": True},
-}
 
 
 def _mode() -> str:
@@ -44,15 +39,51 @@ def _may_fall_back(resolved: ResolvedLlm | ResolvedStt | ResolvedTts) -> bool:
     return bool(endpoint and endpoint.allow_platform_fallback)
 
 
+def _same_model(
+    a: ResolvedLlm | ResolvedStt | ResolvedTts,
+    b: ResolvedLlm | ResolvedStt | ResolvedTts,
+) -> bool:
+    return a.provider == b.provider and a.model == b.model
+
+
+def _fallback_accepts(layer: str, fallback: ResolvedStt | ResolvedTts) -> bool:
+    """A fallback that would refuse the agent's language is no fallback."""
+    if not fallback.language:
+        return True
+    allowed = accepted_languages(layer, fallback.provider, fallback.model)
+    if allowed is None or fallback.language in allowed:
+        return True
+    logger.info(
+        "No %s fallback: %s/%s does not accept language %r",
+        layer.upper(),
+        fallback.provider,
+        fallback.model,
+        fallback.language,
+    )
+    return False
+
+
+def _build_one_llm(resolved: ResolvedLlm) -> llm.LLM:
+    spec = llm_spec(resolved.provider, mode=_mode())
+    return spec.build(resolved, get_settings())
+
+
+def _build_one_stt(resolved: ResolvedStt) -> stt.STT:
+    spec = stt_spec(resolved.provider, mode=_mode())
+    return spec.build(resolved, get_settings())
+
+
+def _build_one_tts(resolved: ResolvedTts) -> tts.TTS:
+    spec = tts_spec(resolved.provider, mode=_mode())
+    return spec.build(resolved, get_settings())
+
+
 def build_llm(resolved: ResolvedLlm) -> llm.LLM:
     primary = _build_one_llm(resolved)
     if not _may_fall_back(resolved):
         return primary
     fallback_sel = default_resolved_pipeline(temperature=resolved.temperature).llm
-    if (
-        fallback_sel.provider == resolved.provider
-        and fallback_sel.model == resolved.model
-    ):
+    if _same_model(fallback_sel, resolved):
         return primary
     try:
         secondary = _build_one_llm(fallback_sel)
@@ -70,14 +101,20 @@ def build_stt(resolved: ResolvedStt, *, vad_instance: vad.VAD | None = None) -> 
         return primary
 
     fallback_sel = default_resolved_pipeline(language=resolved.language).stt
-    if (
-        fallback_sel.provider == resolved.provider
-        and fallback_sel.model == resolved.model
+    if _same_model(fallback_sel, resolved) or not _fallback_accepts(
+        "stt", fallback_sel
     ):
         return primary
+    fallback_sel = dataclasses.replace(
+        fallback_sel,
+        diarization=resolved.diarization
+        and has_feature(
+            "stt", fallback_sel.provider, fallback_sel.model, "diarization"
+        ),
+    )
     try:
         secondary = _build_one_stt(fallback_sel)
-        if resolved.diarization:
+        if fallback_sel.diarization:
             secondary = _maybe_wrap_diarization(secondary)
         # The VAD lets the adapter stream through providers that cannot.
         return stt.FallbackAdapter([primary, secondary], vad=vad_instance)
@@ -91,9 +128,8 @@ def build_tts(resolved: ResolvedTts) -> tts.TTS | tts.FallbackAdapter:
     if not _may_fall_back(resolved):
         return primary
     fallback_sel = default_resolved_pipeline(language=resolved.language).tts
-    if (
-        fallback_sel.provider == resolved.provider
-        and fallback_sel.model == resolved.model
+    if _same_model(fallback_sel, resolved) or not _fallback_accepts(
+        "tts", fallback_sel
     ):
         return primary
     try:
@@ -108,158 +144,6 @@ def build_pipeline_components(
     pipeline: ResolvedPipeline,
 ) -> tuple[llm.LLM, stt.STT, tts.TTS]:
     return build_llm(pipeline.llm), build_stt(pipeline.stt), build_tts(pipeline.tts)
-
-
-def _build_one_llm(resolved: ResolvedLlm) -> llm.LLM:
-    if resolved.provider == "custom_openai":
-        custom = resolve_custom_llm(
-            resolved.custom_endpoint_id or resolved.model,
-            model=resolved.model or None,
-            temperature=resolved.temperature,
-        )
-        if custom is None:
-            raise RuntimeError(
-                f"Unknown custom LLM endpoint {resolved.custom_endpoint_id!r}"
-            )
-        return custom
-
-    # Custom endpoints always use plugins even in inference mode.
-    if _mode() == "inference":
-        inference_id = resolved.inference_id
-        if not inference_id:
-            raise RuntimeError(
-                f"LLM {resolved.provider}/{resolved.model} has no LiveKit Inference "
-                "mapping; set VOICE_PIPELINE_MODE=plugins or choose another model"
-            )
-        return inference.LLM(model=inference_id)
-
-    settings = get_settings()
-    if resolved.provider == "openai":
-        from livekit.plugins import openai as openai_plugin
-
-        kwargs: dict[str, Any] = {
-            "model": resolved.model,
-            "temperature": resolved.temperature,
-        }
-        if settings.openai_api_key:
-            kwargs["api_key"] = settings.openai_api_key
-        return openai_plugin.LLM(**kwargs)
-    if resolved.provider == "anthropic":
-        from livekit.plugins import anthropic as anthropic_plugin
-
-        kwargs = {"model": resolved.model}
-        if settings.anthropic_api_key:
-            kwargs["api_key"] = settings.anthropic_api_key
-        return anthropic_plugin.LLM(**kwargs)
-    raise RuntimeError(f"Unsupported LLM provider {resolved.provider!r}")
-
-
-def _build_one_stt(resolved: ResolvedStt) -> stt.STT:
-    if resolved.provider == "custom_openai":
-        custom = resolve_custom_stt(
-            resolved.custom_endpoint_id or resolved.model,
-            language=resolved.language,
-        )
-        if custom is None:
-            raise RuntimeError(
-                f"Unknown custom STT endpoint {resolved.custom_endpoint_id!r}"
-            )
-        return custom
-
-    if _mode() == "inference":
-        inference_id = resolved.inference_id
-        if not inference_id:
-            raise RuntimeError(
-                f"STT {resolved.provider}/{resolved.model} "
-                "has no LiveKit Inference mapping"
-            )
-        model = inference_id
-        if resolved.language:
-            model = f"{model}:{resolved.language}"
-        extra = (
-            _DIARIZATION_INFERENCE_KWARGS.get(resolved.provider)
-            if resolved.diarization
-            else None
-        )
-        if extra:
-            return inference.STT(model=model, extra_kwargs=extra)
-        return inference.STT.from_model_string(model)
-
-    settings = get_settings()
-    if resolved.provider == "deepgram":
-        from livekit.plugins import deepgram
-
-        kwargs: dict[str, Any] = {"model": resolved.model}
-        if resolved.language:
-            kwargs["language"] = resolved.language
-        if resolved.diarization:
-            kwargs["enable_diarization"] = True
-        if settings.deepgram_api_key:
-            kwargs["api_key"] = settings.deepgram_api_key
-        return deepgram.STT(**kwargs)
-    if resolved.provider == "openai":
-        from livekit.plugins import openai as openai_plugin
-
-        kwargs = {"model": resolved.model}
-        if resolved.language:
-            kwargs["language"] = resolved.language
-        if settings.openai_api_key:
-            kwargs["api_key"] = settings.openai_api_key
-        return openai_plugin.STT(**kwargs)
-    raise RuntimeError(f"Unsupported STT provider {resolved.provider!r}")
-
-
-def _build_one_tts(resolved: ResolvedTts) -> tts.TTS:
-    if resolved.provider == "custom_openai":
-        custom = resolve_custom_tts(
-            resolved.custom_endpoint_id or resolved.model,
-            voice=resolved.voice or None,
-        )
-        if custom is None:
-            raise RuntimeError(
-                f"Unknown custom TTS endpoint {resolved.custom_endpoint_id!r}"
-            )
-        return custom
-
-    if _mode() == "inference":
-        inference_id = resolved.inference_id
-        if not inference_id:
-            raise RuntimeError(
-                f"TTS {resolved.provider}/{resolved.model} has no LiveKit Inference "
-                "mapping; use VOICE_PIPELINE_MODE=plugins (required for ElevenLabs)"
-            )
-        kwargs: dict[str, Any] = {"model": inference_id}
-        if resolved.voice:
-            kwargs["voice"] = resolved.voice
-        if resolved.language:
-            kwargs["language"] = resolved.language
-        return inference.TTS(**kwargs)
-
-    settings = get_settings()
-    if resolved.provider == "cartesia":
-        from livekit.plugins import cartesia
-
-        kwargs = {"model": resolved.model, "voice": resolved.voice}
-        if resolved.language:
-            kwargs["language"] = resolved.language
-        if settings.cartesia_api_key:
-            kwargs["api_key"] = settings.cartesia_api_key
-        return cartesia.TTS(**kwargs)
-    if resolved.provider == "elevenlabs":
-        from livekit.plugins import elevenlabs
-
-        kwargs = {"model": resolved.model, "voice_id": resolved.voice}
-        if settings.eleven_api_key:
-            kwargs["api_key"] = settings.eleven_api_key
-        return elevenlabs.TTS(**kwargs)
-    if resolved.provider == "openai":
-        from livekit.plugins import openai as openai_plugin
-
-        kwargs = {"model": resolved.model, "voice": resolved.voice or "alloy"}
-        if settings.openai_api_key:
-            kwargs["api_key"] = settings.openai_api_key
-        return openai_plugin.TTS(**kwargs)
-    raise RuntimeError(f"Unsupported TTS provider {resolved.provider!r}")
 
 
 def _maybe_wrap_diarization(base: stt.STT) -> stt.STT:

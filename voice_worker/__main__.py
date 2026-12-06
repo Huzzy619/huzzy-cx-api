@@ -1,4 +1,4 @@
-from voice_worker.agent_server import main
+from voice_worker.jobs.agent_server import main
 
 if __name__ == "__main__":
     main()

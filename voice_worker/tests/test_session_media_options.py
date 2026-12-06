@@ -8,9 +8,9 @@ from voice_worker.builders.pipeline.custom_providers import resolve_custom_llm
 from voice_worker.builders.pipeline.resolve import ResolvedLlm
 from voice_worker.builders.pipeline.turn_handling import TurnHandlingBuilder
 from voice_worker.builders.room import RoomOptionsBuilder, noise_selector
-from voice_worker.capabilities import Capabilities
-from voice_worker.config import reset_settings
-from voice_worker.schemas import AgentConfig, SpeechConfig, TranscriptionConfig
+from voice_worker.config.capabilities import Capabilities
+from voice_worker.config.schemas import AgentConfig, SpeechConfig, TranscriptionConfig
+from voice_worker.config.settings import reset_settings
 
 SELF_HOSTED = Capabilities(inference_credentials=False, cloud_transport=False)
 WITH_CREDS = Capabilities(inference_credentials=True, cloud_transport=False)

@@ -1,22 +1,22 @@
 """Defaults and shared constants for worker-side builders."""
 
-from voice_worker.provider_catalog import (
+from voice_worker.config.provider_catalog import (
     AMBIENT_IDS,
     DEFAULT_LLM_MODEL,
     DEFAULT_LLM_PROVIDER,
     DEFAULT_STT_PROVIDER,
     DEFAULT_TTS_PROVIDER,
 )
-from voice_worker.provider_catalog import (
+from voice_worker.config.provider_catalog import (
     DEFAULT_STT_MODEL as CATALOG_STT_MODEL,
 )
-from voice_worker.provider_catalog import (
+from voice_worker.config.provider_catalog import (
     DEFAULT_TTS_MODEL as CATALOG_TTS_MODEL,
 )
 
 # Legacy Inference-style strings (compat for logs / older code paths).
 DEFAULT_LLM = f"{DEFAULT_LLM_PROVIDER}/{DEFAULT_LLM_MODEL}"
-DEFAULT_LLM_FALLBACK = "openai/gpt-4o-mini"
+DEFAULT_LLM_FALLBACK = DEFAULT_LLM
 DEFAULT_STT_MODEL = f"{DEFAULT_STT_PROVIDER}/{CATALOG_STT_MODEL}"
 DEFAULT_TTS_MODEL = f"{DEFAULT_TTS_PROVIDER}/{CATALOG_TTS_MODEL}"
 

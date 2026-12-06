@@ -12,6 +12,7 @@ from apps.ai_core import (
 from apps.common.db import atomic_core, release_db_connection
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.voice_agents.models import ChatTestThread, VoiceAgent
+from apps.voice_agents.provider_catalog import takes_temperature
 from apps.voice_agents.services.sessions import resolve_version_for_simulation
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,11 @@ async def _llm_reply(*, config: dict, messages: list[dict]) -> str | None:
     try:
         llm = build_chat_model(
             model=model,
-            temperature=float(config.get("temperature") or 0.2),
+            temperature=(
+                float(config.get("temperature") or 0.2)
+                if takes_temperature(model)
+                else None
+            ),
             timeout=30,
         )
         await release_db_connection()

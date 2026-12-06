@@ -2,9 +2,13 @@
 
 from livekit.agents import BuiltinAudioClip
 
-from voice_worker.provider_catalog import ambient_clip_name, normalize_ambient_id
-from voice_worker.schemas import AgentConfig
-from voice_worker.silence import silence_settings
+from voice_worker.call.silence import silence_settings
+from voice_worker.config.provider_catalog import (
+    DEFAULT_LANGUAGE,
+    ambient_clip_name,
+    normalize_ambient_id,
+)
+from voice_worker.config.schemas import AgentConfig
 
 
 def scale_to_range(value: int, high: float, low: float) -> float:
@@ -14,7 +18,7 @@ def scale_to_range(value: int, high: float, low: float) -> float:
 
 
 def resolve_language(config: AgentConfig) -> str:
-    return config.language or "en-NG"
+    return config.language or DEFAULT_LANGUAGE
 
 
 def resolve_ambient_sound(config: AgentConfig) -> BuiltinAudioClip | None:

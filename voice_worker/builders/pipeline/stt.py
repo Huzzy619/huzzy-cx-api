@@ -3,8 +3,8 @@
 from livekit.agents import stt, vad
 
 from voice_worker.builders.pipeline.providers import build_stt
-from voice_worker.builders.pipeline.resolve import resolve_pipeline
-from voice_worker.schemas import AgentConfig
+from voice_worker.builders.pipeline.resolve import resolve_stt
+from voice_worker.config.schemas import AgentConfig
 
 
 class STTBuilder:
@@ -13,5 +13,5 @@ class STTBuilder:
         self._vad = vad_instance
 
     def build(self) -> stt.STT:
-        resolved = resolve_pipeline(self._config).stt
+        resolved = resolve_stt(self._config)
         return build_stt(resolved, vad_instance=self._vad)

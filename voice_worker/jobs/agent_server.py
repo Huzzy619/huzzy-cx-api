@@ -8,13 +8,13 @@ from pathlib import Path
 
 from livekit.agents import AgentServer, JobContext, cli
 
-from voice_worker.capabilities import ConfigurationError, check_startup, describe
-from voice_worker.config import get_settings
-from voice_worker.hold import is_hold_job, run_hold_job
-from voice_worker.job_metadata import parse_job_metadata
-from voice_worker.runtime import run_voice_job
-from voice_worker.session_end import on_session_end
-from voice_worker.transcribe import is_transcribe_job, run_transcribe_job
+from voice_worker.config.capabilities import ConfigurationError, check_startup, describe
+from voice_worker.config.settings import get_settings
+from voice_worker.jobs.hold import is_hold_job, run_hold_job
+from voice_worker.jobs.job_metadata import parse_job_metadata
+from voice_worker.jobs.runtime import run_voice_job
+from voice_worker.jobs.session_end import on_session_end
+from voice_worker.jobs.transcribe import is_transcribe_job, run_transcribe_job
 
 logger = logging.getLogger(__name__)
 

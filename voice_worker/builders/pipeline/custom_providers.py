@@ -13,7 +13,7 @@ from livekit.agents import llm, stt, tts
 from livekit.plugins import openai
 
 from voice_worker.builders.pipeline.raw_audio import RawAudioSTT, RawAudioTTS
-from voice_worker.config import CustomEndpoint, get_settings
+from voice_worker.config.settings import CustomEndpoint, get_settings
 
 
 def _endpoint(endpoint_id: str | None) -> CustomEndpoint | None:

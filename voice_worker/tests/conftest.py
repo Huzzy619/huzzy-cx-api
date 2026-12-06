@@ -8,7 +8,7 @@ client is native code the socket guard cannot see, so the URLs are unusable too.
 import os
 import socket
 
-from voice_worker.config import WorkerSettings
+from voice_worker.config.settings import WorkerSettings
 
 WorkerSettings.model_config["env_file"] = None
 

@@ -16,6 +16,7 @@ from apps.voice_agents.provider_catalog import (
     parse_legacy_model_string,
     provider_default_model,
     provider_default_voice,
+    validate_compatibility,
     validate_pipeline_selection,
 )
 from apps.voice_agents.schemas import (
@@ -98,8 +99,14 @@ def normalize_voice_agent_config(
     raw: dict[str, Any],
     *,
     known_custom_endpoint_ids: set[str] | None = None,
+    check_compatibility: bool = False,
 ) -> dict[str, Any]:
-    """Validate, migrate legacy fields into ``pipeline``, return a plain dict."""
+    """Validate, migrate legacy fields into ``pipeline``, return a plain dict.
+
+    ``check_compatibility`` also refuses a ``language`` the chosen STT or TTS
+    model does not accept. Publish sets it; drafts and
+    running sessions do not, so a catalog change never breaks a live call.
+    """
     parsed = VoiceAgentConfig.model_validate(raw)
     parsed.validate_tools()
 
@@ -139,6 +146,8 @@ def normalize_voice_agent_config(
                 known_custom_endpoint_ids=known_custom_endpoint_ids,
             )
         )
+    if check_compatibility:
+        errors.extend(_compatibility_errors(parsed, stt=stt, tts=tts))
     if errors:
         raise ValueError("; ".join(errors))
 
@@ -180,6 +189,38 @@ def normalize_voice_agent_config(
                 parsed.transcription_config.tts_model = f"{tts.provider}/{tts_model}"
 
     return parsed.model_dump(mode="json")
+
+
+def _compatibility_errors(
+    config: VoiceAgentConfig,
+    *,
+    stt: SttSelection | None,
+    tts: TtsSelection | None,
+) -> list[str]:
+    """Check the effective selection: what the worker will run after defaults."""
+    stt_provider = stt.provider if stt and stt.provider else DEFAULT_STT_PROVIDER
+    stt_model = (stt.model if stt else None) or (
+        provider_default_model("stt", stt_provider) or DEFAULT_STT_MODEL
+    )
+    tts_provider = tts.provider if tts and tts.provider else DEFAULT_TTS_PROVIDER
+    tts_model = (tts.model if tts else None) or (
+        provider_default_model("tts", tts_provider) or DEFAULT_TTS_MODEL
+    )
+    errors = validate_compatibility(
+        layer="stt",
+        provider=stt_provider,
+        model=stt_model,
+        language=config.language,
+    )
+    errors.extend(
+        validate_compatibility(
+            layer="tts",
+            provider=tts_provider,
+            model=tts_model,
+            language=config.language,
+        )
+    )
+    return errors
 
 
 def platform_pipeline_defaults() -> dict[str, Any]:

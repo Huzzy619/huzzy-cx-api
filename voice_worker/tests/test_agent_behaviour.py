@@ -8,14 +8,14 @@ import pytest
 from voice_worker.builders.context import HandoffState, VoiceAgentContext
 from voice_worker.builders.tools.functions import FunctionToolsBuilder
 from voice_worker.builders.utils import resolve_user_away_timeout
-from voice_worker.schemas import (
+from voice_worker.call.silence import SilenceMonitor, build_silence_monitor
+from voice_worker.call.triage import BRIDGE_LINE, apply_handoff_decision, bridge_line
+from voice_worker.config.schemas import (
     AgentConfig,
     CallConfig,
     EscalationConfig,
     SpeechConfig,
 )
-from voice_worker.silence import SilenceMonitor, build_silence_monitor
-from voice_worker.triage import BRIDGE_LINE, apply_handoff_decision, bridge_line
 
 # --- silence ----------------------------------------------------------------
 

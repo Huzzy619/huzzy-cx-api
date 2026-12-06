@@ -8,7 +8,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-from voice_worker.schemas import AgentConfig
+from voice_worker.config.schemas import AgentConfig
 
 logger = logging.getLogger(__name__)
 

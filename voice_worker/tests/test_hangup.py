@@ -5,10 +5,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from voice_worker import hangup
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.tools.functions import FunctionToolsBuilder
-from voice_worker.schemas import AgentConfig
+from voice_worker.call import hangup
+from voice_worker.config.schemas import AgentConfig
 
 
 def _job():

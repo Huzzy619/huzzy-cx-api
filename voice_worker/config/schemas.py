@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from voice_worker.config.provider_catalog import DEFAULT_LANGUAGE, DEFAULT_LOCALE
+
 
 class WelcomeConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -119,7 +121,12 @@ class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     greeting: str = "Hello, how can I help?"
-    language: str = "en-NG"
+    # Speech-provider language code (en, en-US…). STT and TTS receive it as-is,
+    # so it must be a code the chosen models list (see provider_catalog).
+    # ``locale`` is the caller's regional variant and only shapes the prompt:
+    # en-NG adds Nigerian English / Pidgin guidance.
+    language: str = DEFAULT_LANGUAGE
+    locale: str | None = DEFAULT_LOCALE
     model: str = ""
     temperature: float = 0.0
     voice: str | None = None

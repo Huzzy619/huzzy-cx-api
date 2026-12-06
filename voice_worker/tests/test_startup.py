@@ -4,8 +4,8 @@ import logging
 
 import pytest
 
-from voice_worker import agent_server
-from voice_worker.config import reset_settings
+from voice_worker.config.settings import reset_settings
+from voice_worker.jobs import agent_server
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def test_bad_configuration_stops_before_registering(run_app_calls, monkeypatch):
 
 def test_good_configuration_logs_build_and_choices(run_app_calls, caplog, monkeypatch):
     monkeypatch.setenv("GIT_SHA", "abc1234")
-    with caplog.at_level(logging.INFO, logger="voice_worker.agent_server"):
+    with caplog.at_level(logging.INFO, logger="voice_worker.jobs.agent_server"):
         agent_server.main(["start"])
     assert run_app_calls == [agent_server.server]
     assert "git=abc1234" in caplog.text
@@ -79,7 +79,7 @@ def test_blank_inference_variables_do_not_hide_the_cloud_keys(
 def test_inference_pair_from_dotenv_reaches_the_sdk(run_app_calls, monkeypatch):
     import os
 
-    from voice_worker.config import WorkerSettings
+    from voice_worker.config.settings import WorkerSettings
 
     for name in _INFERENCE_VARS:
         monkeypatch.delenv(name, raising=False)

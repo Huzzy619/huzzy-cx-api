@@ -5,9 +5,9 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 from livekit import rtc
 
-from voice_worker.config import WorkerSettings
-from voice_worker.job_metadata import resolve_call
-from voice_worker.kora_client import KoraClient
+from voice_worker.clients.kora_client import KoraClient
+from voice_worker.config.settings import WorkerSettings
+from voice_worker.jobs.job_metadata import resolve_call
 
 _SIP = rtc.ParticipantKind.PARTICIPANT_KIND_SIP
 

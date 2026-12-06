@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from voice_worker.schemas import AgentConfig
+from voice_worker.config.schemas import AgentConfig
 
 
 async def speak_welcome(session: Any, config: AgentConfig) -> None:

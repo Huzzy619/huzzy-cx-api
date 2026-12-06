@@ -8,8 +8,8 @@ from voice_worker.builders.agent import AgentClassBuilder, KoraVoiceAgent
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.room import RoomOptionsBuilder
 from voice_worker.builders.session import SessionBuilder
-from voice_worker.capabilities import resolve_capabilities
-from voice_worker.config import get_settings
+from voice_worker.config.capabilities import resolve_capabilities
+from voice_worker.config.settings import get_settings
 
 
 class VoiceAgentFactory:

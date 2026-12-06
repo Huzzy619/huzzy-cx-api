@@ -26,7 +26,8 @@ from testkit.async_factory import AsyncFactory
 
 DEFAULT_VOICE_CONFIG = {
     "greeting": "Hello, thanks for calling Kora CX. How can I help?",
-    "language": "en-NG",
+    "language": "en",
+    "locale": "en-NG",
     "model": "test-model",
     "temperature": 0.0,
     "system_prompt": (

@@ -13,9 +13,9 @@ from voice_worker.builders.pipeline import (
     TurnHandlingBuilder,
 )
 from voice_worker.builders.utils import resolve_language, resolve_user_away_timeout
-from voice_worker.capabilities import resolve_capabilities
-from voice_worker.config import get_settings
-from voice_worker.constants import DEFAULT_LLM
+from voice_worker.config.capabilities import resolve_capabilities
+from voice_worker.config.constants import DEFAULT_LLM
+from voice_worker.config.settings import get_settings
 
 logger = logging.getLogger(__name__)
 

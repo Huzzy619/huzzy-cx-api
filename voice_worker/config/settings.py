@@ -30,6 +30,10 @@ class CustomEndpoint(BaseModel):
     transport: str = "openai_compatible"
     api_key: str | None = None
     language: str | None = None
+    # Language codes the endpoint accepts. None: unrestricted (not checked).
+    languages: list[str] | None = None
+    # Optional features it supports, as in the provider catalog (diarization).
+    features: dict[str, bool] = Field(default_factory=dict)
     voice: str | None = None
     default_model: str | None = None
     response_text_key: str = "text"

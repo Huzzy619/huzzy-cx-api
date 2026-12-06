@@ -78,11 +78,14 @@ def _mirror_provider_keys_into_environ() -> None:
 def build_chat_model(
     *,
     model: str | None = None,
-    temperature: float = 0.2,
+    temperature: float | None = 0.2,
     timeout: float = 30,
     max_retries: int = 2,
 ):
-    """Build a LangChain chat model; keys come from the provider env vars."""
+    """Build a LangChain chat model; keys come from the provider env vars.
+
+    ``temperature=None`` sends none, for reasoning models that refuse one.
+    """
 
     model_name = resolve_model_name(model)
     if not model_name:
@@ -94,11 +97,9 @@ def build_chat_model(
         )
 
     _mirror_provider_keys_into_environ()
-    kwargs: dict[str, Any] = {
-        "temperature": temperature,
-        "timeout": timeout,
-        "max_retries": max_retries,
-    }
+    kwargs: dict[str, Any] = {"timeout": timeout, "max_retries": max_retries}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
     from langchain.chat_models import init_chat_model
 
     return init_chat_model(_normalise_model_name(model_name), **kwargs)

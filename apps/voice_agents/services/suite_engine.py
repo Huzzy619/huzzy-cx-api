@@ -152,11 +152,17 @@ def agent_model(config: dict):
     if scripted_enabled(config):
         return ScriptedModel("agent")
     from apps.ai_core import build_chat_model
+    from apps.voice_agents.provider_catalog import takes_temperature
 
+    model = _model_name(config)
     return _LangChainAdapter(
         build_chat_model(
-            model=_model_name(config),
-            temperature=float(config.get("temperature") or 0.2),
+            model=model,
+            temperature=(
+                float(config.get("temperature") or 0.2)
+                if takes_temperature(model)
+                else None
+            ),
             timeout=30,
         )
     )

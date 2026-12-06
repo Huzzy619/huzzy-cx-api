@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass, field
 
-from voice_worker.kora_client import KoraClient
-from voice_worker.schemas import AgentConfig
+from voice_worker.clients.kora_client import KoraClient
+from voice_worker.config.schemas import AgentConfig
 
 
 @dataclass

@@ -12,6 +12,7 @@ from django.conf import settings
 from django.db import models
 
 from apps.common.models import BaseModel
+from apps.voice_agents.provider_catalog import DEFAULT_LANGUAGE
 
 if TYPE_CHECKING:
     from django.db.models.manager import RelatedManager
@@ -206,7 +207,7 @@ class VoiceSession(BaseModel):
     ingress_hooks_at = models.DateTimeField(null=True, blank=True)
     room_name = models.CharField(max_length=255, blank=True)
     engine_session_reference = models.CharField(max_length=255, blank=True)
-    language = models.CharField(max_length=20, default="en-NG")
+    language = models.CharField(max_length=20, default=DEFAULT_LANGUAGE)
 
     authentication_status = models.CharField(
         max_length=20,

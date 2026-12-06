@@ -1,31 +1,31 @@
 """Worker-side pipeline resolve + settings tests (no LiveKit plugins required)."""
 
 from voice_worker.builders.pipeline.resolve import resolve_pipeline
-from voice_worker.config import WorkerSettings, reset_settings
-from voice_worker.provider_catalog import ambient_clip_name
-from voice_worker.schemas import (
+from voice_worker.config.provider_catalog import ambient_clip_name
+from voice_worker.config.schemas import (
     AgentConfig,
     LlmSelection,
     PipelineConfig,
     parse_agent_config,
 )
+from voice_worker.config.settings import WorkerSettings, reset_settings
 
 
 def test_resolve_defaults_when_pipeline_empty():
     config = AgentConfig(greeting="Hi")
     resolved = resolve_pipeline(config)
     assert resolved.llm.provider == "openai"
-    assert resolved.llm.model == "gpt-4o-mini"
+    assert resolved.llm.model == "gpt-6-sol"
     assert resolved.stt.provider == "deepgram"
     assert resolved.tts.provider == "cartesia"
-    assert resolved.llm.inference_id == "openai/gpt-4o-mini"
+    assert resolved.llm.inference_id == "openai/gpt-6-sol"
 
 
 def test_resolve_partial_override():
     config = AgentConfig(
         greeting="Hi",
         pipeline=PipelineConfig(
-            llm=LlmSelection(provider="anthropic", model="claude-sonnet-4-6")
+            llm=LlmSelection(provider="anthropic", model="claude-sonnet-5-5")
         ),
     )
     resolved = resolve_pipeline(config)
@@ -38,12 +38,12 @@ def test_resolve_legacy_model_string():
     config = parse_agent_config(
         {
             "greeting": "Hi",
-            "model": "openai/gpt-4o",
+            "model": "openai/gpt-6-luna",
             "transcription_config": {"stt_model": "deepgram/nova-3:en"},
         }
     )
     resolved = resolve_pipeline(config)
-    assert resolved.llm.model == "gpt-4o"
+    assert resolved.llm.model == "gpt-6-luna"
     assert resolved.stt.model == "nova-3"
 
 

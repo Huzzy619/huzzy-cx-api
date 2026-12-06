@@ -5,8 +5,8 @@ import json
 import httpx
 import pytest
 
-from voice_worker.config import WorkerSettings
-from voice_worker.kora_client import KoraApiError, KoraClient
+from voice_worker.clients.kora_client import KoraApiError, KoraClient
+from voice_worker.config.settings import WorkerSettings
 
 
 def _client(handle):

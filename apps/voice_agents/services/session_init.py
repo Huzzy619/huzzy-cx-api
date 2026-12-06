@@ -49,14 +49,18 @@ def _parse_config(config: dict) -> VoiceAgentConfig:
     return parsed
 
 
-def _require_registered_endpoints(config: dict) -> None:
-    """Checked at publish only, so a running agent never fails on this."""
+def _require_publishable_config(config: dict) -> None:
+    """Registered endpoints, live models and a language they accept.
+
+    Checked at publish only, so a running agent never fails on this.
+    """
     from apps.voice_agents.config_normalize import normalize_voice_agent_config
 
     try:
         normalize_voice_agent_config(
             config,
             known_custom_endpoint_ids=set(settings.VOICE_CUSTOM_ENDPOINT_IDS),
+            check_compatibility=True,
         )
     except ValueError as exc:
         raise ValidationError(f"Invalid voice agent config: {exc}") from exc
@@ -101,7 +105,7 @@ def publish_voice_agent_version(
         return locked
 
     _parse_config(locked.config)
-    _require_registered_endpoints(locked.config)
+    _require_publishable_config(locked.config)
 
     locked.status = VoiceAgentVersion.Status.PUBLISHED
     locked.published_at = timezone.now()

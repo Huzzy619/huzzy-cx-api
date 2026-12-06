@@ -120,3 +120,20 @@ async def test_checklist_surfaces_prompt_structure_warnings():
     assert result["ready"] is True
     warn_keys = {row["key"] for row in result["warnings"] if not row["ok"]}
     assert "prompt_identity" in warn_keys
+
+
+def test_locale_refines_a_bare_language():
+    composed = compose_prompt(system_prompt="", language="en", locale="en-NG")
+    assert "appropriate language for en-NG" in composed.audio
+    assert "Nigerian English or Pidgin" in composed.audio
+
+
+def test_a_language_with_a_region_wins_over_the_locale():
+    composed = compose_prompt(system_prompt="", language="en-US", locale="en-NG")
+    assert "appropriate language for en-US" in composed.audio
+    assert "Nigerian English" not in composed.audio
+
+
+def test_a_locale_for_another_language_is_ignored():
+    composed = compose_prompt(system_prompt="", language="fr", locale="en-NG")
+    assert "appropriate language for fr" in composed.audio

@@ -2,7 +2,7 @@
 
 import pytest
 
-from voice_worker.job_metadata import simulation_call_metadata
+from voice_worker.jobs.job_metadata import simulation_call_metadata
 
 
 def test_scenario_userdata_picks_the_agent():

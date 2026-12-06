@@ -4,7 +4,7 @@ from livekit.agents import llm
 
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.pipeline.providers import build_llm
-from voice_worker.builders.pipeline.resolve import resolve_pipeline
+from voice_worker.builders.pipeline.resolve import resolve_llm
 
 
 class LLMBuilder:
@@ -13,5 +13,5 @@ class LLMBuilder:
         self._config = ctx.config
 
     def build(self) -> llm.LLM:
-        resolved = resolve_pipeline(self._config).llm
+        resolved = resolve_llm(self._config)
         return build_llm(resolved)

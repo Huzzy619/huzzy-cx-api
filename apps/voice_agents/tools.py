@@ -332,6 +332,7 @@ async def _handle_transfer_subagent(*, session: VoiceSession, payload: dict) -> 
         system_prompt=match.system_prompt,
         mode=config.mode,
         language=config.language,
+        locale=config.locale,
         tools=list(match.tools) or list(config.tools),
         escalation_config=config.escalation_config,
         sensitive_data_masking=bool(

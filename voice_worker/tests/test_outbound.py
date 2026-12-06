@@ -6,12 +6,12 @@ import pytest
 from livekit import api
 from livekit.agents import AMDCategory, AMDReason
 
-from voice_worker import outbound
 from voice_worker.builders.agent.class_builder import KoraVoiceAgent
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.session import SessionBuilder
-from voice_worker.capabilities import Capabilities
-from voice_worker.schemas import AgentConfig, CallConfig, WelcomeConfig
+from voice_worker.call import outbound
+from voice_worker.config.capabilities import Capabilities
+from voice_worker.config.schemas import AgentConfig, CallConfig, WelcomeConfig
 
 LOCAL = Capabilities(inference_credentials=False, cloud_transport=False)
 CLOUD_CREDS = Capabilities(inference_credentials=True, cloud_transport=False)

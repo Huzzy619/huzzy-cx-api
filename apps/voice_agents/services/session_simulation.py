@@ -12,6 +12,7 @@ from apps.routing.bridge import mint_room_token
 from apps.telephony.services.livekit_control import get_livekit_control
 from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
+from apps.voice_agents.provider_catalog import DEFAULT_LANGUAGE
 from apps.voice_agents.services.session_init import _parse_config
 
 
@@ -137,7 +138,7 @@ async def start_simulation_session(
         "preview": True,
         "simulation": True,
         "direction": "interactive",
-        "language": version.config.get("language") or "en-NG",
+        "language": version.config.get("language") or DEFAULT_LANGUAGE,
     }
     await control.create_agent_dispatch(
         room_name=room_name,

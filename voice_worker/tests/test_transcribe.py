@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 from livekit import rtc
 from livekit.agents import stt
 
-from voice_worker import transcribe
+from voice_worker.jobs import transcribe
 
 
 def person(identity, kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD):

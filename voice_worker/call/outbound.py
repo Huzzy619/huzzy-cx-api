@@ -11,7 +11,7 @@ from typing import Any
 from livekit import api
 from livekit.agents import AMD, AMDCategory, AMDReason
 
-from voice_worker.capabilities import Capabilities
+from voice_worker.config.capabilities import Capabilities
 
 logger = logging.getLogger(__name__)
 

@@ -16,7 +16,9 @@ def test_valid_config_parses():
         }
     )
     config.validate_tools()
-    assert config.language == "en-NG"
+    # A code speech providers accept as-is; en-NG lives on as the locale.
+    assert config.language == "en"
+    assert config.locale == "en-NG"
     assert config.max_call_seconds == 600
 
 

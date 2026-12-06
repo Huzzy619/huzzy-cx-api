@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
 
-from voice_worker.config import WorkerSettings
-from voice_worker.provider_catalog import (
+from voice_worker.config.provider_catalog import (
     DEFAULT_LLM_PROVIDER,
     DEFAULT_STT_PROVIDER,
     DEFAULT_TTS_PROVIDER,
 )
+from voice_worker.config.settings import WorkerSettings
 
 _PROVIDER_KEY_FIELDS = {
     "openai": "openai_api_key",

@@ -2,13 +2,13 @@
 
 import pytest
 
-from voice_worker.capabilities import (
+from voice_worker.config.capabilities import (
     ConfigurationError,
     check_startup,
     describe,
     resolve_capabilities,
 )
-from voice_worker.config import WorkerSettings
+from voice_worker.config.settings import WorkerSettings
 
 _PROVIDER_KEYS = {
     "openai_api_key": "sk-openai-test",

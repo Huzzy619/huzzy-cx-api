@@ -16,15 +16,15 @@ from livekit.agents.beta.tools import EndCallTool
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.tools.idempotency import idempotency_key
 from voice_worker.builders.tools.knowledge_base import build_knowledge_tool
-from voice_worker.constants import (
+from voice_worker.call.hangup import WHATSAPP, hang_up
+from voice_worker.call.verification import unlock_verified_tools
+from voice_worker.config.constants import (
     TOOL_END_INTERACTION,
     TOOL_GET_SUPPORT_CASE,
     TOOL_HANDOFF,
     TOOL_KNOWLEDGE,
     TOOL_VERIFY_IDENTITY,
 )
-from voice_worker.hangup import WHATSAPP, hang_up
-from voice_worker.verification import unlock_verified_tools
 
 logger = logging.getLogger(__name__)
 

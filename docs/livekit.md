@@ -137,7 +137,7 @@ flowchart TD
   D -- inference --> F[LiveKit Inference with Cloud credentials]
 ```
 
-The agent's settings choose **provider and model** per layer; never keys or the mode. Keys are platform-wide on the worker (no per-tenant keys). Defaults: `openai/gpt-4o-mini`, `deepgram/nova-3`, `cartesia/sonic-3`. Other providers: Anthropic (LLM), OpenAI (STT, TTS), ElevenLabs (TTS, plugins mode). When a non-default provider is chosen, the platform default is its fallback.
+The agent's settings choose **provider and model** per layer; never keys or the mode. Keys are platform-wide on the worker (no per-tenant keys). Defaults: `openai/gpt-6-sol`, `deepgram/nova-3`, `cartesia/sonic-3.6`. Other providers: Anthropic (LLM, plugins mode), OpenAI (STT, TTS), ElevenLabs (TTS, plugins mode). The catalog (`provider_catalog.py`) lists only models that work today, with the language codes and options each accepts; publish refuses a language the chosen STT or TTS model does not list. When a non-default provider is chosen, the platform default is its fallback.
 
 ### 4.2 Inference credentials
 

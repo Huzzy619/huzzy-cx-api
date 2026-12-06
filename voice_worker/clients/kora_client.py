@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from voice_worker.config import WorkerSettings
+from voice_worker.config.settings import WorkerSettings
 
 logger = logging.getLogger(__name__)
 

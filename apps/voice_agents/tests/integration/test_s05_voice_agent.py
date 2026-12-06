@@ -16,9 +16,9 @@ from apps.voice_agents.services.sessions import (
 )
 from apps.voice_agents.services.tool_policy import split_tool_allowlist
 from testkit import factories
-from voice_worker.dtmf import DtmfBuffer
-from voice_worker.triage import apply_handoff_decision
-from voice_worker.verification import unlock_verified_tools
+from voice_worker.call.dtmf import DtmfBuffer
+from voice_worker.call.triage import apply_handoff_decision
+from voice_worker.call.verification import unlock_verified_tools
 
 pytestmark = pytest.mark.integration
 

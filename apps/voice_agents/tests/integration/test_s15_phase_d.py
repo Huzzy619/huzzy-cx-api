@@ -29,7 +29,7 @@ def test_voice_agent_config_accepts_mode_and_sub_agents():
     cfg = VoiceAgentConfig.model_validate(
         {
             "greeting": "Hi",
-            "model": "gpt-4o-mini",
+            "model": "gpt-6-sol",
             "mode": "text",
             "system_prompt": "Helpful",
             "tools": ["end_interaction", "transfer_to_subagent"],
@@ -84,7 +84,7 @@ async def test_export_and_derive_scenario(db, organisation, contact_centre, agen
         voice_agent=agent,
         config={
             "greeting": "Hi",
-            "model": "gpt-4o-mini",
+            "model": "gpt-6-sol",
             "system_prompt": "Help",
             "tools": ["end_interaction"],
         },

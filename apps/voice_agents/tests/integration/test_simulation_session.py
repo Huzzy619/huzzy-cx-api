@@ -27,8 +27,9 @@ def draft_agent(db, organisation, contact_centre):
         voice_agent=agent,
         config={
             "greeting": "Hi from draft.",
-            "language": "en-NG",
-            "model": "gpt-4o-mini",
+            "language": "en",
+            "locale": "en-NG",
+            "model": "gpt-6-sol",
             "tools": ["request_human_handoff", "end_interaction"],
         },
     )

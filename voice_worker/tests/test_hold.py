@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from livekit import rtc
 
-from voice_worker import hold
+from voice_worker.jobs import hold
 
 
 class FakeRoom:
