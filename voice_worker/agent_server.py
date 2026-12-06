@@ -10,9 +10,11 @@ from livekit.agents import AgentServer, JobContext, cli
 
 from voice_worker.capabilities import ConfigurationError, check_startup, describe
 from voice_worker.config import get_settings
+from voice_worker.hold import is_hold_job, run_hold_job
 from voice_worker.job_metadata import parse_job_metadata
 from voice_worker.runtime import run_voice_job
 from voice_worker.session_end import on_session_end
+from voice_worker.transcribe import is_transcribe_job, run_transcribe_job
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,14 @@ server = (
 )
 async def entrypoint(ctx: JobContext) -> None:
     metadata = parse_job_metadata(ctx.job.metadata)
+    if is_hold_job(metadata):
+        # Hold music only (M07): never the assistant, never session records.
+        await run_hold_job(ctx)
+        return
+    if is_transcribe_job(metadata):
+        # Live transcript for a supervisor (M09): listens only, stores nothing.
+        await run_transcribe_job(ctx)
+        return
     await run_voice_job(ctx, metadata)
 
 

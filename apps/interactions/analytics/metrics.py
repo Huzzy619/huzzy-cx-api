@@ -6,6 +6,7 @@ from datetime import datetime
 from django.db.models import Q
 
 from apps.interactions.analytics.reasons import LABELS, classify_reason
+from apps.interactions.cache import cached_metric
 from apps.interactions.models import (
     Interaction,
     InteractionAssignment,
@@ -102,6 +103,7 @@ async def _rows(qs):
     return rows, escalated
 
 
+@cached_metric
 async def summary(organisation_id, frm, to, **flags) -> dict:
     rows, escalated = await _rows(_in_range(organisation_id, frm, to, **flags))
     finished = [row for row in rows if row.status in FINISHED]
@@ -164,6 +166,7 @@ def delta(current: dict, previous: dict) -> dict:
     return out
 
 
+@cached_metric
 async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
     from apps.voice_agents.models import VoiceSession
 
@@ -201,6 +204,7 @@ async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
     ]
 
 
+@cached_metric
 async def by_agent(organisation_id, frm, to, **flags) -> list[dict]:
     from apps.voice_agents.models import VoiceSession
 
@@ -239,6 +243,7 @@ async def by_agent(organisation_id, frm, to, **flags) -> list[dict]:
     return sorted(out, key=lambda row: row["conversations"], reverse=True)
 
 
+@cached_metric
 async def by_version(
     organisation_id, frm, to, *, voice_agent_id, **flags
 ) -> list[dict]:
@@ -282,6 +287,7 @@ async def by_version(
     return sorted(out, key=lambda row: row["version"], reverse=True)
 
 
+@cached_metric
 async def tool_errors(organisation_id, frm, to, *, voice_agent_id) -> list[dict]:
     """Tool calls and failures by tool for one agent (STUDIO-50)."""
 
@@ -302,3 +308,37 @@ async def tool_errors(organisation_id, frm, to, *, voice_agent_id) -> list[dict]
         entry | {"error_rate": _rate(entry["failed"], entry["calls"])}
         for entry in sorted(counts.values(), key=lambda e: e["calls"], reverse=True)
     ]
+
+
+@cached_metric
+async def series(organisation_id, frm, to, *, buckets: int, **flags) -> dict:
+    """The headline figures split into equal time buckets, oldest first, for
+    sparklines (M11, MOB-BE-52). Same definitions as ``summary``; a bucket with
+    nothing finished has no rate (``None``), never a made-up zero."""
+
+    rows, escalated = await _rows(_in_range(organisation_id, frm, to, **flags))
+    width = (to - frm) / buckets
+    groups: list[list[Interaction]] = [[] for _ in range(buckets)]
+    for row in rows:
+        at = row.started_at or row.created_at
+        groups[min(int((at - frm) / width), buckets - 1)].append(row)
+
+    def rates(group: list[Interaction]) -> tuple[float | None, float | None]:
+        finished = [r for r in group if r.status in FINISHED]
+        esc = [r for r in finished if r.id in escalated]
+        resolved = [
+            r
+            for r in finished
+            if r.id not in escalated and ai_outcome(r, False) == "resolved"
+        ]
+        return (
+            _rate(len(resolved), len(finished)),
+            _rate(len(esc), len(finished)),
+        )
+
+    pairs = [rates(group) for group in groups]
+    return {
+        "conversations": [len(group) for group in groups],
+        "ai_resolved_rate": [pair[0] for pair in pairs],
+        "escalated_rate": [pair[1] for pair in pairs],
+    }

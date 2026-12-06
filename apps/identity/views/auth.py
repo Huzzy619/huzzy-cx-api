@@ -2,21 +2,29 @@
 
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
-from ninja import Router
+from ninja import Body, Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate
 
+from apps.common import rate_limits
+from apps.common.client import client_for
 from apps.common.pagination import PageEnvelope
 from apps.common.security import SecurityContext, UniversalAuthBearer
+from apps.identity.cache import profile_cache, user_organisations_cache
 from apps.identity.schemas import (
     AcceptInvitationInput,
+    AttestationChallengeOut,
+    AttestationIn,
+    AttestationOut,
     AuthTokensOut,
     CheckEmailInput,
+    DeviceOut,
     EmailAvailabilityOut,
     EmailVerifyInput,
     ForgotPasswordInput,
     InvitationPreview,
     LoginInput,
+    LogoutInput,
     LogoutOut,
     MFAChallengeInput,
     MfaSendInput,
@@ -26,14 +34,18 @@ from apps.identity.schemas import (
     PasswordChange,
     PrincipalRead,
     ProfileUpdate,
+    RefreshInput,
     RegisterInput,
     ResetPasswordInput,
     StatusOut,
+    StepUpIn,
+    StepUpOut,
     SwitchOrganisationInput,
     TempTokenInput,
 )
-from apps.identity.services import mfa
+from apps.identity.services import attestation, mfa
 from apps.identity.services.account import change_password, update_profile
+from apps.identity.services.devices import list_devices, revoke_device
 from apps.identity.services.membership import (
     AcceptInvitationService,
     ListOrganisationsService,
@@ -61,6 +73,7 @@ from apps.identity.services.session import (
     passkey_login_options,
     passkey_login_verify,
 )
+from apps.identity.services.step_up import issue_step_up
 from apps.identity.tokens import refresh_cookie_name, refresh_ttl_seconds
 from apps.identity.views.mfa import router as mfa_router
 
@@ -85,7 +98,12 @@ def clear_refresh_cookie(response: HttpResponse) -> None:
     response.delete_cookie(refresh_cookie_name(), path="/api/v1/auth/")
 
 
-def tokens_response(data: dict) -> HttpResponse:
+def tokens_response(data: dict, request=None) -> HttpResponse:
+    """Token-issuing response. Web gets the refresh token as an HTTP-only cookie;
+    the mobile app (``X-Kora-Client: mobile/…``) gets it in the body, no cookie."""
+
+    mobile = request is not None and client_for(request).is_mobile
+    refresh = data.get("refresh_token")
     body = AuthTokensOut(
         access_token=data.get("access_token") or "",
         token_type=data.get("token_type", "Bearer"),
@@ -98,11 +116,14 @@ def tokens_response(data: dict) -> HttpResponse:
         masked_phone=data.get("masked_phone"),
         mfa_setup_prompt=bool(data.get("mfa_setup_prompt")),
         email_verified=bool(data.get("email_verified")),
+        refresh_token=refresh if mobile else None,
+        refresh_expires_in=data.get("refresh_expires_in")
+        if mobile and refresh
+        else None,
     )
     payload = body.model_dump() if hasattr(body, "model_dump") else body.dict()
     response = JsonResponse(payload)
-    refresh = data.get("refresh_token")
-    if refresh:
+    if refresh and not mobile:
         set_refresh_cookie(response, refresh)
     return response
 
@@ -132,7 +153,7 @@ async def register(request, payload: RegisterInput):
         phone_number=payload.phone_number,
         country_code=payload.country_code,
     ).process()
-    return tokens_response(data)
+    return tokens_response(data, request)
 
 
 @router.post("/login", auth=None, response={200: AuthTokensOut})
@@ -140,7 +161,7 @@ async def login(request, payload: LoginInput):
     data = await LoginService(
         request, email=payload.email, password=payload.password
     ).process()
-    return tokens_response(data)
+    return tokens_response(data, request)
 
 
 @router.post("/mfa/challenge", auth=None, response={200: AuthTokensOut})
@@ -153,7 +174,7 @@ async def mfa_challenge(request, payload: MFAChallengeInput):
         method=payload.method,
         totp_code=payload.totp_code,
     ).process()
-    return tokens_response(data)
+    return tokens_response(data, request)
 
 
 @router.post("/mfa/send", auth=None, response=MfaSendOut)
@@ -174,7 +195,7 @@ async def mfa_passkey_verify(request, payload: PasskeyLoginInput):
     data = await passkey_login_verify(
         request, temp_token=payload.temp_token, credential=payload.credential
     )
-    return tokens_response(data)
+    return tokens_response(data, request)
 
 
 _FORGOT_DETAIL = "If an account exists for that email, we've sent reset instructions."
@@ -215,28 +236,144 @@ async def email_verify(request, payload: EmailVerifyInput):
     return StatusOut(status="verified")
 
 
+def _refresh_token_from(request, payload) -> str:
+    """Mobile sends its refresh token in the body and never uses the cookie, even if
+    one is present (a shared cookie jar must not stand in for the app's own token).
+    Web uses the cookie, falling back to the body."""
+
+    body = (payload.refresh_token if payload else "") or ""
+    if client_for(request).is_mobile:
+        return body
+    return request.COOKIES.get(refresh_cookie_name(), "") or body
+
+
 @router.post("/refresh", auth=None, response={200: AuthTokensOut})
-async def refresh(request):
-    cookie = request.COOKIES.get(refresh_cookie_name(), "")
-    data = await RefreshSessionService(request, refresh_token=cookie).process()
-    return tokens_response(data)
+async def refresh(request, payload: Body[RefreshInput | None] = None):
+    """Web: the cookie. Mobile: ``{refresh_token, device_id}`` in the body."""
+
+    token = _refresh_token_from(request, payload)
+    device_id = payload.device_id if payload else None
+    data = await RefreshSessionService(
+        request, refresh_token=token, device_id=device_id
+    ).process()
+    return tokens_response(data, request)
 
 
 @router.post("/logout", auth=auth_bearer, response=LogoutOut)
-async def logout(request):
+async def logout(request, payload: Body[LogoutInput | None] = None):
     context: SecurityContext = request.auth
+    refresh_token = _refresh_token_from(request, payload) or None
     await LogoutService(
         request,
         user_id=context.user_id,
         jti=context.token_jti,
         expires_at=context.expires_at,
+        refresh_token=refresh_token,
     ).process()
     response = JsonResponse({"status": "logged_out"})
     clear_refresh_cookie(response)
     return response
 
 
+@router.get("/devices", auth=auth_bearer, response=list[DeviceOut])
+async def devices(request):
+    """Signed-in devices for the current user (MOB-BE-12), this one flagged."""
+
+    context: SecurityContext = request.auth
+    return await list_devices(
+        user_id=_require_user(context), current_id=context.device_session_id
+    )
+
+
+@router.delete("/devices/{device_id}", auth=auth_bearer, response={204: None})
+async def delete_device(request, device_id: str):
+    context: SecurityContext = request.auth
+    await revoke_device(
+        request,
+        user_id=_require_user(context),
+        organisation_id=context.organisation_id,
+        device_session_id=device_id,
+    )
+    return 204, None
+
+
+@router.post("/step-up", auth=auth_bearer, response=StepUpOut)
+async def step_up(request, payload: StepUpIn):
+    """A short-lived, single-use token for one decision on this phone (M10)."""
+
+    context: SecurityContext = request.auth
+    if not client_for(request).is_mobile:
+        raise HttpError(400, "Step-up is only for the Kora phone app.")
+    user_id = _require_user(context)
+    await rate_limits.check(request, "step_up", user_id=user_id)
+    token, expires_in = await issue_step_up(
+        user_id=user_id,
+        organisation_id=context.organisation_id,
+        device_session_id=context.device_session_id,
+        method=payload.method,
+        scope=payload.scope,
+    )
+    return StepUpOut(step_up_token=token, expires_in=expires_in)
+
+
+def _phone_session(request) -> str:
+    """The caller's device session; device checks are for the phone app only."""
+
+    session_id = request.auth.device_session_id
+    if not client_for(request).is_mobile or not session_id:
+        raise HttpError(400, "Device checks are for the Kora phone app.")
+    return session_id
+
+
+@router.post(
+    "/attestation/challenge",
+    auth=auth_bearer,
+    response=AttestationChallengeOut,
+)
+async def attestation_challenge(request):
+    """Step 1 of the device check (M13, MOB-BE-61)."""
+
+    session_id = _phone_session(request)
+    await rate_limits.check(request, "attestation", user_id=request.auth.user_id)
+    challenge = await attestation.issue_challenge(session_id)
+    return AttestationChallengeOut(
+        challenge=challenge, expires_in=attestation.CHALLENGE_TTL_SECONDS
+    )
+
+
+@router.post("/attestation", auth=auth_bearer, response=AttestationOut)
+async def attestation_result(request, payload: AttestationIn):
+    """Step 2: record what App Attest or Play Integrity says. Never blocks."""
+
+    session_id = _phone_session(request)
+    status = await attestation.record(
+        device_session_id=session_id,
+        platform=client_for(request).platform,
+        bundle_id=payload.bundle_id,
+        token=payload.token,
+        key_id=payload.key_id,
+    )
+    return AttestationOut(integrity=status)
+
+
 async def _principal(context: SecurityContext, user) -> PrincipalRead:
+    return _principal_from(context, await _profile(user) if user else None)
+
+
+async def _profile(user) -> dict:
+    """The person's own fields of ``PrincipalRead`` (cached per user)."""
+
+    return {
+        "email": user.email,
+        "full_name": user.full_name,
+        "phone_number": user.phone_number,
+        "mfa_enabled": bool(user.mfa_enabled),
+        "mfa_setup_prompt": bool(await mfa.mfa_setup_prompt(user)),
+        "email_verified": bool(user.email_verified_at),
+    }
+
+
+def _principal_from(context: SecurityContext, profile: dict | None) -> PrincipalRead:
     return PrincipalRead(
         user_id=context.user_id,
         organisation_id=context.organisation_id,
@@ -244,20 +381,22 @@ async def _principal(context: SecurityContext, user) -> PrincipalRead:
         role=context.role,
         permissions=sorted(context.scopes),
         is_service=context.is_service,
-        email=user.email if user else None,
-        full_name=user.full_name if user else "",
-        phone_number=user.phone_number if user else None,
-        mfa_enabled=bool(user and user.mfa_enabled),
-        mfa_setup_prompt=bool(user and await mfa.mfa_setup_prompt(user)),
-        email_verified=bool(user and user.email_verified_at),
+        **(profile or {}),
     )
 
 
 @router.get("/me", auth=auth_bearer, response=PrincipalRead)
 async def me(request):
     context: SecurityContext = request.auth
-    user = await CurrentPrincipalService(context.user_id).process()
-    return await _principal(context, user)
+    if not context.user_id:
+        return await _principal(context, None)
+
+    async def build() -> dict | None:
+        user = await CurrentPrincipalService(context.user_id).process()
+        return await _profile(user) if user else None
+
+    profile = await profile_cache.aget_or_build(build, scope_id=context.user_id)
+    return _principal_from(context, profile)
 
 
 @router.patch("/me", auth=auth_bearer, response=PrincipalRead)
@@ -281,25 +420,29 @@ async def update_password(request, payload: PasswordChange):
         current_password=payload.current_password,
         new_password=payload.new_password,
     )
-    return tokens_response(data)
+    return tokens_response(data, request)
 
 
 @router.get("/organisations", auth=auth_bearer, response=list[OrganisationChoice])
 @paginate(PageEnvelope)
 async def my_organisations(request):
     user_id = _require_user(request.auth)
-    memberships = await ListOrganisationsService(user_id=user_id).process()
-    return [
-        OrganisationChoice(
-            organisation_id=str(membership.organisation_id),
-            organisation_name=membership.organisation.name,
-            organisation_slug=membership.organisation.slug,
-            membership_id=str(membership.id),
-            role=membership.role,
-            status=membership.status,
-        )
-        for membership in memberships
-    ]
+
+    async def build() -> list[OrganisationChoice]:
+        memberships = await ListOrganisationsService(user_id=user_id).process()
+        return [
+            OrganisationChoice(
+                organisation_id=str(membership.organisation_id),
+                organisation_name=membership.organisation.name,
+                organisation_slug=membership.organisation.slug,
+                membership_id=str(membership.id),
+                role=membership.role,
+                status=membership.status,
+            )
+            for membership in memberships
+        ]
+
+    return await user_organisations_cache.aget_or_build(build, scope_id=user_id)
 
 
 @router.post(
@@ -312,7 +455,7 @@ async def switch_org(request, payload: SwitchOrganisationInput):
     data = await SwitchOrganisationService(
         request, user_id=user_id, organisation_id=payload.organisation_id
     ).process()
-    return tokens_response(data)
+    return tokens_response(data, request)
 
 
 @router.post(
@@ -327,7 +470,7 @@ async def accept_invite(request, payload: AcceptInvitationInput):
         password=payload.password,
         full_name=payload.full_name,
     ).process()
-    return tokens_response(data)
+    return tokens_response(data, request)
 
 
 @router.get(

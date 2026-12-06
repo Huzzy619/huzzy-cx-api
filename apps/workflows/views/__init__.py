@@ -10,6 +10,7 @@ from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.workflows.cache import workflow_definition_cache, workflow_definitions_cache
 from apps.workflows.schemas import DefinitionIn, DraftIn, RunIn
 from apps.workflows.services.publish import (
     create_definition,
@@ -31,8 +32,13 @@ router = Router(tags=["workflows"], auth=UniversalAuthBearer())
 @router.get("/definitions", response=list[dict])
 @paginate(PageEnvelope)
 async def get_definitions(request):
-    rows = await list_definitions(organisation_id=request.auth.organisation_id)
-    return [await definition_body(row) for row in rows]
+    org_id = request.auth.organisation_id
+
+    async def build() -> list[dict]:
+        rows = await list_definitions(organisation_id=org_id)
+        return [await definition_body(row) for row in rows]
+
+    return await workflow_definitions_cache.aget_or_build(build, scope_id=org_id)
 
 
 @router.post("/definitions", response={200: dict})
@@ -51,14 +57,18 @@ async def post_definition(request, payload: DefinitionIn):
 
 @router.get("/definitions/{definition_id}", response={200: dict})
 async def get_definition(request, definition_id: UUID):
+    org_id = request.auth.organisation_id
+
+    async def build() -> dict:
+        row = await load_definition(organisation_id=org_id, definition_id=definition_id)
+        return await definition_body(row)
+
     try:
-        row = await load_definition(
-            organisation_id=request.auth.organisation_id,
-            definition_id=definition_id,
+        return await workflow_definition_cache.aget_or_build(
+            build, definition_id, scope_id=org_id
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
-    return await definition_body(row)
 
 
 @router.put("/definitions/{definition_id}/draft", response={200: dict})

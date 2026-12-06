@@ -116,6 +116,22 @@ class MetaCloudMessagingAdapter:
                     "components": message.template_components or [],
                 },
             }
+        elif message.media_kind and (message.media_id or message.media_url):
+            media: dict[str, Any] = (
+                {"id": message.media_id}
+                if message.media_id
+                else {"link": message.media_url}
+            )
+            if message.body:
+                media["caption"] = message.body
+            if message.media_kind == "document" and message.media_filename:
+                media["filename"] = message.media_filename
+            payload = {
+                "messaging_product": "whatsapp",
+                "to": message.to,
+                "type": message.media_kind,
+                message.media_kind: media,
+            }
         else:
             payload = {
                 "messaging_product": "whatsapp",
@@ -167,3 +183,28 @@ class MetaCloudMessagingAdapter:
             blob = await client.get(download_url, headers=headers)
             blob.raise_for_status()
             return blob.content, mime
+
+    async def upload_media(
+        self,
+        *,
+        content: bytes,
+        mime_type: str,
+        filename: str,
+        channel_config: dict[str, Any],
+        access_token: str,
+    ) -> str:
+        """Upload to WhatsApp; returns the media id to send by (no public URL)."""
+
+        phone_number_id = str(channel_config.get("phone_number_id") or "")
+        version = str(channel_config.get("api_version") or "v21.0")
+        url = f"{self.GRAPH_BASE}/{version}/{phone_number_id}/media"
+        await release_db_connection()
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(
+                url,
+                headers={"Authorization": f"Bearer {access_token}"},
+                data={"messaging_product": "whatsapp", "type": mime_type},
+                files={"file": (filename, content, mime_type)},
+            )
+        response.raise_for_status()
+        return str(response.json().get("id") or "")

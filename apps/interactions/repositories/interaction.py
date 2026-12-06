@@ -1,3 +1,5 @@
+from django.db.models import Q
+
 from apps.common.base_repository import BaseRepository
 from apps.interactions.models import (
     CallRecording,
@@ -20,6 +22,8 @@ class InteractionRepository(BaseRepository[Interaction]):
         *,
         view: str | None = None,
         membership_id=None,
+        q: str | None = None,
+        channel: str | None = None,
     ):
         qs = self.filter(
             organisation_id=organisation_id,
@@ -29,6 +33,16 @@ class InteractionRepository(BaseRepository[Interaction]):
             qs = qs.filter(status=status)
         if customer_id:
             qs = qs.filter(customer_id=customer_id)
+        if channel:
+            qs = qs.filter(channel=channel)
+        if q and q.strip():
+            # Customer name or reference, or the exact phone (mobile search, M05).
+            term = q.strip()[:100]
+            qs = qs.filter(
+                Q(customer__display_name__icontains=term)
+                | Q(customer__external_reference__icontains=term)
+                | Q(customer__identifiers__normalized_value=term)
+            ).distinct()
         # A person took the conversation: an accepted (or since ended) assignment.
         handled = (
             InteractionAssignment.Status.ACCEPTED,

@@ -18,6 +18,7 @@ def _principal(request) -> dict:
         "organisation_id": request.auth.organisation_id,
         "user_id": request.auth.user_id,
         "role": request.auth.role,
+        "device_session_id": request.auth.device_session_id,
     }
 
 

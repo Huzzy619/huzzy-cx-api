@@ -11,6 +11,7 @@ from apps.common.exceptions import KoraError, NotFoundError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.integrations.cache import source_tools_cache, sources_cache
 from apps.integrations.schemas import (
     McpSourceCreate,
     OpenApiSourceCreate,
@@ -67,8 +68,13 @@ def _tool(tool) -> ToolRead:
 @paginate(PageEnvelope)
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def list_sources(request):
-    rows = await ListSourcesService(request.auth.organisation_id).process()
-    return [_source(source) for source in rows]
+    org_id = request.auth.organisation_id
+
+    async def build() -> list[SourceRead]:
+        rows = await ListSourcesService(org_id).process()
+        return [_source(source) for source in rows]
+
+    return await sources_cache.aget_or_build(build, scope_id=org_id)
 
 
 @router.post("/sources/openapi", response={201: SourceRead})
@@ -121,13 +127,16 @@ async def get_source(request, source_id: UUID):
 @paginate(PageEnvelope)
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def list_source_tools(request, source_id: str):
+    org_id = request.auth.organisation_id
+
+    async def build() -> list[ToolRead]:
+        rows = await ListSourceToolsService(org_id, source_id).process()
+        return [_tool(tool) for tool in rows]
+
     try:
-        rows = await ListSourceToolsService(
-            request.auth.organisation_id, source_id
-        ).process()
+        return await source_tools_cache.aget_or_build(build, source_id, scope_id=org_id)
     except NotFoundError as exc:
         raise _http(exc) from exc
-    return [_tool(tool) for tool in rows]
 
 
 @router.post("/sources/{source_id}/test", response=SourceRead)

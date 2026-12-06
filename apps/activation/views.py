@@ -110,8 +110,12 @@ async def post_profile(request, payload: ProfileInput):
 async def list_templates(request):
     from asgiref.sync import sync_to_async
 
-    return await sync_to_async(templates.catalogue, thread_sensitive=True)(
-        request.auth.organisation_id
+    from apps.integrations.cache import agent_templates_cache
+
+    org_id = request.auth.organisation_id
+    return await agent_templates_cache.aget_or_build(
+        lambda: sync_to_async(templates.catalogue, thread_sensitive=True)(org_id),
+        scope_id=org_id,
     )
 
 

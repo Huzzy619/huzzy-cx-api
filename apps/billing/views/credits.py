@@ -4,15 +4,19 @@ from ninja import Query, Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate
 
+from apps.billing.cache import billing_read_cache
 from apps.billing.models import BillingPaymentIntent, CreditLedgerEntry
 from apps.billing.schemas import (
     BillingPaymentStatusRead,
     BillingStatusRead,
+    BillingSummaryRead,
     CreditLedgerEntryRead,
     CreditsRead,
     CreditsTopUpInput,
+    InvoicesRead,
 )
 from apps.billing.services.credits import credits_snapshot, ledger_entries_queryset
+from apps.billing.services.invoices import billing_summary, list_invoices
 from apps.billing.services.topup import billing_status, request_top_up
 from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
@@ -56,9 +60,14 @@ async def _enrich(snap: dict, org: Organisation) -> CreditsRead:
 @router.get("/credits", response=CreditsRead)
 @require_permission(Permission.BILLING_READ)
 async def get_credits(request):
-    org = await Organisation.objects.aget(id=request.auth.organisation_id)
-    snap = await credits_snapshot(organisation=org)
-    return await _enrich(snap, org)
+    org_id = request.auth.organisation_id
+
+    async def build() -> dict:
+        org = await Organisation.objects.aget(id=org_id)
+        snap = await credits_snapshot(organisation=org)
+        return (await _enrich(snap, org)).model_dump(mode="json")
+
+    return await billing_read_cache.aget_or_build(build, "credits", scope_id=org_id)
 
 
 @router.get("/credits/ledger", response=list[CreditLedgerEntryRead])
@@ -85,11 +94,46 @@ async def list_credit_ledger(
     )
 
 
+@router.get("/summary", response=BillingSummaryRead)
+@require_permission(Permission.BILLING_READ)
+async def get_billing_summary(request):
+    """Balance and this month's conversations by channel (M11, phone Billing)."""
+
+    org_id = request.auth.organisation_id
+
+    async def build() -> dict:
+        org = await Organisation.objects.aget(id=org_id)
+        return await billing_summary(organisation=org)
+
+    return await billing_read_cache.aget_or_build(build, "summary", scope_id=org_id)
+
+
+@router.get("/invoices", response=InvoicesRead)
+@require_permission(Permission.BILLING_READ)
+async def get_invoices(request):
+    """The latest invoices from Lago, newest first, with their PDF links."""
+
+    org_id = request.auth.organisation_id
+
+    async def build() -> dict:
+        org = await Organisation.objects.aget(id=org_id)
+        return await list_invoices(organisation=org)
+
+    return await billing_read_cache.aget_or_build(
+        build, "invoices", scope_id=org_id, ttl=120
+    )
+
+
 @router.get("/status", response=BillingStatusRead)
 @require_permission(Permission.BILLING_READ)
 async def get_billing_status(request):
-    org = await Organisation.objects.aget(id=request.auth.organisation_id)
-    status = await billing_status(organisation=org)
+    org_id = request.auth.organisation_id
+
+    async def build() -> dict:
+        org = await Organisation.objects.aget(id=org_id)
+        return await billing_status(organisation=org)
+
+    status = await billing_read_cache.aget_or_build(build, "status", scope_id=org_id)
     return BillingStatusRead(**status)
 
 

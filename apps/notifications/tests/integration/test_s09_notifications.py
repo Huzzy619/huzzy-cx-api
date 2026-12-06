@@ -125,6 +125,8 @@ def test_offline_urgent_rule_requests_sms_and_email(db, organisation):
     assert statuses == {
         (NotificationDispatch.Channel.SMS, NotificationDispatch.Status.SENT),
         (NotificationDispatch.Channel.EMAIL, NotificationDispatch.Status.SENT),
+        # Push is always attempted; no phone is registered here (M04).
+        (NotificationDispatch.Channel.PUSH, NotificationDispatch.Status.SKIPPED),
     }
 
 

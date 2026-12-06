@@ -5,7 +5,7 @@ from django.utils import timezone
 from apps.audit.models import SecurityAuditEvent
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
-from apps.identity.models import OrganisationMembership, User, UserSessionToken
+from apps.identity.models import OrganisationMembership, User
 from apps.identity.repositories import session_token_repository
 from apps.identity.services.events import stage_user_event
 from apps.identity.services.registration import hash_password, require_strong_password
@@ -13,8 +13,8 @@ from apps.identity.services.session import (
     _audit,
     _IssuedSession,
     _log_access,
-    _new_session,
     load_principal,
+    new_device_session,
     tokens_payload,
 )
 
@@ -61,11 +61,11 @@ def _apply_password_change(
     user.password = password_hash
     user.last_login_at = timezone.now()
     user.save(update_fields=["password", "last_login_at"])
+    # Every other device is signed out; this one gets a fresh session.
     session_token_repository.revoke_for_user_id(user.id)
-    issued = _new_session(
-        request=request, user=user, membership=membership, mfa_verified=True
+    issued = new_device_session(
+        request, user=user, membership=membership, mfa_verified=True
     )
-    UserSessionToken.objects.create(**issued.row)
     stage_user_event(
         user,
         "auth.password_changed",
@@ -113,4 +113,5 @@ async def change_password(
         refresh=issued.refresh,
         expires_in=issued.expires_in,
         user=user,
+        refresh_expires_in=issued.refresh_expires_in,
     )

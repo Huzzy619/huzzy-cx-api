@@ -10,6 +10,7 @@ from django.db.models import Q
 from django.http import Http404
 from django.utils import timezone
 
+from apps.campaigns.cache import campaigns_changed
 from apps.campaigns.models import (
     CallbackRequest,
     CampaignAudience,
@@ -249,6 +250,8 @@ def register_opt_out(
         finished_reason="opted_out",
         updated_at=timezone.now(),
     )
+    # ``update`` sends no signal; the cached campaign progress must refresh.
+    campaigns_changed(organisation.id)
     CallbackRequest.objects.filter(
         organisation=organisation,
         phone_number=phone,

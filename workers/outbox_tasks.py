@@ -176,6 +176,8 @@ def handle_domain_event(envelope: dict) -> None:
         "interaction.failed": _on_interaction_failed,
         "interaction.wrap_up": _on_interaction_wrap_up,
         "interaction.completed": _on_interaction_completed,
+        # Closed by the workflow (expired, identity not verified) or a person (M10).
+        "high_risk_action.rejected": _on_approval_closed,
     }
     event_type = envelope.get("event_type", "")
     _enqueue_webhook_dispatch(envelope)
@@ -187,6 +189,11 @@ def handle_domain_event(envelope: dict) -> None:
         _on_notification_dispatch(envelope)
     elif event_type == "high_risk_action.submitted":
         _on_high_risk_submitted(envelope)
+    elif event_type == "high_risk_action.pending_approval":
+        # Approvers get their inbox item and push from the approvals notifier,
+        # which also applies the org's rules for this event (M10).
+        _on_approval_pending(envelope)
+        _on_workflow_triggers(envelope)
     elif event_type == "workflow_run.requested":
         _on_workflow_run_requested(envelope)
     elif event_type == "message.received":
@@ -322,6 +329,24 @@ def _on_high_risk_submitted(envelope: dict) -> None:
         request_id=envelope["aggregate_id"],
         organisation_id=envelope.get("organisation_id"),
         correlation_id=str(envelope.get("correlation_id") or ""),
+    )
+
+
+def _on_approval_pending(envelope: dict) -> None:
+    from apps.actions.live import notify_pending
+
+    async_to_sync(notify_pending)(
+        request_id=envelope["aggregate_id"],
+        organisation_id=envelope.get("organisation_id"),
+    )
+
+
+def _on_approval_closed(envelope: dict) -> None:
+    from apps.actions.live import notify_decided
+
+    async_to_sync(notify_decided)(
+        request_id=envelope["aggregate_id"],
+        organisation_id=envelope.get("organisation_id"),
     )
 
 

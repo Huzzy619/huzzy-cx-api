@@ -63,12 +63,23 @@ async def request_human_handoff(
 
 
 @atomic_core
-def _accept(*, assignment_id, agent_id) -> tuple[InteractionAssignment, Interaction]:
+def _accept(
+    *, assignment_id, agent_id
+) -> tuple[InteractionAssignment, Interaction, bool]:
+    """Returns the assignment, the interaction and whether this call accepted it.
+
+    Accepting again what this agent already accepted is not an error: a phone
+    that retries over a flaky network (or taps Accept on a push after accepting
+    on the Desk) gets the same answer, and nothing is counted twice (M06).
+    """
+
     locked = InteractionAssignment.objects.select_for_update().get(pk=assignment_id)
-    if locked.status != InteractionAssignment.Status.OFFERED:
-        raise ValidationError("Assignment is no longer open.")
     if locked.agent_id != agent_id:
         raise ValidationError("Assignment was offered to a different agent.")
+    if locked.status == InteractionAssignment.Status.ACCEPTED:
+        return locked, Interaction.objects.get(pk=locked.interaction_id), False
+    if locked.status != InteractionAssignment.Status.OFFERED:
+        raise ValidationError("Assignment is no longer open.")
 
     locked.status = InteractionAssignment.Status.ACCEPTED
     locked.assigned_at = timezone.now()
@@ -91,23 +102,44 @@ def _accept(*, assignment_id, agent_id) -> tuple[InteractionAssignment, Interact
         },
         correlation_id=interaction.correlation_id,
     )
-    return locked, interaction
+    return locked, interaction, True
 
 
 async def accept_assignment(
-    *, assignment: InteractionAssignment, agent
+    *, assignment: InteractionAssignment, agent, device_session_id=None
 ) -> InteractionAssignment:
     """Agent accepts an offered handoff; the interaction is now routed to them."""
 
-    accepted, interaction = await _accept(
+    from apps.routing.offer_push import notify_offer_closed
+
+    accepted, interaction, fresh = await _accept(
         assignment_id=assignment.pk, agent_id=getattr(agent, "id", agent)
     )
+    if not fresh:
+        return accepted
     await _broadcast_assignment(
         interaction=interaction,
         assignment=accepted,
         event_type="interaction.assignment_accepted",
     )
     await _increment_agent_calls(interaction, accepted.agent_id, delta=1)
+    # The agent's other screens drop the offer card and banner (M06).
+    await publish_workspace_frame(
+        organisation_id=interaction.organisation_id,
+        agent_id=accepted.agent_id,
+        frame="offer.cancelled",
+        payload={
+            "assignment_id": str(accepted.id),
+            "interaction_id": str(interaction.id),
+            "reason": "accepted",
+        },
+    )
+    await notify_offer_closed(
+        accepted,
+        organisation_id=interaction.organisation_id,
+        reason="accepted",
+        except_session=device_session_id,
+    )
     return accepted
 
 
@@ -137,18 +169,27 @@ async def _after_offer_closed(
     event_type: str,
     reason: str,
 ) -> None:
+    from apps.routing.offer_push import notify_offer_closed
+
     await _broadcast_assignment(
         interaction=interaction, assignment=assignment, event_type=event_type
     )
+    timed_out = event_type == "interaction.assignment_timed_out"
     await publish_workspace_frame(
         organisation_id=interaction.organisation_id,
         agent_id=assignment.agent_id,
-        frame="offer.cancelled",
+        # MOB-BE-22: a timeout is its own frame, so screens can say "expired".
+        frame="offer.expired" if timed_out else "offer.cancelled",
         payload={
             "assignment_id": str(assignment.id),
             "interaction_id": str(interaction.id),
             "reason": reason,
         },
+    )
+    await notify_offer_closed(
+        assignment,
+        organisation_id=interaction.organisation_id,
+        reason="expired" if timed_out else "declined",
     )
     await release_reservation(assignment=assignment)
     await _retry_next(assignment)

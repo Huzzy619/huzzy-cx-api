@@ -116,3 +116,56 @@ async def test_list_views_mine_escalated_and_simulations(
     assert await ids("escalated") == {str(mine.id), str(theirs.id)}
     assert await ids("simulations") == {str(simulation.id)}
     assert len(await ids("all")) == 5
+
+
+@override_settings(**AUTH_SETTINGS)
+async def test_list_searches_customer_and_filters_channel_with_lean_rows(
+    db, organisation, contact_centre, channel_connection
+):
+    import json
+
+    from apps.customers.models import Customer, CustomerIdentifier
+
+    ada = await Customer.objects.acreate(
+        organisation=organisation, display_name="Ada Obi", external_reference="CRM-1"
+    )
+    await CustomerIdentifier.objects.acreate(
+        organisation=organisation,
+        customer=ada,
+        identifier_type=CustomerIdentifier.Type.PHONE,
+        normalized_value="+2348011112222",
+    )
+    bola = await Customer.objects.acreate(
+        organisation=organisation, display_name="Bola"
+    )
+    mine = await factories.InteractionFactory.create(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        channel_connection=channel_connection,
+        customer=ada,
+    )
+    await factories.InteractionFactory.create(
+        organisation=organisation,
+        contact_centre=contact_centre,
+        channel_connection=channel_connection,
+        customer=bola,
+    )
+    user = await factories.UserFactory.create()
+    await factories.MembershipFactory.create(
+        organisation=organisation, user=user, role=OrganisationMembership.Role.OWNER
+    )
+    token = await aissue_hs256_token(
+        subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
+    )
+    client = AuthenticatedTestAsyncClient(token=token)
+    base = f"/api/v1/{organisation.id}/interactions"
+
+    for term in ("ada", "crm-1", "+2348011112222"):
+        found = (await client.get(base, query_params={"q": term})).json()
+        assert [row["id"] for row in found["items"]] == [str(mine.id)], term
+    other = (await client.get(base, query_params={"channel": "no-such"})).json()
+    assert other["count"] == 0
+
+    rows = (await client.get(base)).json()["items"]
+    # Mobile budget (M05): a list row stays under 1 KB.
+    assert max(len(json.dumps(row)) for row in rows) < 1024

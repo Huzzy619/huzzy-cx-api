@@ -6,6 +6,7 @@ heartbeat and treated as ``offline`` once it lapses. Durable assignments and
 configuration remain in PostgreSQL.
 """
 
+import logging
 import time
 from dataclasses import dataclass
 from enum import StrEnum
@@ -15,6 +16,8 @@ from django.utils import timezone
 
 from apps.common.cache import cache
 from apps.common.db import atomic_core
+
+logger = logging.getLogger(__name__)
 
 
 class PresenceStatus(StrEnum):
@@ -52,11 +55,21 @@ async def set_presence(
 ) -> None:
     """Record an agent's presence with an expiring lease."""
 
+    from apps.agents.surfaces import clear_surfaces, phone_lease_seconds
+
     ttl = ttl_seconds or settings.AGENT_PRESENCE_TTL_SECONDS
     key = _presence_key(organisation_id, agent_id)
     if status is PresenceStatus.OFFLINE:
         await cache.adelete(key)
+        # Offline is for the person, not one device: no surface keeps ringing.
+        await clear_surfaces(organisation_id=organisation_id, agent_id=agent_id)
     else:
+        ttl = max(
+            ttl,
+            await phone_lease_seconds(
+                organisation_id=organisation_id, agent_id=agent_id
+            ),
+        )
         await cache.aset(key, status.value, timeout=ttl)
     await _sync_routing_presence(agent_id=agent_id, status=status, ttl_seconds=ttl)
     await _record_activity(
@@ -64,6 +77,17 @@ async def set_presence(
         agent_id=agent_id,
         status=status,
     )
+    await _tell_floor(organisation_id, agent_id)
+
+
+async def _tell_floor(organisation_id, agent_id) -> None:
+    """Supervisors see presence and load change live (M09). Never blocks presence."""
+    from apps.routing.floor_live import publish_presence
+
+    try:
+        await publish_presence(organisation_id=organisation_id, agent_id=agent_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("Could not publish presence for agent %s", agent_id)
 
 
 async def get_presence(*, organisation_id, agent_id) -> PresenceStatus:
@@ -84,7 +108,13 @@ async def touch_presence(
     status = await get_presence(organisation_id=organisation_id, agent_id=agent_id)
     if status is PresenceStatus.OFFLINE:
         return
+    from apps.agents.surfaces import phone_lease_seconds
+
     ttl = ttl_seconds or settings.AGENT_PRESENCE_TTL_SECONDS
+    phone = await phone_lease_seconds(
+        organisation_id=organisation_id, agent_id=agent_id
+    )
+    ttl = max(ttl, phone)
     await cache.aset(
         _presence_key(organisation_id, agent_id),
         status.value,
@@ -92,7 +122,9 @@ async def touch_presence(
     )
     from apps.routing.locks import renew_lease, safe
 
-    await safe(renew_lease(agent_id, ttl_seconds=min(ttl, 30)))
+    # A browser renews every few seconds, so its routing lease stays short; a
+    # backgrounded phone can't, so its lease runs to the phone's TTL.
+    await safe(renew_lease(agent_id, ttl_seconds=phone or min(ttl, 30)))
 
 
 async def get_active_interactions(*, organisation_id, agent_id) -> int:
@@ -104,6 +136,7 @@ async def increment_active_interactions(*, organisation_id, agent_id) -> int:
     await cache.aadd(key, 0, timeout=_active_calls_ttl())
     value = await cache.aincr(key)
     await cache.atouch(key, timeout=_active_calls_ttl())
+    await _tell_floor(organisation_id, agent_id)
     return value
 
 
@@ -116,6 +149,7 @@ async def decrement_active_interactions(*, organisation_id, agent_id) -> int:
         await cache.aset(key, value, timeout=_active_calls_ttl())
     else:
         await cache.atouch(key, timeout=_active_calls_ttl())
+    await _tell_floor(organisation_id, agent_id)
     return value
 
 

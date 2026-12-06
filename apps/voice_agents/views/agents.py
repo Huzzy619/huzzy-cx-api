@@ -12,6 +12,7 @@ from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.voice_agents.cache import voice_agent_cache, voice_agents_cache
 from apps.voice_agents.provider_catalog import public_catalog
 from apps.voice_agents.schemas import (
     ChatTestInput,
@@ -71,9 +72,11 @@ async def get_provider_catalog(request):
 @paginate(PageEnvelope)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def list_agents(request):
-    return await ListVoiceAgentsService(
-        organisation_id=request.auth.organisation_id
-    ).process()
+    org_id = request.auth.organisation_id
+    return await voice_agents_cache.aget_or_build(
+        lambda: ListVoiceAgentsService(organisation_id=org_id).process(),
+        scope_id=org_id,
+    )
 
 
 @router.post("", response={201: VoiceAgentRead})
@@ -91,9 +94,14 @@ async def create_agent(request, payload: VoiceAgentCreateInput):
 @router.get("/{agent_id}", response=VoiceAgentRead)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_agent(request, agent_id: UUID):
-    return await GetVoiceAgentService(
-        organisation_id=request.auth.organisation_id, agent_id=agent_id
-    ).process()
+    org_id = request.auth.organisation_id
+    return await voice_agent_cache.aget_or_build(
+        lambda: GetVoiceAgentService(
+            organisation_id=org_id, agent_id=agent_id
+        ).process(),
+        agent_id,
+        scope_id=org_id,
+    )
 
 
 @router.post("/{agent_id}/versions", response={201: VoiceAgentVersionRead})

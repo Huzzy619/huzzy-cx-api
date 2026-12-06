@@ -30,7 +30,7 @@ _TERMINAL = {
 
 def _requests():
     return ActionRequest.objects.select_related(
-        "definition", "interaction", "organisation"
+        "definition", "interaction", "interaction__customer", "organisation"
     )
 
 

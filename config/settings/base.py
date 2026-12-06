@@ -95,6 +95,8 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "apps.common.middleware.CorrelationIdMiddleware",
+    "apps.common.client.ClientMiddleware",
+    "apps.common.idempotency.IdempotencyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -177,6 +179,53 @@ AUTH_MFA_TEMP_TOKEN_TTL_SECONDS = env.int(
     "AUTH_MFA_TEMP_TOKEN_TTL_SECONDS", default=300
 )
 AUTH_REFRESH_COOKIE_NAME = env.str("AUTH_REFRESH_COOKIE_NAME", default="kora_refresh")
+# Mobile sessions (research/mobile MOB-SEC-04): the refresh token slides for 30 days
+# and the device must sign in again after 90 days regardless.
+AUTH_MOBILE_REFRESH_TOKEN_TTL_SECONDS = env.int(
+    "AUTH_MOBILE_REFRESH_TOKEN_TTL_SECONDS", default=60 * 60 * 24 * 30
+)
+AUTH_MOBILE_SESSION_MAX_AGE_SECONDS = env.int(
+    "AUTH_MOBILE_SESSION_MAX_AGE_SECONDS", default=60 * 60 * 24 * 90
+)
+# Oldest supported app build per platform (MOB-BE-03); older builds get 426.
+MOBILE_MIN_VERSION = {
+    "ios": env.str("MOBILE_MIN_VERSION_IOS", default="0.0.0"),
+    "android": env.str("MOBILE_MIN_VERSION_ANDROID", default="0.0.0"),
+}
+MOBILE_STORE_URLS = {
+    "ios": env.str("MOBILE_STORE_URL_IOS", default=""),
+    "android": env.str("MOBILE_STORE_URL_ANDROID", default=""),
+}
+# GET /api/v1/mobile/config (MOB-BE-04). Flags and kill switches are JSON in the env,
+# e.g. MOBILE_FEATURE_FLAGS='{"calling": true}' and MOBILE_KILL_SWITCHES='["calling"]'.
+MOBILE_FEATURE_FLAGS = env.json("MOBILE_FEATURE_FLAGS", default={})
+MOBILE_KILL_SWITCHES = env.json("MOBILE_KILL_SWITCHES", default=[])
+MOBILE_POLLING_SECONDS = {
+    "queue_metrics": env.int("MOBILE_POLL_QUEUE_METRICS_SECONDS", default=15),
+    "inbox": env.int("MOBILE_POLL_INBOX_SECONDS", default=60),
+    "offline_fallback": env.int("MOBILE_POLL_FALLBACK_SECONDS", default=30),
+}
+MOBILE_SUPPORT_LINKS = {
+    "help": env.str("MOBILE_HELP_URL", default=""),
+    "status": env.str("MOBILE_STATUS_URL", default=""),
+    "privacy": env.str("MOBILE_PRIVACY_URL", default=""),
+    "email": env.str("MOBILE_SUPPORT_EMAIL", default=""),
+}
+# Per-user and per-IP limits on the phone app's endpoints (MOB-BE-60).
+MOBILE_RATE_LIMITS_ENABLED = env.bool("MOBILE_RATE_LIMITS_ENABLED", default=True)
+# App Attest and Play Integrity (MOB-BE-61): the result is stored on the device
+# session as a signal. Empty settings mean the check reports "unavailable".
+# App ids are "<team id>.<bundle id>", comma separated.
+APP_ATTEST_APP_IDS = env_list("APP_ATTEST_APP_IDS", default=[])
+# Accept App Attest's development environment (debug builds).
+APP_ATTEST_ALLOW_DEVELOPMENT = env.bool("APP_ATTEST_ALLOW_DEVELOPMENT", default=False)
+PLAY_INTEGRITY_PACKAGES = env_list("PLAY_INTEGRITY_PACKAGES", default=[])
+# Service-account JSON with access to the Play Integrity API.
+PLAY_INTEGRITY_SERVICE_ACCOUNT = env.json("PLAY_INTEGRITY_SERVICE_ACCOUNT", default={})
+WORKSPACE_RESUME_BUFFER = env.bool("WORKSPACE_RESUME_BUFFER", default=True)
+# Push goes only to app builds of this environment (MOB-PUSH-07): a dev API never
+# pushes to staging/production installs, and vice versa.
+PUSH_APP_ENVIRONMENT = env.str("PUSH_APP_ENVIRONMENT", default="production")
 AUTH_TOKEN_LEEWAY_SECONDS = env.int("AUTH_TOKEN_LEEWAY_SECONDS", default=10)
 # Backward-compatible aliases used by older worker credential helpers/tests.
 AUTH_TOKEN_SECRET = AUTH_JWT_SECRET
@@ -217,6 +266,17 @@ CACHES = {
     },
 }
 
+# Read-model cache layer (apps/common/cache_layer). It shares the Redis above,
+# so nothing is evicted by policy: every cache key carries a TTL instead.
+CACHE_LAYER_ENABLED = env.bool("CACHE_LAYER_ENABLED", default=True)
+CACHE_KEY_PREFIX = env.str("CACHE_KEY_PREFIX", default="cache")
+# Bump to orphan every cached value after a breaking change to what is stored.
+CACHE_SCHEMA_VERSION = env.int("CACHE_SCHEMA_VERSION", default=1)
+CACHE_DEFAULT_TTL = env.int("CACHE_DEFAULT_TTL", default=300)
+# A slow Redis must never slow a request: past this, a read counts as a miss.
+CACHE_SOCKET_TIMEOUT = env.float("CACHE_SOCKET_TIMEOUT", default=0.5)
+CACHE_CONNECT_TIMEOUT = env.float("CACHE_CONNECT_TIMEOUT", default=1.0)
+
 # ---------------------------------------------------------------------------
 # Django Channels
 # ---------------------------------------------------------------------------
@@ -249,6 +309,7 @@ CELERY_TASK_ROUTES = {
     "workers.retention_tasks.*": {"queue": "default"},
     "workers.billing_tasks.*": {"queue": "default"},
     "workers.knowledge_tasks.*": {"queue": "default"},
+    "workers.cache_tasks.*": {"queue": "default"},
     # S31 test-suite runs: their own queue so long simulations never delay
     # desk events. Workers must consume it (docker-compose -Q list).
     "workers.suite_tasks.*": {"queue": "suite-runs"},
@@ -273,6 +334,7 @@ CORS_ALLOW_HEADERS = [
     "x-requested-with",
     "x-correlation-id",
     "idempotency-key",
+    "x-kora-client",
 ]
 CORS_EXPOSE_HEADERS = ["X-Correlation-Id"]
 CORS_PREFLIGHT_MAX_AGE = 600
@@ -397,6 +459,10 @@ AI_MODEL = env.str("AI_MODEL", default="")
 OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)
 
 CELERY_BEAT_SCHEDULE = {
+    "audit-cache-ttls": {
+        "task": "workers.cache_tasks.audit_cache_ttls",
+        "schedule": 3600.0,
+    },
     "sweep-stale-knowledge-conversions": {
         "task": "workers.knowledge_tasks.sweep_stale_conversions",
         "schedule": 60.0,
@@ -408,6 +474,14 @@ CELERY_BEAT_SCHEDULE = {
     "expire-stale-offers": {
         "task": "workers.interaction_tasks.expire_stale_offers",
         "schedule": 10.0,
+    },
+    "alert-sla-breaches": {
+        "task": "workers.interaction_tasks.alert_sla_breaches",
+        "schedule": 15.0,
+    },
+    "sync-queue-live-activities": {
+        "task": "workers.interaction_tasks.sync_queue_live_activities",
+        "schedule": 15.0,
     },
     "close-orphaned-interventions": {
         "task": "workers.interaction_tasks.close_orphaned_interventions",
@@ -506,7 +580,7 @@ WHATSAPP_PROVIDER = env.str("WHATSAPP_PROVIDER", default="auto")
 PUSH_PROVIDER = env.str("PUSH_PROVIDER", default="auto")
 DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="info@teeketafrica.com")
 # Public site leads (S34): each lead is emailed here. Unset: saved, not emailed.
-SALES_LEADS_EMAIL = env.str("SALES_LEADS_EMAIL", default="")
+SALES_LEADS_EMAIL = env.str("SALES_LEADS_EMAIL", default="blazingkrane@gmail.com")
 # Lead submissions per IP per hour.
 PUBLIC_LEAD_RATE_LIMIT = env.int("PUBLIC_LEAD_RATE_LIMIT", default=5)
 DEFAULT_FROM_NAME = env.str("DEFAULT_FROM_NAME", default="Kora CX")
@@ -516,6 +590,11 @@ MAILERSEND_API_KEY = env.str("MAILERSEND_API_KEY", default="")
 RESEND_API_KEY = env.str("RESEND_API_KEY", default="")
 EMAIL_PASSWORD = env.str("EMAIL_PASSWORD", default="")
 FCM_JSON_STR = env.str("FCM_JSON_STR", default="")
+# APNs VoIP pushes ring iPhones for voice offers (M08). Without them, iPhones get
+# a time-sensitive notification instead of a real call.
+APNS_AUTH_KEY = env.str("APNS_AUTH_KEY", default="")  # contents of the .p8 file
+APNS_KEY_ID = env.str("APNS_KEY_ID", default="")
+APNS_TEAM_ID = env.str("APNS_TEAM_ID", default="")
 FRONTEND_URL = env.str("FRONTEND_URL", default="http://localhost:3000")
 BRAND_LOGO_URL = env.str("BRAND_LOGO_URL", default="")
 MESSAGING_MAX_RETRIES = env.int("MESSAGING_MAX_RETRIES", default=5)
@@ -609,6 +688,14 @@ LOGFIRE_SYSTEM_METRICS = env.bool("LOGFIRE_SYSTEM_METRICS", default=True)
 # Presence leases expire so an abandoned browser cannot leave an agent
 # available forever.
 AGENT_PRESENCE_TTL_SECONDS = env.int("AGENT_PRESENCE_TTL_SECONDS", default=60)
+# A phone that is Available with a working push token keeps the agent routable
+# this long after its last foreground heartbeat: a backgrounded app can't
+# heartbeat, and offers reach it by push (MOB-BE-40, M06 §11).
+MOBILE_PRESENCE_TTL_SECONDS = env.int("MOBILE_PRESENCE_TTL_SECONDS", default=1800)
+# A phone that drops mid-call can rejoin for this long before re-queueing (M07).
+CALL_REJOIN_GRACE_SECONDS = env.int("CALL_REJOIN_GRACE_SECONDS", default=30)
+# A voice offer whose phones haven't shown the ring by now goes to the next agent (M08).
+RING_ACK_SECONDS = env.int("RING_ACK_SECONDS", default=8)
 
 # ---------------------------------------------------------------------------
 # Django Control Room — access + optional MCP agent endpoint

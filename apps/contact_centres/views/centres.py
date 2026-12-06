@@ -10,6 +10,12 @@ from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.contact_centres.cache import (
+    centre_channels_cache,
+    contact_centre_cache,
+    contact_centres_cache,
+    queues_cache,
+)
 from apps.contact_centres.schemas import (
     ChannelConnectionCreate,
     ChannelConnectionRead,
@@ -39,7 +45,10 @@ def _http(exc: KoraError) -> HttpError:
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_contact_centres(request):
-    return await ListContactCentresService(request.auth.organisation_id).process()
+    org_id = request.auth.organisation_id
+    return await contact_centres_cache.aget_or_build(
+        lambda: ListContactCentresService(org_id).process(), scope_id=org_id
+    )
 
 
 @router.post("", response={201: ContactCentreRead})
@@ -59,18 +68,24 @@ async def post_contact_centre(request, payload: ContactCentreCreate):
 @router.get("/{centre_id}", response=ContactCentreRead)
 @require_permission(Permission.ROUTING_READ)
 async def get_contact_centre(request, centre_id: UUID):
-    return await GetContactCentreService(
-        request.auth.organisation_id, centre_id
-    ).process()
+    org_id = request.auth.organisation_id
+    return await contact_centre_cache.aget_or_build(
+        lambda: GetContactCentreService(org_id, centre_id).process(),
+        centre_id,
+        scope_id=org_id,
+    )
 
 
 @router.get("/{centre_id}/queues", response=list[QueueRead])
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_queues(request, centre_id: str):
-    return await ListQueuesService(
-        request.auth.organisation_id, UUID(centre_id)
-    ).process()
+    org_id = request.auth.organisation_id
+    return await queues_cache.aget_or_build(
+        lambda: ListQueuesService(org_id, UUID(centre_id)).process(),
+        centre_id,
+        scope_id=org_id,
+    )
 
 
 @router.post("/{centre_id}/queues", response={201: QueueRead})
@@ -93,9 +108,12 @@ async def post_queue(request, centre_id: UUID, payload: QueueCreate):
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_channels(request, centre_id: str):
-    return await ListChannelsService(
-        request.auth.organisation_id, UUID(centre_id)
-    ).process()
+    org_id = request.auth.organisation_id
+    return await centre_channels_cache.aget_or_build(
+        lambda: ListChannelsService(org_id, UUID(centre_id)).process(),
+        centre_id,
+        scope_id=org_id,
+    )
 
 
 @router.post("/{centre_id}/channels", response={201: ChannelConnectionRead})

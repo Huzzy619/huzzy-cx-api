@@ -2,29 +2,17 @@
 
 import logging
 
-from asgiref.sync import async_to_sync
-from channels.layers import get_channel_layer
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
+from apps.common.ws.publish import publish
 from apps.workflows.models import WorkflowRun, WorkflowRunNode
 
 logger = logging.getLogger(__name__)
 
 
 def _publish(organisation_id, payload: dict) -> None:
-    layer = get_channel_layer()
-    if layer is None:
-        return
-    message = {
-        "type": "workspace.frame",
-        "frame": "workflow_run.updated",
-        "payload": payload,
-    }
-    try:
-        async_to_sync(layer.group_send)(f"org.{organisation_id}.workspace", message)
-    except Exception:  # noqa: BLE001 - live updates are best effort
-        logger.exception("Failed to publish workflow_run.updated")
+    publish(f"org.{organisation_id}.workspace", "workflow_run.updated", payload)
 
 
 @receiver(post_save, sender=WorkflowRun, dispatch_uid="workflows.run_updated")

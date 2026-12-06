@@ -9,6 +9,7 @@ from ninja.errors import HttpError
 from ninja.files import UploadedFile
 from ninja.pagination import paginate
 
+from apps.campaigns.cache import campaign_board_cache, campaigns_cache
 from apps.campaigns.schemas import (
     AudienceImport,
     AudienceRead,
@@ -78,9 +79,12 @@ def _http(exc: KoraError) -> HttpError:
 @paginate(PageEnvelope)
 @require_permission(Permission.CAMPAIGNS_READ)
 async def list_campaigns(request, status: str | None = None):
-    return await ListCampaignsService(
-        organisation_id=request.auth.organisation_id, status=status
-    ).process()
+    org_id = request.auth.organisation_id
+    return await campaigns_cache.aget_or_build(
+        lambda: ListCampaignsService(organisation_id=org_id, status=status).process(),
+        {"status": status},
+        scope_id=org_id,
+    )
 
 
 @router.get("/board", response=dict)
@@ -89,12 +93,13 @@ async def campaign_board(
     request, page: int = 1, page_size: int = 25, q: str = "", status: str = ""
 ):
     """STUDIO-60: one server page of the campaign table with progress columns."""
-    return await insights.campaign_board(
-        request.auth.organisation_id,
-        page=page,
-        page_size=page_size,
-        q=q,
-        status=status,
+    org_id = request.auth.organisation_id
+    return await campaign_board_cache.aget_or_build(
+        lambda: insights.campaign_board(
+            org_id, page=page, page_size=page_size, q=q, status=status
+        ),
+        {"page": page, "page_size": page_size, "q": q, "status": status},
+        scope_id=org_id,
     )
 
 

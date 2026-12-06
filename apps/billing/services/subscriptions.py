@@ -107,6 +107,16 @@ def _public_plan(spec: PlanSpec, remote: dict) -> dict:
 async def public_plan_catalog(*, client: LagoClient | None = None) -> list[dict]:
     if client is None and not lago_configured():
         raise ServiceUnavailableError("Billing plans are not configured.")
+    if client is None:
+        from apps.billing.cache import plan_catalog_cache
+
+        return await plan_catalog_cache.aget_or_build(
+            _plan_catalog_from_lago, plan_catalog_cache.catalog_version()
+        )
+    return await _plan_catalog_from_lago(client=client)
+
+
+async def _plan_catalog_from_lago(*, client: LagoClient | None = None) -> list[dict]:
     owns = client is None
     client = client or LagoClient()
     try:

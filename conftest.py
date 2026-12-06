@@ -1,5 +1,6 @@
 """Shared pytest fixtures."""
 
+import contextlib
 import inspect
 
 import pytest
@@ -25,6 +26,21 @@ def pytest_pyfunc_call(pyfuncitem):
     names = pyfuncitem._fixtureinfo.argnames
     async_to_sync(pyfuncitem.obj)(**{n: pyfuncitem.funcargs[n] for n in names})
     return True
+
+
+@pytest.fixture(autouse=True)
+def _empty_cache_layer():
+    """Each test starts with an empty read-model cache and a closed breaker."""
+
+    import redis
+
+    from apps.common.cache_layer import invalidation, metrics
+
+    metrics.breaker.reset()
+    yield
+    metrics.breaker.reset()
+    with contextlib.suppress(redis.RedisError):  # a test may point Redis elsewhere
+        invalidation.purge_pattern("cache-test:*")
 
 
 @pytest.fixture

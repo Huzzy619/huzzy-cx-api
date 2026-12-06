@@ -7,15 +7,22 @@ Auth, heartbeat, expiry and revocation are handled by ``SecureConsumer``; the
 URL carries no token.
 """
 
+import asyncio
+
 from django.utils import timezone
 
+from apps.actions.live import approvals_group, can_decide
 from apps.agents.models import WorkspaceClientSession
-from apps.common.ws import SecureConsumer
+from apps.common.ws import SecureConsumer, buffer
 from apps.common.ws.schemas import ClientFrame
+from apps.routing.floor_live import can_watch_floor, floor_group
 from apps.workforce.models import AgentProfile
 
 # Console personas with live surfaces (RT-01).
-LIVE_ROLES = frozenset({"agent", "supervisor", "qa", "owner", "admin"})
+LIVE_ROLES = frozenset({"agent", "supervisor", "qa", "owner", "admin", "finance"})
+# Finance connects for approvals only (M10): their own and approval frames,
+# never the workspace's conversations.
+APPROVALS_ONLY_ROLES = frozenset({"finance"})
 
 # Server-produced frames. A browser cannot inject them.
 SERVER_ONLY_FRAMES = frozenset({"summary.ready", "notification.toast"})
@@ -34,11 +41,18 @@ class WorkspaceConsumer(SecureConsumer):
         self._agent = await self._load_agent()
         # Groups stay scoped: owners and admins join only the org and user
         # groups, never another agent's offers.
-        await self.join(f"org.{principal.organisation_id}.workspace")
+        if principal.role not in APPROVALS_ONLY_ROLES:
+            await self.join(f"org.{principal.organisation_id}.workspace")
         if principal.user_id:
             await self.join(f"user.{principal.user_id}.workspace")
         if self._agent is not None:
             await self.join(f"agent.{self._agent.id}.workspace")
+        if can_watch_floor(principal.role):
+            # Live floor frames (M09): queue.metrics, agent.presence.
+            await self.join(floor_group(principal.organisation_id))
+        if can_decide(principal.role) and principal.role:
+            # approval.created / approval.decided for this role (M10).
+            await self.join(approvals_group(principal.organisation_id, principal.role))
         self._session_id = await self._open_session()
         await self.send_json(
             {
@@ -57,12 +71,46 @@ class WorkspaceConsumer(SecureConsumer):
     async def handle_frame(self, frame: ClientFrame) -> None:
         if frame.type in SERVER_ONLY_FRAMES:
             return
+        if frame.type == "resume":
+            await self._resume(frame)
+            return
         await super().handle_frame(frame)
 
-    async def workspace_frame(self, event: dict) -> None:
-        await self.send_json(
-            {"type": event.get("frame"), "payload": event.get("payload", {})}
+    async def _resume(self, frame: ClientFrame) -> None:
+        """MOB-BE-21: replay this socket's groups from ``since`` (minus ``last_id``),
+        or ``resume.gap`` so the client refetches everything."""
+
+        since = frame.payload.get("since")
+        if not isinstance(since, (int, float)) or isinstance(since, bool):
+            await self.send_error(
+                "invalid_frame",
+                "resume needs a numeric since.",
+                request_id=frame.request_id,
+            )
+            return
+        last_id = frame.payload.get("last_id")
+        frames = await asyncio.to_thread(
+            buffer.replay,
+            list(self._joined),
+            int(since),
+            None,
+            last_id if isinstance(last_id, str) else None,
         )
+        if frames is None:
+            await self.send_json({"type": "resume.gap", "payload": {}})
+            return
+        for wire in frames:
+            await self.send_json(wire)
+        await self.send_json(
+            {"type": "resume.ok", "payload": {"replayed": len(frames)}}
+        )
+
+    async def workspace_frame(self, event: dict) -> None:
+        wire = {"type": event.get("frame"), "payload": event.get("payload", {})}
+        if event.get("id"):
+            wire["id"] = event["id"]
+            wire["ts"] = event.get("ts")
+        await self.send_json(wire)
 
     async def _load_agent(self) -> AgentProfile | None:
         principal = self.require_principal

@@ -44,7 +44,9 @@ async def _voice_session(interaction_id) -> VoiceSession | None:
     )
 
 
-async def accept_offer(*, assignment_id, agent: AgentProfile) -> dict:
+async def accept_offer(
+    *, assignment_id, agent: AgentProfile, device_session_id=None
+) -> dict:
     assignment = await InteractionAssignment.objects.filter(pk=assignment_id).afirst()
     if assignment is None:
         raise NotFoundError("Offer not found.")
@@ -54,7 +56,9 @@ async def accept_offer(*, assignment_id, agent: AgentProfile) -> dict:
     if room_name:
         # Checked before accepting, so a misconfiguration leaves the offer open.
         plane.require_token_credentials()
-    accepted = await accept_assignment(assignment=assignment, agent=agent)
+    accepted = await accept_assignment(
+        assignment=assignment, agent=agent, device_session_id=device_session_id
+    )
     # Before the removal: the worker reports its job ended as soon as it is out.
     await mark_ai_leg_ended(interaction_id=accepted.interaction_id)
     token = ""
@@ -66,6 +70,17 @@ async def accept_offer(*, assignment_id, agent: AgentProfile) -> dict:
             room_name=room_name,
             identity=f"softphone-{agent.id}",
             publish=True,
+        )
+        # A phone's leg gets a rejoin grace if the app dies mid-call (M07).
+        from apps.routing.calls import remember_leg
+
+        await remember_leg(
+            organisation_id=agent.organisation_id,
+            agent_id=agent.id,
+            interaction_id=accepted.interaction_id,
+            assignment_id=accepted.id,
+            room_name=room_name,
+            device_session_id=device_session_id,
         )
         try:
             removed = await drop_ai_from_live_room(plane, room_name)
@@ -107,6 +122,8 @@ async def list_offers(*, organisation_id, user_id) -> list[dict]:
             {
                 "id": str(row.id),
                 "interaction_id": str(row.interaction_id),
+                # Voice offers become calls on the phone (M07).
+                "channel": row.interaction.channel,
                 "status": row.status,
                 "queue_id": str(row.queue_id) if row.queue_id else None,
                 "from_number": row.interaction.from_number,

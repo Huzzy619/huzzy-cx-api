@@ -27,6 +27,9 @@ async def receive_provider_webhook(request, provider: str):
     if not adapter.verify_webhook(headers=headers, body=body):
         raise HttpError(401, "Invalid webhook signature.")
 
+    if provider in {"livekit", "livekit-cloud"}:
+        await _observe_desk_agent(body)
+
     try:
         events = adapter.parse_webhook(headers=headers, body=body)
     except (ValueError, json.JSONDecodeError, KeyError) as exc:
@@ -43,3 +46,31 @@ async def receive_provider_webhook(request, provider: str):
         raise HttpError(exc.http_status, exc.message) from exc
 
     return {"accepted": summary.accepted, "duplicates": summary.duplicates}
+
+
+async def _observe_desk_agent(body: bytes) -> None:
+    """A desk agent joining or leaving a call room (rejoin grace, M07).
+
+    Never fails the webhook.
+    """
+    import logging
+
+    from apps.routing import calls
+
+    try:
+        payload = json.loads(body)
+        event = payload.get("event")
+        if event not in {"participant_joined", "participant_left"}:
+            return
+        participant = payload.get("participant") or {}
+        identity = str(participant.get("identity") or "")
+        reason = str(participant.get("disconnectReason") or "")
+        room_name = str((payload.get("room") or {}).get("name") or "")
+        if not room_name or not identity.startswith(calls.DESK_PREFIX):
+            return
+        if event == "participant_joined":
+            await calls.on_agent_joined(room_name, identity)
+        else:
+            await calls.on_agent_left(room_name, identity, reason)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("Desk agent webhook handling failed")

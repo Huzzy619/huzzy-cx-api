@@ -144,6 +144,13 @@ class GenericWebhookMessagingAdapter:
             "text": message.body,
             "idempotency_key": message.idempotency_key,
         }
+        if message.media_kind and message.media_url:
+            body["media"] = {
+                "kind": message.media_kind,
+                "url": message.media_url,
+                "mime_type": message.media_mime or "",
+                "filename": message.media_filename or "",
+            }
         if message.template_name:
             body["template"] = {
                 "name": message.template_name,

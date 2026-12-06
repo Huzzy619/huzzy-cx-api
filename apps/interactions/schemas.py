@@ -161,3 +161,70 @@ class PostcallIn(Schema):
     interaction_id: UUID
     organisation_id: UUID
     correlation_id: str = ""
+
+
+# --- Replay (research/mobile M05, MOB-BE-01) -----------------------------------
+
+TimelineKind = Literal[
+    "started",
+    "answered",
+    "ai",
+    "tool",
+    "offered",
+    "accepted",
+    "declined",
+    "event",
+    "intervention",
+    "ended",
+]
+
+
+class TimelineItemOut(Schema):
+    kind: TimelineKind
+    at: datetime | None
+    # Milliseconds from the conversation start: one axis for replay and audio.
+    at_ms: int | None
+    text: str
+    provenance: str
+    payload: dict = {}
+    order: int | None = None
+
+
+class TimelineOut(Schema):
+    items: list[TimelineItemOut]
+
+
+class InteractionToolOut(Schema):
+    id: UUID
+    tool_name: str
+    status: str
+    raw_status: str
+    error_code: str | None = ""
+    result: dict | list | str | None = None
+    created_at: datetime
+
+
+class QualityEvaluationOut(Schema):
+    id: UUID
+    interaction_id: UUID
+    rubric_key: str
+    total_score: float | None
+    score_breakdown: dict
+    status: str
+    created_at: datetime
+    graded_at: datetime | None
+    channel: str
+    customer_name: str
+    interaction_started_at: datetime | None
+    evidence: list | dict
+    failure_reason: str
+    model_name: str
+    reviewer_notes: list
+    agent_ack: str
+    dispute_note: str
+    acked_at: datetime | None
+    can_acknowledge: bool
+
+
+class QualityRetryOut(Schema):
+    queued: bool

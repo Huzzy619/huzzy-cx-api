@@ -240,6 +240,32 @@ class BaseRepository[T: Model]:
     async def adelete(self, **kwargs: Any) -> tuple[int, dict[str, int]]:
         return await self.model.objects.filter(**kwargs).adelete()
 
+    # Bulk writes send no model signals, so these tell the cache layer
+    # (``apps.common.cache_layer``) which rows changed. Prefer them to
+    # ``QuerySet.update`` / ``bulk_update`` on any model a cache reads.
+
+    @retry_on_connection_error()
+    def update_where(self, data: dict, **filters: Any) -> int:
+        from apps.common.cache_layer import notify_changed
+
+        rows = list(self.model.objects.filter(**filters))
+        updated = self.model.objects.filter(pk__in=[row.pk for row in rows]).update(
+            **data
+        )
+        for row in rows:
+            for key, value in data.items():
+                setattr(row, key, value)
+        notify_changed(self.model, rows)
+        return updated
+
+    @retry_on_connection_error()
+    def bulk_update(self, objs: list[T], fields: list[str]) -> int:
+        from apps.common.cache_layer import notify_changed
+
+        updated = self.model.objects.bulk_update(objs, fields)
+        notify_changed(self.model, objs)
+        return updated
+
     @retry_on_connection_error()
     def lock(self, **kwargs: Any) -> QuerySet[T]:
         return self.model.objects.select_for_update().filter(**kwargs)

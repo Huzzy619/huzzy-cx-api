@@ -40,6 +40,15 @@ CACHES = {
     },
 }
 
+# The read-model cache layer runs against the testcontainer Redis, under its own
+# prefix, and is emptied after every test (see conftest.py). Leaving it on for
+# the whole suite catches missing invalidations as stale reads.
+CACHE_KEY_PREFIX = "cache-test"
+
+# The shared test cache is not emptied between tests, so per-IP limits would add
+# up across the suite. Tests of the limits turn them on (MOB-BE-60).
+MOBILE_RATE_LIMITS_ENABLED = False
+
 # Celery runs eagerly in tests: tasks execute inline and results are returned
 # directly, which keeps the outbox/task boundary testable without a broker.
 CELERY_TASK_ALWAYS_EAGER = True

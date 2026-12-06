@@ -282,6 +282,77 @@ class RevokedAccessToken(models.Model):
         return self.jti
 
 
+class DeviceSession(BaseModel):
+    """One signed-in device (a phone install or a browser) for a user (MOB-BE-11).
+
+    Every refresh-token row of a sign-in carries the same device session, so
+    revoking the device revokes the whole refresh family. Mobile rows are keyed
+    by the app's install id; web rows get one per browser sign-in.
+    """
+
+    if TYPE_CHECKING:
+        user_id: UUID
+        organisation_id: UUID | None
+
+    class Kind(models.TextChoices):
+        WEB = "web", "Web"
+        MOBILE = "mobile", "Mobile app"
+
+    class Platform(models.TextChoices):
+        WEB = "web", "Web"
+        IOS = "ios", "iOS"
+        ANDROID = "android", "Android"
+
+    class Integrity(models.TextChoices):
+        UNKNOWN = "unknown", "Not checked"
+        VERIFIED = "verified", "Genuine app on a genuine device"
+        FAILED = "failed", "Check failed"
+        UNAVAILABLE = "unavailable", "Check not available"
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="device_sessions"
+    )
+    # Organisation active on the device's latest sign-in or switch.
+    organisation = models.ForeignKey(
+        Organisation,
+        on_delete=models.CASCADE,
+        related_name="device_sessions",
+        null=True,
+        blank=True,
+    )
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.WEB)
+    platform = models.CharField(
+        max_length=16, choices=Platform.choices, default=Platform.WEB
+    )
+    # App install id for mobile; random per sign-in for web.
+    device_id = models.CharField(max_length=64, db_index=True)
+    name = models.CharField(max_length=120, blank=True)
+    app_version = models.CharField(max_length=32, blank=True)
+    user_agent = models.TextField(blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    revoked_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # App Attest (iOS) or Play Integrity (Android) result: a signal, never a
+    # block (MOB-BE-61, MOB-SEC-45).
+    integrity = models.CharField(
+        max_length=16, choices=Integrity.choices, default=Integrity.UNKNOWN
+    )
+    # Provider and what it said, e.g. {"provider": "play_integrity",
+    # "reason": "device_integrity"}. No tokens or keys.
+    integrity_detail = models.JSONField(default=dict, blank=True)
+    integrity_checked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "device_id"])]
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    def __str__(self) -> str:
+        return f"device:{self.user_id}:{self.platform}"
+
+
 class UserSessionToken(BaseModel):
     if TYPE_CHECKING:
         user_id: UUID
@@ -305,6 +376,14 @@ class UserSessionToken(BaseModel):
         OrganisationMembership,
         on_delete=models.CASCADE,
         related_name="sessions",
+        null=True,
+        blank=True,
+    )
+    # The device this refresh family belongs to (null for rows issued before devices).
+    device_session = models.ForeignKey(
+        DeviceSession,
+        on_delete=models.SET_NULL,
+        related_name="tokens",
         null=True,
         blank=True,
     )

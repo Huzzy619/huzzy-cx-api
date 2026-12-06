@@ -49,6 +49,7 @@ class AgentProfile(BaseModel):
         WEBRTC = "webrtc", "WebRTC Softphone (Browser)"
         SIP_DEVICE = "sip_device", "Hardware SIP Deskphone"
         PSTN_FORWARD = "pstn_forward", "PSTN Mobile Forwarding"
+        MOBILE_APP = "mobile_app", "Kora mobile app"
 
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"

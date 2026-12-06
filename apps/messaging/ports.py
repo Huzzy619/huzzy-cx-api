@@ -23,6 +23,11 @@ class CanonicalOutboundMessage:
     template_components: list[dict[str, Any]] = field(default_factory=list)
     idempotency_key: str = ""
     media_url: str | None = None
+    # Desk attachments (M06): image | document, sent with ``body`` as the caption.
+    media_kind: str | None = None
+    media_id: str | None = None
+    media_mime: str | None = None
+    media_filename: str | None = None
 
 
 @dataclass(slots=True)

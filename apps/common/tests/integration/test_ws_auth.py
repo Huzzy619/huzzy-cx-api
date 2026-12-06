@@ -185,6 +185,35 @@ async def test_untrusted_origin_is_denied_before_accept(db, organisation):  # no
 
 
 @override_settings(**AUTH)
+async def test_mobile_app_origin_is_not_judged_as_a_browser(db, organisation):  # noqa: ARG001
+    """MOB-BE-20: React Native sets Origin to the socket's own host. Browsers
+    cannot add X-Kora-Client to a WebSocket handshake, so it marks a native client."""
+
+    app = websocket_application(URLRouter([path("ws/probe", ProbeConsumer.as_asgi())]))
+    mobile = WebsocketCommunicator(
+        app,
+        "/ws/probe",
+        headers=[
+            (b"origin", b"https://api.example.com"),
+            (b"x-kora-client", b"mobile/1.2.0 (ios)"),
+        ],
+    )
+    assert (await mobile.connect())[0] is True
+    await mobile.disconnect()
+
+    # A malformed client header is a browser like any other.
+    spoof = WebsocketCommunicator(
+        app,
+        "/ws/probe",
+        headers=[
+            (b"origin", b"https://evil.example.com"),
+            (b"x-kora-client", b"mobile/1.2.0"),
+        ],
+    )
+    assert (await spoof.connect())[0] is False
+
+
+@override_settings(**AUTH)
 async def test_refresh_with_same_identity_keeps_socket(db, organisation):
     user, token = await _token(organisation)
     socket = await open_socket(ProbeConsumer.as_asgi(), "/ws/probe", token)

@@ -77,3 +77,43 @@ def close_orphaned_interventions() -> int:
     from apps.agents.services.intervention import close_orphaned_interventions as sweep
 
     return async_to_sync(sweep)()
+
+
+@shared_task
+def requeue_dropped_call(room_name: str, agent_id: str, left_at: float) -> str:
+    """Re-route a call whose agent's phone never came back in the grace (M07)."""
+    from apps.routing.calls import requeue_if_not_back
+
+    return async_to_sync(requeue_if_not_back)(room_name, agent_id, left_at)
+
+
+@shared_task
+def publish_floor_metrics(organisation_id: str) -> None:
+    """Send the coalesced live floor to supervisors (M09)."""
+    from apps.routing.floor_live import publish_metrics
+
+    async_to_sync(publish_metrics)(organisation_id)
+
+
+@shared_task
+def alert_sla_breaches() -> int:
+    """Alert supervisors about queues past their wait target (M09)."""
+    from apps.routing.floor_live import alert_sla_breaches as check
+
+    return async_to_sync(check)()
+
+
+@shared_task
+def sync_queue_live_activities() -> dict:
+    """Start, update and end queue breach Live Activities on iPhones (M12)."""
+    from apps.notifications.services.live_activity import sync_queue_activities
+
+    return async_to_sync(sync_queue_activities)()
+
+
+@shared_task
+def check_ring_delivered(assignment_id: str) -> str:
+    """Move a voice offer on if none of the agent's phones showed the ring (M08)."""
+    from apps.routing.rings import check_delivered
+
+    return async_to_sync(check_delivered)(assignment_id)

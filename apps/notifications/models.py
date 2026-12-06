@@ -92,7 +92,7 @@ class NotificationDispatch(BaseModel):
     class Channel(models.TextChoices):
         SMS = "sms", "SMS"
         EMAIL = "email", "Email"
-        PUSH = "push", "WebPush"
+        PUSH = "push", "Push"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -195,6 +195,11 @@ class NotificationPreference(BaseModel):
     )
     sms_opt_out = models.BooleanField(default=False)
     email_opt_out = models.BooleanField(default=False)
+    push_opt_out = models.BooleanField(default=False)
+    # Lock-screen text: generic unless the user opts in to details (MOB-PUSH-20).
+    lock_screen_details = models.BooleanField(default=False)
+    # Supervisors: show a breaching queue as a Live Activity on the iPhone (M12).
+    queue_live_activity = models.BooleanField(default=False)
     quiet_start = models.TimeField(null=True, blank=True)
     quiet_end = models.TimeField(null=True, blank=True)
 
@@ -203,5 +208,106 @@ class NotificationPreference(BaseModel):
             models.UniqueConstraint(
                 fields=["organisation", "user"],
                 name="uniq_notif_pref",
+            ),
+        ]
+
+
+class PushDevice(BaseModel):
+    """A phone that can receive push (MOB-PUSH-01). Tokens belong to the user; the
+    organisation of each notification is checked at send time."""
+
+    if TYPE_CHECKING:
+        device_session_id: UUID
+
+    class Platform(models.TextChoices):
+        IOS = "ios", "iOS"
+        ANDROID = "android", "Android"
+
+    class TokenKind(models.TextChoices):
+        FCM = "fcm", "FCM"
+        APNS_VOIP = "apns_voip", "APNs VoIP"
+        LIVE_ACTIVITY = "live_activity", "Live Activity"
+
+    class AppEnvironment(models.TextChoices):
+        DEVELOPMENT = "development", "Development"
+        STAGING = "staging", "Staging"
+        PRODUCTION = "production", "Production"
+
+    user = models.ForeignKey(
+        "identity.User", on_delete=models.CASCADE, related_name="push_devices"
+    )
+    device_session = models.ForeignKey(
+        "identity.DeviceSession",
+        on_delete=models.CASCADE,
+        related_name="push_devices",
+    )
+    platform = models.CharField(max_length=10, choices=Platform.choices)
+    token_kind = models.CharField(
+        max_length=20, choices=TokenKind.choices, default=TokenKind.FCM
+    )
+    token = models.CharField(max_length=4096)
+    app_environment = models.CharField(max_length=20, choices=AppEnvironment.choices)
+    app_version = models.CharField(max_length=40, blank=True)
+    locale = models.CharField(max_length=20, blank=True)
+    enabled = models.BooleanField(default=True)
+    last_registered_at = models.DateTimeField()
+    last_failure_at = models.DateTimeField(null=True, blank=True)
+    failure_count = models.PositiveSmallIntegerField(default=0)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["device_session", "token_kind"],
+                name="uniq_push_device_kind",
+            ),
+        ]
+        indexes = [models.Index(fields=["user", "enabled"])]
+
+
+class QueueLiveActivity(BaseModel):
+    """A breaching queue shown live on one iPhone's lock screen (M12, MOB-BE-34).
+
+    The server starts it with the phone's push-to-start token when the queue
+    breaches, updates it while the breach lasts and ends it when the queue
+    recovers or after eight hours. Only aggregate numbers are ever sent.
+    """
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        ENDED = "ended", "Ended"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="queue_live_activities",
+    )
+    user = models.ForeignKey(
+        "identity.User", on_delete=models.CASCADE, related_name="queue_live_activities"
+    )
+    device = models.ForeignKey(
+        PushDevice, on_delete=models.CASCADE, related_name="queue_live_activities"
+    )
+    queue = models.ForeignKey(
+        "contact_centres.Queue",
+        on_delete=models.CASCADE,
+        related_name="live_activities",
+    )
+    # The activity's own update token, sent by the phone once the activity runs.
+    update_token = models.CharField(max_length=4096, blank=True)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.ACTIVE
+    )
+    # The last numbers sent, so an unchanged queue costs no push.
+    last_state = models.JSONField(default=dict, blank=True)
+    last_pushed_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    end_reason = models.CharField(max_length=20, blank=True)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["device", "queue"],
+                condition=models.Q(status="active"),
+                name="uniq_active_queue_activity",
             ),
         ]

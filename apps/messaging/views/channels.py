@@ -10,6 +10,7 @@ from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.messaging.cache import messaging_channels_cache
 from apps.messaging.models import Message
 from apps.messaging.schemas import (
     GenericConnectRequest,
@@ -33,7 +34,10 @@ def _http(exc: KoraError) -> HttpError:
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_channels(request):
-    return await connect.list_channels(organisation_id=request.auth.organisation_id)
+    org_id = request.auth.organisation_id
+    return await messaging_channels_cache.aget_or_build(
+        lambda: connect.list_channels(organisation_id=org_id), scope_id=org_id
+    )
 
 
 @router.post("/channels/connect/meta", response={201: MessagingChannelRead})

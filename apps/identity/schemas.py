@@ -52,6 +52,70 @@ class AuthTokensOut(Schema):
     masked_phone: str | None = None
     mfa_setup_prompt: bool = False
     email_verified: bool = False
+    # Mobile clients only (MOB-BE-10): web receives the refresh token as a cookie.
+    refresh_token: str | None = None
+    refresh_expires_in: int | None = None
+
+
+class RefreshInput(Schema):
+    """Mobile refresh (MOB-SEC-02). Web sends no body and uses the cookie."""
+
+    refresh_token: str | None = None
+    device_id: str | None = None
+
+
+class LogoutInput(Schema):
+    """Optional: the device's refresh token, so only this device is signed out."""
+
+    refresh_token: str | None = None
+
+
+class DeviceOut(Schema):
+    id: str
+    kind: str
+    platform: str
+    name: str
+    app_version: str
+    created_at: str
+    last_seen_at: str
+    organisation_id: str | None = None
+    current: bool = False
+    # M13 (MOB-BE-61): unknown, verified, failed or unavailable. A signal only.
+    integrity: str = "unknown"
+
+
+class StepUpIn(Schema):
+    """M10: what the phone checked, and what the token is for."""
+
+    method: Literal["biometric", "device_passcode", "device_unlock"]
+    scope: Literal["approval.decide", "approval.reject"] = "approval.decide"
+
+
+class StepUpOut(Schema):
+    step_up_token: str
+    expires_in: int
+
+
+class AttestationChallengeOut(Schema):
+    """M13: one-time challenge for App Attest / Play Integrity."""
+
+    challenge: str
+    expires_in: int
+
+
+class AttestationIn(Schema):
+    """The App Attest attestation (base64) or Play Integrity token. Empty when
+    the phone can't attest."""
+
+    bundle_id: str
+    token: str = ""
+    # App Attest key id (base64); iPhone only.
+    key_id: str = ""
+
+
+class AttestationOut(Schema):
+    # unknown, verified, failed or unavailable
+    integrity: str
 
 
 class PrincipalRead(Schema):
@@ -241,10 +305,29 @@ class MembershipOut(Schema):
     status: str
     joined_at: str | None = None
     invitation_token: str | None = None
+    # Desk readiness for the team list: None when the person has no desk profile,
+    # else their presence now (available, busy, away, offline).
+    presence: str | None = None
+
+
+class SuspendOut(Schema):
+    status: Literal["suspended"]
 
 
 class LogoutOut(Schema):
     status: str
+
+
+class OrganisationOut(Schema):
+    """The current organisation (GET/PATCH /organisations/me)."""
+
+    id: str
+    name: str
+    slug: str
+    status: str
+    country_code: str
+    default_timezone: str
+    billing_email: str | None = None
 
 
 class OrganisationUpdate(Schema):

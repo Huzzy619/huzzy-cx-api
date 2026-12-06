@@ -5,12 +5,14 @@
 - ``ReleasesDbConnections``: returns pooled DB connections after each event.
 """
 
+from apps.common.ws import buffer
 from apps.common.ws.codes import CloseCode
 from apps.common.ws.consumer import SecureConsumer
 from apps.common.ws.db import ReleasesDbConnections, release_db_connections
 from apps.common.ws.middleware import WebSocketOriginGuard, websocket_application
 
 __all__ = [
+    "buffer",
     "CloseCode",
     "ReleasesDbConnections",
     "SecureConsumer",

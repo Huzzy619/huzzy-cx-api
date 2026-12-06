@@ -37,6 +37,22 @@ def membership_out(
     )
 
 
+async def desk_presence(*, organisation_id) -> dict[str, str]:
+    """Presence now for each membership with an active desk profile (M11 Team)."""
+
+    from apps.agents.presence import get_presence
+    from apps.workforce.models import AgentProfile
+
+    return {
+        str(agent.membership_id): str(
+            await get_presence(organisation_id=organisation_id, agent_id=agent.id)
+        )
+        async for agent in AgentProfile.objects.filter(
+            organisation_id=organisation_id, status=AgentProfile.Status.ACTIVE
+        )
+    }
+
+
 async def apply_organisation_update(
     organisation_id: Any, payload: OrganisationUpdate
 ) -> Organisation:

@@ -9,6 +9,7 @@ from django.db import IntegrityError, transaction
 from apps.billing.services.entitlements import require_plan_entitlement
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
+from apps.contact_centres.cache import routing_changed
 from apps.contact_centres.models import ChannelConnection, ContactCentre
 from apps.integrations.services.vault import store_secret
 from apps.messaging.models import MessageTemplate, MessagingChannel
@@ -164,6 +165,8 @@ def disable_channel(*, organisation_id: UUID, channel_id: UUID) -> dict:
         ChannelConnection.objects.filter(pk=row.channel_connection_id).update(
             status=ChannelConnection.Status.DISABLED
         )
+        # ``update`` sends no signal; the cached connection lists must still refresh.
+        routing_changed(organisation_id)
     return _payload(row)
 
 

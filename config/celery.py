@@ -12,6 +12,7 @@ app = Celery(
     include=[
         "workers.ai_tasks",
         "workers.billing_tasks",
+        "workers.cache_tasks",
         "workers.campaign_tasks",
         "workers.interaction_tasks",
         "workers.knowledge_tasks",

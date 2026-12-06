@@ -1,4 +1,4 @@
-"""Send SMS and email for one inbox item.
+"""Send SMS, email and push for one inbox item.
 
 A sent dispatch row is the guard. A second call returns that result and does
 not call the provider again.
@@ -23,6 +23,7 @@ from apps.notifications.models import (
     NotificationRule,
 )
 from apps.notifications.services.providers import ProviderError, send_email, send_sms
+from apps.notifications.services.push import push_inbox_item
 from apps.notifications.services.text import mask_digits
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,10 @@ async def deliver_notification(*, inbox_item_id, organisation_id) -> dict:
     if item is None:
         raise NotFoundError("Notification not found.")
     channels = list((item.rule.channels if item.rule else None) or [])
+    # Push needs no rule opt-in: the phone's registration and the user's push
+    # preference decide (MOB-BE-31). Rules may still list it explicitly.
+    if NotificationDispatch.Channel.PUSH not in channels:
+        channels.append(NotificationDispatch.Channel.PUSH)
     results = []
     failed = False
     for channel in channels:
@@ -72,6 +77,8 @@ async def _deliver_channel(
     if skip:
         status = NotificationDispatch.Status.SKIPPED
         return await _finish(item, row, status, skip), False
+    if channel == NotificationDispatch.Channel.PUSH:
+        return await _deliver_push(item, row, preference)
     body = mask_digits(item.body)[:480]
     try:
         if channel == NotificationDispatch.Channel.SMS:
@@ -128,9 +135,27 @@ def _first_name(full_name: str) -> str:
     return (full_name or "").strip().split(" ")[0] or "there"
 
 
+async def _deliver_push(
+    item: NotificationInboxItem,
+    row: NotificationDispatch,
+    preference: NotificationPreference | None,
+) -> tuple[dict, bool]:
+    outcome = await push_inbox_item(item, preference)
+    if isinstance(outcome, str):
+        status = NotificationDispatch.Status.SKIPPED
+        return await _finish(item, row, status, outcome), False
+    if outcome.sent:
+        status = NotificationDispatch.Status.SENT
+        message_id = ",".join(outcome.message_ids)[:120]
+        return await _finish(item, row, status, outcome.provider, message_id), False
+    if outcome.failed:
+        # Transient: let the outbox retry the dispatch.
+        return await _finish(item, row, NotificationDispatch.Status.FAILED), True
+    status = NotificationDispatch.Status.SKIPPED
+    return await _finish(item, row, status, "invalid-token"), False
+
+
 def _skip_reason(item, channel: str, preference: NotificationPreference | None) -> str:
-    if channel == NotificationDispatch.Channel.PUSH:
-        return "no-subscription"
     urgent = bool(item.rule and item.rule.severity == NotificationRule.Severity.URGENT)
     if preference and not urgent and _in_quiet_hours(preference, timezone.now()):
         return "quiet-hours"

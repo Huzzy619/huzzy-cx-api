@@ -1,6 +1,7 @@
 """Separation of duties runs here, before any Temporal signal."""
 
 import logging
+from dataclasses import dataclass
 
 from django.conf import settings
 from django.db import IntegrityError
@@ -19,25 +20,46 @@ from apps.identity.models import OrganisationMembership
 logger = logging.getLogger(__name__)
 
 
-async def approve_action(*, request_id, organisation_id, user_id) -> dict:
+@dataclass(frozen=True)
+class DecisionAudit:
+    """Where and how a decision was made (M10). The web passes the default."""
+
+    channel: str = ApprovalDecision.Channel.WEB
+    step_up_method: str = ""
+    device_session_id: str | None = None
+    reason: str = ""
+
+
+WEB = DecisionAudit()
+
+
+async def approve_action(
+    *, request_id, organisation_id, user_id, audit: DecisionAudit = WEB
+) -> dict:
     return await _decide(
         request_id=request_id,
         organisation_id=organisation_id,
         user_id=user_id,
         decision=ApprovalDecision.Decision.APPROVED,
+        audit=audit,
     )
 
 
-async def reject_action(*, request_id, organisation_id, user_id) -> dict:
+async def reject_action(
+    *, request_id, organisation_id, user_id, audit: DecisionAudit = WEB
+) -> dict:
     return await _decide(
         request_id=request_id,
         organisation_id=organisation_id,
         user_id=user_id,
         decision=ApprovalDecision.Decision.REJECTED,
+        audit=audit,
     )
 
 
-async def _decide(*, request_id, organisation_id, user_id, decision: str) -> dict:
+async def _decide(
+    *, request_id, organisation_id, user_id, decision: str, audit: DecisionAudit
+) -> dict:
     request = await load_request(request_id=request_id, organisation_id=organisation_id)
     if request.status != ActionRequest.Status.PENDING_APPROVAL:
         raise ValidationError("This action is not waiting for a decision.")
@@ -55,6 +77,7 @@ async def _decide(*, request_id, organisation_id, user_id, decision: str) -> dic
             user_id=user_id,
             role=membership.role,
             decision=decision,
+            audit=audit,
         )
     except IntegrityError as exc:
         raise ValidationError("This user has already decided.") from exc
@@ -68,11 +91,29 @@ async def _decide(*, request_id, organisation_id, user_id, decision: str) -> dic
     if quorum and _hra_mode() == "celery":
         await request.arefresh_from_db(fields=["status"])
         status = request.status
+    await _tell_approvers(request, user_id=user_id)
     return {"id": str(request.id), "status": status}
 
 
+async def _tell_approvers(request: ActionRequest, *, user_id) -> None:
+    """Other approvers see the decision live; never fails the decision."""
+
+    from apps.actions.live import notify_decided
+
+    try:
+        await notify_decided(
+            request_id=request.id,
+            organisation_id=request.organisation_id,
+            decided_by=user_id,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("approval decided notice failed request=%s", request.id)
+
+
 @atomic_core
-def _record_decision(*, request_id, user_id, role: str, decision: str):
+def _record_decision(
+    *, request_id, user_id, role: str, decision: str, audit: DecisionAudit
+):
     request = ActionRequest.objects.select_for_update().get(pk=request_id)
     if request.status != ActionRequest.Status.PENDING_APPROVAL:
         raise ValidationError("This action is not waiting for a decision.")
@@ -95,6 +136,10 @@ def _record_decision(*, request_id, user_id, role: str, decision: str):
         role=role,
         decision=decision,
         decided_at=timezone.now(),
+        reason=audit.reason,
+        channel=audit.channel,
+        step_up_method=audit.step_up_method,
+        device_session_id=audit.device_session_id,
     )
     if decision == ApprovalDecision.Decision.REJECTED:
         request.status = ActionRequest.Status.REJECTED

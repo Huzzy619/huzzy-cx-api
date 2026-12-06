@@ -141,6 +141,7 @@ class ConversationSession(BaseModel):
 class Message(BaseModel):
     if TYPE_CHECKING:
         interaction_id: UUID
+        organisation_id: UUID
 
     class Direction(models.TextChoices):
         INBOUND = "inbound", "Inbound"
@@ -200,6 +201,9 @@ class Message(BaseModel):
 
 
 class MessageAsset(BaseModel):
+    if TYPE_CHECKING:
+        message_id: UUID
+
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.PROTECT,

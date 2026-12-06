@@ -127,9 +127,17 @@ class ApprovalDecision(BaseModel):
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
 
+    class Channel(models.TextChoices):
+        """Where the decision was made (M10 audit)."""
+
+        WEB = "web", "Web console"
+        APP = "app", "Mobile app"
+        NOTIFICATION = "notification", "Mobile notification"
+
     if TYPE_CHECKING:
         request_id: UUID
         approver_id: UUID
+        device_session_id: UUID | None
 
     request = models.ForeignKey(
         ActionRequest,
@@ -144,6 +152,20 @@ class ApprovalDecision(BaseModel):
     role = models.CharField(max_length=20)
     decision = models.CharField(max_length=16, choices=Decision.choices)
     decided_at = models.DateTimeField()
+    reason = models.CharField(max_length=500, blank=True)
+    channel = models.CharField(
+        max_length=16, choices=Channel.choices, default=Channel.WEB
+    )
+    # "biometric" or "device_passcode" for a phone approval; "device_unlock" for a
+    # reject from the notification; blank on the web (MOB-BE-14).
+    step_up_method = models.CharField(max_length=24, blank=True)
+    device_session = models.ForeignKey(
+        "identity.DeviceSession",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approval_decisions",
+    )
 
     class Meta(BaseModel.Meta):
         constraints = [

@@ -16,6 +16,7 @@ from django.db import IntegrityError, transaction
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, TenantIsolationError, ValidationError
 from apps.common.tenancy import assert_same_organisation
+from apps.contact_centres.cache import routing_changed
 from apps.contact_centres.models import ChannelConnection, ContactCentre
 from apps.integrations.services.vault import store_secret
 from apps.organisations.models import Organisation
@@ -117,6 +118,8 @@ def _activate_livekit_trunk(*, trunk: SipTrunk, trunk_id: str, rule_id: str) -> 
     ChannelConnection.objects.filter(inbound_dids__trunk=trunk).update(
         provider_account_id=trunk_id
     )
+    # ``update`` sends no signal; the cached connection lists must still refresh.
+    routing_changed(trunk.organisation_id)
 
 
 async def _disable(trunk: SipTrunk) -> None:

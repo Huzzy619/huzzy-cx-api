@@ -14,6 +14,8 @@ from urllib.parse import parse_qs, urlparse
 from channels.security.websocket import WebsocketDenier
 from django.conf import settings
 
+from apps.common.client import parse_client_header
+
 logger = logging.getLogger(__name__)
 
 
@@ -52,7 +54,13 @@ def bearer_from_headers(scope) -> str | None:
 
 
 class WebSocketOriginGuard:
-    """Deny cross-site browser sockets; header-auth clients send no Origin."""
+    """Deny cross-site browser sockets.
+
+    Header-auth clients send no Origin. The mobile app's runtime sets Origin to the
+    socket's own host, so a well-formed ``X-Kora-Client: mobile/…`` skips the check
+    (MOB-BE-20): browsers cannot add custom headers to a WebSocket handshake, so the
+    header cannot be used by a hostile page. Authentication is unchanged.
+    """
 
     def __init__(self, inner) -> None:
         self.inner = inner
@@ -69,7 +77,8 @@ class WebSocketOriginGuard:
             )
 
         origin = header(scope, b"origin")
-        if origin and _normalise_origin(origin) not in allowed_origins():
+        native = parse_client_header(header(scope, b"x-kora-client")).is_mobile
+        if origin and not native and _normalise_origin(origin) not in allowed_origins():
             logger.info(
                 "Rejected WebSocket from untrusted origin=%s path=%s",
                 origin,

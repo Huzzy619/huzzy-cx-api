@@ -29,6 +29,8 @@ class SecurityContext:
     expires_at: object | None = None
     mfa_verified: bool = True
     api_key_id: str | None = None
+    # Device session the access token was issued to (``dvc`` claim; humans only).
+    device_session_id: str | None = None
 
     def has_permission(self, permission: str) -> bool:
         return permission in self.scopes
@@ -136,8 +138,10 @@ class UniversalAuthBearer(AsyncHttpBearer):
 
     async def _authenticate_jwt(self, token: str) -> SecurityContext:
 
-        from apps.developer.models import ServiceAccount
-        from apps.identity.models import OrganisationMembership
+        from apps.identity.cache import (
+            membership_snapshot_cache,
+            service_account_snapshot_cache,
+        )
 
         payload = decode_access_token(token)
         jti = str(payload.get("jti") or "")
@@ -154,95 +158,94 @@ class UniversalAuthBearer(AsyncHttpBearer):
             raise PermissionDenied("Malformed token: Missing organisation claim.")
 
         if payload.get("is_service"):
-            client_id = payload.get("sub")
-            account = await (
-                ServiceAccount.objects.select_related("organisation")
-                .filter(client_id=client_id, is_active=True, organisation_id=org_id)
-                .afirst()
+            account = await service_account_snapshot_cache.asnapshot(
+                str(payload.get("sub") or "")
             )
-            if not account:
+            if not account or account["organisation_id"] != str(org_id):
                 raise PermissionDenied("Service account is not active.")
             return SecurityContext(
                 user_id=None,
                 organisation_id=str(org_id),
                 membership_id=None,
                 role="service_account",
-                scopes=list(payload.get("scopes") or account.scopes or []),
+                scopes=list(payload.get("scopes") or account["scopes"] or []),
                 is_service=True,
                 token_jti=jti or None,
                 expires_at=_expires_at(payload),
             )
 
-        membership = await (
-            OrganisationMembership.objects.select_related("user", "organisation")
-            .filter(
-                id=payload.get("membership_id"),
-                organisation_id=org_id,
-                status=OrganisationMembership.Status.ACTIVE,
-                user__is_active=True,
-            )
-            .afirst()
+        membership_id = str(payload.get("membership_id") or "")
+        membership = (
+            await membership_snapshot_cache.asnapshot(membership_id)
+            if membership_id
+            else None
         )
-        if not membership:
+        if (
+            not membership
+            or membership["organisation_id"] != str(org_id)
+            or not membership["active"]
+        ):
             raise PermissionDenied(
                 "User is not an active member of the designated organisation."
             )
-        if not membership.organisation.is_active:
+        if not membership["organisation_active"]:
             raise PermissionDenied("Organisation is not active.")
 
-        role_scopes = permissions_for_role(membership.role)
+        role_scopes = permissions_for_role(membership["role"])
         token_scopes = payload.get("scopes") or []
         scopes = list(role_scopes) if not token_scopes else list(token_scopes)
 
         return SecurityContext(
-            user_id=str(membership.user_id),
+            user_id=membership["user_id"],
             organisation_id=str(org_id),
-            membership_id=str(membership.id),
-            role=membership.role,
+            membership_id=membership_id,
+            role=membership["role"],
             scopes=scopes,
             is_service=False,
             token_jti=jti or None,
             expires_at=_expires_at(payload),
             mfa_verified=bool(payload.get("mfa_verified", True)),
+            device_session_id=payload.get("dvc") or None,
         )
 
     async def _authenticate_api_key(self, token: str) -> SecurityContext:
         from apps.billing.services.entitlements import require_plan_entitlement
         from apps.developer.models import APIKey
+        from apps.identity.cache import api_key_snapshot_cache
 
         key_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        api_key = await (
-            APIKey.objects.select_related("organisation")
-            .filter(key_hash=key_hash, is_active=True)
-            .afirst()
-        )
+        api_key = await api_key_snapshot_cache.asnapshot(key_hash)
         if not api_key:
             raise PermissionDenied("Invalid API key.")
-        if api_key.expires_at and api_key.expires_at < timezone.now():
+        if api_key["expires_at"] and api_key["expires_at"] < timezone.now():
             raise PermissionDenied("API key expired.")
-        if not api_key.organisation.is_active:
+        if not api_key["organisation_active"]:
             raise PermissionDenied("Organisation is not active.")
         await require_plan_entitlement(
-            organisation_id=api_key.organisation_id,
+            organisation_id=api_key["organisation_id"],
             entitlement="developer_api",
         )
 
         from apps.developer.ratelimit import check_rate_limit
 
         # Raises RateLimitedError (429 + Retry-After) when the window is spent.
-        await check_rate_limit(str(api_key.id))
+        await check_rate_limit(api_key["id"])
 
-        api_key.last_used_at = timezone.now()
-        await api_key.asave(update_fields=["last_used_at"])
+        # At most one write a minute per key; ``update`` sends no signal, so
+        # the cached snapshot stays.
+        if await api_key_snapshot_cache.ashould_record_use(api_key["id"]):
+            await APIKey.objects.filter(pk=api_key["id"]).aupdate(
+                last_used_at=timezone.now()
+            )
 
         return SecurityContext(
             user_id=None,
-            organisation_id=str(api_key.organisation_id),
+            organisation_id=api_key["organisation_id"],
             membership_id=None,
             role="api_consumer",
-            scopes=list(api_key.scopes or []),
+            scopes=list(api_key["scopes"] or []),
             is_service=True,
-            api_key_id=str(api_key.id),
+            api_key_id=api_key["id"],
         )
 
 
@@ -254,12 +257,9 @@ def _expires_at(payload: dict):
 
 
 async def _access_token_revoked(jti: str) -> bool:
-    from apps.identity.models import RevokedAccessToken
+    from apps.identity.cache import revoked_token_cache
 
-    return await RevokedAccessToken.objects.filter(
-        jti=jti,
-        expires_at__gt=timezone.now(),
-    ).aexists()
+    return await revoked_token_cache.ais_revoked(jti)
 
 
 async def resolve_security_context_from_token(

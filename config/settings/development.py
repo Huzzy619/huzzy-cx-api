@@ -19,5 +19,8 @@ CORS_ALLOWED_ORIGINS = env_list(  # noqa: F405
 # only numbers in PHONE_SANDBOX_ALLOWLIST get real SMS/WhatsApp here.
 PHONE_SANDBOX = env.bool("PHONE_SANDBOX", default=True)  # noqa: F405
 
+# Only development builds of the app receive pushes from a local API (MOB-PUSH-07).
+PUSH_APP_ENVIRONMENT = env.str("PUSH_APP_ENVIRONMENT", default="development")  # noqa: F405
+
 # Local runs and e2e suites submit the contact form many times an hour.
 PUBLIC_LEAD_RATE_LIMIT = env.int("PUBLIC_LEAD_RATE_LIMIT", default=500)  # noqa: F405

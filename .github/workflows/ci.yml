@@ -34,6 +34,9 @@ jobs:
       - name: Migrations are consistent
         run: uv run python manage.py makemigrations --check --dry-run
 
+      - name: OpenAPI schema is committed (mobile client contract)
+        run: uv run python manage.py export_openapi --check
+
       - name: Test suite
         run: uv run python -m pytest -q
 

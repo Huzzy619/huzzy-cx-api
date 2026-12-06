@@ -14,11 +14,16 @@ def seat_limit_for_plan(*, plan_code: str | None) -> int | None:
 
 
 async def plan_code_for_organisation(*, organisation_id) -> str:
-    return (
-        await BillingCustomerLink.objects.filter(organisation_id=organisation_id)
-        .values_list("plan_code", flat=True)
-        .afirst()
-    ) or LEGACY_PLAN.code
+    from apps.billing.cache import plan_code_cache
+
+    async def from_database() -> str:
+        return (
+            await BillingCustomerLink.objects.filter(organisation_id=organisation_id)
+            .values_list("plan_code", flat=True)
+            .afirst()
+        ) or LEGACY_PLAN.code
+
+    return await plan_code_cache.aget_or_build(from_database, scope_id=organisation_id)
 
 
 async def require_plan_entitlement(*, organisation_id, entitlement: str) -> None:

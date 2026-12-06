@@ -30,7 +30,9 @@ async def resolve_agent(*, organisation_id, user_id, role: str | None) -> AgentP
     return agent
 
 
-async def presence_read(agent: AgentProfile) -> dict:
+async def presence_read(agent: AgentProfile, device_session_id=None) -> dict:
+    from apps.agents.surfaces import live_surfaces
+
     status = await get_presence(
         organisation_id=agent.organisation_id, agent_id=agent.id
     )
@@ -42,14 +44,45 @@ async def presence_read(agent: AgentProfile) -> dict:
         "active_interactions": active,
         "within_capacity": active < max(agent.max_concurrent_voice_calls, 1),
         "ttl_seconds": settings.AGENT_PRESENCE_TTL_SECONDS,
+        # Where offers ring right now (MOB-BE-40): "this phone, Chrome on MacBook".
+        "surfaces": [
+            {
+                "id": s.id,
+                "kind": s.kind,
+                "platform": s.platform,
+                "name": s.name,
+                "push": s.push,
+                "current": bool(device_session_id) and s.id == str(device_session_id),
+            }
+            for s in (
+                await live_surfaces(
+                    organisation_id=agent.organisation_id, agent_id=agent.id
+                )
+                if status is not PresenceStatus.OFFLINE
+                else []
+            )
+        ],
     }
 
 
 class _PrincipalService(BaseService):
-    def __init__(self, *, organisation_id, user_id, role):
+    def __init__(self, *, organisation_id, user_id, role, device_session_id=None):
         self.organisation_id = organisation_id
         self.user_id = user_id
         self.role = role
+        self.device_session_id = device_session_id
+
+    async def read(self, agent: AgentProfile) -> dict:
+        return await presence_read(agent, self.device_session_id)
+
+    async def record(self, agent: AgentProfile) -> None:
+        from apps.agents.surfaces import record_surface
+
+        await record_surface(
+            organisation_id=agent.organisation_id,
+            agent_id=agent.id,
+            device_session_id=self.device_session_id,
+        )
 
     async def agent(self) -> AgentProfile:
         return await resolve_agent(
@@ -61,7 +94,7 @@ class _PrincipalService(BaseService):
 
 class GetPresenceService(_PrincipalService):
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        return await presence_read(await self.agent())
+        return await self.read(await self.agent())
 
 
 class UpdatePresenceService(_PrincipalService):
@@ -77,6 +110,8 @@ class UpdatePresenceService(_PrincipalService):
         except ValueError as exc:
             raise HttpError(422, "Invalid presence status.") from exc
         effective = effective_status(requested=requested, agent_enabled=agent.is_active)
+        if effective is not PresenceStatus.OFFLINE:
+            await self.record(agent)
         await set_presence(
             organisation_id=agent.organisation_id,
             agent_id=agent.id,
@@ -96,11 +131,16 @@ class UpdatePresenceService(_PrincipalService):
                 ),
             },
         )
-        return await presence_read(agent)
+        return await self.read(agent)
 
 
 class HeartbeatPresenceService(_PrincipalService):
     async def process(self, *args: Any, **kwargs: Any) -> dict:
         agent = await self.agent()
+        if (
+            await get_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
+            is not PresenceStatus.OFFLINE
+        ):
+            await self.record(agent)
         await touch_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
-        return await presence_read(agent)
+        return await self.read(agent)

@@ -17,3 +17,7 @@ class RecipientSuppressed(Exception):  # noqa: N818 - reads as an outcome, not a
         super().__init__(reason)
         self.reason = reason
         self.recipient = recipient
+
+
+class InvalidPushToken(ProviderError):  # noqa: N818 - reads as an outcome
+    """The provider says this device token will never work again (MOB-PUSH-04)."""

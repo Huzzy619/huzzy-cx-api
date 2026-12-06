@@ -13,6 +13,7 @@ import re
 import uuid
 from typing import Any
 
+from apps.common.cache_layer import notify_changed
 from apps.common.db import atomic_core
 from apps.common.exceptions import KoraError, NotFoundError, ValidationError
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
@@ -398,6 +399,8 @@ def discard_version(*, version: VoiceAgentVersion) -> None:
     VoiceAgentVersion.objects.filter(
         pk=version.pk, status=VoiceAgentVersion.Status.DRAFT
     ).update(status=VoiceAgentVersion.Status.ARCHIVED)
+    # ``update`` sends no signal; tell the cache the latest version changed.
+    notify_changed(VoiceAgentVersion, [version])
 
 
 # ---------------------------------------------------------------------------

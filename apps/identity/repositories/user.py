@@ -4,8 +4,11 @@
 locks and only run inside an ``atomic_core``.
 """
 
+from django.utils import timezone
+
 from apps.common.base_repository import BaseRepository
 from apps.identity.models import (
+    DeviceSession,
     OrganisationMembership,
     RevokedAccessToken,
     User,
@@ -120,11 +123,19 @@ class SessionTokenRepository(BaseRepository[UserSessionToken]):
         )
 
     def revoke_for_user_id(self, user_id) -> int:
+        """Sign the user out everywhere: every refresh token and every device."""
+
+        DeviceSession.objects.filter(user_id=user_id, revoked_at__isnull=True).update(
+            revoked_at=timezone.now()
+        )
         return self.model.objects.filter(user_id=user_id, is_revoked=False).update(
             is_revoked=True
         )
 
     async def arevoke_for_user_id(self, user_id) -> int:
+        await DeviceSession.objects.filter(
+            user_id=user_id, revoked_at__isnull=True
+        ).aupdate(revoked_at=timezone.now())
         return await self.model.objects.filter(
             user_id=user_id, is_revoked=False
         ).aupdate(is_revoked=True)
@@ -136,10 +147,15 @@ class RevokedAccessTokenRepository(BaseRepository[RevokedAccessToken]):
     async def aremember(
         self, *, jti: str, expires_at
     ) -> tuple[RevokedAccessToken, bool]:
-        return await self.model.objects.aupdate_or_create(
+        from apps.identity.cache import revoked_token_cache
+
+        result = await self.model.objects.aupdate_or_create(
             jti=jti,
             defaults={"expires_at": expires_at},
         )
+        # Write the revocation into the cache so the very next request fails.
+        await revoked_token_cache.amark_revoked(jti, expires_at)
+        return result
 
 
 user_repository = UserRepository()

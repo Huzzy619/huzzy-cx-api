@@ -16,11 +16,15 @@ from apps.interactions.schemas import (
     DispositionInput,
     InteractionRead,
     InteractionSummaryRead,
+    InteractionToolOut,
     QualityAckInput,
+    QualityEvaluationOut,
     QualityNoteInput,
+    QualityRetryOut,
     RecordingPlaybackRead,
     RecordingRead,
     RejectAssignmentInput,
+    TimelineOut,
     TranscriptRead,
     TransferInput,
 )
@@ -53,7 +57,7 @@ def _can_read_interaction(principal) -> bool:
     ) or principal.has_permission(Permission.INTERACTIONS_READ_ASSIGNED)
 
 
-@router.get("/quality", response=list[dict])
+@router.get("/quality", response=list[QualityEvaluationOut])
 @paginate(PageEnvelope)
 @require_permission(Permission.INTERACTIONS_READ)
 async def list_quality(
@@ -65,7 +69,7 @@ async def list_quality(
     )
 
 
-@router.get("/quality/{evaluation_id}", response=dict)
+@router.get("/quality/{evaluation_id}", response=QualityEvaluationOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def get_quality(request, evaluation_id: UUID):
     return await quality.get_evaluation(
@@ -73,7 +77,7 @@ async def get_quality(request, evaluation_id: UUID):
     )
 
 
-@router.post("/quality/{evaluation_id}/notes", response=dict)
+@router.post("/quality/{evaluation_id}/notes", response=QualityEvaluationOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def add_quality_note(request, evaluation_id: UUID, payload: QualityNoteInput):
     return await quality.add_note(
@@ -81,7 +85,7 @@ async def add_quality_note(request, evaluation_id: UUID, payload: QualityNoteInp
     )
 
 
-@router.post("/quality/{evaluation_id}/ack", response=dict)
+@router.post("/quality/{evaluation_id}/ack", response=QualityEvaluationOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def acknowledge_quality(request, evaluation_id: UUID, payload: QualityAckInput):
     return await quality.acknowledge(
@@ -92,7 +96,7 @@ async def acknowledge_quality(request, evaluation_id: UUID, payload: QualityAckI
     )
 
 
-@router.post("/quality/{evaluation_id}/retry", response={202: dict})
+@router.post("/quality/{evaluation_id}/retry", response={202: QualityRetryOut})
 @require_permission(Permission.INTERACTIONS_READ)
 async def retry_quality(request, evaluation_id: UUID):
     return 202, await quality.retry(principal=request.auth, evaluation_id=evaluation_id)
@@ -106,14 +110,19 @@ async def list_interactions(
     status: str | None = None,
     customer_id: UUID | None = None,
     view: str | None = None,
+    q: str | None = None,
+    channel: str | None = None,
 ):
-    """`view`: all (default), mine (assigned to the caller), escalated, simulations."""
+    """`view`: all (default), mine (assigned to the caller), escalated, simulations.
+    `q` searches the customer's name, reference or exact phone."""
     return await ListInteractionsService(
         request.auth.organisation_id,
         status,
         customer_id,
         view=view,
         membership_id=request.auth.membership_id,
+        q=q,
+        channel=channel,
     ).process()
 
 
@@ -182,7 +191,7 @@ async def post_disposition(request, interaction_id: UUID, payload: DispositionIn
     return {"id": str(updated.id), "disposition_code": updated.disposition_code}
 
 
-@router.get("/{interaction_id}/timeline", response=dict)
+@router.get("/{interaction_id}/timeline", response=TimelineOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def get_interaction_timeline(request, interaction_id: UUID):
     """Lifecycle, AI steps, tools, people and events on one ordered axis (INS-30)."""
@@ -332,7 +341,7 @@ async def get_interaction_summary(request, interaction_id: UUID):
     ).process()
 
 
-@router.get("/{interaction_id}/tools", response=list[dict])
+@router.get("/{interaction_id}/tools", response=list[InteractionToolOut])
 @paginate(PageEnvelope)
 async def get_interaction_tools(request, interaction_id: UUID):
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()

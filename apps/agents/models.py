@@ -99,6 +99,11 @@ class SupervisorIntervention(BaseModel):
         BARGE = "barge", "Barge"
         TAKEOVER = "takeover", "Take over"
 
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        interaction_id: UUID
+        supervisor_id: UUID
+
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.CASCADE,

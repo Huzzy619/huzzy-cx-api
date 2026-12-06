@@ -10,6 +10,7 @@ from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.telephony.cache import trunks_cache, whatsapp_connections_cache
 from apps.telephony.schemas import (
     DidBind,
     DidOrchestrationPatch,
@@ -36,7 +37,10 @@ def _http(exc: KoraError) -> HttpError:
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_trunks(request):
-    return await provision.list_trunks(organisation_id=request.auth.organisation_id)
+    org_id = request.auth.organisation_id
+    return await trunks_cache.aget_or_build(
+        lambda: provision.list_trunks(organisation_id=org_id), scope_id=org_id
+    )
 
 
 @router.post("/trunks", response={201: SipTrunkRead})
@@ -123,7 +127,10 @@ async def whatsapp_status(request):
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_whatsapp_connections(request):
-    return await whatsapp.list_connections(organisation_id=request.auth.organisation_id)
+    org_id = request.auth.organisation_id
+    return await whatsapp_connections_cache.aget_or_build(
+        lambda: whatsapp.list_connections(organisation_id=org_id), scope_id=org_id
+    )
 
 
 @router.post("/whatsapp/connect", response={201: WhatsAppConnectionRead})

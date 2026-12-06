@@ -7,8 +7,15 @@ from apps.common.decorators import aenforce_authorize
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import require_permission
+from apps.identity.cache import members_cache, organisation_cache
 from apps.identity.models import OrganisationMembership
-from apps.identity.schemas import MembershipOut, OrganisationUpdate, UserInviteInput
+from apps.identity.schemas import (
+    MembershipOut,
+    OrganisationOut,
+    OrganisationUpdate,
+    SuspendOut,
+    UserInviteInput,
+)
 from apps.identity.services.membership import (
     CurrentOrganisationService,
     InviteMemberService,
@@ -18,6 +25,7 @@ from apps.identity.services.membership import (
 )
 from apps.identity.utils import (
     apply_organisation_update,
+    desk_presence,
     membership_out,
     organisation_body,
 )
@@ -31,16 +39,21 @@ _MANAGERS = [
 ]
 
 
-@router.get("/me", summary="Current organisation")
+@router.get("/me", response=OrganisationOut, summary="Current organisation")
 @require_permission(Permission.ORGANISATIONS_READ)
 async def current_organisation(request):
-    organisation = await CurrentOrganisationService(
-        request.auth.organisation_id
-    ).process()
-    return organisation_body(organisation)
+    organisation_id = request.auth.organisation_id
+
+    async def build() -> OrganisationOut:
+        organisation = await CurrentOrganisationService(organisation_id).process()
+        return OrganisationOut(**organisation_body(organisation))
+
+    return await organisation_cache.aget_or_build(build, scope_id=organisation_id)
 
 
-@router.patch("/me", summary="Update the current organisation")
+@router.patch(
+    "/me", response=OrganisationOut, summary="Update the current organisation"
+)
 @require_permission(Permission.ORGANISATIONS_MANAGE)
 async def update_organisation(request, payload: OrganisationUpdate):
     organisation = await apply_organisation_update(
@@ -102,14 +115,25 @@ async def list_members(request):
         permissions=["workforce:manage"],
         allow_service_accounts=False,
     )
-    memberships = await ListMembersService(
-        organisation_id=context.organisation_id
-    ).process()
-    return [membership_out(membership) for membership in memberships]
+
+    async def build() -> list[MembershipOut]:
+        memberships = await ListMembersService(
+            organisation_id=context.organisation_id
+        ).process()
+        return [membership_out(membership) for membership in memberships]
+
+    members = await members_cache.aget_or_build(build, scope_id=context.organisation_id)
+    # Presence is live, so it is added after the cached list.
+    presence = await desk_presence(organisation_id=context.organisation_id)
+    return [
+        member.model_copy(update={"presence": presence.get(member.id)})
+        for member in members
+    ]
 
 
 @router.patch(
     "/me/users/{membership_id}/suspend",
+    response=SuspendOut,
     summary="Suspend an active member and terminate all sessions",
 )
 async def suspend_user(request, membership_id: str):

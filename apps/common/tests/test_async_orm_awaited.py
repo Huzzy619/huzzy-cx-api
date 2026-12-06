@@ -58,7 +58,8 @@ def _unawaited(path: Path) -> list[str]:
         if node.func.attr not in ASYNC_ORM:
             continue
         parent = parents.get(node)
-        if isinstance(parent, (ast.Await, ast.Return)):
+        # A lambda's body is its return value (e.g. a thunk handed to a guard).
+        if isinstance(parent, (ast.Await, ast.Return, ast.Lambda)):
             continue
         if (
             isinstance(parent, ast.Call)

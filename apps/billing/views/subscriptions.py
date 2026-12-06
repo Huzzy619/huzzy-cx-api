@@ -3,6 +3,7 @@
 from ninja import Router
 from ninja.errors import HttpError
 
+from apps.billing.cache import billing_read_cache
 from apps.billing.schemas import BillingSubscriptionRead, ChangeBillingPlanInput
 from apps.billing.services.subscriptions import (
     cancel_subscription,
@@ -29,8 +30,13 @@ async def _organisation(request) -> Organisation:
 @router.get("/subscription", response=BillingSubscriptionRead)
 @require_permission(Permission.BILLING_READ)
 async def get_subscription(request):
-    try:
+    async def build() -> dict:
         return await subscription_snapshot(organisation=await _organisation(request))
+
+    try:
+        return await billing_read_cache.aget_or_build(
+            build, "subscription", scope_id=request.auth.organisation_id
+        )
     except KoraError as exc:
         raise _http(exc) from exc
 

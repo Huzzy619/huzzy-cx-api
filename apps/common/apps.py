@@ -9,3 +9,7 @@ class CommonConfig(AppConfig):
         from config.observability import configure_observability
 
         configure_observability(role="api")
+
+        from apps.common.cache_layer import invalidation
+
+        invalidation.connect()

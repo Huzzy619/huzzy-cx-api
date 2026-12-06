@@ -104,9 +104,10 @@ async def _live_agent(interaction_id) -> tuple[str | None, str]:
         .order_by("-assigned_at", "-created_at")
         .afirst()
     )
-    if assignment is None or assignment.agent_id is None:
+    agent = assignment.agent if assignment else None
+    if assignment is None or agent is None:
         return None, ""
-    user = assignment.agent.membership.user if assignment.agent.membership_id else None
+    user = agent.membership.user if agent.membership_id else None
     name = (user.full_name or user.email) if user else "the agent"
     return str(assignment.agent_id), name
 
@@ -119,7 +120,7 @@ async def _session(interaction_id) -> VoiceSession | None:
     )
 
 
-async def _check_scope(
+async def check_intervention_scope(
     *, organisation_id, user_id, role: str, interaction: Interaction, mode: str
 ) -> None:
     if role not in INTERVENING_ROLES:
@@ -251,7 +252,7 @@ async def start_intervention(
     ).afirst()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
-    await _check_scope(
+    await check_intervention_scope(
         organisation_id=organisation_id,
         user_id=user_id,
         role=role,
@@ -314,6 +315,7 @@ async def start_intervention(
         room_name=room_name,
         identity=identity,
     )
+    await _start_live_transcript(plane, interaction)
     organisation = await Organisation.objects.aget(pk=organisation_id)
     notified = await _notify(
         row, "intervention.started", agent_id=agent_id, organisation=organisation
@@ -334,6 +336,40 @@ async def start_intervention(
         can_publish=mode != "monitor",
         enforced=enforced,
     )
+
+
+async def _start_live_transcript(plane: MediaPlane, interaction: Interaction) -> None:
+    """Ask the voice worker to transcribe the call for supervisors (M09).
+
+    Skipped when an agent participant is already in the room: the AI publishes
+    its own transcript, and a transcriber may already be there for another
+    supervisor. The transcriber leaves by itself when no supervisor is left.
+    A failure only means no live transcript; the intervention goes on.
+    """
+
+    from django.conf import settings
+
+    session = await _session(interaction.id)
+    control = plane.control()
+    if session is None or not session.room_name or control is None:
+        return
+    try:
+        participants = await media_for(plane).participants(session.room_name)
+        if any(participant.is_ai for participant in participants):
+            return
+        await control.create_agent_dispatch(
+            room_name=session.room_name,
+            agent_name=getattr(settings, "VOICE_AGENT_NAME", None)
+            or "kora-voice-agent",
+            metadata={
+                "mode": "transcribe",
+                "organisation_id": str(interaction.organisation_id),
+                "interaction_id": str(interaction.id),
+                "room_name": session.room_name,
+            },
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("Live transcript unavailable for %s", interaction.id)
 
 
 async def _open_row(*, organisation_id, intervention_id) -> SupervisorIntervention:
@@ -360,7 +396,7 @@ async def change_intervention(
     if row.ended_at:
         raise ValidationError("This intervention has ended.")
     interaction = await Interaction.objects.aget(pk=row.interaction_id)
-    await _check_scope(
+    await check_intervention_scope(
         organisation_id=organisation_id,
         user_id=user_id,
         role=role,
@@ -378,7 +414,8 @@ async def change_intervention(
     if previous != mode:
         row.mode = mode
         row.action = mode
-        row.mode_history = [*(row.mode_history or []), {"mode": mode, "at": _now_iso()}]
+        history = [*(row.mode_history or []), {"mode": mode, "at": _now_iso()}]
+        row.mode_history = history  # pyright: ignore[reportAttributeAccessIssue]
         await row.asave(update_fields=["mode", "action", "mode_history", "updated_at"])
     enforced = await _enforce(row, plane)
     if previous != mode:

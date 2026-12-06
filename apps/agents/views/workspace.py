@@ -10,7 +10,18 @@ from ninja import Router
 from ninja.pagination import paginate
 
 from apps.agents.presence import touch_presence
-from apps.agents.schemas import PresenceInput, RejectInput, WrapUpInput
+from apps.agents.schemas import (
+    AcceptOut,
+    DispositionOut,
+    FloorOut,
+    OfferOut,
+    PresenceInput,
+    RejectInput,
+    RejectOut,
+    ScreenPopOut,
+    WrapUpInput,
+    WrapUpOut,
+)
 from apps.agents.utils import principal_ids
 from apps.common.exceptions import KoraError, PermissionDeniedError
 from apps.common.http import kora_http
@@ -38,6 +49,18 @@ async def renew_presence(request, payload: PresenceInput):
         agent = await agent_for_principal(
             organisation_id=organisation_id, user_id=user_id
         )
+        from apps.agents.presence import PresenceStatus, get_presence
+        from apps.agents.surfaces import record_surface
+
+        if (
+            await get_presence(organisation_id=organisation_id, agent_id=agent.id)
+            is not PresenceStatus.OFFLINE
+        ):
+            await record_surface(
+                organisation_id=organisation_id,
+                agent_id=agent.id,
+                device_session_id=request.auth.device_session_id,
+            )
         await touch_presence(
             organisation_id=organisation_id,
             agent_id=agent.id,
@@ -48,7 +71,7 @@ async def renew_presence(request, payload: PresenceInput):
     return {"status": "renewed", "agent_id": str(agent.id)}
 
 
-@router.get("/floor", response=dict)
+@router.get("/floor", response=FloorOut)
 @require_permission(Permission.FLOOR_READ)
 async def get_floor(request):
     """Live supervisor floor: queues, people and conversations (S19)."""
@@ -57,27 +80,31 @@ async def get_floor(request):
     return await floor_snapshot(organisation_id=request.auth.organisation_id)
 
 
-@router.get("/dispositions", response=list[dict])
+@router.get("/dispositions", response=list[DispositionOut])
 async def list_dispositions(request):
     """Wrap-up outcomes for this workspace (INT-71)."""
     return DISPOSITIONS
 
 
-@router.get("/offers", response=list[dict])
+@router.get("/offers", response=list[OfferOut])
 @paginate(PageEnvelope)
 async def list_workspace_offers(request):
     organisation_id, user_id = principal_ids(request)
     return await list_offers(organisation_id=organisation_id, user_id=user_id)
 
 
-@router.post("/offers/{assignment_id}/accept", response={200: dict})
+@router.post("/offers/{assignment_id}/accept", response={200: AcceptOut})
 async def accept_workspace_offer(request, assignment_id: UUID):
     organisation_id, user_id = principal_ids(request)
     try:
         agent = await agent_for_principal(
             organisation_id=organisation_id, user_id=user_id
         )
-        result = await accept_offer(assignment_id=assignment_id, agent=agent)
+        result = await accept_offer(
+            assignment_id=assignment_id,
+            agent=agent,
+            device_session_id=request.auth.device_session_id,
+        )
     except KoraError as exc:
         raise kora_http(exc) from exc
     return {
@@ -91,7 +118,7 @@ async def accept_workspace_offer(request, assignment_id: UUID):
     }
 
 
-@router.post("/offers/{assignment_id}/reject", response={200: dict})
+@router.post("/offers/{assignment_id}/reject", response={200: RejectOut})
 async def reject_workspace_offer(request, assignment_id: UUID, payload: RejectInput):
     organisation_id, user_id = principal_ids(request)
     try:
@@ -109,7 +136,7 @@ async def reject_workspace_offer(request, assignment_id: UUID, payload: RejectIn
     }
 
 
-@router.get("/interactions/{interaction_id}/screen-pop", response={200: dict})
+@router.get("/interactions/{interaction_id}/screen-pop", response={200: ScreenPopOut})
 async def get_screen_pop(request, interaction_id: UUID):
     organisation_id, _user_id = principal_ids(request)
     try:
@@ -120,7 +147,7 @@ async def get_screen_pop(request, interaction_id: UUID):
         raise kora_http(exc) from exc
 
 
-@router.post("/interactions/{interaction_id}/wrap-up", response={200: dict})
+@router.post("/interactions/{interaction_id}/wrap-up", response={200: WrapUpOut})
 async def post_wrap_up(request, interaction_id: UUID, payload: WrapUpInput):
     organisation_id, _user_id = principal_ids(request)
     try:

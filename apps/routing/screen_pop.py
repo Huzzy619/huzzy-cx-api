@@ -3,7 +3,7 @@
 import logging
 from typing import Any
 
-from channels.layers import get_channel_layer
+from apps.common.ws.publish import apublish
 
 logger = logging.getLogger(__name__)
 
@@ -98,17 +98,10 @@ async def publish_workspace_frame(
 ) -> None:
     """Desk frames only. SMS and email are not sent on this socket."""
 
-    channel_layer = get_channel_layer()
-    if channel_layer is None:
-        return
     if user_id:
         group = f"user.{user_id}.workspace"
     elif agent_id:
         group = f"agent.{agent_id}.workspace"
     else:
         group = f"org.{organisation_id}.workspace"
-    message = {"type": "workspace.frame", "frame": frame, "payload": payload}
-    try:
-        await channel_layer.group_send(group, message)
-    except Exception:
-        logger.exception("Failed to publish workspace frame %s", frame)
+    await apublish(group, frame, payload)

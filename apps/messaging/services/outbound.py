@@ -27,7 +27,10 @@ async def send_outbound(
     template_locale: str = "en",
     template_components: list | None = None,
     idempotency_key: str = "",
+    upload=None,
 ) -> dict:
+    """``upload``: a desk ``PendingUpload`` (image or PDF); ``body`` is its caption."""
+
     interaction = await Interaction.objects.filter(
         pk=interaction_id, organisation_id=organisation_id
     ).afirst()
@@ -120,28 +123,50 @@ async def send_outbound(
         await message.asave(update_fields=["status", "raw", "updated_at"])
         return _result(message, duplicate=False)
 
+    channel_config = {
+        "phone_number_id": channel.phone_number_id,
+        "outbound_url": channel.outbound_url,
+        "outbound_auth_header": outbound_auth_header,
+        "api_version": "v21.0",
+    }
+    outbound = CanonicalOutboundMessage(
+        to=customer_key,
+        body=body or "",
+        template_name=template_name,
+        template_locale=template_locale or "en",
+        template_components=template_components or [],
+        idempotency_key=key or str(message.id),
+    )
+    if upload is not None:
+        await attach_upload(message, upload)
+        outbound.media_kind = upload.kind
+        outbound.media_mime = upload.mime_type
+        outbound.media_filename = upload.filename
+        uploader = getattr(adapter, "upload_media", None)
+        if uploader is not None:
+            from apps.messaging.services.desk_uploads import read_object
+
+            outbound.media_id = await uploader(
+                content=await read_object(upload.object_key),
+                mime_type=upload.mime_type,
+                filename=upload.filename,
+                channel_config=channel_config,
+                access_token=access_token,
+            )
+        else:
+            from apps.messaging.services.desk_uploads import presign
+
+            outbound.media_url = presign(upload.object_key, 3600)
     result = await adapter.send_outbound(
-        message=CanonicalOutboundMessage(
-            to=customer_key,
-            body=body or "",
-            template_name=template_name,
-            template_locale=template_locale or "en",
-            template_components=template_components or [],
-            idempotency_key=key or str(message.id),
-        ),
-        channel_config={
-            "phone_number_id": channel.phone_number_id,
-            "outbound_url": channel.outbound_url,
-            "outbound_auth_header": outbound_auth_header,
-            "api_version": "v21.0",
-        },
+        message=outbound,
+        channel_config=channel_config,
         access_token=access_token,
     )
     message.provider_message_id = result.provider_message_id[:128]
     message.status = (
         Message.Status.SENT if result.status == "sent" else Message.Status.FAILED
     )
-    message.raw = result.raw or {}
+    message.raw = {**(message.raw or {}), **(result.raw or {})}
     await message.asave(
         update_fields=["provider_message_id", "status", "raw", "updated_at"]
     )
@@ -183,3 +208,23 @@ def _result(message: Message, *, duplicate: bool) -> dict:
         "status": message.status,
         "duplicate": duplicate,
     }
+
+
+async def attach_upload(message: Message, upload) -> None:
+    """Record a desk upload as the message's asset (the stored object is reused)."""
+
+    from apps.messaging.models import MessageAsset
+
+    if await MessageAsset.objects.filter(message=message).aexists():
+        return
+    await MessageAsset.objects.acreate(
+        organisation_id=message.organisation_id,
+        message=message,
+        object_key=upload.object_key,
+        mime_type=upload.mime_type,
+        size_bytes=upload.size_bytes,
+    )
+    raw = dict(message.raw or {})
+    raw["attachment"] = {"filename": upload.filename, "kind": upload.kind}
+    message.raw = raw
+    await message.asave(update_fields=["raw", "updated_at"])

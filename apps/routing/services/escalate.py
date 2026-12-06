@@ -304,6 +304,9 @@ async def _publish_offer(interaction, assignment) -> None:
         frame="offer.created",
         payload=payload,
     )
+    from apps.routing.offer_push import notify_offer_created
+
+    await notify_offer_created(interaction, assignment)
 
 
 async def _resolve_queue(interaction: Interaction, candidate_id) -> Queue | None:

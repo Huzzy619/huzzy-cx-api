@@ -10,6 +10,7 @@ from apps.actions.views.actions import router as actions_router
 from apps.actions.views.internal import router as internal_actions_router
 from apps.activation.views import agents_router as activation_agents_router
 from apps.activation.views import router as activation_router
+from apps.agents.views.calls import router as calls_router
 from apps.agents.views.desk_channels import router as desk_channels_router
 from apps.agents.views.interventions import router as interventions_router
 from apps.agents.views.presence import router as agents_router
@@ -23,6 +24,7 @@ from apps.billing.views.subscriptions import router as billing_subscriptions_rou
 from apps.billing.views.webhooks import router as lago_webhooks_router
 from apps.campaigns.views.campaigns import router as campaigns_router
 from apps.common.exceptions import KoraError
+from apps.common.mobile_config import router as mobile_config_router
 from apps.contact_centres.views.centres import router as contact_centres_router
 from apps.customers.views.customers import router as customers_router
 from apps.developer.views.internal import router as internal_svix_router
@@ -43,6 +45,8 @@ from apps.leads.views import router as leads_router
 from apps.messaging.views.channels import router as messaging_router
 from apps.messaging.views.internal import router as internal_messaging_router
 from apps.messaging.views.webhooks import router as messaging_webhooks_router
+from apps.mobile.views import router as mobile_home_router
+from apps.notifications.views.devices import router as push_devices_router
 from apps.notifications.views.inbox import router as notifications_router
 from apps.notifications.views.internal import router as internal_notifications_router
 from apps.routing.views.internal import router as internal_routing_router
@@ -128,6 +132,8 @@ def _kora_error_handler(request, exc: KoraError):
 
 
 api.add_router("/auth", identity_auth_router, tags=["auth"])
+api.add_router("/mobile", mobile_config_router, tags=["mobile"])
+api.add_router("/notifications", push_devices_router, tags=["notifications"])
 api.add_router("/internal/auth", internal_auth_router, tags=["internal-auth"])
 api.add_router("/internal/voice", voice_discovery_router, tags=["voice-discovery"])
 api.add_router("/internal/svix", internal_svix_router, tags=["svix-internal"])
@@ -159,6 +165,7 @@ _org("/agents", agents_router, tags=["agents"])
 _org("/workspace", workspace_router, tags=["workspace"])
 _org("", interventions_router, tags=["interventions"])
 _org("", desk_channels_router, tags=["desk"])
+_org("", calls_router, tags=["calls"])
 _org("/internal/routing", internal_routing_router, tags=["routing-internal"])
 _org("/interactions", interactions_router, tags=["interactions"])
 _org("/analytics", analytics_router, tags=["analytics"])
@@ -200,3 +207,4 @@ _org("/developers", developer_portal_router, tags=["developers"])
 _org("/billing", billing_credits_router, tags=["billing"])
 _org("/billing", billing_subscriptions_router, tags=["billing"])
 _org("/audit", audit_router, tags=["audit"])
+_org("/mobile", mobile_home_router, tags=["mobile"])

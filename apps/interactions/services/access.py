@@ -95,12 +95,16 @@ class ListInteractionsService(BaseService):
         *,
         view: str | None = None,
         membership_id=None,
+        q: str | None = None,
+        channel: str | None = None,
     ):
         self.organisation_id = organisation_id
         self.status = status
         self.customer_id = customer_id
         self.view = view
         self.membership_id = membership_id
+        self.q = q
+        self.channel = channel
 
     async def process(self, *args: Any, **kwargs: Any):
         return await interaction_repository.for_organisation(
@@ -109,6 +113,8 @@ class ListInteractionsService(BaseService):
             self.customer_id,
             view=self.view,
             membership_id=self.membership_id,
+            q=self.q,
+            channel=self.channel,
         )
 
 

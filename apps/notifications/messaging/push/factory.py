@@ -1,5 +1,6 @@
 from django.conf import settings
 
+from apps.notifications.messaging.push.handlers import apns_voip
 from apps.notifications.messaging.push.handlers.console import ConsolePushHandler
 from apps.notifications.messaging.push.handlers.firebase_push import FirebasePushHandler
 
@@ -20,3 +21,11 @@ class PushNotificationSenderFactory:
                 return ConsolePushHandler()
             case _:
                 raise NotImplementedError(f"Unknown push provider: {provider}")
+
+    @staticmethod
+    def get_voip_provider():
+        """APNs VoIP for iPhone rings; the console stand-in until APNs is configured."""
+
+        if apns_voip.is_configured():
+            return apns_voip.ApnsVoipHandler()
+        return ConsolePushHandler()

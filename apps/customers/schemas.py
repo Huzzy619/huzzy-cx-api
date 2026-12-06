@@ -1,5 +1,6 @@
 """Customer API contracts."""
 
+from datetime import datetime
 from uuid import UUID
 
 from ninja import Schema
@@ -16,3 +17,23 @@ class CustomerRead(Schema):
     id: UUID
     display_name: str
     external_reference: str
+
+
+class CustomerIdentifierOut(Schema):
+    """Masked by default (MOB-SEC-43); full value only via the audited reveal."""
+
+    id: UUID
+    identifier_type: str
+    masked: str
+    verified: bool
+
+
+class CustomerDetailRead(CustomerRead):
+    identifiers: list[CustomerIdentifierOut] = []
+    created_at: datetime
+
+
+class IdentifierRevealOut(Schema):
+    id: UUID
+    identifier_type: str
+    value: str

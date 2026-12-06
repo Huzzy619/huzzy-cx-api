@@ -2,12 +2,12 @@
 
 import logging
 
-from asgiref.sync import async_to_sync
-from channels.layers import get_channel_layer
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
-from apps.interactions.models import Interaction
+from apps.common.ws.publish import publish
+from apps.interactions.models import Interaction, InteractionAssignment
+from apps.routing.floor_live import floor_changed
 
 logger = logging.getLogger(__name__)
 
@@ -19,17 +19,27 @@ def publish_interaction_updated(sender, instance: Interaction, **kwargs) -> None
     The frame carries ids and status only (RT-03); clients refetch the record.
     A failure to publish never blocks the save.
     """
-    layer = get_channel_layer()
-    if layer is None:
+    publish(
+        f"org.{instance.organisation_id}.workspace",
+        "interaction.updated",
+        {"interaction_id": str(instance.pk), "status": instance.status},
+    )
+    floor_changed(instance.organisation_id)
+
+
+@receiver(
+    post_save, sender=InteractionAssignment, dispatch_uid="interactions.floor_offer"
+)
+def offer_changed_floor(sender, instance: InteractionAssignment, **kwargs) -> None:
+    """Offers decide the queue numbers on the supervisor floor (M09)."""
+    if instance.queue_id is None:
         return
-    message = {
-        "type": "workspace.frame",
-        "frame": "interaction.updated",
-        "payload": {"interaction_id": str(instance.pk), "status": instance.status},
-    }
-    try:
-        async_to_sync(layer.group_send)(
-            f"org.{instance.organisation_id}.workspace", message
-        )
-    except Exception:  # noqa: BLE001 - live updates are best effort
-        logger.exception("Failed to publish interaction.updated for %s", instance.pk)
+    from apps.contact_centres.models import Queue
+
+    organisation_id = (
+        Queue.objects.filter(pk=instance.queue_id)
+        .values_list("organisation_id", flat=True)
+        .first()
+    )
+    if organisation_id:
+        floor_changed(organisation_id)

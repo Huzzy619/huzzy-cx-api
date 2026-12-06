@@ -10,6 +10,7 @@ from apps.common.exceptions import KoraError
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.integrations.cache import knowledge_sources_cache
 from apps.integrations.knowledge import knowledge_status
 from apps.integrations.models import KnowledgeDocument, KnowledgeSource
 from apps.integrations.schemas import (
@@ -78,27 +79,30 @@ async def get_knowledge_formats(request):
 @paginate(PageEnvelope)
 async def list_knowledge_sources(request):
     _can_list(request.auth)
-    rows = []
-    qs = (
-        KnowledgeSource.objects.filter(organisation_id=request.auth.organisation_id)
-        .annotate(
-            document_count=Count("documents"),
-            indexed_count=Count(
-                "documents",
-                filter=Q(documents__status=KnowledgeDocument.Status.INDEXED),
-            ),
+    org_id = request.auth.organisation_id
+
+    async def build() -> list[KnowledgeSourceRead]:
+        qs = (
+            KnowledgeSource.objects.filter(organisation_id=org_id)
+            .annotate(
+                document_count=Count("documents"),
+                indexed_count=Count(
+                    "documents",
+                    filter=Q(documents__status=KnowledgeDocument.Status.INDEXED),
+                ),
+            )
+            .order_by("name")
         )
-        .order_by("name")
-    )
-    async for source in qs:
-        rows.append(
+        return [
             _source_read(
                 source,
                 document_count=source.document_count,
                 indexed_count=source.indexed_count,
             )
-        )
-    return rows
+            async for source in qs
+        ]
+
+    return await knowledge_sources_cache.aget_or_build(build, scope_id=org_id)
 
 
 @router.post("/knowledge/sources", response={201: KnowledgeSourceRead})

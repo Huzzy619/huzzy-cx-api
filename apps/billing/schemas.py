@@ -136,3 +136,39 @@ class BillingSubscriptionRead(Schema):
 class ChangeBillingPlanInput(Schema):
     plan_code: str = Field(min_length=1, max_length=80)
     idempotency_key: str = Field(min_length=1, max_length=255)
+
+
+# --- Phone billing (M11) --------------------------------------------------------------
+
+
+class ChannelUsageRead(Schema):
+    channel: str
+    conversations: int
+
+
+class BillingSummaryRead(Schema):
+    """Balance and this month's usage, for the phone's Billing screen."""
+
+    balance: int
+    low_balance: bool
+    low_balance_threshold: int
+    period_start: str
+    usage: list[ChannelUsageRead] = []
+
+
+class InvoiceRead(Schema):
+    id: str
+    number: str
+    issued_on: str | None = None
+    amount_cents: int
+    currency: str
+    # pending | succeeded | failed (Lago payment status).
+    payment_status: str
+    # Lago's signed PDF link; empty until Lago has rendered it.
+    file_url: str = ""
+
+
+class InvoicesRead(Schema):
+    # False when no billing provider is linked: the list is empty for that reason.
+    available: bool
+    items: list[InvoiceRead] = []
