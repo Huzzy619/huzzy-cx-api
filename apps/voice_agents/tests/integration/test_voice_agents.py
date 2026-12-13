@@ -5,6 +5,8 @@ versions) plus the tenant and verification boundaries the voice worker cannot
 bypass.
 """
 
+import asyncio
+
 import httpx
 import pytest
 import respx
@@ -304,3 +306,82 @@ async def test_end_session_marks_ended_and_emits_outbox(voice_session):
     # Ending is idempotent and does not move ended_at on a second call.
     again = await end_voice_session(session=voice_session, reason="again")
     assert again.ended_at == ended.ended_at
+
+
+# Tool invocations: one run per idempotency key, and none left unfinished.
+
+
+def _fake_tool(monkeypatch, handler) -> None:
+    monkeypatch.setattr(
+        "apps.voice_agents.tools._resolve_handler", lambda name, config: handler
+    )
+
+
+async def _search(voice_session, key: str):
+    return await execute_voice_tool(
+        session=voice_session,
+        tool_name="search_approved_knowledge",
+        idempotency_key=key,
+        payload={},
+    )
+
+
+async def test_replay_of_a_running_tool_does_not_run_it_again(
+    voice_session, monkeypatch
+):
+    runs: list[str] = []
+    replays = []
+
+    async def handler(*, session, payload) -> dict:
+        runs.append("run")
+        if len(runs) == 1:
+            replays.append(await _search(voice_session, "idem-running"))
+        return {"ok": True}
+
+    _fake_tool(monkeypatch, handler)
+
+    result = await _search(voice_session, "idem-running")
+
+    assert result.status == "succeeded"
+    assert len(runs) == 1
+    assert replays[0].status == "failed"
+    assert replays[0].output == {"error": "tool_in_progress"}
+
+
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+async def test_tool_that_dies_is_recorded_as_failed(voice_session, monkeypatch, error):
+    async def handler(*, session, payload) -> dict:
+        raise error("boom")
+
+    _fake_tool(monkeypatch, handler)
+
+    with pytest.raises(error):
+        await _search(voice_session, "idem-dies")
+
+    invocation = await VoiceToolInvocation.objects.aget(idempotency_key="idem-dies")
+    assert invocation.status == VoiceToolInvocation.Status.FAILED
+    assert invocation.error_code == "tool_failed"
+    assert (await _search(voice_session, "idem-dies")).status == "failed"
+
+
+async def test_concurrent_calls_with_one_key_run_the_tool_once(
+    voice_session, monkeypatch
+):
+    runs: list[str] = []
+
+    async def handler(*, session, payload) -> dict:
+        runs.append("run")
+        return {"ok": True}
+
+    _fake_tool(monkeypatch, handler)
+
+    results = await asyncio.gather(
+        _search(voice_session, "idem-race"), _search(voice_session, "idem-race")
+    )
+
+    assert len(runs) == 1
+    assert "succeeded" in {result.status for result in results}
+    assert (
+        await VoiceToolInvocation.objects.filter(idempotency_key="idem-race").acount()
+        == 1
+    )

@@ -35,7 +35,7 @@ class MediaPlane:
     def require_token_credentials(self) -> None:
         if not self.has_token_credentials:
             raise ServiceUnavailableError(
-                f"LiveKit ({self.name.replace('_', '-')}) is not configured."
+                f"Calling is not set up ({self.name.replace('_', '-')} media)."
             )
 
     def control(self) -> LiveKitControl | None:

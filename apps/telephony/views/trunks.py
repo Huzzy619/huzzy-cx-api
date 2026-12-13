@@ -55,6 +55,10 @@ async def post_trunk(request, payload: SipTrunkCreate):
             allowed_addresses=payload.allowed_addresses,
             auth_username=payload.auth_username,
             auth_password=payload.auth_password,
+            outbound_address=payload.outbound_address,
+            outbound_transport=payload.outbound_transport,
+            outbound_auth_username=payload.outbound_auth_username,
+            outbound_auth_password=payload.outbound_auth_password,
         )
     except KoraError as exc:
         raise _http(exc) from exc

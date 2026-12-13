@@ -9,6 +9,7 @@ from apps.notifications.messaging.email.handlers.base_sender import (
     OutgoingEmail,
 )
 from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
+from apps.notifications.messaging.http import provider_url
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ class MailerSender(HttpEmailSender):
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
-        return self.API_URL, headers, body
+        return provider_url("MAILERSEND_API_URL", self.API_URL), headers, body
 
     def message_id(self, response: httpx.Response) -> str:
         return response.headers.get("x-message-id", "")

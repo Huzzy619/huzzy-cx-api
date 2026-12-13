@@ -16,7 +16,6 @@ from apps.common.exceptions import (
 )
 from apps.integrations.knowledge import (
     build_embedding_client,
-    build_milvus_store,
     knowledge_search_configured,
 )
 from apps.integrations.models import KnowledgeDocument, KnowledgeSource
@@ -26,6 +25,7 @@ from apps.integrations.services.knowledge_formats import (
     MAX_UPLOAD_BYTES,
     resolve_format,
 )
+from apps.integrations.vector_store import build_vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -340,7 +340,7 @@ async def index_document(document: KnowledgeDocument) -> KnowledgeDocument:
     try:
         return await _index(document)
     except KnowledgeDocument.DoesNotExist:
-        store = build_milvus_store()
+        store = build_vector_store()
         if store is not None:
             await release_db_connection()
             await sync_to_async(store.delete_document, thread_sensitive=False)(
@@ -358,7 +358,7 @@ async def _index(document: KnowledgeDocument) -> KnowledgeDocument:
     if not knowledge_search_configured():
         return await mark_failed(document, _NOT_CONFIGURED)
 
-    store = build_milvus_store()
+    store = build_vector_store()
     embeder = build_embedding_client()
     if store is None or embeder is None:
         return await mark_failed(document, _NOT_CONFIGURED)
@@ -438,7 +438,7 @@ async def delete_document(*, organisation_id, source_id, document_id) -> None:
     object_key = document.object_key
     document_id = str(document.id)
     await _delete_document_row(organisation_id=organisation_id, document_id=document.id)
-    store = build_milvus_store()
+    store = build_vector_store()
     if store is not None:
         try:
             await release_db_connection()
@@ -446,7 +446,7 @@ async def delete_document(*, organisation_id, source_id, document_id) -> None:
                 organisation_id=organisation_id, document_id=document_id
             )
         except Exception:  # noqa: BLE001
-            logger.exception("Milvus document delete failed document=%s", document_id)
+            logger.exception("Vector document delete failed document=%s", document_id)
     if object_key:
         await release_db_connection()
         await sync_to_async(knowledge_storage.delete_original, thread_sensitive=False)(
@@ -485,7 +485,7 @@ async def delete_source(*, organisation_id, source_id) -> None:
     ]
     source_pk = str(source.id)
     await _delete_source_row(organisation_id=organisation_id, source_id=source.id)
-    store = build_milvus_store()
+    store = build_vector_store()
     if store is not None:
         try:
             await release_db_connection()
@@ -493,7 +493,7 @@ async def delete_source(*, organisation_id, source_id) -> None:
                 organisation_id=organisation_id, source_id=source_pk
             )
         except Exception:  # noqa: BLE001
-            logger.exception("Milvus source delete failed source=%s", source_pk)
+            logger.exception("Vector source delete failed source=%s", source_pk)
     for key in object_keys:
         await release_db_connection()
         await sync_to_async(knowledge_storage.delete_original, thread_sensitive=False)(

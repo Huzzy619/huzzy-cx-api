@@ -6,7 +6,11 @@ locks the organisation's wallet row before checking its idempotency key, so
 concurrent requests with the same key apply once.
 """
 
-from apps.billing.models import CreditLedgerEntry, OrgCreditWallet
+from apps.billing.models import (
+    BillingPaymentIntent,
+    CreditLedgerEntry,
+    OrgCreditWallet,
+)
 from apps.billing.services import events as billing_events
 from apps.common.db import atomic_core
 from apps.common.exceptions import InsufficientCreditsError, ValidationError
@@ -43,6 +47,29 @@ def _entry_for_key(
     return CreditLedgerEntry.objects.filter(
         organisation=organisation, idempotency_key=idempotency_key
     ).first()
+
+
+def _release_of(
+    organisation: Organisation, hold: CreditLedgerEntry
+) -> CreditLedgerEntry | None:
+    return CreditLedgerEntry.objects.filter(
+        organisation=organisation, metadata__hold_id=str(hold.id), delta__gt=0
+    ).first()
+
+
+def _retire_released_hold(organisation: Organisation, hold: CreditLedgerEntry) -> None:
+    """Rename the keys of a released hold and its closing entries.
+
+    The same request can then debit again, and the new hold is found under the
+    same key. Amounts and balances are not touched.
+    """
+
+    closing = CreditLedgerEntry.objects.filter(
+        organisation=organisation, metadata__hold_id=str(hold.id)
+    )
+    for entry in [hold, *closing]:
+        entry.idempotency_key = f"{entry.idempotency_key[:200]}:released:{entry.id}"
+        entry.save(update_fields=["idempotency_key", "updated_at"])
 
 
 @atomic_core
@@ -85,6 +112,32 @@ def top_up_credits(
     return wallet
 
 
+def paid_top_up_grant(intent: BillingPaymentIntent) -> dict | None:
+    """``top_up_credits`` arguments for a paid top-up.
+
+    None until the Lago wallet transaction is linked to the intent.
+    """
+
+    credits = intent.top_up.get("credits")
+    wallet_transaction_id = intent.top_up.get("lago_wallet_transaction_id")
+    if not (
+        isinstance(credits, int)
+        and credits > 0
+        and isinstance(wallet_transaction_id, str)
+        and wallet_transaction_id
+    ):
+        return None
+    return {
+        "amount": credits,
+        "idempotency_key": f"lago:{wallet_transaction_id}",
+        "metadata": {
+            "source": "paystack_payment",
+            "lago_tx_id": wallet_transaction_id,
+            "payment_reference": intent.reference,
+        },
+    }
+
+
 @atomic_core
 def hold_credits(
     *,
@@ -97,14 +150,17 @@ def hold_credits(
     reason: str,
     insufficient_message: str = "Insufficient credits. Top up and try again.",
 ) -> CreditLedgerEntry:
-    """Debit credits as a hold. Idempotent on organisation + key."""
+    """Debit credits as a hold. Idempotent on organisation + key.
+
+    A hold that has since been released is free, so asking again debits again.
+    """
 
     if amount <= 0:
         raise ValidationError("Hold amount must be positive.")
 
     wallet = _locked_wallet(organisation)
     existing = _entry_for_key(organisation, idempotency_key)
-    if existing is not None:
+    if existing is not None and _release_of(organisation, existing) is None:
         return existing
     if wallet.balance < amount:
         raise InsufficientCreditsError(
@@ -112,6 +168,8 @@ def hold_credits(
             balance=wallet.balance,
             required=amount,
         )
+    if existing is not None:
+        _retire_released_hold(organisation, existing)
 
     wallet.balance -= amount
     wallet.save(update_fields=["balance", "updated_at"])
@@ -164,10 +222,12 @@ def release_hold(
     idempotency_key: str,
     reason: str,
 ) -> CreditLedgerEntry:
-    """Refund a hold back to the wallet."""
+    """Refund a hold back to the wallet, once."""
 
     wallet = _locked_wallet(organisation)
-    existing = _entry_for_key(organisation, idempotency_key)
+    existing = _release_of(organisation, hold) or _entry_for_key(
+        organisation, idempotency_key
+    )
     if existing is not None:
         return existing
 

@@ -4,15 +4,25 @@ The assistant names each operation and classifies it. It does not publish a
 tool and it does not invent a transport.
 """
 
-import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from apps.integrations.models import IntegrationSource, ToolDefinition
 
 _HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head"}
-_HIGH_RISK_WORDS = ("payment", "transfer", "refund", "delete")
-_IDV_WORDS = ("transaction", "customer", "account")
+_HIGH_RISK_WORDS = frozenset(
+    {"payment", "pay", "transfer", "refund", "delete", "remove"}
+)
+_IDV_WORDS = frozenset({"transaction", "customer", "account", "balance", "statement"})
+# OpenAPI vendor extensions that state the classification outright.
+TIER_EXTENSION = "x-kora-action-tier"
+IDV_EXTENSION = "x-kora-requires-idv"
+_TIERS = {
+    "read": ToolDefinition.ActionTier.READ,
+    "write": ToolDefinition.ActionTier.WRITE,
+    "high_risk": ToolDefinition.ActionTier.HIGH_RISK,
+}
 _SPEECH_LIMIT = 240
 
 
@@ -54,6 +64,8 @@ def discover_openapi(spec: dict[str, Any]) -> list[DiscoveredTool]:
                 path=str(path),
                 read_only=_is_read_http(method),
             )
+            tier = _stated_tier(operation) or tier
+            stated_idv = operation.get(IDV_EXTENSION)
             tools.append(
                 DiscoveredTool(
                     name=name[:128],
@@ -64,15 +76,18 @@ def discover_openapi(spec: dict[str, Any]) -> list[DiscoveredTool]:
                     http_method=method.upper(),
                     http_path=str(path),
                     action_tier=tier,
-                    requires_idv=_needs_idv(
-                        name=name,
-                        path=str(path),
-                        blob=_blob(input_schema, output_schema, path),
-                    ),
+                    requires_idv=stated_idv
+                    if isinstance(stated_idv, bool)
+                    else _needs_idv(name=name, path=str(path), inputs=input_schema),
                     status=status,
                 )
             )
     return tools
+
+
+def _stated_tier(operation: dict[str, Any]) -> str | None:
+    value = str(operation.get(TIER_EXTENSION) or "").strip().lower()
+    return _TIERS.get(value.replace("-", "_"))
 
 
 def discover_mcp(tools: list[dict[str, Any]]) -> list[DiscoveredTool]:
@@ -101,11 +116,7 @@ def discover_mcp(tools: list[dict[str, Any]]) -> list[DiscoveredTool]:
                 input_schema=input_schema,
                 mcp_tool_name=name,
                 action_tier=tier,
-                requires_idv=_needs_idv(
-                    name=name,
-                    path=name,
-                    blob=_blob(input_schema, {}, name),
-                ),
+                requires_idv=_needs_idv(name=name, path=name, inputs=input_schema),
                 status=status,
             )
         )
@@ -154,12 +165,13 @@ def _apply(
     tool.http_method = found.http_method
     tool.http_path = found.http_path
     tool.mcp_tool_name = found.mcp_tool_name
-    tool.requires_idv = found.requires_idv
-    tool.action_tier = found.action_tier
+    if not tool.classification_locked:
+        tool.requires_idv = found.requires_idv
+        tool.action_tier = found.action_tier
     if (
         preserve_enabled
         and tool.status == ToolDefinition.Status.ENABLED
-        and found.action_tier
+        and tool.action_tier
         in {
             ToolDefinition.ActionTier.READ,
             ToolDefinition.ActionTier.WRITE,
@@ -176,11 +188,19 @@ def _is_read_http(method: str) -> bool:
     return method.lower() in {"get", "head"}
 
 
+def _words(*parts: str) -> set[str]:
+    """Lower-case words from names and paths: getAccountBalance, /v1/refunds."""
+    text = " ".join(parts)
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    words = {w for w in re.split(r"[^A-Za-z0-9]+", text.lower()) if w}
+    # Plurals count: /refunds is about refunds.
+    return words | {w[:-1] for w in words if w.endswith("s") and len(w) > 3}
+
+
 def _tier(*, method: str, name: str, path: str, read_only: bool) -> tuple[str, str]:
     if read_only:
         return ToolDefinition.ActionTier.READ, ToolDefinition.Status.PROPOSED
-    blob = f"{name} {path} {method}".lower()
-    if any(word in blob for word in _HIGH_RISK_WORDS):
+    if method.lower() == "delete" or _words(name, path) & _HIGH_RISK_WORDS:
         return (
             ToolDefinition.ActionTier.HIGH_RISK,
             ToolDefinition.Status.PROPOSED,
@@ -188,11 +208,18 @@ def _tier(*, method: str, name: str, path: str, read_only: bool) -> tuple[str, s
     return ToolDefinition.ActionTier.WRITE, ToolDefinition.Status.PROPOSED
 
 
-def _needs_idv(*, name: str, path: str, blob: str) -> bool:
+def _needs_idv(*, name: str, path: str, inputs: dict) -> bool:
+    """Whether a call is about one customer's data.
+
+    Judged from what the caller must supply (path and parameters), not from
+    the response: a status endpoint that happens to return an ``account_id``
+    does not need the caller verified.
+    """
     lowered = name.lower()
     if lowered == "health" or path.rstrip("/").endswith("/health"):
         return False
-    return any(word in blob.lower() for word in _IDV_WORDS)
+    properties = (inputs or {}).get("properties") or {}
+    return bool(_words(path, *map(str, properties)) & _IDV_WORDS)
 
 
 def _speech(description: str) -> str:
@@ -242,13 +269,3 @@ def _output_schema(operation: dict[str, Any]) -> dict[str, Any]:
         return {}
     schema = ok.get("content", {}).get("application/json", {}).get("schema") or {}
     return schema if isinstance(schema, dict) else {}
-
-
-def _blob(input_schema: dict, output_schema: dict, path: str) -> str:
-    return " ".join(
-        [
-            path,
-            json.dumps(input_schema, default=str),
-            json.dumps(output_schema, default=str),
-        ]
-    )

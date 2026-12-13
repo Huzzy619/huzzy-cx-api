@@ -120,3 +120,22 @@ def public_payload(envelope: dict[str, Any], public_type: str) -> dict[str, Any]
             **(data if isinstance(data, dict) else {}),
         },
     }
+
+
+EXAMPLE_ORGANISATION_ID = "00000000-0000-4000-8000-000000000001"
+EXAMPLE_RESOURCE_ID = "00000000-0000-4000-8000-000000000002"
+
+
+def example_payload(event: WebhookEventType) -> dict[str, Any]:
+    """A sample body for ``event`` in the same public shape real messages use.
+
+    Shown in the event schema and sent by "Send test event".
+    """
+
+    return {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "type": event.name,
+        "organisation_id": EXAMPLE_ORGANISATION_ID,
+        "occurred_at": "2026-01-01T09:00:00+00:00",
+        "data": {"resource_type": event.group, "resource_id": EXAMPLE_RESOURCE_ID},
+    }

@@ -32,3 +32,34 @@ def apply_db_pool(
             "timeout": timeout,
         },
     }
+
+
+def apply_managed_db_options(
+    db: dict[str, Any],
+    *,
+    sslmode: str,
+    sslrootcert: str,
+    external_pooler: bool,
+) -> None:
+    """Settings managed Postgres needs (Neon, RDS, Supabase, Cloud SQL).
+
+    ``sslmode`` and ``sslrootcert`` fill in only what the URL left out, so a
+    ``?sslmode=`` in ``DATABASE_URL`` still wins.
+
+    ``external_pooler`` is for PgBouncer in transaction mode (Neon's pooled
+    host, Supabase's pooler, RDS Proxy). Server-side cursors do not survive a
+    transaction boundary there, and pooling twice only wastes connections, so
+    both are turned off. Call this after ``apply_db_pool``.
+    """
+
+    options = dict(db.get("OPTIONS", {}))
+    if sslmode:
+        options.setdefault("sslmode", sslmode)
+    if sslrootcert:
+        options.setdefault("sslrootcert", sslrootcert)
+    if external_pooler:
+        options.pop("pool", None)
+        db["DISABLE_SERVER_SIDE_CURSORS"] = True
+        if db.get("ENGINE") == "config.db_backend":
+            db["ENGINE"] = "django.db.backends.postgresql"
+    db["OPTIONS"] = options

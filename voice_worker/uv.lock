@@ -480,6 +480,7 @@ dependencies = [
     { name = "email-validator" },
     { name = "httpx" },
     { name = "livekit-agents", extra = ["anthropic", "cartesia", "deepgram", "elevenlabs", "openai", "silero"] },
+    { name = "livekit-plugins-ai-coustics" },
     { name = "livekit-plugins-krisp" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -496,6 +497,7 @@ requires-dist = [
     { name = "email-validator", specifier = ">=2.2.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "livekit-agents", extras = ["openai", "anthropic", "deepgram", "cartesia", "elevenlabs", "silero"], specifier = "==1.9.0" },
+    { name = "livekit-plugins-ai-coustics", specifier = "==0.3.6" },
     { name = "livekit-plugins-krisp", specifier = "==0.5.0" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pydantic-settings", specifier = ">=2.3" },
@@ -636,6 +638,23 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a3/cd/e49a71d354572b5c26fac83118e212aa4bc76aded3413e2f3698d067bc31/livekit_local_inference-0.3.2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:55f3210584debeaac34408ecc93d60ab08f5f23cc549df7fb57178a4f4af2e79", size = 94277124, upload-time = "2026-11-17T06:49:09.463Z" },
     { url = "https://files.pythonhosted.org/packages/ae/90/20a277127553df2317d280a2899d2868e34753f362f12b41d17d6732b393/livekit_local_inference-0.3.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fbb68e849ee8f23e13e3f4693490c7d69a3f2d7e9cd2bb7a8d45485572c57387", size = 94343036, upload-time = "2026-11-17T06:49:18.138Z" },
     { url = "https://files.pythonhosted.org/packages/72/5e/fd51c860c4323a45e4ff4a862378cff074b26efe26466ce77b4003deb73d/livekit_local_inference-0.3.2-cp312-cp312-win_amd64.whl", hash = "sha256:d2a170fc408c450061d1f1097b28a87cb4577f25847a72a12fd06bf27bfc84bb", size = 94533612, upload-time = "2026-11-17T06:49:26.98Z" },
+]
+
+[[package]]
+name = "livekit-plugins-ai-coustics"
+version = "0.3.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "livekit" },
+    { name = "livekit-agents" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/22/2b/ed0313d7a3496445df1af1145b44db3834310e1b5aee5e69305e8a29ea10/livekit_plugins_ai_coustics-0.3.6.tar.gz", hash = "sha256:162e1f713de0f7669989a13072893b742d84cb619c01270542aaef4149275df1", size = 19699, upload-time = "2026-11-18T18:19:28.871Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9b/6b/36b13c134ebffa796f15b1c71cd8dbdfaf7b0050e658eac72b62e58aeba6/livekit_plugins_ai_coustics-0.3.6-cp310-abi3-macosx_10_9_x86_64.whl", hash = "sha256:965a679b5ace1cb0c368909d927022722fea05ed2f8302f8c2ca3e5c213dbc03", size = 38316362, upload-time = "2026-11-18T18:19:11.542Z" },
+    { url = "https://files.pythonhosted.org/packages/85/0e/c2b05b36afd7d87e6816c2b6fa54a56beb595373509908663536c172561b/livekit_plugins_ai_coustics-0.3.6-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:b9cd30e4e129c1b6a3af3132a55c8397544271686597f5b15fc44ced8b273cea", size = 38168461, upload-time = "2026-11-18T18:19:15.963Z" },
+    { url = "https://files.pythonhosted.org/packages/87/3e/a313d9fc12fbc7a3d48757ce1730d526e8d3957f38acf207f973b97555fb/livekit_plugins_ai_coustics-0.3.6-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:03656423ebba00c2a4de7f4d8f02eada0285d67adc54935eac5611ab505986f5", size = 38162450, upload-time = "2026-11-18T18:19:19.594Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/51/32a05c87589d5bfc01f91f3120ed0499d12977430c916df34b8e2312ec29/livekit_plugins_ai_coustics-0.3.6-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:694d8e3596c68c7938469a3f1482343b028780fc141b4a6b032ea974ef4bf8a2", size = 38557120, upload-time = "2026-11-18T18:19:22.959Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/b8/310545369d527fad3655f4e467170a12898480057afae4055ef6d019170c/livekit_plugins_ai_coustics-0.3.6-cp310-abi3-win_amd64.whl", hash = "sha256:8abc6c50f989b0dcd765790ed08c7767cdf1ebe00b45d98c0692ea9dfe4c009a", size = 38175430, upload-time = "2026-11-18T18:19:26.612Z" },
 ]
 
 [[package]]

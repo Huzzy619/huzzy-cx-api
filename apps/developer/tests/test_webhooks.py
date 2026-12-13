@@ -1,4 +1,4 @@
-"""Svix dispatch, App Portal session, operational webhook and isolation."""
+"""Svix dispatch, endpoint management, operational webhook and isolation."""
 
 import base64
 import json
@@ -106,26 +106,88 @@ def test_sync_public_event_types_upserts_catalog(fake_svix):
     assert set(fake_svix.event_types) == set(PUBLIC_EVENT_NAMES)
 
 
-async def test_portal_session_returns_url_only(client, owner, fake_svix):
-    with override_settings(SVIX_AUTH_TOKEN="testsk_super_secret_token"):
-        response = await client.post(
-            f"{owner.base}/svix/portal-session", headers=owner.headers
+TOKEN = override_settings(SVIX_AUTH_TOKEN="testsk_super_secret_token")
+
+
+async def test_endpoint_lifecycle_never_exposes_the_provider(client, owner, fake_svix):
+    url = f"{owner.base}/webhook-endpoints"
+    with TOKEN:
+        created = await client.post(
+            url,
+            json={
+                "url": "https://hooks.example.com/kora",
+                "description": "CRM",
+                "event_types": ["interaction.completed"],
+            },
+            headers=owner.headers,
         )
-    assert response.status_code == 200, response.content
-    body = response.json()
-    assert set(body) == {"url", "expires_in_seconds"}
-    assert body["url"].startswith("https://")
-    assert "testsk_super_secret_token" not in response.content.decode()
-    assert fake_svix.portal_calls == [f"org_{owner.organisation.id}"]
+        assert created.status_code == 201, created.content
+        endpoint = created.json()
+        one = f"{url}/{endpoint['id']}"
+
+        listed = (await client.get(url, headers=owner.headers)).json()
+        paused = await client.patch(one, json={"disabled": True}, headers=owner.headers)
+        secret = (await client.get(f"{one}/secret", headers=owner.headers)).json()
+        rotated = (
+            await client.post(f"{one}/secret/rotate", headers=owner.headers)
+        ).json()
+        test = await client.post(
+            f"{one}/test",
+            json={"event_type": "interaction.completed"},
+            headers=owner.headers,
+        )
+        deliveries = (
+            await client.get(f"{one}/deliveries", headers=owner.headers)
+        ).json()
+        message_id = test.json()["message_id"]
+        retried = await client.post(
+            f"{one}/deliveries/{message_id}/retry", headers=owner.headers
+        )
+        deleted = await client.delete(one, headers=owner.headers)
+
+    assert [row["id"] for row in listed] == [endpoint["id"]]
+    assert paused.json()["disabled"] is True
+    assert (
+        secret["secret"].startswith("whsec_") and rotated["secret"] != secret["secret"]
+    )
+    assert deliveries[0]["event_type"] == "interaction.completed"
+    assert deliveries[0]["status"] == "succeeded"
+    assert retried.status_code == 202
+    assert fake_svix.retried == [(endpoint["id"], message_id)]
+    assert deleted.status_code == 204
+    assert fake_svix.list_endpoints(app_uid=f"org_{owner.organisation.id}") == []
+    # Nothing a customer sees names the provider or leaks its token.
+    seen = created.content + paused.content
+    assert b"svix" not in seen.lower() and b"testsk_" not in seen
 
 
-async def test_portal_session_without_svix_is_clear_error(client, owner):
+async def test_endpoint_input_is_checked_before_the_provider_sees_it(
+    client, owner, fake_svix
+):
+    url = f"{owner.base}/webhook-endpoints"
+    with TOKEN:
+        plain_http = await client.post(
+            url, json={"url": "http://hooks.example.com"}, headers=owner.headers
+        )
+        unknown = await client.post(
+            url,
+            json={"url": "https://hooks.example.com", "event_types": ["nope.never"]},
+            headers=owner.headers,
+        )
+    assert plain_http.status_code == 400
+    assert unknown.status_code == 400 and "nope.never" in unknown.json()["message"]
+    assert fake_svix.endpoints == {}
+
+
+async def test_webhooks_without_a_provider_is_a_plain_error(client, owner):
     with override_settings(SVIX_AUTH_TOKEN=""):
-        response = await client.post(
-            f"{owner.base}/svix/portal-session", headers=owner.headers
+        response = await client.get(
+            f"{owner.base}/webhook-endpoints", headers=owner.headers
         )
     assert response.status_code == 503
-    assert response.json()["code"] == "svix_not_configured"
+    body = response.json()
+    assert body["code"] == "webhooks_not_configured"
+    assert "svix" not in response.content.decode().lower()
 
 
 async def test_webhook_events_catalog(client, owner):
@@ -235,7 +297,7 @@ async def test_unknown_app_is_acknowledged_without_side_effects(client, db):
 
 
 @override_settings(SVIX_OPERATIONAL_WEBHOOK_SECRET=WHSEC)
-async def test_tenant_isolation_for_health_and_portal(
+async def test_tenant_isolation_for_health_and_endpoints(
     client, owner, other_owner, fake_svix
 ):
     body, headers = _signed(
@@ -261,9 +323,23 @@ async def test_tenant_isolation_for_health_and_portal(
     assert theirs.status_code in (401, 404)
 
     with override_settings(SVIX_AUTH_TOKEN="testsk_x"):
-        await client.post(f"{owner.base}/svix/portal-session", headers=owner.headers)
-    assert fake_svix.portal_calls == [f"org_{owner.organisation.id}"]
-    assert f"org_{other_owner.organisation.id}" not in fake_svix.portal_calls
+        await client.post(
+            f"{other_owner.base}/webhook-endpoints",
+            json={"url": "https://hooks.example.com"},
+            headers=other_owner.headers,
+        )
+        mine = await client.get(
+            f"{owner.base}/webhook-endpoints", headers=owner.headers
+        )
+        (theirs,) = fake_svix.list_endpoints(
+            app_uid=f"org_{other_owner.organisation.id}"
+        )
+        reach = await client.get(
+            f"{owner.base}/webhook-endpoints/{theirs.id}/secret", headers=owner.headers
+        )
+    assert mine.json() == []
+    # Endpoint ids are scoped to the organisation's own application.
+    assert reach.status_code == 404
 
 
 def test_voice_worker_has_no_svix_import():

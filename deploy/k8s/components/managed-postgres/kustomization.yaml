@@ -1,0 +1,21 @@
+# Use a managed Postgres (Neon, RDS, Supabase, Cloud SQL) instead of the in-cluster one.
+# Put its URL in the kora-app Secret as DATABASE_URL (add ?sslmode=require, or set
+# DB_SSLMODE). For a PgBouncer-style pooled host also set DB_EXTERNAL_POOLER=true.
+# Self-hosted Temporal stores its data in this Postgres: use managed-temporal too,
+# or point the temporal Deployment's POSTGRES_SEEDS at the managed host.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+patches:
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: postgres
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: postgres

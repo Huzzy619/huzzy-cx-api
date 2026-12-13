@@ -47,7 +47,15 @@ def _source(source) -> SourceRead:
     )
 
 
-def _tool(tool) -> ToolRead:
+async def _tools(organisation_id, tools) -> list[ToolRead]:
+    from apps.integrations.services.execute import tools_needing_verified
+
+    tools = list(tools)
+    needed = await tools_needing_verified(organisation_id, tools)
+    return [_tool(tool, verified=tool.name in needed) for tool in tools]
+
+
+def _tool(tool, *, verified: bool | None = None) -> ToolRead:
     return ToolRead(
         id=tool.id,
         name=tool.name,
@@ -61,6 +69,8 @@ def _tool(tool) -> ToolRead:
         http_path=tool.http_path,
         mcp_tool_name=tool.mcp_tool_name,
         hra_code=tool.hra_code or "",
+        requires_verified_customer=tool.requires_idv if verified is None else verified,
+        classification_locked=tool.classification_locked,
     )
 
 
@@ -131,7 +141,7 @@ async def list_source_tools(request, source_id: str):
 
     async def build() -> list[ToolRead]:
         rows = await ListSourceToolsService(org_id, source_id).process()
-        return [_tool(tool) for tool in rows]
+        return await _tools(org_id, rows)
 
     try:
         return await source_tools_cache.aget_or_build(build, source_id, scope_id=org_id)
@@ -195,7 +205,7 @@ async def post_propose(request, source_id: UUID):
         )
     except KoraError as exc:
         raise _http(exc) from exc
-    return [_tool(tool) for tool in tools]
+    return await _tools(request.auth.organisation_id, tools)
 
 
 @router.post("/sources/{source_id}/rediscover", response=list[ToolRead])
@@ -208,7 +218,7 @@ async def post_rediscover(request, source_id: UUID):
         )
     except KoraError as exc:
         raise _http(exc) from exc
-    return [_tool(tool) for tool in tools]
+    return await _tools(request.auth.organisation_id, tools)
 
 
 @router.patch(
@@ -223,10 +233,12 @@ async def patch_tool(request, source_id: UUID, tool_id: UUID, payload: ToolUpdat
             source_id=source_id,
             tool_id=tool_id,
             hra_code=payload.hra_code,
+            action_tier=payload.action_tier,
+            requires_idv=payload.requires_idv,
         )
     except KoraError as exc:
         raise _http(exc) from exc
-    return _tool(tool)
+    return (await _tools(request.auth.organisation_id, [tool]))[0]
 
 
 @router.post(
@@ -243,7 +255,7 @@ async def post_accept(request, source_id: UUID, tool_id: UUID):
         )
     except KoraError as exc:
         raise _http(exc) from exc
-    return _tool(tool)
+    return (await _tools(request.auth.organisation_id, [tool]))[0]
 
 
 @router.post(
@@ -260,4 +272,4 @@ async def post_disable(request, source_id: UUID, tool_id: UUID):
         )
     except KoraError as exc:
         raise _http(exc) from exc
-    return _tool(tool)
+    return (await _tools(request.auth.organisation_id, [tool]))[0]

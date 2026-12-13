@@ -16,6 +16,12 @@ SECRET_KEY = env("DJANGO_SECRET_KEY")
 
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS")
 
+# The base defaults point at localhost. In production every backing service must
+# be named explicitly, so a missing variable fails at startup instead of silently
+# connecting to the wrong place.
+for _required in ("DATABASE_URL", "REDIS_URL", "CELERY_BROKER_URL"):
+    env.str(_required)
+
 # Security hardening. TLS is terminated at the ingress/load balancer.
 SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

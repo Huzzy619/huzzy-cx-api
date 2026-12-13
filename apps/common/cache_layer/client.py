@@ -12,6 +12,8 @@ import redis
 import redis.asyncio as aioredis
 from django.conf import settings
 
+from config.redis import redis_url
+
 _sync_pool: redis.ConnectionPool | None = None
 _async_pools: weakref.WeakKeyDictionary[
     asyncio.AbstractEventLoop, aioredis.ConnectionPool
@@ -31,7 +33,7 @@ def sync_client() -> redis.Redis:
     global _sync_pool
     if _sync_pool is None:
         _sync_pool = redis.ConnectionPool.from_url(
-            settings.REDIS_URL, **_pool_options()
+            redis_url("cache"), **_pool_options()
         )
     return redis.Redis(connection_pool=_sync_pool)
 
@@ -40,7 +42,7 @@ def async_client() -> aioredis.Redis:
     loop = asyncio.get_running_loop()
     pool = _async_pools.get(loop)
     if pool is None:
-        pool = aioredis.ConnectionPool.from_url(settings.REDIS_URL, **_pool_options())
+        pool = aioredis.ConnectionPool.from_url(redis_url("cache"), **_pool_options())
         _async_pools[loop] = pool
     return aioredis.Redis(connection_pool=pool)
 

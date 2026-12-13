@@ -18,7 +18,6 @@ from apps.voice_agents.services.tool_policy import split_tool_allowlist
 from testkit import factories
 from voice_worker.call.dtmf import DtmfBuffer
 from voice_worker.call.triage import apply_handoff_decision
-from voice_worker.call.verification import unlock_verified_tools
 
 pytestmark = pytest.mark.integration
 
@@ -91,14 +90,6 @@ class _Client:
         return _Response(answers)
 
 
-class _Agent:
-    def __init__(self) -> None:
-        self.tools: list[str] = ["verify_caller_identity"]
-
-    async def update_tools(self, tools: list[str]) -> None:
-        self.tools = tools
-
-
 def _calls():
     seen: list[str] = []
 
@@ -121,12 +112,7 @@ def test_unverified_allowlist_omits_protected_tools():
     assert verified == _ALLOWLIST
 
 
-async def test_verified_result_replaces_the_tool_list():
-    agent = _Agent()
-    tools = ["verify_caller_identity", "get_support_case"]
-    unlocked = await unlock_verified_tools(agent, tools)
-    assert unlocked is True
-    assert agent.tools == tools
+# Unlocking tools after verification: voice_worker/tests/test_call_scope.py.
 
 
 def test_dtmf_submits_four_digits_or_a_hash():
@@ -312,6 +298,10 @@ async def test_triage_appends_a_decision_trace(voice_session):
     assert result["route"] == "continue"
     assert voice_session.decision_trace[-1]["source"] == "disabled"
     assert voice_session.decision_trace[-1]["node"] == "route"
+    # Timed, so the conversation timeline can place each check.
+    from datetime import datetime
+
+    assert datetime.fromisoformat(voice_session.decision_trace[-1]["at"])
 
 
 @override_settings(

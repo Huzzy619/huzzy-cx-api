@@ -7,8 +7,10 @@ from apps.audit.models import record_audit_event
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.outbox import write_outbox_event
+from apps.common.phone import normalise_phone
 from apps.common.tenancy import assert_same_organisation
 from apps.contact_centres.models import ChannelConnection, Queue
+from apps.interactions.models import Interaction
 from apps.telephony.services.events import (
     get_or_create_interaction,
     resolve_active_voice_connection,
@@ -227,24 +229,13 @@ def _cli_simulation_connection(voice_agent_id: str):
     return _simulation_channel_connection(voice_agent=agent) if agent else None
 
 
-@atomic_core
-def initialize_voice_session(
+def _find_connection(
     *,
     provider_connection_id: str,
-    provider_call_id: str,
-    room_name: str,
-    language: str | None = None,
-    voice_agent_version_id: str | None = None,
-    voice_agent_id: str | None = None,
-    simulation: bool = False,
-    connection_id=None,
-) -> VoiceSession:
-    """Create or reconcile the session for a provider call.
-
-    Tenant context is resolved server-side from the provider connection; the
-    caller cannot select an organisation.
-    """
-
+    connection_id,
+    simulation: bool,
+    voice_agent_id: str | None,
+) -> ChannelConnection:
     if connection_id is not None:
         connection = (
             ChannelConnection.objects.select_related("organisation", "contact_centre")
@@ -267,30 +258,37 @@ def initialize_voice_session(
             "No active voice connection for this provider account.",
             provider_connection_id=provider_connection_id,
         )
+    return connection
 
-    version = _resolve_version_for_session(
-        connection=connection,
-        voice_agent_version_id=voice_agent_version_id,
-        voice_agent_id=voice_agent_id,
-    )
-    config = version.config
-    parsed = _parse_config(config)
 
+def _simulation_call_details(version: VoiceAgentVersion, caller_number: str) -> dict:
+    # A simulation may stand in for a real caller so verification can match
+    # their customer record; a real call's number comes from SIP.
+    return {
+        "metadata": {
+            "simulation": True,
+            "voice_agent_id": str(version.voice_agent_id),
+            "voice_agent_version_id": str(version.id),
+        },
+        "from_number": normalise_phone(caller_number) or "simulation",
+        "to_number": "simulation",
+    }
+
+
+def _open_interaction(
+    *,
+    connection: ChannelConnection,
+    version: VoiceAgentVersion,
+    provider_call_id: str,
+    simulation: bool,
+    caller_number: str,
+) -> Interaction:
+    details = _simulation_call_details(version, caller_number) if simulation else {}
     interaction, _ = get_or_create_interaction(
         connection=connection,
         provider_call_id=provider_call_id,
         is_simulation=simulation,
-        metadata=(
-            {
-                "simulation": True,
-                "voice_agent_id": str(version.voice_agent_id),
-                "voice_agent_version_id": str(version.id),
-            }
-            if simulation
-            else None
-        ),
-        from_number="simulation" if simulation else None,
-        to_number="simulation" if simulation else None,
+        **details,
     )
     if simulation and not interaction.is_simulation:
         interaction.is_simulation = True
@@ -298,54 +296,73 @@ def initialize_voice_session(
         meta["simulation"] = True
         interaction.metadata = meta
         interaction.save(update_fields=["is_simulation", "metadata", "updated_at"])
+    return interaction
 
-    if simulation and interaction.queue_id is None:
-        queue_id = parsed.default_queue_id
-        queue = None
-        if queue_id is not None:
-            queue = Queue.objects.filter(
-                id=queue_id,
-                contact_centre_id=connection.contact_centre_id,
-                is_active=True,
-            ).first()
-        if queue is None:
-            queue = (
-                Queue.objects.filter(
-                    contact_centre_id=connection.contact_centre_id,
-                    is_active=True,
-                )
-                .order_by("created_at")
-                .first()
-            )
-        if queue is not None:
-            interaction.queue_id = queue.id
-            interaction.save(update_fields=["queue", "updated_at"])
 
-    needs_verification = bool(set(parsed.tools) & VERIFICATION_REQUIRED_TOOLS)
+def _assign_simulation_queue(
+    *, interaction: Interaction, contact_centre_id, default_queue_id
+) -> None:
+    """Give a test call the agent's queue, or else the centre's oldest one."""
 
-    existing = (
+    if interaction.queue_id is not None:
+        return
+    active = Queue.objects.filter(contact_centre_id=contact_centre_id, is_active=True)
+    queue = None
+    if default_queue_id is not None:
+        queue = active.filter(id=default_queue_id).first()
+    if queue is None:
+        queue = active.order_by("created_at").first()
+    if queue is not None:
+        interaction.queue_id = queue.id
+        interaction.save(update_fields=["queue", "updated_at"])
+
+
+def _reattach_live_session(
+    *,
+    interaction: Interaction,
+    version: VoiceAgentVersion,
+    room_name: str,
+    language: str,
+) -> VoiceSession | None:
+    """The unfinished session for this call, brought up to date, if there is one.
+
+    An in-flight call keeps its original agent version. An ingress stub has no
+    version until this worker attaches one.
+    """
+
+    session = (
         VoiceSession.objects.select_for_update(of=("self",))
         .select_related("organisation", "interaction", "voice_agent_version")
         .filter(interaction=interaction)
         .exclude(status__in=[VoiceSession.Status.ENDED, VoiceSession.Status.FAILED])
         .first()
     )
-    if existing is not None:
-        # Retain the original agent version for an in-flight call. An ingress
-        # stub has no version until this worker attaches one.
-        update_fields: list[str] = []
-        if room_name and existing.room_name != room_name:
-            existing.room_name = room_name
-            update_fields.append("room_name")
-        if existing.voice_agent_version_id is None:
-            existing.voice_agent_version = version
-            existing.language = language or parsed.language
-            update_fields.extend(["voice_agent_version", "language"])
-        if update_fields:
-            update_fields.append("updated_at")
-            existing.save(update_fields=update_fields)
-        return existing
+    if session is None:
+        return None
+    update_fields: list[str] = []
+    if room_name and session.room_name != room_name:
+        session.room_name = room_name
+        update_fields.append("room_name")
+    if session.voice_agent_version_id is None:
+        session.voice_agent_version = version
+        session.language = language
+        update_fields.extend(["voice_agent_version", "language"])
+    if update_fields:
+        update_fields.append("updated_at")
+        session.save(update_fields=update_fields)
+    return session
 
+
+def _create_session(
+    *,
+    connection: ChannelConnection,
+    interaction: Interaction,
+    version: VoiceAgentVersion,
+    room_name: str,
+    language: str,
+    needs_verification: bool,
+    simulation: bool,
+) -> VoiceSession:
     session = VoiceSession.objects.create(
         organisation=connection.organisation,
         interaction=interaction,
@@ -353,7 +370,7 @@ def initialize_voice_session(
         status=VoiceSession.Status.INITIALIZING,
         engine_provider="livekit",
         room_name=room_name,
-        language=language or parsed.language,
+        language=language,
         authentication_status=(
             VoiceSession.AuthenticationStatus.PENDING
             if needs_verification
@@ -361,6 +378,11 @@ def initialize_voice_session(
         ),
         started_at=timezone.now(),
     )
+    # Real calls get started_at from the telephony "call started" event. A
+    # simulation has none, so it starts when its voice session does.
+    if simulation and interaction.started_at is None:
+        interaction.started_at = session.started_at
+        interaction.save(update_fields=["started_at", "updated_at"])
 
     record_audit_event(
         organisation=connection.organisation,
@@ -374,6 +396,71 @@ def initialize_voice_session(
         },
     )
     return session
+
+
+@atomic_core
+def initialize_voice_session(
+    *,
+    provider_connection_id: str,
+    provider_call_id: str,
+    room_name: str,
+    language: str | None = None,
+    voice_agent_version_id: str | None = None,
+    voice_agent_id: str | None = None,
+    simulation: bool = False,
+    connection_id=None,
+    caller_number: str = "",
+) -> VoiceSession:
+    """Create or reconcile the session for a provider call.
+
+    Tenant context is resolved server-side from the provider connection; the
+    caller cannot select an organisation.
+    """
+
+    connection = _find_connection(
+        provider_connection_id=provider_connection_id,
+        connection_id=connection_id,
+        simulation=simulation,
+        voice_agent_id=voice_agent_id,
+    )
+    version = _resolve_version_for_session(
+        connection=connection,
+        voice_agent_version_id=voice_agent_version_id,
+        voice_agent_id=voice_agent_id,
+    )
+    parsed = _parse_config(version.config)
+    interaction = _open_interaction(
+        connection=connection,
+        version=version,
+        provider_call_id=provider_call_id,
+        simulation=simulation,
+        caller_number=caller_number,
+    )
+    if simulation:
+        _assign_simulation_queue(
+            interaction=interaction,
+            contact_centre_id=connection.contact_centre_id,
+            default_queue_id=parsed.default_queue_id,
+        )
+
+    session_language = language or parsed.language
+    existing = _reattach_live_session(
+        interaction=interaction,
+        version=version,
+        room_name=room_name,
+        language=session_language,
+    )
+    if existing is not None:
+        return existing
+    return _create_session(
+        connection=connection,
+        interaction=interaction,
+        version=version,
+        room_name=room_name,
+        language=session_language,
+        needs_verification=bool(set(parsed.tools) & VERIFICATION_REQUIRED_TOOLS),
+        simulation=simulation,
+    )
 
 
 def allowed_tools_for_session(session: VoiceSession) -> list[str]:

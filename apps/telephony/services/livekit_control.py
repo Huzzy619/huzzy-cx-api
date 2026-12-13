@@ -36,6 +36,8 @@ from livekit.protocol.sip import (
     CreateSIPDispatchRuleRequest,
     CreateSIPInboundTrunkRequest,
     CreateSIPOutboundTrunkRequest,
+    DeleteSIPDispatchRuleRequest,
+    DeleteSIPTrunkRequest,
     SIPDispatchRule,
     SIPDispatchRuleIndividual,
     SIPDispatchRuleInfo,
@@ -56,6 +58,14 @@ def _never_received(exc: Exception) -> bool:
     if isinstance(exc, aiohttp.ClientConnectorError):
         return True
     return isinstance(exc, TwirpError) and exc.code == "unavailable"
+
+
+async def _ignore_missing(request) -> None:
+    try:
+        await request
+    except TwirpError as exc:
+        if exc.code != "not_found":
+            raise
 
 
 # Job metadata the worker recognises as "learn the call from the SIP caller".
@@ -170,6 +180,23 @@ class LiveKitControl:
                 rule_id, sip_dispatch_rule(name=name, trunk_ids=trunk_ids)
             )
 
+    async def remove_sip(self, *, rule_id: str, trunk_ids: list[str]) -> None:
+        """Delete a dispatch rule and its trunks so LiveKit stops answering.
+
+        Something already deleted counts as done, so a failed attempt can be retried.
+        """
+        async with _api(self) as lk:
+            if rule_id:
+                await _ignore_missing(
+                    lk.sip.delete_dispatch_rule(
+                        DeleteSIPDispatchRuleRequest(sip_dispatch_rule_id=rule_id)
+                    )
+                )
+            for trunk_id in filter(None, trunk_ids):
+                await _ignore_missing(
+                    lk.sip.delete_trunk(DeleteSIPTrunkRequest(sip_trunk_id=trunk_id))
+                )
+
     async def set_inbound_allowed_addresses(
         self, trunk_id: str, addresses: list[str]
     ) -> None:
@@ -262,6 +289,12 @@ class LiveKitControl:
     async def start_audio_egress(
         self, *, room_name: str, interaction_id: str, s3_endpoint: str
     ) -> str:
+        from apps.interactions.services.artifacts import (
+            recording_object_key,
+            s3_path_style,
+            s3_region,
+        )
+
         async with _api(self) as lk:
             info = await lk.egress.start_room_composite_egress(
                 RoomCompositeEgressRequest(
@@ -270,14 +303,14 @@ class LiveKitControl:
                     file_outputs=[
                         EncodedFileOutput(
                             file_type=EncodedFileType.OGG,
-                            filepath=f"recordings/{interaction_id}.ogg",
+                            filepath=recording_object_key(interaction_id),
                             s3=S3Upload(
                                 access_key=settings.AWS_ACCESS_KEY_ID,
                                 secret=settings.AWS_SECRET_ACCESS_KEY,
-                                region="us-east-1",
+                                region=s3_region(),
                                 endpoint=s3_endpoint,
                                 bucket=settings.RECORDINGS_BUCKET,
-                                force_path_style=True,
+                                force_path_style=s3_path_style(),
                             ),
                         )
                     ],

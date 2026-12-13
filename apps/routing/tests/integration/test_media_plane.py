@@ -154,7 +154,7 @@ async def test_cloud_call_is_accepted_on_the_cloud_project(
     with patch.object(LiveKitControl, "list_participants", _list):
         result = await accept_offer(assignment_id=assignment_id, agent=agent)
 
-    assert result["livekit_url"] == "wss://project.livekit.cloud"
+    assert result["media_url"] == "wss://project.livekit.cloud"
     claims = _claims(result["token"], CLOUD_SECRET)
     assert claims["iss"] == "cloudkey"
     assert claims["video"]["room"] == session.room_name
@@ -172,7 +172,7 @@ async def test_listening_to_a_cloud_call_uses_the_cloud_project(
         user_id=user.id,
         interaction_id=interaction.id,
     )
-    assert result["livekit_url"] == "wss://project.livekit.cloud"
+    assert result["media_url"] == "wss://project.livekit.cloud"
     claims = _claims(result["token"], CLOUD_SECRET)
     assert claims["video"]["canPublish"] is False
     assert claims["video"]["hidden"] is True
@@ -185,7 +185,7 @@ async def test_self_hosted_call_stays_self_hosted(organisation, queue, interacti
         LiveKitControl, "list_participants", new_callable=AsyncMock, return_value=[]
     ):
         result = await accept_offer(assignment_id=assignment_id, agent=agent)
-    assert result["livekit_url"] == "ws://127.0.0.1:7880"
+    assert result["media_url"] == "ws://127.0.0.1:7880"
     assert _claims(result["token"], SELF_SECRET)["iss"] == "selfkey"
 
 

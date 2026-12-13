@@ -359,3 +359,40 @@ async def test_add_to_suite_from_a_conversation_masks_pii(
     assert "0123456789" not in row.opening + row.persona
     assert "a@b.com" not in row.opening + row.persona
     assert "[redacted-number]" in row.opening
+
+
+@override_settings(**AUTH, **SCRIPTED)
+async def test_editing_a_scenario_makes_the_last_run_stale(db, organisation, agent):
+    client = await _client(organisation)
+    await save_draft(voice_agent=agent, config=CONFIG)
+    scenario = await _scenario(
+        agent, "Simple", opening="Hi", assertions={"outcome": "resolved"}
+    )
+    await _run_all(await suites.start_suite_run(voice_agent=agent))
+
+    async def gate():
+        return (await client.get(_url(organisation, agent, "/publish-gate"))).json()
+
+    assert (await gate())["accepted_via"] == "current_run"
+
+    # A new name is only a label: the run still covers this suite.
+    await suites.update_scenario(
+        voice_agent=agent, scenario_id=scenario.id, data={"name": "Renamed"}
+    )
+    assert (await gate())["accepted_via"] == "current_run"
+
+    # What the scenario tests changed, so the run no longer vouches for it.
+    await suites.update_scenario(
+        voice_agent=agent,
+        scenario_id=scenario.id,
+        data={"assertions": {"outcome": "handoff"}},
+    )
+    stale = await gate()
+    assert stale["allowed"] is False
+    assert stale["reasons"][0]["code"] == "no_run"
+
+    # Adding a scenario counts as a change too.
+    await _run_all(await suites.start_suite_run(voice_agent=agent))
+    assert (await gate())["accepted_via"] == "current_run"
+    await _scenario(agent, "Another", opening="Hello")
+    assert (await gate())["reasons"][0]["code"] == "no_run"

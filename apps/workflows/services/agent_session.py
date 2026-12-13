@@ -171,19 +171,17 @@ async def complete_agent_session(
         interaction_id=interaction_id,
         workflow_run_id=workflow_run_id,
     )
-    if run is None:
+    awaiting = dict((run.state_json or {}).get("awaiting_agent") or {}) if run else {}
+    if run is None or not awaiting:
         return {"signalled": False, "reason": "no_waiting_run"}
-    awaiting = dict((run.state_json or {}).get("awaiting_agent") or {})
     allowed = {
         part.strip()
         for part in str(awaiting.get("exit_on") or "").split(",")
         if part.strip()
     }
     reason = str(exit_reason or "fallback").strip() or "fallback"
-    if allowed and reason not in allowed and "fallback" not in allowed:
+    if allowed and reason not in allowed:
         # Still resume on fallback edge so the graph cannot stick forever.
-        reason = "fallback"
-    elif allowed and reason not in allowed:
         reason = "fallback"
     payload = {
         "exit_reason": reason,
@@ -196,7 +194,7 @@ async def complete_agent_session(
         organisation_id=organisation_id,
         payload=payload,
     )
-    await _clear_awaiting(run.id)
+    await _clear_awaiting(run.id, node_id=payload["node_id"])
     return {
         "signalled": True,
         "workflow_run_id": str(run.id),
@@ -206,14 +204,11 @@ async def complete_agent_session(
 
 async def _find_waiting_run(*, organisation_id, interaction_id, workflow_run_id):
     if workflow_run_id:
-        run = await WorkflowRun.objects.filter(
+        return await WorkflowRun.objects.filter(
             pk=workflow_run_id,
             organisation_id=organisation_id,
             status=WorkflowRun.Status.RUNNING,
         ).afirst()
-        if run is not None and (run.state_json or {}).get("awaiting_agent"):
-            return run
-        return run
     if not interaction_id:
         return None
     session = await (
@@ -258,9 +253,13 @@ async def _find_waiting_run(*, organisation_id, interaction_id, workflow_run_id)
 
 
 @atomic_core
-def _clear_awaiting(run_id) -> None:
+def _clear_awaiting(run_id, *, node_id: str) -> None:
+    """Drop the wait that was just signalled, not one a later node has set."""
+
     run = WorkflowRun.objects.select_for_update().get(pk=run_id)
     state = dict(run.state_json or {})
-    state.pop("awaiting_agent", None)
+    if (state.get("awaiting_agent") or {}).get("node_id", "") != node_id:
+        return
+    state.pop("awaiting_agent")
     run.state_json = state
     run.save(update_fields=["state_json", "updated_at"])

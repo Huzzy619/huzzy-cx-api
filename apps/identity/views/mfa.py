@@ -4,6 +4,8 @@ from ninja import Router
 from ninja.errors import HttpError
 
 from apps.audit.models import SecurityAuditEvent
+from apps.audit.services.security import record_security_event
+from apps.common.request_meta import request_meta
 from apps.common.security import SecurityContext, UniversalAuthBearer
 from apps.identity.models import MfaFactor, User
 from apps.identity.schemas import (
@@ -21,7 +23,7 @@ from apps.identity.schemas import (
     TotpSetupOut,
 )
 from apps.identity.services import mfa, passkeys
-from apps.identity.services.session import _audit, load_principal
+from apps.identity.services.session import load_principal
 
 router = Router(tags=["Identity & Access Management"])
 auth_bearer = UniversalAuthBearer()
@@ -40,7 +42,7 @@ async def _user(request) -> tuple[User, SecurityContext]:
 
 
 def _ip(request) -> str | None:
-    return request.META.get("REMOTE_ADDR")
+    return request_meta(request).ip
 
 
 def _iso(value) -> str | None:
@@ -59,11 +61,11 @@ def factor_out(factor: MfaFactor) -> MfaFactorOut:
 
 
 async def _audit_factor(request, context, user, action, factor_kind: str) -> None:
-    await _audit(
+    await record_security_event(
         organisation_id=context.organisation_id,
         actor_id=str(user.id),
         action=action,
-        request=request,
+        meta=request_meta(request),
         resource_type="MfaFactor",
         payload={"method": factor_kind},
     )
@@ -126,7 +128,7 @@ async def code_enable(request, kind: str, payload: CodeFactorStartInput):
         CODE_KINDS[kind],
         phone_number=payload.phone_number,
         ip=_ip(request),
-        user_agent=request.META.get("HTTP_USER_AGENT", ""),
+        user_agent=request_meta(request).user_agent,
     )
     return CodeFactorStartOut(**data)
 
@@ -188,11 +190,11 @@ async def passkey_register_verify(request, payload: PasskeyRegisterInput):
 async def snooze(request, payload: SnoozeInput):
     user, context = await _user(request)
     user = await mfa.snooze_prompt(user, payload.days)
-    await _audit(
+    await record_security_event(
         organisation_id=context.organisation_id,
         actor_id=str(user.id),
         action=SecurityAuditEvent.Action.MFA_PROMPT_SNOOZED,
-        request=request,
+        meta=request_meta(request),
         payload={"days": payload.days, "skip_count": user.mfa_prompt_skip_count},
     )
     return SnoozeOut(

@@ -72,6 +72,7 @@ EMAIL_SUPPRESS_RESERVED_DOMAINS = False
 # Same for phone: provider tests use mocked transports; guard tests override this.
 PHONE_SANDBOX = False
 MAILERSEND_API_KEY = ZEPTO_API_KEY = RESEND_API_KEY = EMAIL_PASSWORD = ""
+EMAIL_SMTP_HOST = EMAIL_SMTP_PASSWORD = ""
 TERMII_API_KEY = TWILIO_ACCOUNT_SID = TWILIO_AUTH_TOKEN = FCM_JSON_STR = ""
 PAYSTACK_SECRET_KEY = SVIX_AUTH_TOKEN = TYPESAFE_API_KEY = MILVUS_TOKEN = ""
 LOGFIRE_TOKEN = LANGSMITH_API_KEY = ""
@@ -109,6 +110,7 @@ LAGO_API_KEY = ""
 # Chat-model calls are mocked or explicitly configured per test. Never let a
 # developer's .env make the suite call a real provider.
 AI_MODEL = ""
+AI_GATEWAY_URL = AI_GATEWAY_API_KEY = ""
 OPENAI_API_KEY = ""
 ANTHROPIC_API_KEY = ""
 GOOGLE_API_KEY = ""

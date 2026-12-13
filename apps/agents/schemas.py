@@ -66,7 +66,7 @@ class ModeChangeOut(Schema):
 
 
 class InterventionOut(Schema):
-    """One intervention; start also returns the LiveKit join details (MOB-BE-50)."""
+    """One intervention; start also returns the details to join the call (MOB-BE-50)."""
 
     id: str
     interaction_id: str
@@ -80,7 +80,7 @@ class InterventionOut(Schema):
     ended_reason: str
     # Only when starting: join the room with these.
     token: str | None = None
-    livekit_url: str | None = None
+    media_url: str | None = None
     # False in Monitor: the supervisor may not publish a microphone.
     can_publish: bool | None = None
     # What the media server enforced (audit); absent when it wasn't asked.
@@ -162,7 +162,7 @@ class AcceptOut(Schema):
     interaction_id: str
     room_name: str
     token: str
-    livekit_url: str
+    media_url: str
     can_publish: bool
     assistant_removed: bool
 
@@ -284,7 +284,7 @@ class RejoinOut(Schema):
     assignment_id: str
     room_name: str
     token: str
-    livekit_url: str
+    media_url: str
     on_hold: bool
 
 

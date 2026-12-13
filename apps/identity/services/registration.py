@@ -14,6 +14,7 @@ from ninja.errors import HttpError
 from apps.common.base_service import BaseService
 from apps.common.db import atomic_core
 from apps.common.exceptions import KoraError
+from apps.common.request_meta import request_meta
 from apps.contact_centres.services.centres import create_contact_centre, create_queue
 from apps.identity.models import OrganisationMembership, User
 from apps.identity.repositories import user_repository
@@ -180,7 +181,7 @@ async def register_organisation(
         await send_email_verification(request, user)
     except KoraError:
         logger.warning("verification email not sent user_id=%s", user.id)
-    return await session_or_mfa(request, user, membership)
+    return await session_or_mfa(request_meta(request), user, membership)
 
 
 class RegisterOrganisationService(BaseService):

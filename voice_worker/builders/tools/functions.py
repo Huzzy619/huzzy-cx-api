@@ -6,27 +6,47 @@ handler is a thin wrapper over :class:`KoraClient`; policy, identity
 verification and idempotency are enforced server-side.
 """
 
-import inspect
 import logging
 from typing import Any
 
 from livekit.agents import RunContext, function_tool, get_job_context
 from livekit.agents.beta.tools import EndCallTool
 
+from voice_worker.builders.agent.scope import apply_scope, find_sub_agent
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.builders.tools.idempotency import idempotency_key
 from voice_worker.builders.tools.knowledge_base import build_knowledge_tool
+from voice_worker.builders.tools.language import build_switch_language_tool
 from voice_worker.call.hangup import WHATSAPP, hang_up
-from voice_worker.call.verification import unlock_verified_tools
 from voice_worker.config.constants import (
     TOOL_END_INTERACTION,
     TOOL_GET_SUPPORT_CASE,
     TOOL_HANDOFF,
     TOOL_KNOWLEDGE,
+    TOOL_SWITCH_LANGUAGE,
+    TOOL_TRANSFER_SUBAGENT,
     TOOL_VERIFY_IDENTITY,
 )
 
 logger = logging.getLogger(__name__)
+
+# Session event the platform treats as a handoff (see the API's session_events).
+CALL_TRANSFERRED = "voice.call_transferred"
+
+
+# LiveKit's end_call description tells the model not to generate text when it
+# calls the tool, and its default output ("say goodbye to the user") was not
+# enough to undo that: the model replied with nothing and the caller heard the
+# line drop. Both strings below were checked against a replay of a real call.
+END_CALL_EXTRA_DESCRIPTION = (
+    "When this tool returns, speak your closing to the caller: a one-sentence "
+    "recap of what was done, with any reference numbers, then a goodbye."
+)
+END_CALL_CLOSING = (
+    "The call is ending now. Say your closing out loud: one short sentence "
+    "recapping what was done on this call, including any reference numbers, "
+    "then a warm goodbye."
+)
 
 
 class FunctionToolsBuilder:
@@ -52,8 +72,10 @@ class FunctionToolsBuilder:
             tools.append(self._build_handoff_tool())
         if TOOL_END_INTERACTION in self._allowed:
             tools.append(self._build_end_call_tool())
-        if "transfer_to_subagent" in self._allowed:
+        if TOOL_TRANSFER_SUBAGENT in self._allowed:
             tools.append(self._build_transfer_subagent_tool())
+        if TOOL_SWITCH_LANGUAGE in self._allowed:
+            tools.append(build_switch_language_tool(self._ctx))
         bound = set(self._ctx.config.integration_tools)
         for spec in self._ctx.integration_tool_specs:
             if spec["name"] in bound and spec["name"] in self._allowed:
@@ -61,9 +83,33 @@ class FunctionToolsBuilder:
         return tools
 
     def _build_end_call_tool(self) -> Any:
+        """LiveKit's EndCallTool, which the model knows as ``end_call``.
+
+        It says goodbye, then ends the session (and the room). Before that the
+        platform's ``end_interaction`` runs, so the call is recorded as ended
+        by the agent and a workflow's agent step is completed.
+        """
         ctx = self._ctx
+
+        async def _record_end(_event: Any) -> None:
+            try:
+                await ctx.client.run_voice_tool(
+                    voice_session_id=ctx.voice_session_id,
+                    tool_name=TOOL_END_INTERACTION,
+                    idempotency_key=idempotency_key("end"),
+                    payload={"reason": "agent_ended_call"},
+                )
+            except Exception:  # noqa: BLE001 - ending the call matters more
+                logger.exception("Could not record the end of the call")
+
         if ctx.channel != WHATSAPP:
-            return EndCallTool(delete_room=True)
+            return EndCallTool(
+                extra_description=END_CALL_EXTRA_DESCRIPTION,
+                end_instructions=END_CALL_CLOSING,
+                delete_room=True,
+                ignore_on_enter=True,
+                on_tool_called=_record_end,
+            )
 
         async def _hang_up_after_goodbye(_event: Any) -> None:
             # This runs before the goodbye plays; shutdown runs after it.
@@ -77,12 +123,19 @@ class FunctionToolsBuilder:
                 channel=ctx.channel,
             )
 
-        return EndCallTool(delete_room=False, on_tool_completed=_hang_up_after_goodbye)
+        return EndCallTool(
+            extra_description=END_CALL_EXTRA_DESCRIPTION,
+            end_instructions=END_CALL_CLOSING,
+            delete_room=False,
+            ignore_on_enter=True,
+            on_tool_called=_record_end,
+            on_tool_completed=_hang_up_after_goodbye,
+        )
 
     def _build_transfer_subagent_tool(self) -> Any:
         ctx = self._ctx
 
-        @function_tool(name="transfer_to_subagent")
+        @function_tool(name=TOOL_TRANSFER_SUBAGENT)
         async def transfer_to_subagent(
             run_context: RunContext, name: str
         ) -> dict[str, Any]:
@@ -93,41 +146,25 @@ class FunctionToolsBuilder:
             """
             result = await ctx.client.run_voice_tool(
                 voice_session_id=ctx.voice_session_id,
-                tool_name="transfer_to_subagent",
+                tool_name=TOOL_TRANSFER_SUBAGENT,
                 idempotency_key=idempotency_key("subagent"),
                 payload={"name": name},
             )
             if not isinstance(result, dict):
                 return result
+            sub = find_sub_agent(ctx, str(result.get("sub_agent") or name))
+            if result.get("status") != "transferred" or sub is None:
+                return result
 
-            mode = (ctx.config.mode or "voice").lower()
-            new_prompt = (
-                result.get("system_prompt_audio")
-                if mode != "text"
-                else result.get("system_prompt_text")
-            ) or result.get("system_prompt")
-            if new_prompt:
-                session = getattr(run_context, "session", None)
-                target = None
-                if session is not None:
-                    target = getattr(session, "current_agent", None) or getattr(
-                        session, "agent", None
-                    )
-                updater = getattr(target, "update_instructions", None)
-                if callable(updater):
-                    try:
-                        updated = updater(str(new_prompt))
-                        if inspect.isawaitable(updated):
-                            await updated
-                    except Exception:  # noqa: BLE001
-                        logger.exception(
-                            "Failed to update instructions after sub-agent transfer"
-                        )
+            # Same agent, new scope: the sub-agent's prompt, tools and knowledge.
+            ctx.scope.sub_agent = sub.name
+            agent = getattr(run_context.session, "current_agent", None)
+            await apply_scope(ctx, agent)
             return {
-                "status": result.get("status", "transferred"),
-                "sub_agent": result.get("sub_agent") or name,
+                "status": "transferred",
+                "sub_agent": sub.name,
                 "message": result.get("message")
-                or f"Now handling as sub-agent '{name}'.",
+                or f"Now handling as sub-agent '{sub.name}'.",
             }
 
         return transfer_to_subagent
@@ -180,10 +217,9 @@ class FunctionToolsBuilder:
                 idempotency_key=idempotency_key("verify"),
             )
             if result.get("status") == "verified":
-                names = ctx.verified_tools or tuple(ctx.config.tools)
-                tools = FunctionToolsBuilder(ctx, allowed=names).build()
+                ctx.scope.verified = True
                 agent = getattr(run_context.session, "current_agent", None)
-                await unlock_verified_tools(agent, tools)
+                await apply_scope(ctx, agent)
             return result
 
         return verify_caller_identity
@@ -231,6 +267,22 @@ class FunctionToolsBuilder:
             Args:
                 reason: A short summary of why the caller needs a human.
             """
+            # A configured transfer number is the human destination: move the
+            # caller there with SIP REFER first. Reserving a Kora agent before
+            # that would leave the reservation offered to nobody.
+            if transfer_number and FunctionToolsBuilder._phone_caller() is not None:
+                await run_context.session.say(
+                    handoff_message, allow_interruptions=False
+                )
+                if await FunctionToolsBuilder._sip_transfer(
+                    run_context, transfer_number
+                ):
+                    await FunctionToolsBuilder._record_transfer(
+                        ctx, transfer_number, reason
+                    )
+                    return f"Transferred the caller to {transfer_number}."
+                logger.warning("Transfer failed; falling back to the human queue")
+
             result = await ctx.client.request_handoff(
                 voice_session_id=ctx.voice_session_id, reason=reason
             )
@@ -247,30 +299,37 @@ class FunctionToolsBuilder:
                     "offered a follow-up."
                 )
 
-            if transfer_number:
-                transferred = await FunctionToolsBuilder._sip_transfer(
-                    run_context, transfer_number
-                )
-                if transferred:
-                    if handoff_message:
-                        await run_context.session.say(
-                            handoff_message, allow_interruptions=False
-                        )
-                    return f"Transferred the caller to {transfer_number}."
-
             await run_context.session.say(handoff_message, allow_interruptions=False)
             return "A human agent has been offered the call; the caller is queued."
 
         return request_human_handoff
 
     @staticmethod
-    async def _sip_transfer(run_context: RunContext, transfer_number: str) -> bool:
+    async def _record_transfer(
+        ctx: VoiceAgentContext, transfer_number: str, reason: str
+    ) -> None:
         try:
-            from livekit import api
+            await ctx.client.record_event(
+                voice_session_id=ctx.voice_session_id,
+                event_type=CALL_TRANSFERRED,
+                source_event_id=idempotency_key("transfer"),
+                payload={"to": transfer_number, "reason": reason},
+            )
+        except Exception:  # noqa: BLE001 - the caller is already transferred
+            logger.exception("Could not record the transfer")
 
+    @staticmethod
+    async def _sip_transfer(run_context: RunContext, transfer_number: str) -> bool:
+        """Cold transfer (SIP REFER) of the caller to ``transfer_number``.
+
+        See LiveKit's "Call forwarding" guide: the provider must allow REFER,
+        and the caller leaves the room once the destination answers.
+        """
+        from livekit import api
+
+        try:
             job_ctx = get_job_context()
             room_name = job_ctx.room.name
-
             sip_identity = FunctionToolsBuilder._find_sip_participant(job_ctx)
             if sip_identity is None:
                 logger.warning(
@@ -291,22 +350,34 @@ class FunctionToolsBuilder:
                 )
             )
             return True
-        except Exception:
-            logger.exception("SIP transfer to %s failed", transfer_number)
+        except Exception as exc:
+            status = getattr(exc, "sip_status_code", None)
+            logger.exception(
+                "SIP transfer to %s failed (SIP status %s)", transfer_number, status
+            )
             return False
 
     @staticmethod
+    def _phone_caller() -> str | None:
+        try:
+            return FunctionToolsBuilder._find_sip_participant(get_job_context())
+        except RuntimeError:  # not inside a job (tests, text mode)
+            return None
+
+    @staticmethod
     def _find_sip_participant(job_ctx: Any) -> str | None:
-        fallback: str | None = None
+        """The phone caller, if there is one.
+
+        Never falls back to another participant: in a browser simulation that
+        would be the designer, who cannot be moved to a phone number.
+        """
+        from livekit import rtc
+
+        sip_kind = getattr(rtc.ParticipantKind, "PARTICIPANT_KIND_SIP", None)
         for participant in job_ctx.room.remote_participants.values():
             identity = participant.identity or ""
-            is_sip_like = (
-                identity.startswith("sip_")
-                or identity.startswith("+")
-                or identity.isdigit()
-            )
-            if is_sip_like:
+            if sip_kind is not None and getattr(participant, "kind", None) == sip_kind:
                 return identity
-            if identity and fallback is None:
-                fallback = identity
-        return fallback
+            if identity.startswith("sip_"):
+                return identity
+        return None

@@ -259,6 +259,12 @@ async def test_mobile_session_has_an_absolute_cap(db):
         headers=_mobile(),
     )
     assert expired.status_code == 401
+    # The sign-out is kept, not rolled back with the refused refresh.
+    device = await DeviceSession.objects.aget(user=user)
+    assert device.revoked_at is not None
+    assert not await UserSessionToken.objects.filter(
+        user=user, is_revoked=False
+    ).aexists()
 
 
 @override_settings(**AUTH_SETTINGS)

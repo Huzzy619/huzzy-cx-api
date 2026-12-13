@@ -28,7 +28,8 @@ async def test_deep_extraction_adds_no_empty_findings(interaction):
 
     result = await _run(extract_deep, interaction)
 
-    assert result == {"status": "skipped", "reason": "deep_extraction_unavailable"}
+    # The agent did not ask for extraction, so nothing is written.
+    assert result == {"status": "skipped", "reason": "deep_extraction_off"}
     summary = await InteractionSummary.objects.aget(interaction=interaction)
     assert summary.structured_outcome == {"topic": "refund"}
 

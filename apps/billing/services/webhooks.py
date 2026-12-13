@@ -4,7 +4,6 @@ import base64
 import hashlib
 import hmac
 import logging
-from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.conf import settings
@@ -17,8 +16,16 @@ from apps.billing.models import (
 from apps.billing.services import events as billing_events
 from apps.billing.services.checkout import checkout_from_invoice_dict
 from apps.billing.services.credits import top_up_credits
-from apps.billing.services.seat_charges import compute_seat_charges
-from apps.billing.services.subscriptions import active_seat_count
+from apps.billing.services.lago_invoices import (
+    invoice_id,
+    invoice_total_cents,
+    is_credit_type,
+    subscription_external_ids,
+    wallet_top_up_credits,
+    wallet_transaction_fees,
+    webhook_object,
+)
+from apps.billing.services.seat_charges import seat_charges_for_organisation
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +64,7 @@ async def handle_lago_webhook(
     if "wallet_transaction" in webhook_type:
         result = await _on_wallet_transaction(payload)
     elif webhook_type == "invoice.paid_credit_added":
-        invoice = _invoice_object(payload)
+        invoice = webhook_object(payload, "invoice")
         payment_status = str(invoice.get("payment_status") or "").lower()
         if payment_status in {"succeeded", "paid"}:
             result = await _on_invoice_payment(payload)
@@ -88,26 +95,8 @@ def _links():
     return BillingCustomerLink.objects.select_related("organisation")
 
 
-def _wallet_object(payload: dict) -> dict:
-    return (
-        payload.get("wallet_transaction")
-        or (payload.get("data") or {}).get("wallet_transaction")
-        or payload.get("object")
-        or {}
-    )
-
-
-def _invoice_object(payload: dict) -> dict:
-    return (
-        payload.get("invoice")
-        or (payload.get("data") or {}).get("invoice")
-        or payload.get("object")
-        or {}
-    )
-
-
 async def _on_wallet_transaction(payload: dict) -> dict:
-    tx = _wallet_object(payload)
+    tx = webhook_object(payload, "wallet_transaction")
     lago_id = str(tx.get("lago_id") or tx.get("id") or "")
     if not lago_id:
         return {"handled": False, "reason": "missing_tx_id"}
@@ -181,8 +170,8 @@ def _credit_delta(tx: dict) -> int:
 
 
 async def _on_invoice_created(payload: dict) -> dict:
-    invoice = _invoice_object(payload)
-    lago_id = str(invoice.get("lago_id") or invoice.get("id") or "")
+    invoice = webhook_object(payload, "invoice")
+    lago_id = invoice_id(invoice)
     if not lago_id:
         return {"handled": False, "reason": "missing_invoice_id"}
 
@@ -193,9 +182,7 @@ async def _on_invoice_created(payload: dict) -> dict:
         if is_wallet_top_up
         else BillingPaymentIntent.Purpose.INVOICE
     )
-    lago_amount_cents = int(
-        invoice.get("total_amount_cents") or invoice.get("fees_amount_cents") or 0
-    )
+    lago_amount_cents = invoice_total_cents(invoice)
     external_customer_id = str(
         invoice.get("external_customer_id")
         or (invoice.get("customer") or {}).get("external_id")
@@ -206,9 +193,9 @@ async def _on_invoice_created(payload: dict) -> dict:
         if external_customer_id
         else None
     )
-    subscription_ids = _invoice_subscription_external_ids(invoice)
+    subscription_ids = subscription_external_ids(invoice, include_fee_items=True)
     intent_payload = (
-        {"lago_subscription_external_ids": subscription_ids}
+        BillingPaymentIntent.subscription_payload(subscription_ids)
         if subscription_ids
         else None
     )
@@ -224,10 +211,9 @@ async def _on_invoice_created(payload: dict) -> dict:
         ).afirst()
         email = getattr(organisation, "billing_email", "") or ""
         if not is_wallet_top_up:
-            plan_code = link.pending_plan_code or link.plan_code
-            seat_count = await active_seat_count(organisation_id=link.organisation_id)
-            seat_charges = compute_seat_charges(
-                plan_code=plan_code, seat_count=seat_count
+            seat_charges = await seat_charges_for_organisation(
+                organisation_id=link.organisation_id,
+                plan_code=link.pending_plan_code or link.plan_code,
             )
 
     amount_cents = lago_amount_cents + int(
@@ -266,14 +252,13 @@ async def _on_invoice_created(payload: dict) -> dict:
         return {"handled": False, "reason": "checkout_failed", "invoice_id": lago_id}
 
     if is_wallet_top_up:
-        credits = _wallet_top_up_credits(invoice)
+        credits = wallet_top_up_credits(invoice)
         if credits > 0:
             intent.provider_payload = {
                 **(intent.provider_payload or {}),
-                "kora_wallet_top_up": {
-                    "credits": credits,
-                    "lago_wallet_transaction_id": "",
-                },
+                **BillingPaymentIntent.top_up_payload(
+                    credits=credits, wallet_transaction_id=""
+                ),
             }
             await intent.asave(update_fields=["provider_payload", "updated_at"])
 
@@ -293,8 +278,8 @@ async def _on_invoice_created(payload: dict) -> dict:
 
 
 async def _on_invoice_payment(payload: dict) -> dict:
-    invoice = _invoice_object(payload)
-    lago_id = str(invoice.get("lago_id") or invoice.get("id") or "")
+    invoice = webhook_object(payload, "invoice")
+    lago_id = invoice_id(invoice)
     if not lago_id:
         return {"handled": False, "reason": "missing_invoice_id"}
     intent = await BillingPaymentIntent.objects.filter(
@@ -322,12 +307,7 @@ async def _reconcile_paid_invoice(intent: BillingPaymentIntent | None) -> bool:
 
 
 async def _on_subscription_started(payload: dict) -> dict:
-    subscription = (
-        payload.get("subscription")
-        or (payload.get("data") or {}).get("subscription")
-        or payload.get("object")
-        or {}
-    )
+    subscription = webhook_object(payload, "subscription")
     external_id = str(subscription.get("external_id") or "")
     if not external_id:
         return {"handled": False, "reason": "missing_subscription_external_id"}
@@ -347,12 +327,7 @@ async def _on_subscription_started(payload: dict) -> dict:
 
 
 async def _on_subscription_terminated(payload: dict) -> dict:
-    subscription = (
-        payload.get("subscription")
-        or (payload.get("data") or {}).get("subscription")
-        or payload.get("object")
-        or {}
-    )
+    subscription = webhook_object(payload, "subscription")
     external_id = str(subscription.get("external_id") or "")
     if not external_id:
         return {"handled": False, "reason": "missing_subscription_external_id"}
@@ -367,68 +342,7 @@ async def _on_subscription_terminated(payload: dict) -> dict:
     }
 
 
-def _invoice_subscription_external_ids(invoice: dict) -> list[str]:
-    candidates: list[str] = []
-
-    def add(value: dict | None, *, allow_external_id: bool = False) -> None:
-        if not isinstance(value, dict):
-            return
-        external_id = value.get("external_subscription_id")
-        if allow_external_id:
-            external_id = external_id or value.get("external_id")
-        if external_id:
-            candidates.append(str(external_id))
-
-    add(invoice)
-    add(invoice.get("subscription"), allow_external_id=True)
-    subscriptions = invoice.get("subscriptions")
-    if isinstance(subscriptions, list):
-        for subscription in subscriptions:
-            add(subscription, allow_external_id=True)
-    fees = invoice.get("fees")
-    if isinstance(fees, list):
-        for fee in fees:
-            if isinstance(fee, dict):
-                add(fee.get("subscription"), allow_external_id=True)
-                item = fee.get("item")
-                if (
-                    isinstance(item, dict)
-                    and "subscription" in str(item.get("item_type") or "").lower()
-                ):
-                    add(item, allow_external_id=True)
-    return list(dict.fromkeys(candidates))
-
-
 def _is_wallet_top_up_invoice(payload: dict, invoice: dict) -> bool:
     if payload.get("webhook_type") == "invoice.paid_credit_added":
         return True
-    if str(invoice.get("invoice_type") or "").lower() != "credit":
-        return False
-    fees = invoice.get("fees")
-    return isinstance(fees, list) and any(
-        isinstance(fee, dict)
-        and isinstance(fee.get("item"), dict)
-        and fee["item"].get("item_type") == "WalletTransaction"
-        for fee in fees
-    )
-
-
-def _wallet_top_up_credits(invoice: dict) -> int:
-    fees = invoice.get("fees")
-    if not isinstance(fees, list):
-        return 0
-    total = 0
-    for fee in fees:
-        if (
-            not isinstance(fee, dict)
-            or not isinstance(fee.get("item"), dict)
-            or fee["item"].get("item_type") != "WalletTransaction"
-        ):
-            continue
-        try:
-            units = Decimal(str(fee.get("units") or "0"))
-        except InvalidOperation, ValueError:
-            continue
-        if units > 0 and units == units.to_integral_value():
-            total += int(units)
-    return total
+    return is_credit_type(invoice) and bool(wallet_transaction_fees(invoice))

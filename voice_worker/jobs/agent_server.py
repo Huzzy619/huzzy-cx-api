@@ -1,13 +1,15 @@
 """LiveKit Agents worker entrypoint for Kora CX voice sessions."""
 
 import hashlib
+import importlib
 import logging
 import os
 import sys
 from pathlib import Path
 
-from livekit.agents import AgentServer, JobContext, cli
+from livekit.agents import AgentServer, JobContext, JobProcess, cli
 
+from voice_worker.clients.kora_client import shared_ssl_context
 from voice_worker.config.capabilities import ConfigurationError, check_startup, describe
 from voice_worker.config.settings import get_settings
 from voice_worker.jobs.hold import is_hold_job, run_hold_job
@@ -24,6 +26,41 @@ server = (
     if _num_idle_processes is not None
     else AgentServer()
 )
+
+
+# Provider plugins the pipeline builders import lazily. Importing one the first
+# time takes seconds (anthropic pulls in its whole SDK), and on a call that
+# stalls the event loop, so each job process imports them before taking a job.
+# LiveKit registers plugins on the importing process's main thread, which is
+# where the prewarm function runs.
+PREWARM_PLUGINS = (
+    "livekit.plugins.anthropic",
+    "livekit.plugins.deepgram",
+    "livekit.plugins.cartesia",
+    "livekit.plugins.elevenlabs",
+    "livekit.plugins.openai",
+)
+
+
+def _import_provider_plugins() -> None:
+    for name in PREWARM_PLUGINS:
+        try:
+            importlib.import_module(name)
+        except Exception:  # noqa: BLE001 - a missing plugin only matters if used
+            logger.warning("Could not preload %s", name, exc_info=True)
+
+
+def prewarm(_proc: JobProcess) -> None:
+    """Runs in each job process before it takes a job, off the call's event loop.
+
+    The SDK already preloads its own models (the VAD included); this covers
+    what only the worker uses.
+    """
+    shared_ssl_context()
+    _import_provider_plugins()
+
+
+server.setup_fnc = prewarm
 
 
 @server.rtc_session(

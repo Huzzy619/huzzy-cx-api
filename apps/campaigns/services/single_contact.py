@@ -20,11 +20,11 @@ from apps.campaigns.models import (
     OutboundCampaign,
 )
 from apps.campaigns.services.audience_import import (
-    _blocked_numbers,
     _parse_consent_at,
     check_contact,
 )
 from apps.campaigns.services.dialler_common import _audit
+from apps.campaigns.services.eligibility import blocked_numbers
 from apps.common.db import atomic_core
 from apps.common.exceptions import KoraError, NotFoundError, ValidationError
 from apps.common.outbox import write_outbox_event
@@ -127,7 +127,7 @@ def add_contact(
         if phone
         else set()
     )
-    blocked = _blocked_numbers(organisation_id, {phone}) if phone else set()
+    blocked = blocked_numbers(organisation_id, {phone}) if phone else set()
     reason = check_contact(
         phone=phone,
         consent_ref=consent_ref,

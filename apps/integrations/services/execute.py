@@ -19,6 +19,7 @@ from apps.common.exceptions import (
     PermissionDeniedError,
     ValidationError,
 )
+from apps.common.redaction import redact
 from apps.integrations.models import IntegrationSource, ToolDefinition, ToolInvocation
 from apps.integrations.services.dispatch import call_mcp, call_openapi
 from apps.integrations.services.telemetry import (
@@ -29,17 +30,6 @@ from apps.integrations.services.telemetry import (
 )
 from apps.interactions.models import Interaction
 
-_SECRET_KEYS = frozenset(
-    {
-        "password",
-        "secret",
-        "token",
-        "authorization",
-        "api_key",
-        "client_secret",
-        "access_token",
-    }
-)
 _TIMEOUT_SPEECH = "I couldn't reach that system in time."
 _FAILED_SPEECH = "I couldn't complete that lookup."
 _CALLABLE_TIERS = frozenset(
@@ -56,6 +46,42 @@ class ExecuteResult:
     structured_result: dict[str, Any]
     speech_hint: str
     invocation_id: UUID
+
+
+async def tools_needing_verified(
+    organisation_id, tools: list[ToolDefinition]
+) -> set[str]:
+    """Names of the tools that need a verified caller.
+
+    A tool needs one when it is flagged ``requires_idv`` or when it is a
+    high-risk tool whose action definition requires a verified customer. Live
+    calls, text tests and the session's pre-verification tool list all use
+    this, so a tool is never offered where it would then be refused.
+    """
+    from apps.actions.models import HighRiskActionDefinition
+
+    codes = {
+        (tool.hra_code or "").strip()
+        for tool in tools
+        if tool.action_tier == ToolDefinition.ActionTier.HIGH_RISK
+        and (tool.hra_code or "").strip()
+    }
+    strict = set()
+    if codes:
+        strict = {
+            code
+            async for code in HighRiskActionDefinition.objects.filter(
+                organisation_id=organisation_id,
+                code__in=codes,
+                is_active=True,
+                requires_verified_customer=True,
+            ).values_list("code", flat=True)
+        }
+    return {
+        tool.name
+        for tool in tools
+        if tool.requires_idv or (tool.hra_code or "").strip() in strict
+    }
 
 
 async def execute_tool(
@@ -197,7 +223,10 @@ async def _submit_high_risk(
     user_id,
     is_service: bool,
 ) -> ExecuteResult:
-    if tool.requires_idv and not interaction.customer_verified:
+    needs_verified = tool.name in await tools_needing_verified(
+        interaction.organisation_id, [tool]
+    )
+    if needs_verified and not interaction.customer_verified:
         await _blocked(
             interaction=interaction,
             tool=tool,
@@ -291,6 +320,109 @@ async def _submit_high_risk(
         speech_hint=speech,
         invocation_id=invocation.id,
     )
+
+
+_NOT_SENT = (
+    "Test run: the request is valid and a live call would send it now. "
+    "Continue as if it was accepted, but do not invent a reference number or "
+    "anything else the real system would have returned."
+)
+_NOT_SENT_APPROVAL = (
+    "Test run: the request is valid and a live call would submit it for "
+    "approval now. Continue as if it was submitted, but do not invent a "
+    "reference number or say it is approved."
+)
+
+
+async def run_tool_for_test(
+    *,
+    organisation_id,
+    tool_name: str,
+    parameters: dict[str, Any] | None,
+    customer_verified: bool,
+) -> dict[str, Any]:
+    """Run an integration tool for a text test (chat test or suite run).
+
+    The same checks as a live call apply: the tool must be enabled on a
+    connected source, a ``requires_idv`` tool needs a verified caller, and the
+    parameters must match the schema. Read tools then call the real API.
+    Write and high-risk tools stop there: a test must never place an order,
+    refund money or open a real approval. Verification in a test is
+    simulated, so a tool that needs a verified caller is never sent either:
+    otherwise anyone who can edit an agent could read any customer's data.
+    No ``ToolInvocation`` is recorded, because a test has no interaction.
+    """
+
+    parameters = parameters or {}
+    tool = await (
+        ToolDefinition.objects.select_related("source")
+        .filter(organisation_id=organisation_id, name=tool_name)
+        .afirst()
+    )
+    if (
+        tool is None
+        or tool.status != ToolDefinition.Status.ENABLED
+        or tool.source.status != IntegrationSource.Status.CONNECTED
+    ):
+        return {"status": "blocked", "error": "tool_not_enabled"}
+    high_risk = tool.action_tier == ToolDefinition.ActionTier.HIGH_RISK
+    if high_risk:
+        from apps.actions.models import HighRiskActionDefinition
+
+        linked = (
+            tool.hra_code or ""
+        ).strip() and await HighRiskActionDefinition.objects.filter(
+            organisation_id=organisation_id,
+            code=tool.hra_code.strip(),
+            is_active=True,
+        ).aexists()
+        if not linked:
+            return {"status": "blocked", "error": "high_risk_unlinked"}
+    needs_verified = tool.name in await tools_needing_verified(organisation_id, [tool])
+    if needs_verified and not customer_verified:
+        return {
+            "status": "blocked",
+            "error": "idv_required",
+            "message": "Identity verification is required.",
+        }
+    try:
+        _validate_parameters(tool, parameters)
+    except ValidationError as exc:
+        return {"status": "blocked", "error": "invalid_parameters", "message": str(exc)}
+
+    if high_risk:
+        return {
+            "status": "pending_approval",
+            "simulated": True,
+            "code": tool.hra_code.strip(),
+            "message": _NOT_SENT_APPROVAL,
+        }
+    if tool.action_tier != ToolDefinition.ActionTier.READ:
+        # "succeeded" as in a live call, so the agent carries on as it would;
+        # ``simulated`` and the message say nothing was sent.
+        return {"status": "succeeded", "simulated": True, "message": _NOT_SENT}
+    if needs_verified:
+        return {
+            "status": "not_sent",
+            "simulated": True,
+            "message": (
+                "Test run: this lookup needs a verified caller and test "
+                "verification is simulated, so real customer data was not "
+                "fetched. Say you would look it up; do not invent figures."
+            ),
+        }
+    try:
+        status_code, body = await _dispatch(tool, parameters)
+    except httpx.TimeoutException:
+        return {"status": "timeout", "message": _TIMEOUT_SPEECH}
+    except httpx.HTTPError:
+        return {"status": "failed", "message": _FAILED_SPEECH}
+    succeeded = status_code < 400
+    return {
+        "status": "succeeded" if succeeded else "failed",
+        "result": _redact(body),
+        "speech_hint": tool.speech_hint if succeeded else _FAILED_SPEECH,
+    }
 
 
 def _amount_from_parameters(parameters: dict[str, Any]) -> Decimal:
@@ -574,17 +706,7 @@ def _elapsed(started: float) -> float:
     return (time.perf_counter() - started) * 1000
 
 
-def _redact(value: Any, depth: int = 0) -> Any:
-    if depth > 6:
-        return None
-    if isinstance(value, dict):
-        return {
-            str(key): _redact(item, depth + 1)
-            for key, item in value.items()
-            if str(key).lower() not in _SECRET_KEYS
-        }
-    if isinstance(value, list):
-        return [_redact(item, depth + 1) for item in value[:20]]
-    if isinstance(value, str):
-        return value[:500]
-    return value
+def _redact(value: Any) -> Any:
+    """Tool results are stored and read out, so they are also capped in size."""
+
+    return redact(value, max_depth=6, max_items=20, max_chars=500)

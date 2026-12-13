@@ -80,6 +80,14 @@ def check_language(
 ) -> None:
     if not language:
         return
+    if (
+        language == "multi"
+        and layer == "tts"
+        and not has_feature(
+            layer, provider, model, "language_param", endpoint_id=endpoint_id
+        )
+    ):
+        return  # the voice reads the language from the text it is given
     allowed = accepted_languages(layer, provider, model, endpoint_id=endpoint_id)
     if allowed is None or language in allowed:
         return

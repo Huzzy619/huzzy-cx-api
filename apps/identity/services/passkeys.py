@@ -24,6 +24,7 @@ from webauthn.helpers.structs import (
 from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
+from apps.common.request_meta import request_meta
 from apps.identity.models import MfaFactor, User, WebAuthnCredential
 from apps.identity.services import mfa
 from apps.identity.services.events import DirectEvent, publish_staged, stage_user_event
@@ -112,7 +113,7 @@ def _store_passkey(
         "auth.passkey_added",
         {"passkey_name": label},
         organisation_id=organisation_id,
-        request=request,
+        meta=request_meta(request),
     )
     return factor, event
 

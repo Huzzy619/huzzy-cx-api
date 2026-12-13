@@ -1,11 +1,12 @@
 """Voice agent schemas: configuration validation and API contracts."""
 
+import re
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from apps.voice_agents.provider_catalog import DEFAULT_LANGUAGE, DEFAULT_LOCALE
 
@@ -19,6 +20,8 @@ APPROVED_TOOL_NAMES: frozenset[str] = frozenset(
         "request_human_handoff",
         "end_interaction",
         "transfer_to_subagent",
+        # Runs in the voice worker only: switches the call's STT/TTS language.
+        "switch_language",
     }
 )
 
@@ -133,14 +136,36 @@ class EscalationTriggerConditions(BaseModel):
     legal_compliance_topic: bool = False
 
 
+_TRANSFER_TARGET = re.compile(
+    r"\+[1-9]\d{6,14}"  # E.164
+    r"|tel:\+?[0-9*#]{3,32}"
+    r"|sip:[^\s<>\"]+@[^\s<>\"]+"
+)
+
+
 class EscalationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enable_escalation: bool = False
     trigger_conditions: EscalationTriggerConditions | None = None
-    call_transfer_number: str | None = Field(default=None, max_length=40)
+    # Where request_human_handoff sends the caller with SIP REFER: an E.164
+    # number, or a tel: or sip: URI (sip: reaches a desk phone or softphone
+    # without a carrier, e.g. a second Linphone account when self-hosting).
+    call_transfer_number: str | None = Field(default=None, max_length=200)
     handoff_message: str | None = Field(default=None, max_length=600)
     email_addresses: list[EmailStr] = Field(default_factory=list)
+
+    @field_validator("call_transfer_number")
+    @classmethod
+    def _transfer_target(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        if not value:
+            return None
+        if _TRANSFER_TARGET.fullmatch(value):
+            return value
+        raise ValueError(
+            "Use an E.164 number such as +2348031234567, or a tel: or sip: URI."
+        )
 
 
 class CallSecurityConfig(BaseModel):
@@ -210,6 +235,14 @@ class VoiceAgentConfig(BaseModel):
         unknown = set(self.tools) - APPROVED_TOOL_NAMES
         if unknown:
             raise ValueError(f"Unsupported tools: {sorted(unknown)}")
+        # A sub-agent may use platform tools and the agent's own integrations.
+        known = APPROVED_TOOL_NAMES | set(self.integration_tools)
+        for sub in self.sub_agents:
+            unknown = set(sub.tools) - known
+            if unknown:
+                raise ValueError(
+                    f"Sub-agent {sub.name!r} has unsupported tools: {sorted(unknown)}"
+                )
 
 
 class ProviderCatalogOutput(Schema):
@@ -257,12 +290,15 @@ class VoiceAgentRead(Schema):
 
 class StartSimulationSessionInput(Schema):
     version_id: UUID | None = None
+    # Pretend to call from this number, so caller verification can match a
+    # real customer. Leave empty for an anonymous test call.
+    caller_number: str = Field(default="", max_length=32)
 
 
 class StartSimulationSessionOutput(Schema):
     token: str
     room_name: str
-    livekit_url: str
+    media_url: str
     voice_agent_version_id: UUID
     provider_call_id: str
 
@@ -282,6 +318,8 @@ class ChatTestInput(Schema):
     message: str = Field(min_length=1, max_length=4000)
     thread_id: str | None = Field(default=None, max_length=120)
     version_id: UUID | None = None
+    # Verify as this caller (a real identity check); empty simulates a pass.
+    caller_number: str = Field(default="", max_length=32)
 
 
 class ChatTestOutput(Schema):
@@ -289,6 +327,9 @@ class ChatTestOutput(Schema):
     reply: str
     messages: list[dict]
     voice_agent_version_id: UUID
+    # The model that answered: the agent's own, or the platform default when
+    # the API has no key for the agent's provider.
+    model: str = ""
     simulation: bool = True
 
 
@@ -341,7 +382,7 @@ class ScenariosExportOutput(Schema):
 
 
 class SipCallInput(Schema):
-    """Attributes LiveKit puts on the SIP participant."""
+    """Attributes the media server puts on the SIP participant."""
 
     call_id: str = Field(min_length=1, max_length=255)
     trunk_id: str = Field(min_length=1, max_length=255)
@@ -373,6 +414,7 @@ class SessionInitializeInput(Schema):
     voice_agent_version_id: UUID | None = None
     voice_agent_id: UUID | None = None
     simulation: bool = False
+    caller_number: str = Field(default="", max_length=32)  # simulations only
 
 
 class SessionInitializeOutput(Schema):
@@ -403,7 +445,7 @@ class VerifyIdentityInput(BaseModel):
 
 
 class VerifyIdentityOutput(Schema):
-    status: Literal["verified", "failed", "locked_out"]
+    status: Literal["verified", "failed", "locked_out", "not_recognised"]
     attempts_remaining: int
     message: str = ""
 
@@ -414,6 +456,8 @@ class KnowledgeSearchInput(BaseModel):
     voice_session_id: UUID
     query: str = Field(min_length=1, max_length=500)
     idempotency_key: str = Field(min_length=1, max_length=255)
+    # The sub-agent now handling the call; searches its sources if it has any.
+    sub_agent: str = Field(default="", max_length=80)
 
 
 class KnowledgeMatch(Schema):

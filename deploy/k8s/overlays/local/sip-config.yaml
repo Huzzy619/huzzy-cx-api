@@ -6,6 +6,10 @@ redis:
 sip_port: 5060
 rtp_port: 10000-10020
 use_external_ip: false
+# Send RTP back to where the caller's RTP comes from (softphones behind NAT
+# or advertising a loopback address).
+symmetric_rtp: true
+ignore_local_addr_in_sdp: true
 health_port: 8080
 logging:
   level: info

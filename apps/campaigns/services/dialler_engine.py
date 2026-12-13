@@ -1,7 +1,6 @@
 """Dialling engine: reservation, dial placement, reconciliation, and drain loops."""
 
 import logging
-import re
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -17,19 +16,24 @@ from apps.campaigns.models import (
     DialAttempt,
     OutboundCampaign,
 )
-from apps.campaigns.services.dialler_audience import _number_is_suppressed
 from apps.campaigns.services.dialler_common import (
     _adapter_for_connection,
     _setting,
 )
 from apps.campaigns.services.dialler_lifecycle import complete_campaign
 from apps.campaigns.services.dialler_metrics import refresh_campaign_metrics
+from apps.campaigns.services.eligibility import (
+    has_consent_evidence,
+    is_dialable_phone,
+    is_dialling_setup_usable,
+    is_number_blocked,
+    is_valid_time_zone,
+)
 from apps.campaigns.state import HELD_STATES, OPEN_STATES, S, validate_transition
 from apps.common.base_service import BaseService
 from apps.common.db import atomic_core
 from apps.common.exceptions import InvalidTransitionError
 from apps.common.outbox import write_outbox_event
-from apps.contact_centres.models import ChannelConnection
 from apps.interactions.models import Interaction
 from apps.telephony.services.events import get_or_create_interaction
 
@@ -357,7 +361,7 @@ def _reserve_callback_dial(*, callback_id, now) -> _DialPlan | None:
             payload={"reason": "expired"},
         )
         return None
-    if _number_is_suppressed(callback.organisation_id, callback.phone_number, now):
+    if is_number_blocked(callback.organisation_id, callback.phone_number, now=now):
         callback.status = CallbackRequest.Status.CANCELLED
         callback.cancel_reason = "suppressed"
         callback.cancelled_at = now
@@ -469,90 +473,19 @@ def _reserve_contact_dial(*, campaign_id, contact_id, now) -> _DialPlan | None:
         campaign_contact=contact, status__in=OPEN_STATES
     ).exists():
         return None
-    version = campaign.voice_agent_version
-    agent = campaign.voice_agent
-    if (
-        campaign.purpose not in OutboundCampaign.Purpose.values
-        or agent is None
-        or agent.status != agent.Status.ACTIVE
-        or version is None
-        or version.voice_agent_id != agent.id
-        or version.status not in {version.Status.PUBLISHED, version.Status.ARCHIVED}
-        or version.published_at is None
-        or not campaign.channel_connection.is_active
-        or campaign.channel_connection.channel != ChannelConnection.Channel.VOICE
-        or campaign.channel_connection.contact_centre_id != campaign.contact_centre_id
-    ):
+    if not is_dialling_setup_usable(campaign):
         return None
     if not _concurrency_ok(campaign, now) or not _rate_ok(campaign, now):
         return None
-
-    if not (
-        contact.consent_ref.strip()
-        and contact.consent_at
-        and timezone.is_aware(contact.consent_at)
-        and contact.consent_at <= now
-        and contact.consent_purpose == campaign.purpose
-    ):
-        contact.status = CampaignContact.Status.FINISHED
-        contact.finished_reason = "consent_invalid"
-        contact.save(update_fields=["status", "finished_reason", "updated_at"])
-        write_outbox_event(
-            organisation=campaign.organisation,
-            aggregate_type="campaign_contact",
-            aggregate_id=contact.id,
-            event_type="campaign_contact.compliance_blocked",
-            payload={"reason": "invalid_consent_evidence"},
-        )
-        _maybe_complete_campaign(campaign, now)
-        return None
-
-    try:
-        ZoneInfo(contact.time_zone)
-        valid_zone = bool(contact.time_zone.strip())
-    except ZoneInfoNotFoundError, ValueError:
-        valid_zone = False
-    if not valid_zone:
-        contact.status = CampaignContact.Status.FINISHED
-        contact.finished_reason = "invalid_time_zone"
-        contact.save(update_fields=["status", "finished_reason", "updated_at"])
-        _maybe_complete_campaign(campaign, now)
+    reason = _evidence_block_reason(campaign, contact, now)
+    if reason:
+        _finish_blocked_contact(campaign, contact, reason, now)
         return None
     if not _in_contact_hours(campaign, now, contact=contact):
         return None
-    if not re.fullmatch(r"\+[1-9]\d{6,14}", contact.phone_number):
-        contact.status = CampaignContact.Status.FINISHED
-        contact.finished_reason = "invalid_phone_number"
-        contact.save(update_fields=["status", "finished_reason", "updated_at"])
-        _maybe_complete_campaign(campaign, now)
-        return None
-    if contact.attempt_count >= campaign.attempt_cap:
-        contact.status = CampaignContact.Status.FINISHED
-        contact.finished_reason = "attempt_limit_reached"
-        contact.save(update_fields=["status", "finished_reason", "updated_at"])
-        _maybe_complete_campaign(campaign, now)
-        return None
-
-    if _number_is_suppressed(campaign.organisation_id, contact.phone_number, now):
-        contact.status = CampaignContact.Status.FINISHED
-        contact.finished_reason = "suppressed"
-        contact.last_attempt_at = now
-        contact.save(
-            update_fields=[
-                "status",
-                "finished_reason",
-                "last_attempt_at",
-                "updated_at",
-            ]
-        )
-        write_outbox_event(
-            organisation=campaign.organisation,
-            aggregate_type="campaign_contact",
-            aggregate_id=contact.id,
-            event_type="campaign_contact.suppressed",
-            payload={"phone_number": contact.phone_number},
-        )
-        _maybe_complete_campaign(campaign, now)
+    reason = _dialling_block_reason(campaign, contact, now)
+    if reason:
+        _finish_blocked_contact(campaign, contact, reason, now)
         return None
 
     plan = _reserve_attempt(
@@ -568,6 +501,66 @@ def _reserve_contact_dial(*, campaign_id, contact_id, now) -> _DialPlan | None:
     contact.last_attempt_at = now
     contact.save(update_fields=["attempt_count", "last_attempt_at", "updated_at"])
     return plan
+
+
+def _evidence_block_reason(campaign, contact: CampaignContact, now) -> str:
+    """Why the contact can never be dialled; checked before contact hours."""
+
+    if not has_consent_evidence(
+        ref=contact.consent_ref,
+        given_at=contact.consent_at,
+        purpose=contact.consent_purpose,
+        campaign_purpose=campaign.purpose,
+        now=now,
+    ):
+        return "consent_invalid"
+    if not is_valid_time_zone(contact.time_zone):
+        return "invalid_time_zone"
+    return ""
+
+
+def _dialling_block_reason(campaign, contact: CampaignContact, now) -> str:
+    """Why the contact must not be called; checked inside contact hours."""
+
+    if not is_dialable_phone(contact.phone_number):
+        return "invalid_phone_number"
+    if contact.attempt_count >= campaign.attempt_cap:
+        return "attempt_limit_reached"
+    if is_number_blocked(campaign.organisation_id, contact.phone_number, now=now):
+        return "suppressed"
+    return ""
+
+
+def _finish_blocked_contact(
+    campaign, contact: CampaignContact, reason: str, now
+) -> None:
+    contact.status = CampaignContact.Status.FINISHED
+    contact.finished_reason = reason
+    fields = ["status", "finished_reason", "updated_at"]
+    if reason == "suppressed":
+        contact.last_attempt_at = now
+        fields.append("last_attempt_at")
+    contact.save(update_fields=fields)
+    events = {
+        "consent_invalid": (
+            "campaign_contact.compliance_blocked",
+            {"reason": "invalid_consent_evidence"},
+        ),
+        "suppressed": (
+            "campaign_contact.suppressed",
+            {"phone_number": contact.phone_number},
+        ),
+    }
+    if reason in events:
+        event_type, payload = events[reason]
+        write_outbox_event(
+            organisation=campaign.organisation,
+            aggregate_type="campaign_contact",
+            aggregate_id=contact.id,
+            event_type=event_type,
+            payload=payload,
+        )
+    _maybe_complete_campaign(campaign, now)
 
 
 @atomic_core

@@ -1,4 +1,4 @@
-"""Public Paystack checkout return URL (browser redirect, no state change)."""
+"""The payment return address (browser redirect back to the billing page)."""
 
 from unittest.mock import patch
 
@@ -11,32 +11,32 @@ from testkit.billing import fake_gateway
 
 pytestmark = pytest.mark.integration
 
+RETURN_URL = "/api/v1/billing/payments/return"
+
 
 @pytest.mark.django_db
 @override_settings(FRONTEND_URL="https://console.example")
 async def test_paystack_callback_redirects_to_the_billing_page():
     response = await AsyncClient().get(
-        "/api/v1/billing/paystack/callback",
-        {"reference": "lago-inv-inv-1"},
+        RETURN_URL,
+        {"reference": "inv-inv-1"},
     )
     assert response.status_code == 302
     assert response.headers["Location"] == (
         "https://console.example/app/settings/billing"
-        "?checkout=return&reference=lago-inv-inv-1"
+        "?checkout=return&reference=inv-inv-1"
     )
 
 
 @pytest.mark.django_db
 @override_settings(FRONTEND_URL="https://console.example")
 async def test_paystack_callback_accepts_trxref_and_no_reference():
-    with_ref = await AsyncClient().get(
-        "/api/v1/billing/paystack/callback", {"trxref": "trx-9"}
-    )
+    with_ref = await AsyncClient().get(RETURN_URL, {"trxref": "trx-9"})
     assert with_ref.headers["Location"].endswith(
         "/app/settings/billing?checkout=return&reference=trx-9"
     )
 
-    without_ref = await AsyncClient().get("/api/v1/billing/paystack/callback")
+    without_ref = await AsyncClient().get(RETURN_URL)
     assert without_ref.headers["Location"].endswith(
         "/app/settings/billing?checkout=return"
     )
@@ -45,7 +45,7 @@ async def test_paystack_callback_accepts_trxref_and_no_reference():
 @pytest.mark.django_db
 @override_settings(FRONTEND_URL="")
 async def test_paystack_callback_falls_back_to_a_relative_redirect():
-    response = await AsyncClient().get("/api/v1/billing/paystack/callback")
+    response = await AsyncClient().get(RETURN_URL)
     assert response.status_code == 302
     assert response.headers["Location"] == "/app/settings/billing?checkout=return"
 
@@ -88,11 +88,11 @@ async def test_paystack_callback_verifies_and_settles_top_up_once(organisation):
         return_value=gateway,
     ):
         response = await AsyncClient().get(
-            "/api/v1/billing/paystack/callback",
+            RETURN_URL,
             {"reference": reference},
         )
         replay = await AsyncClient().get(
-            "/api/v1/billing/paystack/callback",
+            RETURN_URL,
             {"reference": reference},
         )
 
@@ -110,3 +110,21 @@ async def test_paystack_callback_verifies_and_settles_top_up_once(organisation):
         == 1
     )
     assert gateway.verify_transaction.await_count == 1
+
+
+@pytest.mark.django_db
+@override_settings(FRONTEND_URL="https://console.example")
+async def test_checkouts_started_before_the_rename_still_return_to_billing():
+    response = await AsyncClient().get(
+        "/api/v1/billing/paystack/callback", {"reference": "lago-inv-inv-1"}
+    )
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(
+        "/app/settings/billing?checkout=return&reference=lago-inv-inv-1"
+    )
+
+
+async def test_the_return_address_names_no_payment_provider():
+    from apps.billing.payment_gateways.paystack.client import PaystackGateway
+
+    assert "paystack" not in PaystackGateway.callback_path

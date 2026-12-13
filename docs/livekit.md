@@ -150,7 +150,7 @@ The SDK uses `LIVEKIT_INFERENCE_API_KEY` / `_API_SECRET` when set, otherwise `LI
 | Turn detection | `inference.TurnDetector(version="v1-mini")`, runs locally inside the SDK | `v1`, hosted |
 | Interruption handling | `vad` | `adaptive`, hosted |
 | Answering-machine detection | The agent's own LLM and transcripts | LiveKit's default models |
-| Noise cancellation | Unavailable | Only on **Cloud transport** (`*.livekit.cloud`), and only if the agent turns it on. Krisp telephony model for SIP callers, wideband for others |
+| Noise cancellation | Unavailable, or ai-coustics with `AI_COUSTICS_API_KEY` | Only if the agent turns it on. On **Cloud transport** (`*.livekit.cloud`): Krisp, the telephony model for SIP callers. Self-hosted: ai-coustics Voice Focus S with your own licence key (billed by ai-coustics); without a key each such call logs that denoising is off |
 
 > **Setting the inference pair turns on the hosted turn detector and adaptive interruption in `plugins` mode too**, and LiveKit meters them for self-hosted agents. Leave the pair blank to keep a self-hosted worker free of LiveKit Cloud.
 
@@ -357,6 +357,8 @@ Automated tests never place calls or use provider credit: both suites ignore the
 
 Ports: 7880/7881 TCP and 50000–50020 UDP (LiveKit); 5060 and 10000–10020 UDP (SIP). No TURN or TLS locally. To test a phone call without a carrier, see `research/linphone-livekit-local-call.md` and `scripts/dev_linphone_registrar.py`.
 
+**Local SIP from the host (Linphone).** A softphone on the Mac signals through the registrar on `127.0.0.1:5062`, so its SDP offers `127.0.0.1`. livekit-sip runs in a container and would send the agent's audio to its own loopback; `symmetric_rtp: true` in its config (`SIP_CONFIG_BODY` in `docker-compose.yml`, and the local k8s overlay) sends it back to where the caller's RTP really comes from. The registrar also listens on `5070` for LiveKit's outbound INVITEs (the local outbound trunk points at `host.docker.internal:5070`) and relays them to the registered Linphone. `scripts/dev_sip_media_probe.py` checks both directions without a softphone: `call <DID>` counts the RTP the agent sends back, and `answer --wait` answers a campaign test-call.
+
 **A silent call:** check the worker log for the startup lines and `registered worker`; that the dispatch rule has an agent (run the re-provision command); `VoiceSession.hook_error`; the worker log for `received job`; then model authentication errors.
 
 **Kubernetes** (`deploy/k8s/`): both workers load the `kora-voice-worker` ConfigMap and Secret; SIP uses `hostNetwork`; workers drain for up to 1800 s; probes use port 8081. Allow memory for `v1-mini` (section 4.3).
@@ -426,7 +428,9 @@ A review of the uncommitted work found 11 defects. Ten are fixed, each reproduce
 
 **Left open (minor):** after a handoff offer is rejected or times out, silence reminders and the silence hang-up stay paused; the maximum call length still ends the call. Separately, `campaigns/services/dialler_audience.py` queries inside a failed transaction after a duplicate import, which would hide the original error.
 
-**Known rough edges seen in logs:** the agent reports a blocked event loop while ONNX and TLS load on the first job; LiveKit logs "failed to send session event" and data-channel errors when a room is deleted. A live voice session stays `initializing` until it ends. Disabling a trunk in the console does not delete it from LiveKit.
+**Known rough edges seen in logs:** LiveKit logs "failed to send session event" and data-channel errors when a room is deleted. A live voice session stays `initializing` until it ends. Disabling a trunk in the console does not delete it from LiveKit.
+
+**Event loop stalls at call start (fixed 7 December 2026):** the worker used to import onnxruntime and build a Silero ONNX session on each call's event loop (over a second, cold), and load the CA bundle for `KoraClient`. Sessions and transcript jobs now use the SDK's bundled `inference.VAD`, which LiveKit preloads once before any job ([Local model preloading](https://docs.livekit.io/agents/logic/turns/turn-detector/#audio-preload)), with `min_silence_duration` kept at the plugin's 0.55 s. `KoraClient` shares one TLS context, built in the worker's `setup_fnc` prewarm ([Prewarm function](https://docs.livekit.io/agents/server/options/#prewarm)). Do not import `livekit.plugins.silero` in the worker: `tests/test_event_loop_warmup.py` fails if onnxruntime is loaded.
 
 ---
 

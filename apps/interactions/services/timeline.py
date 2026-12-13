@@ -3,16 +3,24 @@
 from datetime import datetime
 from typing import Any
 
-from apps.integrations.models import ToolInvocation
+from apps.common.redaction import redact
 from apps.interactions.models import (
     Interaction,
     InteractionAssignment,
     InteractionEvent,
 )
-from apps.routing.screen_pop import _redact
+from apps.interactions.services.access import interaction_tool_calls
 from apps.voice_agents.models import VoiceSession
 
-TOOL_PROVENANCE = {"success": "verified", "failed": "failed"}
+TOOL_PROVENANCE = {"succeeded": "verified", "failed": "failed"}
+
+# A handover check runs after each caller turn and decides whether the AI keeps
+# the call. Its "route" says what it decided.
+ROUTE_TEXT = {
+    "continue": "stayed with the AI agent",
+    "handoff": "handed over to a person",
+}
+KEPT_BY_AI = "continue"
 
 
 def _item(
@@ -40,48 +48,35 @@ async def build_timeline(interaction: Interaction) -> list[dict[str, Any]]:
     async for session in VoiceSession.objects.filter(interaction=interaction).order_by(
         "started_at"
     ):
-        # Trace steps have no time of their own; they follow the session start.
+        session_start = session.started_at or start
         for index, step in enumerate(session.decision_trace or []):
             if not isinstance(step, dict):
                 continue
-            text = next(
-                (
-                    str(step[key]).replace("_", " ")
-                    for key in (
-                        "summary",
-                        "handoff_reason",
-                        "reason",
-                        "exit_reason",
-                        "event",
-                    )
-                    if isinstance(step.get(key), str) and step[key].strip()
-                ),
-                "AI agent step",
-            )
             item = _item(
                 "ai",
-                session.started_at or start,
+                _step_time(step) or session_start,
                 start,
-                text,
+                _step_text(step),
                 provenance="ai",
-                payload=_redact(step),
+                payload=redact(step),
             )
             item["order"] = index
+            item["kept_by_ai"] = step.get("route") == KEPT_BY_AI
             items.append(item)
 
-    async for tool in ToolInvocation.objects.filter(interaction=interaction).order_by(
-        "created_at"
+    for tool in await interaction_tool_calls(
+        interaction.organisation_id, interaction.id
     ):
         items.append(
             _item(
                 "tool",
-                tool.created_at,
+                tool["created_at"],
                 start,
-                tool.tool_name,
-                provenance=TOOL_PROVENANCE.get(tool.status, "pending"),
+                tool["tool_name"],
+                provenance=TOOL_PROVENANCE.get(tool["status"], "pending"),
                 payload={
-                    "status": tool.status,
-                    "result": _redact(tool.result_summary or {}),
+                    "status": tool["raw_status"],
+                    "result": redact(tool["result"] or {}),
                 },
             )
         )
@@ -123,7 +118,7 @@ async def build_timeline(interaction: Interaction) -> list[dict[str, Any]]:
                 event.occurred_at or event.received_at,
                 start,
                 event.event_type.replace(".", " ").replace("_", " "),
-                payload=_redact(event.payload),
+                payload=redact(event.payload),
             )
         )
 
@@ -171,7 +166,7 @@ async def build_timeline(interaction: Interaction) -> list[dict[str, Any]]:
         items.append(_item("ended", interaction.ended_at, start, "Conversation ended"))
 
     rank = {"started": 0, "answered": 1}
-    return sorted(
+    ordered = sorted(
         items,
         key=lambda item: (
             item["at_ms"] if item["at_ms"] is not None else 10**12,
@@ -179,3 +174,47 @@ async def build_timeline(interaction: Interaction) -> list[dict[str, Any]]:
             item.get("order", 0),
         ),
     )
+    return _group_kept_checks(ordered)
+
+
+def _step_time(step: dict) -> datetime | None:
+    try:
+        return datetime.fromisoformat(step["at"])
+    except KeyError, TypeError, ValueError:
+        return None
+
+
+def _step_text(step: dict) -> str:
+    route = step.get("route")
+    if isinstance(route, str) and route:
+        return f"Handover check: {ROUTE_TEXT.get(route, route.replace('_', ' '))}"
+    for key in ("summary", "handoff_reason", "reason", "exit_reason", "event"):
+        value = step.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.replace("_", " ")
+    return "AI agent step"
+
+
+def _group_kept_checks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fold back-to-back "stayed with the AI" checks into one row.
+
+    One runs after every caller turn, so a normal call has a dozen in a row;
+    they are kept in the payload for the inspector.
+    """
+
+    grouped: list[dict[str, Any]] = []
+    for item in items:
+        kept = item.pop("kept_by_ai", False)
+        previous = grouped[-1] if grouped else None
+        if kept and previous is not None and previous.get("_checks") is not None:
+            previous["_checks"].append(item["payload"])
+            continue
+        if kept:
+            item["_checks"] = [item["payload"]]
+        grouped.append(item)
+    for item in grouped:
+        checks = item.pop("_checks", None)
+        if checks is not None and len(checks) > 1:
+            item["text"] = f"Handover checks: {ROUTE_TEXT[KEPT_BY_AI]} ({len(checks)})"
+            item["payload"] = {"checks": checks}
+    return grouped

@@ -20,6 +20,7 @@ from apps.billing.payment_gateways.base import CheckoutSession, VerifiedTransact
 from apps.billing.payment_gateways.paystack.client import PaystackError, PaystackGateway
 from apps.billing.services.checkout import (
     resolve_pending_invoice_for_customer,
+    resolve_subscription_invoice,
     start_invoice_checkout,
 )
 from apps.billing.services.paystack_webhooks import handle_paystack_webhook
@@ -132,7 +133,7 @@ async def test_invoice_created_webhook_starts_checkout(organisation):
     gateway.name = "paystack"
     gateway.initialize_checkout = AsyncMock(
         return_value=CheckoutSession(
-            reference="lago-inv-inv-42",
+            reference="inv-inv-42",
             authorization_url="https://checkout.paystack.com/inv-42",
         )
     )
@@ -150,7 +151,7 @@ async def test_invoice_created_webhook_starts_checkout(organisation):
         )
     assert result["handled"] is True
     assert result["action"] == "paystack_checkout"
-    intent = await BillingPaymentIntent.objects.aget(reference="lago-inv-inv-42")
+    intent = await BillingPaymentIntent.objects.aget(reference="inv-inv-42")
     assert intent.authorization_url
     assert result["checkout_url"] == intent.authorization_url
     assert intent.amount_cents == 5000
@@ -196,7 +197,7 @@ async def test_subscription_invoice_checkout_adds_kora_seat_charges(organisation
     gateway.name = "paystack"
     gateway.initialize_checkout = AsyncMock(
         return_value=CheckoutSession(
-            reference="lago-inv-inv-seats",
+            reference="inv-inv-seats",
             authorization_url="https://checkout.paystack.com/seats",
         )
     )
@@ -220,7 +221,7 @@ async def test_subscription_invoice_checkout_adds_kora_seat_charges(organisation
             }
         )
     assert result["handled"] is True
-    intent = await BillingPaymentIntent.objects.aget(reference="lago-inv-inv-seats")
+    intent = await BillingPaymentIntent.objects.aget(reference="inv-inv-seats")
     assert intent.amount_cents == workspace_cents + seat_cents
     assert intent.provider_payload["kora_seat_charges"] == {
         "plan_code": "kora_starter_monthly",
@@ -254,7 +255,7 @@ async def test_wallet_top_up_invoice_does_not_add_seat_charges(organisation):
     gateway.name = "paystack"
     gateway.initialize_checkout = AsyncMock(
         return_value=CheckoutSession(
-            reference="lago-inv-credit-invoice-seats",
+            reference="inv-credit-invoice-seats",
             authorization_url="https://checkout.paystack.com/credit",
         )
     )
@@ -281,7 +282,7 @@ async def test_wallet_top_up_invoice_does_not_add_seat_charges(organisation):
         )
     assert result["handled"] is True
     intent = await BillingPaymentIntent.objects.aget(
-        reference="lago-inv-credit-invoice-seats"
+        reference="inv-credit-invoice-seats"
     )
     assert intent.amount_cents == 10_000
     assert intent.purpose == BillingPaymentIntent.Purpose.WALLET_TOP_UP
@@ -340,7 +341,7 @@ async def test_credit_invoice_webhook_identifies_wallet_top_up(organisation):
     gateway.name = "paystack"
     gateway.initialize_checkout = AsyncMock(
         return_value=CheckoutSession(
-            reference="lago-inv-credit-invoice-1",
+            reference="inv-credit-invoice-1",
             authorization_url="https://checkout.paystack.com/credit-1",
         )
     )
@@ -366,9 +367,7 @@ async def test_credit_invoice_webhook_identifies_wallet_top_up(organisation):
             }
         )
     assert result["handled"] is True
-    intent = await BillingPaymentIntent.objects.aget(
-        reference="lago-inv-credit-invoice-1"
-    )
+    intent = await BillingPaymentIntent.objects.aget(reference="inv-credit-invoice-1")
     assert intent.purpose == BillingPaymentIntent.Purpose.WALLET_TOP_UP
     assert intent.provider_payload["kora_wallet_top_up"] == {
         "credits": 100,
@@ -594,6 +593,12 @@ async def test_pending_invoice_resolution_prefers_the_newest(organisation):
             ]
         }
     )
+
+    async def get_invoice(*, lago_invoice_id):
+        fees = [{"item": {"item_type": "WalletTransaction"}}]
+        return {"invoice": {"lago_id": lago_invoice_id, "fees": fees}}
+
+    lago.get_invoice.side_effect = get_invoice
     with patch("apps.billing.services.checkout.LagoClient", return_value=lago):
         invoice = await resolve_pending_invoice_for_customer(
             external_customer_id=f"org:{organisation.id}",
@@ -660,7 +665,7 @@ async def test_top_up_returns_checkout_url(organisation):
     gateway.name = "paystack"
     gateway.initialize_checkout = AsyncMock(
         return_value=CheckoutSession(
-            reference="lago-inv-inv-top",
+            reference="inv-inv-top",
             authorization_url="https://checkout.paystack.com/top",
         )
     )
@@ -677,10 +682,10 @@ async def test_top_up_returns_checkout_url(organisation):
         )
     assert snap["pending_lago_top_up"] is True
     assert snap["checkout_url"]
-    assert snap["payment_reference"] == "lago-inv-inv-top"
+    assert snap["payment_reference"] == "inv-inv-top"
     assert snap["top_up_amount_cents"] == 10_000
     assert snap["top_up_currency"] == "NGN"
-    intent = await BillingPaymentIntent.objects.aget(reference="lago-inv-inv-top")
+    intent = await BillingPaymentIntent.objects.aget(reference="inv-inv-top")
     assert intent.provider_payload["kora_wallet_top_up"] == {
         "credits": 100,
         "lago_wallet_transaction_id": "tx-1",
@@ -808,7 +813,7 @@ async def test_top_up_associates_transaction_after_early_payment(organisation):
     gateway.name = "paystack"
     gateway.initialize_checkout = AsyncMock(
         return_value=CheckoutSession(
-            reference="lago-inv-inv-race",
+            reference="inv-inv-race",
             authorization_url="https://checkout.paystack.com/race",
         )
     )
@@ -834,7 +839,7 @@ async def test_top_up_associates_transaction_after_early_payment(organisation):
                 },
             }
         )
-    intent = await BillingPaymentIntent.objects.aget(reference="lago-inv-inv-race")
+    intent = await BillingPaymentIntent.objects.aget(reference="inv-inv-race")
     intent.status = BillingPaymentIntent.Status.SUCCEEDED
     await intent.asave(update_fields=["status", "updated_at"])
     await intent.arefresh_from_db()
@@ -890,3 +895,168 @@ async def test_paystack_initialize_error_includes_provider_message():
                 reference="lago-inv-inv-42",
                 currency="NGN",
             )
+
+
+async def test_invoice_started_under_the_old_reference_is_not_paid_twice(organisation):
+    # Payments made before references stopped naming the billing provider.
+    legacy = await _intent(
+        organisation,
+        "lago-inv-inv-legacy",
+        purpose=BillingPaymentIntent.Purpose.INVOICE,
+    )
+    gateway = MagicMock()
+    gateway.initialize_checkout = AsyncMock()
+    with patch("apps.billing.services.checkout.get_gateway", return_value=gateway):
+        intent = await start_invoice_checkout(
+            lago_invoice_id="inv-legacy",
+            amount_cents=2500,
+            currency="NGN",
+            email="owner@example.com",
+            organisation=organisation,
+        )
+    assert intent.pk == legacy.pk
+    gateway.initialize_checkout.assert_not_awaited()
+    assert (
+        await BillingPaymentIntent.objects.filter(lago_invoice_id="inv-legacy").acount()
+        == 1
+    )
+
+
+def _listed(*ids: str) -> dict:
+    """Lago's invoice list, newest first. It names no subscription."""
+
+    return {
+        "invoices": [
+            {
+                "lago_id": lago_id,
+                "invoice_type": "subscription",
+                "created_at": f"2026-01-{len(ids) - index:02d}T00:00:00Z",
+            }
+            for index, lago_id in enumerate(ids)
+        ]
+    }
+
+
+def _lago_with_details(listed: dict, subscriptions: dict[str, str]):
+    """``subscriptions`` maps an invoice id to the subscription its detail names."""
+
+    async def get_invoice(*, lago_invoice_id):
+        external_id = subscriptions.get(lago_invoice_id)
+        named = [{"external_id": external_id}] if external_id else []
+        return {"invoice": {"lago_id": lago_invoice_id, "subscriptions": named}}
+
+    lago = fake_lago_client(list_invoices=listed)
+    lago.get_invoice.side_effect = get_invoice
+    return lago
+
+
+async def _resolve(lago) -> dict | None:
+    return await resolve_subscription_invoice(
+        external_customer_id="org:1",
+        subscription_external_id="sub-mine",
+        client=lago,
+        attempts=2,
+        delay_seconds=0,
+    )
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+async def test_subscription_invoice_is_identified_from_its_detail():
+    lago = _lago_with_details(
+        _listed("other", "mine"), {"other": "sub-other", "mine": "sub-mine"}
+    )
+    invoice = await _resolve(lago)
+    assert invoice is not None
+    assert invoice["lago_id"] == "mine"
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+async def test_another_subscriptions_invoice_is_never_taken():
+    lago = _lago_with_details(_listed("other"), {"other": "sub-other"})
+    assert await _resolve(lago) is None
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+async def test_invoice_naming_no_subscription_is_taken_on_the_last_poll():
+    lago = _lago_with_details(_listed("other", "unnamed"), {"other": "sub-other"})
+    invoice = await _resolve(lago)
+    assert invoice is not None
+    assert invoice["lago_id"] == "unnamed"
+    assert lago.list_invoices.await_count == 2
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+async def test_invoice_that_cannot_be_read_is_not_charged():
+    lago = fake_lago_client(list_invoices=_listed("unreadable"))
+    lago.get_invoice.side_effect = RuntimeError("unavailable")
+    assert await _resolve(lago) is None
+
+
+def _wallet_lago(invoices: list[dict], details: dict[str, str]):
+    """Pending invoices whose transaction never names its invoice.
+
+    ``details`` maps a top-up invoice id to the wallet transaction it bills; the
+    other invoices bill a subscription. Like Lago's list, ``invoices`` has no fees.
+    """
+
+    async def get_invoice(*, lago_invoice_id):
+        transaction_id = details.get(lago_invoice_id)
+        item = (
+            {"item_type": "WalletTransaction", "lago_item_id": transaction_id}
+            if transaction_id
+            else {"item_type": "Subscription"}
+        )
+        return {"invoice": {"lago_id": lago_invoice_id, "fees": [{"item": item}]}}
+
+    lago = fake_lago_client(
+        list_invoices={"invoices": invoices},
+        get_wallet_transaction={"wallet_transaction": {"lago_id": "tx-mine"}},
+    )
+    lago.get_invoice.side_effect = get_invoice
+    return lago
+
+
+def _pending(lago_id: str, kind: str, day: int) -> dict:
+    return {
+        "lago_id": lago_id,
+        "invoice_type": kind,
+        "created_at": f"2026-01-{day:02d}T00:00:00Z",
+    }
+
+
+async def _resolve_top_up(lago) -> dict | None:
+    with patch("apps.billing.services.checkout.LagoClient", return_value=lago):
+        return await resolve_pending_invoice_for_customer(
+            external_customer_id="org:1",
+            wallet_transaction_id="tx-mine",
+            attempts=2,
+            delay_seconds=0,
+        )
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+async def test_top_up_never_takes_a_subscription_invoice():
+    lago = _wallet_lago([_pending("plan", "subscription", 2)], {})
+    assert await _resolve_top_up(lago) is None
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+async def test_top_up_takes_its_own_invoice_over_newer_ones():
+    lago = _wallet_lago(
+        [
+            _pending("plan", "subscription", 3),
+            _pending("another-top-up", "credit", 2),
+            _pending("mine", "credit", 1),
+        ],
+        {"another-top-up": "tx-other", "mine": "tx-mine"},
+    )
+    invoice = await _resolve_top_up(lago)
+    assert invoice is not None
+    assert invoice["lago_id"] == "mine"
+
+
+@override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
+async def test_top_up_invoice_that_cannot_be_read_is_not_charged():
+    lago = _wallet_lago([_pending("mine", "credit", 1)], {})
+    lago.get_invoice.side_effect = RuntimeError("unavailable")
+    assert await _resolve_top_up(lago) is None

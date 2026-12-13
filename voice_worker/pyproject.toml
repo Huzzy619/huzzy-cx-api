@@ -10,6 +10,7 @@ dependencies = [
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
     "email-validator>=2.2.0",
+    "livekit-plugins-ai-coustics==0.3.6",
 ]
 
 [dependency-groups]

@@ -52,7 +52,7 @@ class TwilioTrunkingClient:
         *,
         trunk_sid: str,
         sip_url: str,
-        friendly_name: str = "Kora LiveKit SIP",
+        friendly_name: str = "Kora SIP",
     ) -> dict[str, Any]:
         return await self._post(
             f"{TRUNKING_BASE}/Trunks/{trunk_sid}/OriginationUrls",
@@ -99,6 +99,28 @@ class TwilioTrunkingClient:
             f"{TRUNKING_BASE}/Trunks/{trunk_sid}/PhoneNumbers",
             data={"PhoneNumberSid": phone_number_sid},
         )
+
+    async def delete_trunk(self, *, trunk_sid: str) -> None:
+        await self._delete(f"{TRUNKING_BASE}/Trunks/{trunk_sid}")
+
+    async def delete_credential_list(self, *, credential_list_sid: str) -> None:
+        await self._delete(
+            f"{API_BASE}/Accounts/{self.account_sid}/SIP/CredentialLists/"
+            f"{credential_list_sid}.json"
+        )
+
+    async def _delete(self, url: str) -> None:
+        try:
+            await release_db_connection()
+            async with httpx.AsyncClient(auth=self._auth, timeout=30.0) as client:
+                response = await client.delete(url)
+        except httpx.HTTPError as exc:
+            raise ValidationError(f"Twilio request failed: {exc}") from exc
+        # Already gone counts as deleted.
+        if response.status_code >= 400 and response.status_code != 404:
+            raise ValidationError(
+                f"Twilio rejected the request ({response.status_code})."
+            )
 
     async def _get(self, url: str) -> dict[str, Any]:
         try:

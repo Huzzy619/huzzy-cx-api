@@ -72,6 +72,14 @@ class BillingCustomerLink(BaseModel):
 
     """Maps a Kora organisation to Lago customer / subscription / wallet."""
 
+    PENDING_CHANGE_FIELDS = (
+        "pending_subscription_external_id",
+        "pending_plan_code",
+        "pending_change_key",
+        "pending_effective_at",
+        "pending_change_status",
+    )
+
     organisation = models.OneToOneField(
         Organisation,
         on_delete=models.CASCADE,
@@ -102,6 +110,15 @@ class BillingCustomerLink(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.organisation_id}:{self.external_customer_id}"
+
+    def clear_pending_change(self) -> None:
+        """Forget the plan change in progress. The caller saves."""
+
+        self.pending_subscription_external_id = ""
+        self.pending_plan_code = ""
+        self.pending_change_key = ""
+        self.pending_effective_at = None
+        self.pending_change_status = ""
 
 
 class UsageEmissionAudit(BaseModel):
@@ -222,3 +239,27 @@ class BillingPaymentIntent(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.reference}:{self.status}"
+
+    # The keys Kora keeps in ``provider_payload`` are read and written here.
+
+    @staticmethod
+    def top_up_payload(*, credits: int, wallet_transaction_id: str) -> dict:
+        return {
+            "kora_wallet_top_up": {
+                "credits": credits,
+                "lago_wallet_transaction_id": wallet_transaction_id,
+            }
+        }
+
+    @property
+    def top_up(self) -> dict:
+        return (self.provider_payload or {}).get("kora_wallet_top_up") or {}
+
+    @staticmethod
+    def subscription_payload(external_ids: list[str]) -> dict:
+        return {"lago_subscription_external_ids": external_ids}
+
+    @property
+    def subscription_external_ids(self) -> list[str]:
+        payload = self.provider_payload or {}
+        return payload.get("lago_subscription_external_ids") or []

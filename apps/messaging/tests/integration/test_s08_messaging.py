@@ -1,5 +1,6 @@
 """S08 messaging plane: ingest, window, generic round-trip, outbound idempotency."""
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -66,6 +67,8 @@ GENERIC_OUT = "https://chat.example/out"
 @pytest.fixture(autouse=True)
 def messaging_settings(settings):
     settings.TEMPORAL_WORKFLOWS = "celery"
+    # Local development: unsigned Meta webhooks are accepted without a secret.
+    settings.DEBUG = True
     settings.META_APP_SECRET = ""
     cache.clear()
 
@@ -730,3 +733,199 @@ async def test_sandbox_does_not_touch_non_phone_channels(
     )
     assert route.called
     assert sent["status"] == Message.Status.SENT
+
+
+# Webhook signatures fail closed: an unreadable or missing secret refuses.
+
+
+async def test_meta_webhook_is_refused_without_app_secret_outside_development(
+    organisation, contact_centre, settings, agent_starts
+):
+    settings.DEBUG = False
+    channel = await _meta_channel(organisation, contact_centre)
+
+    with pytest.raises(ValidationError, match="signature"):
+        await ingest.handle_webhook(
+            channel_id=channel.id, headers={}, body=json.dumps(META_PAYLOAD).encode()
+        )
+
+    assert not await Message.objects.filter(organisation=organisation).aexists()
+
+
+@pytest.mark.parametrize("payload", [None, {"access_token": "gw-token"}])
+async def test_webhook_is_refused_when_the_signing_secret_cannot_be_read(
+    organisation, contact_centre, agent_starts, payload
+):
+    channel = await _generic_channel(organisation, contact_centre)
+    # Either the vault entry is gone, or it no longer holds the secret.
+    channel.signing_secret_vault_ref = (
+        await sync_to_async(store_secret)(organisation=organisation, payload=payload)
+        if payload
+        else "vault://gone"
+    )
+    await channel.asave(update_fields=["signing_secret_vault_ref"])
+
+    with pytest.raises(ValidationError, match="signature"):
+        await ingest.handle_webhook(
+            channel_id=channel.id, headers={}, body=b'{"from": "u1", "text": "hi"}'
+        )
+
+    assert not await Message.objects.filter(organisation=organisation).aexists()
+
+
+async def test_channel_connected_without_a_signing_secret_still_accepts(
+    organisation, contact_centre, agent_starts
+):
+    channel = await _generic_channel(organisation, contact_centre)
+    channel.signing_secret_vault_ref = ""
+    channel.access_token_vault_ref = await sync_to_async(store_secret)(
+        organisation=organisation, payload={"access_token": "gw-token"}
+    )
+    await channel.asave(
+        update_fields=["signing_secret_vault_ref", "access_token_vault_ref"]
+    )
+
+    result = await ingest.handle_webhook(
+        channel_id=channel.id, headers={}, body=b'{"from": "u1", "text": "hi"}'
+    )
+
+    assert result["accepted"] == 1
+
+
+async def test_released_claim_is_deleted_once(
+    organisation, contact_centre, monkeypatch
+):
+    channel = await _meta_channel(organisation, contact_centre)
+    deleted: list[str] = []
+    delete = cache.adelete
+
+    async def spy(key, *args, **kwargs):
+        deleted.append(key)
+        return await delete(key, *args, **kwargs)
+
+    async def boom(**kwargs):
+        raise RuntimeError("fail after claim")
+
+    monkeypatch.setattr(cache, "adelete", spy)
+    monkeypatch.setattr("apps.messaging.services.ingest._ingest_one", boom)
+    with pytest.raises(RuntimeError):
+        await ingest.handle_webhook(
+            channel_id=channel.id, headers={}, body=json.dumps(META_PAYLOAD).encode()
+        )
+
+    claim = f"messaging:webhook:{channel.id}:wamid.TEST001"
+    assert [key for key in deleted if key == claim] == [claim]
+
+
+# A retry with the same key re-sends only when the provider did not take the message.
+
+
+async def _reply(organisation, interaction, key: str, **kwargs):
+    return await outbound.send_outbound(
+        organisation_id=organisation.id,
+        interaction_id=interaction.id,
+        body="Checking now",
+        idempotency_key=key,
+        **kwargs,
+    )
+
+
+SENT_REPLY = httpx.Response(200, json={"messages": [{"id": "wamid.RETRY"}]})
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ConnectError("refused"),
+        httpx.ConnectTimeout("no connection"),
+        httpx.Response(400, json={"error": "bad request"}),
+        httpx.Response(429),
+    ],
+)
+@respx.mock
+async def test_retry_sends_a_message_the_provider_did_not_take(
+    organisation, contact_centre, failure
+):
+    interaction = await _open_whatsapp_window(organisation, contact_centre)
+    route = respx.post(META_SEND).mock(side_effect=[failure, SENT_REPLY])
+
+    with pytest.raises(httpx.HTTPError):
+        await _reply(organisation, interaction, "retry-1")
+    failed = await Message.objects.aget(idempotency_key="retry-1")
+    assert failed.status == Message.Status.FAILED
+
+    sent = await _reply(organisation, interaction, "retry-1")
+
+    assert route.call_count == 2
+    assert sent["status"] == Message.Status.SENT
+    assert sent["duplicate"] is False
+    assert sent["message_id"] == str(failed.id)
+    assert (await _reply(organisation, interaction, "retry-1"))["duplicate"] is True
+    assert route.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ReadTimeout("no answer"),
+        httpx.RemoteProtocolError("dropped"),
+        httpx.Response(500),
+        httpx.Response(409),
+        httpx.Response(200, content=b"not json"),
+    ],
+)
+@respx.mock
+async def test_retry_never_resends_a_message_the_provider_may_have_taken(
+    organisation, contact_centre, failure
+):
+    interaction = await _open_whatsapp_window(organisation, contact_centre)
+    route = respx.post(META_SEND).mock(side_effect=[failure, SENT_REPLY])
+
+    with pytest.raises((httpx.HTTPError, ValueError)):
+        await _reply(organisation, interaction, "unsure-1")
+    again = await _reply(organisation, interaction, "unsure-1")
+
+    assert route.call_count == 1
+    assert again["duplicate"] is True
+    assert again["status"] == Message.Status.QUEUED
+
+
+@respx.mock
+async def test_retry_sends_when_preparing_the_attachment_failed(
+    organisation, contact_centre, monkeypatch
+):
+    interaction = await _open_whatsapp_window(organisation, contact_centre)
+    route = respx.post(META_SEND).mock(return_value=SENT_REPLY)
+    attempts: list[int] = []
+
+    async def flaky_media(*args, **kwargs) -> None:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("storage down")
+
+    monkeypatch.setattr(outbound, "_add_media", flaky_media)
+
+    with pytest.raises(RuntimeError):
+        await _reply(organisation, interaction, "media-retry", upload=object())
+    sent = await _reply(organisation, interaction, "media-retry", upload=object())
+
+    assert sent["status"] == Message.Status.SENT
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_concurrent_retries_send_once(organisation, contact_centre):
+    interaction = await _open_whatsapp_window(organisation, contact_centre)
+    route = respx.post(META_SEND).mock(
+        side_effect=[httpx.ConnectError("refused"), SENT_REPLY, SENT_REPLY]
+    )
+    with pytest.raises(httpx.ConnectError):
+        await _reply(organisation, interaction, "race-1")
+
+    results = await asyncio.gather(
+        _reply(organisation, interaction, "race-1"),
+        _reply(organisation, interaction, "race-1"),
+    )
+
+    assert route.call_count == 2
+    assert sorted(result["duplicate"] for result in results) == [False, True]

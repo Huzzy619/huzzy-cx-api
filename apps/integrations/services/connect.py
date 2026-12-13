@@ -212,8 +212,19 @@ def accept_tool(*, organisation_id, source_id, tool_id) -> ToolDefinition:
 
 @atomic_core
 def update_tool(
-    *, organisation_id, source_id, tool_id, hra_code: str | None = None
+    *,
+    organisation_id,
+    source_id,
+    tool_id,
+    hra_code: str | None = None,
+    action_tier: str | None = None,
+    requires_idv: bool | None = None,
 ) -> ToolDefinition:
+    """Link a high-risk code, or classify the tool by hand.
+
+    A hand-set tier or identity flag locks the classification, so later
+    rediscovery keeps it instead of re-guessing from names and paths.
+    """
     tool = _tool(organisation_id, source_id, tool_id)
     fields: list[str] = []
     if hra_code is not None:
@@ -222,6 +233,23 @@ def update_tool(
             _require_hra_link(organisation_id, cleaned)
         tool.hra_code = cleaned
         fields.append("hra_code")
+    if action_tier is not None:
+        if action_tier not in ToolDefinition.ActionTier.values:
+            raise ValidationError("action_tier must be read, write or high_risk.")
+        tool.action_tier = action_tier
+        fields.append("action_tier")
+    if requires_idv is not None:
+        tool.requires_idv = requires_idv
+        fields.append("requires_idv")
+    if action_tier is not None or requires_idv is not None:
+        tool.classification_locked = True
+        fields.append("classification_locked")
+    if (
+        tool.action_tier == ToolDefinition.ActionTier.HIGH_RISK
+        and tool.status == ToolDefinition.Status.ENABLED
+    ):
+        # An enabled high-risk tool must always route through an approval.
+        _require_hra_link(organisation_id, tool.hra_code)
     if not fields:
         return tool
     fields.append("updated_at")

@@ -18,7 +18,7 @@ class ServiceAccount(BaseModel):
         organisation_id: UUID
 
     class ServiceType(models.TextChoices):
-        LIVEKIT_WORKER = "livekit_worker", "LiveKit Real-time Voice Worker"
+        LIVEKIT_WORKER = "livekit_worker", "Voice worker"
         CELERY_PIPELINE = "celery_pipeline", "Asynchronous Processing Worker"
         CUSTOM_INTEGRATION = "custom_integration", "Enterprise Core Connector"
 

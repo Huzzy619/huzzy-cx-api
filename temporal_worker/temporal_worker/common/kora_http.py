@@ -6,10 +6,11 @@ Activities are ``async def`` and share the worker's event loop, so a blocking
 """
 
 import asyncio
-import os
 import weakref
 
 import httpx
+
+from temporal_worker.config import load_config
 
 _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
     weakref.WeakKeyDictionary()
@@ -30,9 +31,7 @@ def _client() -> httpx.AsyncClient:
 
 
 def base_url() -> str:
-    return os.environ.get("KORA_API_BASE_URL", "http://localhost:8000/api/v1").rstrip(
-        "/"
-    )
+    return load_config().kora_api_base_url.rstrip("/")
 
 
 async def post(path: str, body: dict, *, token: str, timeout: float) -> dict:
@@ -54,4 +53,4 @@ async def post(path: str, body: dict, *, token: str, timeout: float) -> dict:
 
 
 def worker_token() -> str:
-    return os.environ.get("TEMPORAL_WORKER_TOKEN", "")
+    return load_config().worker_token

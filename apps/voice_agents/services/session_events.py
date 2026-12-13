@@ -14,6 +14,9 @@ from apps.voice_agents.models import (
     VoiceSession,
 )
 
+# The worker moved the caller to call_transfer_number with SIP REFER.
+CALL_TRANSFERRED = "voice.call_transferred"
+
 
 async def record_voice_session_event(
     *,
@@ -37,6 +40,15 @@ async def record_voice_session_event(
         usage = report.get("usage") if isinstance(report.get("usage"), dict) else None
         await persist_transcript_from_report(
             interaction=interaction, report=report, usage=usage
+        )
+    if created and event_type == CALL_TRANSFERRED:
+        # A cold transfer is a handoff: a workflow takes its handoff edge.
+        from apps.voice_agents.tools import on_handoff
+
+        transfer = payload if isinstance(payload, dict) else {}
+        await on_handoff(
+            session=session,
+            reason=str(transfer.get("reason") or "transferred to a phone"),
         )
     return event
 

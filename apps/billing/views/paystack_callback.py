@@ -1,4 +1,7 @@
-"""Public Paystack checkout return URL with server-side payment reconciliation."""
+"""Where the payment page sends the customer back, with server-side reconciliation.
+
+The address shows in the customer's browser, so it names no payment provider.
+"""
 
 import logging
 from urllib.parse import urlencode
@@ -16,14 +19,23 @@ from apps.billing.services.paystack_webhooks import handle_paystack_webhook
 
 logger = logging.getLogger(__name__)
 
-router = Router(tags=["paystack-callback"])
+router = Router(tags=["billing"])
 
 
-@router.get("/paystack/callback", auth=None)
-async def paystack_callback(request, reference: str = "", trxref: str = ""):
+@router.get("/payments/return", auth=None)
+async def payment_return(request, reference: str = "", trxref: str = ""):
+    return await _return_to_billing(reference or trxref)
+
+
+# Checkouts started before the rename still come back here.
+@router.get("/paystack/callback", auth=None, include_in_schema=False)
+async def legacy_payment_return(request, reference: str = "", trxref: str = ""):
+    return await _return_to_billing(reference or trxref)
+
+
+async def _return_to_billing(ref: str):
     base = (getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
     params = {"checkout": "return"}
-    ref = reference or trxref
     if ref:
         try:
             await handle_paystack_webhook(

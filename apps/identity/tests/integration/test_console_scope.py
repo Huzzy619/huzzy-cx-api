@@ -148,7 +148,7 @@ async def test_lists_use_the_page_envelope_and_a_foreign_path_is_hidden(
     LIVEKIT_API_KEY="devkey",
     LIVEKIT_API_SECRET="secret_dev_key_koracx_32chars_min",
 )
-async def test_accept_returns_the_public_livekit_url(db):
+async def test_accept_returns_the_public_media_url(db):
     organisation = await factories.OrganisationFactory.create()
     user = await factories.UserFactory.create()
     agent = await factories.AgentProfileFactory.create(
@@ -175,4 +175,4 @@ async def test_accept_returns_the_public_livekit_url(db):
     ):
         result = await accept_offer(assignment_id=assignment.id, agent=agent)
     assert result["token"] == "room-token"
-    assert result["livekit_url"] == "ws://127.0.0.1:7880"
+    assert result["media_url"] == "ws://127.0.0.1:7880"

@@ -192,8 +192,8 @@ class VoiceSession(BaseModel):
     engine_provider = models.CharField(max_length=40, default="livekit")
 
     class MediaPlane(models.TextChoices):
-        SELF_HOSTED = "self_hosted", "Self-hosted LiveKit"
-        CLOUD = "cloud", "LiveKit Cloud"
+        SELF_HOSTED = "self_hosted", "Self-hosted"
+        CLOUD = "cloud", "Managed cloud"
 
     # Which LiveKit server holds the room. See telephony.services.media_plane.
     media_plane = models.CharField(
@@ -593,6 +593,9 @@ class SuiteRun(BaseModel):
     # Hash of the exact config that ran; the publish gate matches on it, so an
     # autosave after the run makes the run stale.
     config_hash = models.CharField(max_length=64, db_index=True)
+    # The config and the scenario contents together (studio.suite_hash): a run
+    # only vouches for a version while neither has changed.
+    suite_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
     mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.TEXT)
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.QUEUED

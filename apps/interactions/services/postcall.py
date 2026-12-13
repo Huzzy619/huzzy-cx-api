@@ -15,6 +15,7 @@ from apps.ai_core import LlmUnavailable, PostCallSummarizer, deterministic_summa
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError
 from apps.common.middleware import current_correlation_id
+from apps.common.redaction import redact
 from apps.integrations.services.telemetry import capture_event, record_langsmith_run
 from apps.interactions.models import (
     Interaction,
@@ -26,32 +27,19 @@ from apps.interactions.models import (
 
 logger = logging.getLogger(__name__)
 
-_SECRET_KEYS = {
-    "password",
-    "secret",
-    "token",
-    "authorization",
-    "api_key",
-    "client_secret",
-    "access_token",
-}
 _EMAIL = re.compile(r"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}", re.IGNORECASE)
 _LONG_DIGITS = re.compile(r"\d{8,}")
 
 
+def _mask_contact_details(text: str) -> str:
+    cleaned = _EMAIL.sub("[redacted-email]", text)
+    return _LONG_DIGITS.sub("[redacted-number]", cleaned)
+
+
 def redact_value(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: redact_value(item)
-            for key, item in value.items()
-            if str(key).lower() not in _SECRET_KEYS
-        }
-    if isinstance(value, list):
-        return [redact_value(item) for item in value]
-    if isinstance(value, str):
-        cleaned = _EMAIL.sub("[redacted-email]", value)
-        return _LONG_DIGITS.sub("[redacted-number]", cleaned)
-    return value
+    """Secret keys dropped, and emails and long numbers masked."""
+
+    return redact(value, clean_text=_mask_contact_details)
 
 
 async def _interaction(*, interaction_id, organisation_id) -> Interaction:
@@ -330,13 +318,85 @@ async def _skip_stage(*, interaction_id, organisation_id, stage, reason) -> dict
     return await _save_job(interaction, stage, {"status": "skipped", "reason": reason})
 
 
-async def extract_deep(*, interaction_id, organisation_id) -> dict:
-    return await _skip_stage(
-        interaction_id=interaction_id,
-        organisation_id=organisation_id,
-        stage=PostCallPipelineJob.Stage.DEEP,
-        reason="deep_extraction_unavailable",
+async def _extraction_enabled(interaction: Interaction) -> bool:
+    """The agent that took the call asked for deep extraction."""
+    from apps.voice_agents.models import VoiceSession
+
+    config = await (
+        VoiceSession.objects.filter(interaction=interaction)
+        .exclude(voice_agent_version__isnull=True)
+        .order_by("-created_at")
+        .values_list("voice_agent_version__config", flat=True)
+        .afirst()
     )
+    return bool((config or {}).get("post_call_data_extraction"))
+
+
+@atomic_core
+def _store_deep(interaction: Interaction, result: dict) -> dict:
+    summary = InteractionSummary.objects.filter(
+        interaction=interaction, version=1
+    ).first()
+    if summary is not None:
+        outcome = dict(summary.structured_outcome or {})
+        outcome["deep"] = result
+        summary.structured_outcome = outcome
+        summary.save(update_fields=["structured_outcome", "updated_at"])
+    return _save_job.sync(
+        interaction, PostCallPipelineJob.Stage.DEEP, {"status": "completed", **result}
+    )
+
+
+async def extract_deep(*, interaction_id, organisation_id) -> dict:
+    """Intents, entities, commitments and follow-ups, when the agent asks.
+
+    Skipped, and nothing written, when extraction is off for the agent or no
+    model is configured; a stored result is returned as is on retry.
+    """
+    from apps.ai_core import build_chat_model
+    from apps.interactions.services.deep_extraction import extract, transcript_text
+
+    def skip(reason: str):
+        return _skip_stage(
+            interaction_id=interaction_id,
+            organisation_id=organisation_id,
+            stage=PostCallPipelineJob.Stage.DEEP,
+            reason=reason,
+        )
+
+    interaction = await _interaction(
+        interaction_id=interaction_id, organisation_id=organisation_id
+    )
+    stored = await _job(interaction, PostCallPipelineJob.Stage.DEEP)
+    if stored is not None:
+        return stored.result
+    if not await _extraction_enabled(interaction):
+        return await skip("deep_extraction_off")
+    try:
+        model = build_chat_model(temperature=0)
+    except LlmUnavailable:
+        return await skip("deep_extraction_unavailable")
+
+    redacted = await _job(interaction, PostCallPipelineJob.Stage.REDACTED)
+    timeline = (
+        redacted.result.get("timeline") if redacted else None
+    ) or await _timeline(interaction)
+    text = transcript_text(redact_value(timeline))
+    if not text.strip():
+        return await skip("no_transcript")
+    try:
+        found = await extract(model, text)
+    except Exception:  # noqa: BLE001 - the rest of post-call still finishes
+        logger.exception("Deep extraction failed interaction=%s", interaction.id)
+        return {"status": "failed", "reason": "model_error"}
+    result = await _store_deep(interaction, found.model_dump())
+    await _observe(
+        interaction,
+        stage="deep",
+        model_name=str(getattr(model, "model_name", "")),
+        token_total=0,
+    )
+    return result
 
 
 async def grade_qa(*, interaction_id, organisation_id) -> dict:

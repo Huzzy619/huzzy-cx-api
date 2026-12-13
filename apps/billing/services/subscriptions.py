@@ -12,6 +12,7 @@ from apps.billing.lago_client import (
     LagoClient,
     LagoUnavailableError,
     lago_configured,
+    lago_session,
 )
 from apps.billing.models import BillingCustomerLink, BillingPaymentIntent
 from apps.billing.plan_catalog import (
@@ -21,7 +22,9 @@ from apps.billing.plan_catalog import (
     PlanSpec,
     plan_for_code,
 )
+from apps.billing.services import checkout
 from apps.billing.services.provision import ensure_billing_link, get_billing_link
+from apps.billing.services.seat_charges import active_seat_count
 from apps.common.db import atomic_core
 from apps.common.exceptions import (
     InvalidTransitionError,
@@ -29,8 +32,9 @@ from apps.common.exceptions import (
     ValidationError,
 )
 from apps.common.outbox import write_outbox_event
-from apps.identity.models import OrganisationMembership
 from apps.organisations.models import Organisation
+
+_ENDED_STATUSES = frozenset({"terminated", "cancelled", "canceled"})
 
 
 def _plan_object(response: dict) -> dict:
@@ -117,10 +121,8 @@ async def public_plan_catalog(*, client: LagoClient | None = None) -> list[dict]
 
 
 async def _plan_catalog_from_lago(*, client: LagoClient | None = None) -> list[dict]:
-    owns = client is None
-    client = client or LagoClient()
-    try:
-        response = await client.list_plans()
+    async with lago_session(client, LagoClient) as lago:
+        response = await lago.list_plans()
         remote_plans = {
             str(plan.get("code") or ""): plan for plan in response.get("plans") or []
         }
@@ -132,20 +134,10 @@ async def _plan_catalog_from_lago(*, client: LagoClient | None = None) -> list[d
             )
         plans = []
         for spec in PLAN_CATALOG:
-            response = await client.get_plan(code=spec.code)
+            response = await lago.get_plan(code=spec.code)
             remote = _plan_object(response) or remote_plans[spec.code]
             plans.append(_public_plan(spec, remote))
         return plans
-    finally:
-        if owns:
-            await client.aclose()
-
-
-async def active_seat_count(*, organisation_id) -> int:
-    return await OrganisationMembership.objects.filter(
-        organisation_id=organisation_id,
-        status=OrganisationMembership.Status.ACTIVE,
-    ).acount()
 
 
 # Back-compat alias for older call sites / tests.
@@ -185,16 +177,7 @@ def _store_pending_change(
     link.pending_change_key = idempotency_key
     link.pending_effective_at = effective_at
     link.pending_change_status = "processing"
-    link.save(
-        update_fields=[
-            "pending_subscription_external_id",
-            "pending_plan_code",
-            "pending_change_key",
-            "pending_effective_at",
-            "pending_change_status",
-            "updated_at",
-        ]
-    )
+    link.save(update_fields=[*link.PENDING_CHANGE_FIELDS, "updated_at"])
     return link
 
 
@@ -227,11 +210,7 @@ def _promote_pending(
     link.lago_subscription_id = lago_subscription_id or link.lago_subscription_id
     link.plan_code = plan_code
     link.subscription_status = "active"
-    link.pending_subscription_external_id = ""
-    link.pending_plan_code = ""
-    link.pending_change_key = ""
-    link.pending_effective_at = None
-    link.pending_change_status = ""
+    link.clear_pending_change()
     link.cancel_at_period_end = False
     link.save(
         update_fields=[
@@ -239,11 +218,7 @@ def _promote_pending(
             "lago_subscription_id",
             "plan_code",
             "subscription_status",
-            "pending_subscription_external_id",
-            "pending_plan_code",
-            "pending_change_key",
-            "pending_effective_at",
-            "pending_change_status",
+            *link.PENDING_CHANGE_FIELDS,
             "cancel_at_period_end",
             "updated_at",
         ]
@@ -277,20 +252,8 @@ def _set_legacy_after_termination(
     link.cancel_at_period_end = False
     fields = ["plan_code", "subscription_status", "cancel_at_period_end"]
     if clear_pending:
-        link.pending_subscription_external_id = ""
-        link.pending_plan_code = ""
-        link.pending_change_key = ""
-        link.pending_effective_at = None
-        link.pending_change_status = ""
-        fields.extend(
-            [
-                "pending_subscription_external_id",
-                "pending_plan_code",
-                "pending_change_key",
-                "pending_effective_at",
-                "pending_change_status",
-            ]
-        )
+        link.clear_pending_change()
+        fields.extend(link.PENDING_CHANGE_FIELDS)
     link.save(update_fields=[*fields, "updated_at"])
     write_outbox_event(
         organisation=link.organisation_id,
@@ -309,6 +272,7 @@ async def reconcile_subscription_terminated(*, external_id: str) -> bool:
     if link is None:
         return False
     if link.pending_subscription_external_id:
+        # A paid change takes over from the terminated subscription.
         await reconcile_paid_subscription_for_external_id(
             external_id=link.pending_subscription_external_id
         )
@@ -316,41 +280,37 @@ async def reconcile_subscription_terminated(*, external_id: str) -> bool:
         if link.external_subscription_id != external_id:
             return True
         if link.pending_effective_at and link.pending_effective_at > timezone.now():
+            # A change scheduled for later is kept.
             await _set_legacy_after_termination(
                 organisation_id=link.organisation_id,
                 external_id=external_id,
                 clear_pending=False,
             )
             return True
-        if not lago_configured():
-            raise ServiceUnavailableError(
-                "Billing is not configured for subscription reconciliation."
-            )
-        client = LagoClient()
-        try:
-            pending = await _get_subscription_if_present(
-                client=client,
-                external_id=link.pending_subscription_external_id,
-            )
-            if pending:
-                await client.terminate_subscription(
-                    external_id=link.pending_subscription_external_id,
-                    pending=str(pending.get("status") or "").lower() == "pending",
-                )
-        finally:
-            await client.aclose()
-        await _set_legacy_after_termination(
-            organisation_id=link.organisation_id,
-            external_id=external_id,
-            clear_pending=True,
-        )
-        return True
+        await _terminate_unpaid_change(link)
     await _set_legacy_after_termination(
         organisation_id=link.organisation_id,
         external_id=external_id,
         clear_pending=True,
     )
     return True
+
+
+async def _terminate_unpaid_change(link: BillingCustomerLink) -> None:
+    if not lago_configured():
+        raise ServiceUnavailableError(
+            "Billing is not configured for subscription reconciliation."
+        )
+    async with lago_session(None, LagoClient) as lago:
+        pending = await _get_subscription_if_present(
+            client=lago,
+            external_id=link.pending_subscription_external_id,
+        )
+        if pending:
+            await lago.terminate_subscription(
+                external_id=link.pending_subscription_external_id,
+                pending=str(pending.get("status") or "").lower() == "pending",
+            )
 
 
 async def reconcile_paid_subscription_invoice(
@@ -362,18 +322,9 @@ async def reconcile_paid_subscription_invoice(
         purpose=BillingPaymentIntent.Purpose.INVOICE,
         status=BillingPaymentIntent.Status.SUCCEEDED,
     ).afirst()
-    if intent is None:
+    if intent is None or not _payment_confirmed(intent):
         return False
-    payment_payload = intent.provider_payload or {}
-    if not (
-        payment_payload.get("verify")
-        or payment_payload.get("lago_payment_status") == "succeeded"
-        or (intent.amount_cents == 0 and payment_payload.get("skipped"))
-    ):
-        return False
-    external_ids = (intent.provider_payload or {}).get(
-        "lago_subscription_external_ids"
-    ) or []
+    external_ids = intent.subscription_external_ids
     if not isinstance(external_ids, list) or not external_ids:
         return False
     link = await BillingCustomerLink.objects.filter(
@@ -389,17 +340,16 @@ async def reconcile_paid_subscription_invoice(
     if link.pending_effective_at and link.pending_effective_at > timezone.now():
         return False
 
-    client = LagoClient()
-    try:
+    async with lago_session(None, LagoClient) as lago:
         subscription = await _get_subscription_if_present(
-            client=client,
+            client=lago,
             external_id=link.pending_subscription_external_id,
         )
         if str(subscription.get("status") or "").lower() != "active":
             return False
         if link.external_subscription_id != link.pending_subscription_external_id:
             try:
-                await client.terminate_subscription(
+                await lago.terminate_subscription(
                     external_id=link.external_subscription_id
                 )
             except LagoAPIError as exc:
@@ -411,9 +361,16 @@ async def reconcile_paid_subscription_invoice(
             plan_code=link.pending_plan_code,
             lago_subscription_id=str(subscription.get("lago_id") or ""),
         )
-    finally:
-        await client.aclose()
     return True
+
+
+def _payment_confirmed(intent: BillingPaymentIntent) -> bool:
+    payload = intent.provider_payload or {}
+    return bool(
+        payload.get("verify")
+        or payload.get("lago_payment_status") == "succeeded"
+        or (intent.amount_cents == 0 and payload.get("skipped"))
+    )
 
 
 async def reconcile_paid_subscription_for_external_id(*, external_id: str) -> bool:
@@ -422,10 +379,10 @@ async def reconcile_paid_subscription_for_external_id(*, external_id: str) -> bo
         status=BillingPaymentIntent.Status.SUCCEEDED,
     ).order_by("-updated_at")
     async for intent in intents:
-        external_ids = (intent.provider_payload or {}).get(
-            "lago_subscription_external_ids"
-        ) or []
-        if external_id in external_ids and intent.organisation_id is not None:
+        if (
+            external_id in intent.subscription_external_ids
+            and intent.organisation_id is not None
+        ):
             return await reconcile_paid_subscription_invoice(
                 organisation_id=intent.organisation_id,
                 lago_invoice_id=intent.lago_invoice_id,
@@ -441,14 +398,9 @@ async def _load_or_create_subscription(
     external_id: str,
     effective_at: datetime,
 ) -> dict:
-    try:
-        existing = _subscription_object(
-            await client.get_subscription(external_id=external_id)
-        )
-    except LagoAPIError as exc:
-        if exc.status_code != 404:
-            raise
-        existing = {}
+    existing = await _get_subscription_if_present(
+        client=client, external_id=external_id
+    )
     if existing:
         if _subscription_plan_code(existing) != spec.code:
             raise InvalidTransitionError(
@@ -486,23 +438,20 @@ async def change_plan(
     if link is None or not link.lago_wallet_id:
         link = await ensure_billing_link(organisation=organisation)
 
-    owns = client is None
-    client = client or LagoClient()
-    try:
+    async with lago_session(client, LagoClient) as lago:
         if link.pending_subscription_external_id and (
             link.pending_change_key != idempotency_key
             or link.pending_plan_code != plan_code
         ):
             raise InvalidTransitionError("A plan change is already in progress.")
 
-        current_response = await _get_subscription_if_present(
-            client=client, external_id=link.external_subscription_id
+        current = await _get_subscription_if_present(
+            client=lago, external_id=link.external_subscription_id
         )
-        current_code = _subscription_plan_code(current_response) or link.plan_code
-        current_spec = plan_for_code(current_code)
+        current_code = _subscription_plan_code(current) or link.plan_code
         if current_code == spec.code and not link.pending_subscription_external_id:
             return await subscription_snapshot(
-                organisation=organisation, link=link, client=client
+                organisation=organisation, link=link, client=lago
             )
         if link.cancel_at_period_end:
             raise InvalidTransitionError(
@@ -513,23 +462,16 @@ async def change_plan(
             and link.pending_change_status == "scheduled"
         ):
             return await subscription_snapshot(
-                organisation=organisation, link=link, client=client
+                organisation=organisation, link=link, client=lago
             )
 
-        if link.pending_effective_at and link.pending_change_key == idempotency_key:
-            effective_at = link.pending_effective_at
-        elif current_spec.rank == 0 or spec.rank > current_spec.rank:
-            effective_at = timezone.now()
-        else:
-            effective_at = _parse_provider_datetime(
-                current_response.get("current_billing_period_ending_at")
-            )
-            if effective_at is None or effective_at <= timezone.now():
-                raise LagoUnavailableError(
-                    "The billing service did not return a future renewal date. "
-                    "The plan change cannot be scheduled safely."
-                )
-
+        effective_at = _change_effective_at(
+            link=link,
+            spec=spec,
+            current_spec=plan_for_code(current_code),
+            current=current,
+            idempotency_key=idempotency_key,
+        )
         external_id = link.pending_subscription_external_id or _change_external_id(
             organisation_id=organisation.id,
             plan_code=spec.code,
@@ -543,42 +485,80 @@ async def change_plan(
             effective_at=effective_at,
         )
         await _load_or_create_subscription(
-            client=client,
+            client=lago,
             link=link,
             spec=spec,
             external_id=external_id,
             effective_at=effective_at,
         )
 
-        is_immediate = effective_at <= timezone.now() + timedelta(seconds=5)
-        if is_immediate:
-            await _set_pending_status(
-                organisation_id=organisation.id,
-                status="awaiting_payment",
-            )
-            link = await BillingCustomerLink.objects.aget(organisation=organisation)
-            # Don't wait for the Lago webhook — poll for the invoice and start
-            # Paystack so the console can redirect in the same request.
-            from apps.billing.services.checkout import ensure_subscription_checkout
-
-            await ensure_subscription_checkout(
+        if effective_at <= timezone.now() + timedelta(seconds=5):
+            await _await_payment_for_change(organisation=organisation, client=lago)
+        else:
+            await _schedule_change(
                 organisation=organisation,
                 link=link,
-                client=client,
+                effective_at=effective_at,
+                client=lago,
             )
-        else:
-            await client.update_subscription(
-                external_id=link.external_subscription_id,
-                ending_at=_isoformat(effective_at),
-            )
-            await _set_pending_status(
-                organisation_id=organisation.id,
-                status="scheduled",
-            )
-        return await subscription_snapshot(organisation=organisation, client=client)
-    finally:
-        if owns:
-            await client.aclose()
+        return await subscription_snapshot(organisation=organisation, client=lago)
+
+
+def _change_effective_at(
+    *,
+    link: BillingCustomerLink,
+    spec: PlanSpec,
+    current_spec: PlanSpec,
+    current: dict,
+    idempotency_key: str,
+) -> datetime:
+    """Upgrades start now; downgrades wait for the renewal date."""
+
+    if link.pending_effective_at and link.pending_change_key == idempotency_key:
+        return link.pending_effective_at
+    if current_spec.rank == 0 or spec.rank > current_spec.rank:
+        return timezone.now()
+    renewal = _parse_provider_datetime(current.get("current_billing_period_ending_at"))
+    if renewal is None or renewal <= timezone.now():
+        raise LagoUnavailableError(
+            "The billing service did not return a future renewal date. "
+            "The plan change cannot be scheduled safely."
+        )
+    return renewal
+
+
+async def _await_payment_for_change(
+    *, organisation: Organisation, client: LagoClient
+) -> None:
+    await _set_pending_status(
+        organisation_id=organisation.id,
+        status="awaiting_payment",
+    )
+    link = await BillingCustomerLink.objects.aget(organisation=organisation)
+    # Don't wait for the Lago webhook — poll for the invoice and start
+    # Paystack so the console can redirect in the same request.
+    await checkout.ensure_subscription_checkout(
+        organisation=organisation,
+        link=link,
+        client=client,
+    )
+
+
+async def _schedule_change(
+    *,
+    organisation: Organisation,
+    link: BillingCustomerLink,
+    effective_at: datetime,
+    client: LagoClient,
+) -> None:
+    await client.update_subscription(
+        external_id=link.external_subscription_id,
+        ending_at=_isoformat(effective_at),
+    )
+    await _set_pending_status(
+        organisation_id=organisation.id,
+        status="scheduled",
+    )
 
 
 async def cancel_subscription(
@@ -593,11 +573,9 @@ async def cancel_subscription(
         raise InvalidTransitionError(
             "Finish or retry the pending plan change before cancelling."
         )
-    owns = client is None
-    client = client or LagoClient()
-    try:
+    async with lago_session(client, LagoClient) as lago:
         subscription = _subscription_object(
-            await client.get_subscription(external_id=link.external_subscription_id)
+            await lago.get_subscription(external_id=link.external_subscription_id)
         )
         effective_at = _parse_provider_datetime(
             subscription.get("current_billing_period_ending_at")
@@ -607,16 +585,13 @@ async def cancel_subscription(
                 "The billing service did not return a renewal date. "
                 "Cancellation was not scheduled."
             )
-        await client.update_subscription(
+        await lago.update_subscription(
             external_id=link.external_subscription_id,
             ending_at=_isoformat(effective_at),
         )
         link.cancel_at_period_end = True
         await link.asave(update_fields=["cancel_at_period_end", "updated_at"])
-        return await subscription_snapshot(organisation=organisation, client=client)
-    finally:
-        if owns:
-            await client.aclose()
+        return await subscription_snapshot(organisation=organisation, client=lago)
 
 
 async def keep_subscription(
@@ -629,19 +604,14 @@ async def keep_subscription(
         raise ValidationError("This workspace does not have a billing subscription.")
     if not link.cancel_at_period_end:
         return await subscription_snapshot(organisation=organisation, link=link)
-    owns = client is None
-    client = client or LagoClient()
-    try:
-        await client.update_subscription(
+    async with lago_session(client, LagoClient) as lago:
+        await lago.update_subscription(
             external_id=link.external_subscription_id,
             ending_at=None,
         )
         link.cancel_at_period_end = False
         await link.asave(update_fields=["cancel_at_period_end", "updated_at"])
-        return await subscription_snapshot(organisation=organisation, client=client)
-    finally:
-        if owns:
-            await client.aclose()
+        return await subscription_snapshot(organisation=organisation, client=lago)
 
 
 async def subscription_snapshot(
@@ -650,80 +620,31 @@ async def subscription_snapshot(
     link: BillingCustomerLink | None = None,
     client: LagoClient | None = None,
 ) -> dict:
+    """The organisation's subscription as the console shows it.
+
+    Not read-only: it first brings the link up to date with Lago, and starts the
+    checkout for a change awaiting payment that has none yet.
+    """
+
     link = link or await get_billing_link(organisation=organisation)
     if link is None:
-        spec = LEGACY_PLAN
         return _subscription_read(
             organisation=organisation,
             link=None,
-            spec=spec,
+            spec=LEGACY_PLAN,
             subscription={},
             seat_count=await _active_seat_count(organisation_id=organisation.id),
         )
     if client is None and not lago_configured():
         raise ServiceUnavailableError("Billing is not configured.")
 
-    owns = client is None
-    client = client or LagoClient()
-    try:
-        subscription = _subscription_object(
-            await client.get_subscription(external_id=link.external_subscription_id)
-        )
-        current_status = str(subscription.get("status") or "").lower()
-        if current_status in {"terminated", "cancelled", "canceled"}:
-            old_external_id = link.external_subscription_id
-            await reconcile_subscription_terminated(external_id=old_external_id)
-            link = await BillingCustomerLink.objects.aget(pk=link.pk)
-            if link.external_subscription_id != old_external_id:
-                subscription = _subscription_object(
-                    await client.get_subscription(
-                        external_id=link.external_subscription_id
-                    )
-                )
-                current_status = str(subscription.get("status") or "").lower()
-            if link.plan_code == LEGACY_PLAN.code:
-                subscription = {}
-        actual_code = _subscription_plan_code(subscription)
-        if (
-            actual_code in PLAN_BY_CODE
-            and actual_code != link.plan_code
-            and current_status not in {"terminated", "cancelled", "canceled"}
-        ):
-            link.plan_code = actual_code
-            await link.asave(update_fields=["plan_code", "updated_at"])
-        spec = plan_for_code(actual_code or link.plan_code)
-
+    async with lago_session(client, LagoClient) as lago:
+        link, subscription = await _sync_link_with_lago(link=link, client=lago)
+        spec = plan_for_code(_subscription_plan_code(subscription) or link.plan_code)
         seat_count = await _active_seat_count(organisation_id=organisation.id)
-        checkout_url = None
-        payment_reference = None
-        if link.pending_subscription_external_id:
-            intents = BillingPaymentIntent.objects.filter(
-                organisation_id=organisation.id,
-                purpose=BillingPaymentIntent.Purpose.INVOICE,
-                status__in=[
-                    BillingPaymentIntent.Status.CREATED,
-                    BillingPaymentIntent.Status.PENDING,
-                ],
-            ).order_by("-created_at")
-            async for intent in intents:
-                external_ids = (intent.provider_payload or {}).get(
-                    "lago_subscription_external_ids"
-                ) or []
-                if link.pending_subscription_external_id in external_ids:
-                    checkout_url = intent.authorization_url or None
-                    payment_reference = intent.reference
-                    break
-            if not checkout_url and link.pending_change_status == "awaiting_payment":
-                from apps.billing.services.checkout import ensure_subscription_checkout
-
-                intent = await ensure_subscription_checkout(
-                    organisation=organisation,
-                    link=link,
-                    client=client,
-                )
-                if intent is not None:
-                    checkout_url = intent.authorization_url or None
-                    payment_reference = intent.reference
+        checkout_url, payment_reference = await _pending_checkout(
+            organisation=organisation, link=link, client=lago
+        )
         return _subscription_read(
             organisation=organisation,
             link=link,
@@ -733,9 +654,68 @@ async def subscription_snapshot(
             checkout_url=checkout_url,
             payment_reference=payment_reference,
         )
-    finally:
-        if owns:
-            await client.aclose()
+
+
+async def _sync_link_with_lago(
+    *, link: BillingCustomerLink, client: LagoClient
+) -> tuple[BillingCustomerLink, dict]:
+    """Apply a termination or plan change Lago knows about and the link does not.
+
+    Writes. Returns the up-to-date link and its Lago subscription.
+    """
+
+    subscription = _subscription_object(
+        await client.get_subscription(external_id=link.external_subscription_id)
+    )
+    current_status = str(subscription.get("status") or "").lower()
+    if current_status in _ENDED_STATUSES:
+        old_external_id = link.external_subscription_id
+        await reconcile_subscription_terminated(external_id=old_external_id)
+        link = await BillingCustomerLink.objects.aget(pk=link.pk)
+        if link.external_subscription_id != old_external_id:
+            subscription = _subscription_object(
+                await client.get_subscription(external_id=link.external_subscription_id)
+            )
+            current_status = str(subscription.get("status") or "").lower()
+        if link.plan_code == LEGACY_PLAN.code:
+            subscription = {}
+    actual_code = _subscription_plan_code(subscription)
+    if (
+        actual_code in PLAN_BY_CODE
+        and actual_code != link.plan_code
+        and current_status not in _ENDED_STATUSES
+    ):
+        link.plan_code = actual_code
+        await link.asave(update_fields=["plan_code", "updated_at"])
+    return link, subscription
+
+
+async def _pending_checkout(
+    *, organisation: Organisation, link: BillingCustomerLink, client: LagoClient
+) -> tuple[str | None, str | None]:
+    """Checkout URL and payment reference for the plan change in progress.
+
+    Starts the checkout (writes) when payment is awaited and none is open.
+    """
+
+    if not link.pending_subscription_external_id:
+        return None, None
+    intents = await checkout.open_subscription_intents(
+        organisation_id=organisation.id,
+        subscription_external_id=link.pending_subscription_external_id,
+    )
+    intent = intents[0] if intents else None
+    has_url = intent is not None and bool(intent.authorization_url)
+    if not has_url and link.pending_change_status == "awaiting_payment":
+        started = await checkout.ensure_subscription_checkout(
+            organisation=organisation,
+            link=link,
+            client=client,
+        )
+        intent = started or intent
+    if intent is None:
+        return None, None
+    return intent.authorization_url or None, intent.reference
 
 
 def _subscription_read(

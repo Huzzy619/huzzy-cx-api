@@ -5,9 +5,11 @@ test adapter accepts each dial; the DialAttempt then only moves to
 ``connected``/``failed``/``abandoned``/``completed`` through reconciliation.
 """
 
+from copy import copy
 from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -40,6 +42,7 @@ from apps.campaigns.services.dialler import (
     schedule_campaign,
     start_campaign,
 )
+from apps.campaigns.services.dialler_engine import _reserve_contact_dial
 from apps.campaigns.state import S
 from apps.common.exceptions import ValidationError
 from apps.common.outbox import OutboxEvent
@@ -780,3 +783,211 @@ async def test_contact_preference_unique_per_org_phone(db, organisation):
         ).acount()
         == 1
     )
+
+
+# ---------------------------------------------------------------------------
+# Eligibility rules: what preview reports and what the engine does per contact
+# ---------------------------------------------------------------------------
+
+_BROKEN_EVIDENCE = {
+    "consent": {"consent_purpose": OutboundCampaign.Purpose.COLLECTIONS},
+    "zone": {"time_zone": "Mars/Base"},
+    "phone": {"phone_number": "0800"},
+    "attempts": {"attempt_count": 2},
+}
+
+
+async def _contacts_with_one_problem_each(campaign, actor) -> dict:
+    names = ["good", *_BROKEN_EVIDENCE, "suppressed", "opted_out"]
+    await import_campaign_audience(
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
+        name="Mixed",
+        consent_attested=True,
+        actor=actor,
+        contacts=[
+            _consented_contact(f"+234701000010{i}", i + 1, f"ref-{name}")
+            for i, name in enumerate(names)
+        ],
+    )
+    contacts = {
+        name: await CampaignContact.objects.aget(consent_ref=f"ref-{name}")
+        for name in names
+    }
+    for name, changes in _BROKEN_EVIDENCE.items():
+        await CampaignContact.objects.filter(pk=contacts[name].pk).aupdate(**changes)
+        await contacts[name].arefresh_from_db()
+    await SuppressionEntry.objects.acreate(
+        organisation_id=campaign.organisation_id,
+        phone_number=contacts["suppressed"].phone_number,
+    )
+    await ContactPreference.objects.acreate(
+        organisation_id=campaign.organisation_id,
+        phone_number=contacts["opted_out"].phone_number,
+        allow_calls=False,
+    )
+    return contacts
+
+
+async def test_preview_checks_keep_their_order_wording_and_counts(
+    db, campaign, campaign_actor
+):
+    await _contacts_with_one_problem_each(campaign, campaign_actor)
+
+    preview = await preview_campaign(campaign=campaign)
+
+    assert [
+        (c["code"], c["passed"], c["blocking"], c["affected_contacts"], c["message"])
+        for c in preview["checks"]
+    ] == [
+        ("audience", True, True, 0, "A non-empty, ready audience is staged."),
+        (
+            "purpose_agent_channel",
+            True,
+            True,
+            0,
+            "Purpose, pinned published agent version, and active outbound channel "
+            "are eligible.",
+        ),
+        ("schedule", True, True, 0, "Schedule and contact-hour limits are valid."),
+        (
+            "consent",
+            False,
+            False,
+            1,
+            "1 contact(s) will be blocked for missing, future, or "
+            "purpose-mismatched consent evidence.",
+        ),
+        (
+            "time_zone",
+            False,
+            False,
+            1,
+            "1 contact(s) will be blocked for an invalid or missing IANA time zone.",
+        ),
+        (
+            "phone",
+            False,
+            False,
+            1,
+            "1 contact(s) will be blocked for an invalid phone number.",
+        ),
+        (
+            "suppression",
+            False,
+            False,
+            2,
+            "2 contact(s) will be blocked by opt-out or suppression rules.",
+        ),
+        (
+            "attempts",
+            False,
+            False,
+            1,
+            "1 contact(s) are already exhausted, in flight, or not pending.",
+        ),
+        (
+            "provisional_pricing",
+            True,
+            False,
+            0,
+            "Forecast only; this placeholder rate does not debit credits or create "
+            "a charge.",
+        ),
+        ("eligible_contacts", True, True, 6, "1 contact(s) are eligible to dial."),
+    ]
+    assert preview["eligible_contacts"] == 1
+
+
+async def test_engine_finishes_each_ineligible_contact_with_its_reason_and_event(
+    db, campaign, campaign_actor
+):
+    contacts = await _contacts_with_one_problem_each(campaign, campaign_actor)
+    await OutboundCampaign.objects.filter(pk=campaign.pk).aupdate(
+        status=OutboundCampaign.Status.RUNNING,
+        contact_hours_start=time(0, 0),
+        contact_hours_end=time(23, 59, 59),
+    )
+
+    outcomes = {}
+    for name, contact in contacts.items():
+        if name == "good":
+            continue
+        plan = await _reserve_contact_dial(
+            campaign_id=campaign.id, contact_id=contact.id, now=timezone.now()
+        )
+        assert plan is None
+        await contact.arefresh_from_db()
+        events = [
+            (event.event_type, event.payload)
+            async for event in OutboxEvent.objects.filter(aggregate_id=contact.id)
+        ]
+        stamped = contact.last_attempt_at is not None
+        outcomes[name] = (contact.status, contact.finished_reason, stamped, events)
+
+    finished = CampaignContact.Status.FINISHED
+    assert outcomes == {
+        "consent": (
+            finished,
+            "consent_invalid",
+            False,
+            [
+                (
+                    "campaign_contact.compliance_blocked",
+                    {"reason": "invalid_consent_evidence"},
+                )
+            ],
+        ),
+        "zone": (finished, "invalid_time_zone", False, []),
+        "phone": (finished, "invalid_phone_number", False, []),
+        "attempts": (finished, "attempt_limit_reached", False, []),
+        "suppressed": (
+            finished,
+            "suppressed",
+            True,
+            [
+                (
+                    "campaign_contact.suppressed",
+                    {"phone_number": contacts["suppressed"].phone_number},
+                )
+            ],
+        ),
+        "opted_out": (
+            finished,
+            "suppressed",
+            True,
+            [
+                (
+                    "campaign_contact.suppressed",
+                    {"phone_number": contacts["opted_out"].phone_number},
+                )
+            ],
+        ),
+    }
+
+
+async def test_audience_import_that_collides_reports_it_and_saves_nothing(
+    db, campaign, campaign_actor
+):
+    """A contact added behind the campaign lock trips the unique constraint."""
+
+    bulk_create = CampaignContact.objects.bulk_create
+
+    def collide(rows, **kwargs):
+        twin = copy(rows[0])
+        twin.id = uuid4()
+        return bulk_create([*rows, twin], **kwargs)
+
+    with patch.object(CampaignContact.objects, "bulk_create", side_effect=collide):
+        with pytest.raises(ValidationError, match="Import them again"):
+            await import_campaign_audience(
+                organisation_id=campaign.organisation_id,
+                campaign_id=campaign.id,
+                name="Collides",
+                consent_attested=True,
+                actor=campaign_actor,
+                contacts=[_consented_contact("+2347010000001", 1, "crm:consent-0001")],
+            )
+
+    assert not await campaign.audiences.aexists()
+    assert not await campaign.contacts.aexists()

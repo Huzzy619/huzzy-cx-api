@@ -6,11 +6,9 @@ killed mid-ping. Restart the worker; this command still prints ``pong:<token>``.
 
 import argparse
 import asyncio
-import os
 import uuid
 
-from temporalio.client import Client
-
+from temporal_worker.config import connect_temporal, load_config
 from temporal_worker.health.workflow import HealthPingWorkflow
 
 
@@ -21,18 +19,16 @@ async def main() -> None:
     parser.add_argument("--workflow-id", default="")
     args = parser.parse_args()
 
-    address = os.environ.get("TEMPORAL_ADDRESS", "localhost:7233")
-    namespace = os.environ.get("TEMPORAL_NAMESPACE", "default")
-    task_queue = os.environ.get("TEMPORAL_TASK_QUEUE", "kora.health")
+    config = load_config()
     workflow_id = args.workflow_id or f"health-ping-{uuid.uuid4()}"
 
-    client = await Client.connect(address, namespace=namespace)
+    client = await connect_temporal(config)
     print(f"workflow_id={workflow_id}", flush=True)
     result = await client.execute_workflow(
         HealthPingWorkflow.run,
         args=[args.token, args.delay_seconds],
         id=workflow_id,
-        task_queue=task_queue,
+        task_queue=config.temporal_task_queue,
     )
     print(result, flush=True)
 

@@ -292,7 +292,7 @@ async def start_intervention(
             if room_name
             else ""
         )
-        return {**changed, "token": token, "livekit_url": plane.public_url}
+        return {**changed, "token": token, "media_url": plane.public_url}
 
     token = (
         mint_intervention_token(
@@ -332,7 +332,7 @@ async def start_intervention(
         row,
         agent_name=agent_name,
         token=token,
-        livekit_url=plane.public_url,
+        media_url=plane.public_url,
         can_publish=mode != "monitor",
         enforced=enforced,
     )
@@ -359,8 +359,7 @@ async def _start_live_transcript(plane: MediaPlane, interaction: Interaction) ->
             return
         await control.create_agent_dispatch(
             room_name=session.room_name,
-            agent_name=getattr(settings, "VOICE_AGENT_NAME", None)
-            or "kora-voice-agent",
+            agent_name=settings.VOICE_AGENT_NAME,
             metadata={
                 "mode": "transcribe",
                 "organisation_id": str(interaction.organisation_id),

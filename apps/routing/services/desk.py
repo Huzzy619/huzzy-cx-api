@@ -92,7 +92,7 @@ async def accept_offer(
         "interaction_id": accepted.interaction_id,
         "room_name": room_name,
         "token": token,
-        "livekit_url": plane.public_url,
+        "media_url": plane.public_url,
         "removed_identities": removed,
         "assistant_removed": assistant_removed,
     }
@@ -262,5 +262,5 @@ async def listen_to_interaction(*, organisation_id, user_id, interaction_id) -> 
         "room_name": room_name,
         "token": token,
         "can_publish": False,
-        "livekit_url": plane.public_url,
+        "media_url": plane.public_url,
     }

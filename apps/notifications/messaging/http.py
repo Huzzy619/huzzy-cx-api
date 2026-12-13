@@ -12,6 +12,18 @@ logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 10.0
 
 
+def provider_url(setting: str, default: str) -> str:
+    """The provider's endpoint: the ``setting`` override, else its public URL.
+
+    Lets a deployment use a provider's other region, a proxy or a mock server
+    without code changes.
+    """
+
+    from django.conf import settings
+
+    return getattr(settings, setting, "") or default
+
+
 def post(
     provider: str,
     url: str,

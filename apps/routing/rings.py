@@ -21,10 +21,10 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
-import logfire
 from django.conf import settings
 from django.utils import timezone
 
+from apps.common import metrics
 from apps.interactions.models import Interaction, InteractionAssignment
 from apps.routing.models import RingAttempt
 
@@ -41,13 +41,13 @@ OUTCOME_BY_REASON = {
     "unreachable": Outcome.UNREACHABLE,
 }
 
-# Metrics for the Logfire dashboard (MOB-QA-41): rates by platform and app version.
-rings_sent = logfire.metric_counter("ring.sent", description="Rings sent to phones")
-rings_delivered = logfire.metric_counter(
+# Dashboard metrics (MOB-QA-41): rates by platform and app version.
+rings_sent = metrics.counter("ring.sent", description="Rings sent to phones")
+rings_delivered = metrics.counter(
     "ring.delivered", description="Rings the phone showed"
 )
-rings_ended = logfire.metric_counter("ring.ended", description="Rings by outcome")
-ring_latency = logfire.metric_histogram(
+rings_ended = metrics.counter("ring.ended", description="Rings by outcome")
+ring_latency = metrics.histogram(
     "ring.latency", unit="ms", description="Send to phone showing the call"
 )
 

@@ -3,18 +3,18 @@
 from django.utils import timezone
 
 from apps.audit.models import SecurityAuditEvent
+from apps.audit.services.security import record_security_event
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
+from apps.common.request_meta import RequestMeta, request_meta
 from apps.identity.models import OrganisationMembership, User
 from apps.identity.repositories import session_token_repository
+from apps.identity.services.device_sessions import IssuedSession, new_device_session
 from apps.identity.services.events import stage_user_event
 from apps.identity.services.registration import hash_password, require_strong_password
 from apps.identity.services.session import (
-    _audit,
-    _IssuedSession,
-    _log_access,
     load_principal,
-    new_device_session,
+    log_access,
     tokens_payload,
 )
 
@@ -45,8 +45,8 @@ async def update_profile(
 
 @atomic_core
 def _apply_password_change(
-    request, *, user: User, password_hash: str, membership_id: str | None
-) -> _IssuedSession:
+    meta: RequestMeta, *, user: User, password_hash: str, membership_id: str | None
+) -> IssuedSession:
     membership = (
         OrganisationMembership.objects.select_related("organisation")
         .filter(
@@ -64,13 +64,13 @@ def _apply_password_change(
     # Every other device is signed out; this one gets a fresh session.
     session_token_repository.revoke_for_user_id(user.id)
     issued = new_device_session(
-        request, user=user, membership=membership, mfa_verified=True
+        meta, user=user, membership=membership, mfa_verified=True
     )
     stage_user_event(
         user,
         "auth.password_changed",
         organisation_id=membership.organisation_id,
-        request=request,
+        meta=meta,
     )
     return issued
 
@@ -89,24 +89,25 @@ async def change_password(
     require_strong_password(new_password)
     if current_password == new_password:
         raise ValidationError("Choose a different password.")
+    meta = request_meta(request)
     issued = await _apply_password_change(
-        request,
+        meta,
         user=user,
         password_hash=await hash_password(new_password),
         membership_id=membership_id,
     )
     organisation_id = issued.row["organisation_id"]
-    _log_access(
+    log_access(
         event="auth.session.issued",
-        request=request,
+        meta=meta,
         organisation_id=organisation_id,
         user_id=user.id,
     )
-    await _audit(
+    await record_security_event(
         organisation_id=organisation_id,
         actor_id=str(user.id),
         action=SecurityAuditEvent.Action.PASSWORD_CHANGED,
-        request=request,
+        meta=meta,
     )
     return await tokens_payload(
         access=issued.access,

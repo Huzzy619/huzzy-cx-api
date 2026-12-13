@@ -8,7 +8,8 @@ from apps.billing.models import BillingPaymentIntent
 from apps.billing.payment_gateways import get_gateway
 from apps.billing.payment_gateways.paystack.models import PaystackEvents
 from apps.billing.services import events as billing_events
-from apps.billing.services.credits import top_up_credits
+from apps.billing.services.credits import paid_top_up_grant, top_up_credits
+from apps.billing.services.lago_invoices import is_direct_invoice_id
 from apps.common.db import atomic_core
 
 logger = logging.getLogger(__name__)
@@ -64,27 +65,9 @@ def _settle_intent(
     if status == BillingPaymentIntent.Status.SUCCEEDED:
         billing_events.payment_succeeded.sync(intent, event_data)
         if intent.purpose == BillingPaymentIntent.Purpose.WALLET_TOP_UP:
-            top_up = (intent.provider_payload or {}).get("kora_wallet_top_up") or {}
-            credits = top_up.get("credits")
-            wallet_transaction_id = top_up.get("lago_wallet_transaction_id")
-            organisation = intent.organisation
-            if (
-                isinstance(credits, int)
-                and credits > 0
-                and isinstance(wallet_transaction_id, str)
-                and wallet_transaction_id
-                and organisation is not None
-            ):
-                top_up_credits.sync(
-                    organisation=organisation,
-                    amount=credits,
-                    idempotency_key=f"lago:{wallet_transaction_id}",
-                    metadata={
-                        "source": "paystack_payment",
-                        "lago_tx_id": wallet_transaction_id,
-                        "payment_reference": intent.reference,
-                    },
-                )
+            grant = paid_top_up_grant(intent)
+            if grant is not None and intent.organisation is not None:
+                top_up_credits.sync(organisation=intent.organisation, **grant)
     else:
         billing_events.payment_failed.sync(intent, event_data)
     return intent
@@ -191,7 +174,7 @@ async def _mark_lago_invoice_paid(intent: BillingPaymentIntent) -> None:
         lago_configured()
         and intent.lago_invoice_id
         and not direct_subscription
-        and not str(intent.lago_invoice_id).startswith("kora-sub-")
+        and not is_direct_invoice_id(intent.lago_invoice_id)
     ):
         if provider_payload.get("lago_payment_status") != "succeeded":
             async with LagoClient() as client:
@@ -204,7 +187,7 @@ async def _mark_lago_invoice_paid(intent: BillingPaymentIntent) -> None:
                 "lago_payment_status": "succeeded",
             }
             await intent.asave(update_fields=["provider_payload", "updated_at"])
-    elif direct_subscription or str(intent.lago_invoice_id).startswith("kora-sub-"):
+    elif direct_subscription or is_direct_invoice_id(intent.lago_invoice_id):
         # No Lago invoice to mark; treat Paystack success as payment confirmation.
         intent.provider_payload = {
             **provider_payload,

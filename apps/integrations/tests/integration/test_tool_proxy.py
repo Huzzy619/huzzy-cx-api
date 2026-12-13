@@ -289,10 +289,13 @@ async def test_write_tool_accept_and_execute(db, organisation, interaction):
         organisation_id=organisation.id, source_id=source.id, tool_id=write.id
     )
     with respx.mock:
-        respx.post(f"{MOCK}/notes").mock(
+        route = respx.post(f"{MOCK}/notes").mock(
             return_value=httpx.Response(200, json={"id": "n1", "ok": True})
         )
         result = await _execute(interaction, "createNote", {"text": "hello"}, "write-1")
+    sent = route.calls.last.request
+    assert json.loads(sent.content) == {"text": "hello"}
+    assert sent.url.query == b""
     assert result.status == "succeeded"
     assert result.structured_result["ok"] is True
 

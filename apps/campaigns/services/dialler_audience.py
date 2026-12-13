@@ -3,10 +3,8 @@
 import logging
 from typing import Any
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db import IntegrityError
-from django.db.models import Q
 from django.http import Http404
 from django.utils import timezone
 
@@ -20,6 +18,10 @@ from apps.campaigns.models import (
     SuppressionEntry,
 )
 from apps.campaigns.services.dialler_common import _audit
+from apps.campaigns.services.eligibility import (
+    has_consent_evidence,
+    is_valid_time_zone,
+)
 from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
 from apps.common.outbox import write_outbox_event
@@ -77,21 +79,18 @@ def import_campaign_audience(
         consent_at = entry.get("consent_at")
         consent_purpose = (entry.get("consent_purpose") or "").strip()
         time_zone = (entry.get("time_zone") or "").strip()
-        try:
-            ZoneInfo(time_zone)
-            valid_zone = bool(time_zone)
-        except ZoneInfoNotFoundError, ValueError:
-            valid_zone = False
         if (
             not phone
             or phone in seen
             or phone in existing_phones
-            or not consent_ref
-            or consent_at is None
-            or not timezone.is_aware(consent_at)
-            or consent_at > timezone.now()
-            or consent_purpose != locked.purpose
-            or not valid_zone
+            or not has_consent_evidence(
+                ref=consent_ref,
+                given_at=consent_at,
+                purpose=consent_purpose,
+                campaign_purpose=locked.purpose,
+                now=timezone.now(),
+            )
+            or not is_valid_time_zone(time_zone)
         ):
             invalid += 1
             continue
@@ -140,17 +139,12 @@ def import_campaign_audience(
             ],
             batch_size=500,
         )
-    except IntegrityError:
-        # Bulk create has no per-row conflict handling; a race with another
-        # import would violate the unique constraint. Re-read the rejection.
-        # In practice imports of one campaign are serialised by the row lock.
-        invalid += locked.contacts.filter(phone_number__in=seen).count()
-        audience.total_contacts = len(rows) - invalid
-        audience.invalid_contacts = invalid
-        audience.save(
-            update_fields=["total_contacts", "invalid_contacts", "updated_at"]
-        )
-        raise
+    except IntegrityError as exc:
+        # The transaction is now unusable, so nothing more can be read or saved
+        # here: leaving it with an error rolls the whole import back.
+        raise ValidationError(
+            "Contacts in this campaign changed during the import. Import them again."
+        ) from exc
 
     write_outbox_event(
         organisation=locked.organisation,
@@ -182,25 +176,6 @@ def import_campaign_audience(
 # ---------------------------------------------------------------------------
 # Consent and suppression
 # ---------------------------------------------------------------------------
-
-
-def _number_is_suppressed(organisation_id, phone_number: str, now=None) -> bool:
-    now = now or timezone.now()
-    if ContactPreference.objects.filter(
-        organisation_id=organisation_id,
-        phone_number=phone_number,
-        allow_calls=False,
-    ).exists():
-        return True
-    return (
-        SuppressionEntry.objects.filter(
-            organisation_id=organisation_id,
-            phone_number=phone_number,
-            is_active=True,
-        )
-        .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
-        .exists()
-    )
 
 
 @atomic_core

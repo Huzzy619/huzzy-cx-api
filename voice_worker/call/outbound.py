@@ -6,10 +6,13 @@ detection hears the first words, and the callee speaks first.
 
 import logging
 from contextlib import nullcontext
+from datetime import timedelta
 from typing import Any
 
+from google.protobuf.duration_pb2 import Duration
 from livekit import api
 from livekit.agents import AMD, AMDCategory, AMDReason
+from livekit.protocol.sip import SIPMediaEncryption
 
 from voice_worker.config.capabilities import Capabilities
 
@@ -20,6 +23,44 @@ CALLEE_IDENTITY = "callee"
 _DIAL_TIMEOUT_SECONDS = 60.0
 
 _BUSY = {486, 600, 603}
+
+# What an agent's call_config.media_encryption may say, as LiveKit's SRTP modes.
+_ENCRYPTION = {
+    "disable": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_DISABLE,
+    "disabled": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_DISABLE,
+    "none": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_DISABLE,
+    "off": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_DISABLE,
+    "allow": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_ALLOW,
+    "allowed": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_ALLOW,
+    "optional": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_ALLOW,
+    "require": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_REQUIRE,
+    "required": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_REQUIRE,
+    "srtp": SIPMediaEncryption.SIP_MEDIA_ENCRYPT_REQUIRE,
+}
+
+
+def dial_options(
+    *, ringing_duration: int | None = None, media_encryption: str | None = None
+) -> dict[str, Any]:
+    """Extra CreateSIPParticipantRequest fields from the agent's call config."""
+    options: dict[str, Any] = {}
+    if ringing_duration:
+        options["ringing_timeout"] = Duration(seconds=int(ringing_duration))
+    mode = (media_encryption or "").strip().lower()
+    if mode:
+        if mode in _ENCRYPTION:
+            options["media_encryption"] = _ENCRYPTION[mode]
+        else:
+            logger.warning("Ignoring unknown media_encryption %r", media_encryption)
+    return options
+
+
+def _api_timeout(ringing_duration: int | None) -> float:
+    # The API request must outlast the ringing, or it gives up first.
+    ring = timedelta(seconds=int(ringing_duration or 0)).total_seconds()
+    return max(_DIAL_TIMEOUT_SECONDS, ring + 15.0)
+
+
 _NO_ANSWER = {408, 480, 487}
 
 
@@ -40,6 +81,8 @@ async def place_outbound_call(
     call: dict[str, str],
     detect_voicemail: bool,
     capabilities: Capabilities,
+    ringing_duration: int | None = None,
+    media_encryption: str | None = None,
 ) -> bool:
     """True when a person is on the line and the agent should carry on."""
 
@@ -61,10 +104,16 @@ async def place_outbound_call(
                     room_name=job.room.name,
                     sip_trunk_id=call["trunk_id"],
                     sip_call_to=call["phone_number"],
+                    # Unset, LiveKit shows any number on the trunk.
+                    sip_number=call.get("from_number") or "",
                     participant_identity=CALLEE_IDENTITY,
                     wait_until_answered=True,
+                    **dial_options(
+                        ringing_duration=ringing_duration,
+                        media_encryption=media_encryption,
+                    ),
                 ),
-                timeout=_DIAL_TIMEOUT_SECONDS,
+                timeout=_api_timeout(ringing_duration),
             )
         except api.SipCallError as exc:
             code = int(exc.sip_status_code or 0)

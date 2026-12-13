@@ -56,7 +56,7 @@ async def test_owner_reads_credits_and_status(organisation):
     credits = await call("GET", "/credits")
     assert credits.status_code == 200, credits.content
     assert credits.json()["balance"] == 30
-    assert credits.json()["lago_linked"] is False
+    assert credits.json()["billing_linked"] is False
 
     status = await call("GET", "/status")
     assert status.status_code == 200
@@ -130,7 +130,7 @@ async def test_top_up_returns_gateway_checkout_after_auto_provision(organisation
     gateway.name = "paystack"
     gateway.initialize_checkout = AsyncMock(
         return_value=CheckoutSession(
-            reference="lago-inv-inv-auto",
+            reference="inv-inv-auto",
             authorization_url="https://checkout.paystack.com/auto",
         )
     )
@@ -146,10 +146,12 @@ async def test_top_up_returns_gateway_checkout_after_auto_provision(organisation
 
     assert response.status_code == 200, response.content
     body = response.json()
-    assert body["lago_configured"] is True
-    assert body["lago_linked"] is True
+    assert body["payments_configured"] is True
+    assert body["billing_linked"] is True
+    # Responses never name the billing provider.
+    assert not [key for key in body if "lago" in key]
     assert body["checkout_url"]
-    assert body["payment_reference"] == "lago-inv-inv-auto"
+    assert body["payment_reference"] == "inv-inv-auto"
     assert body["top_up_amount_cents"] == 10_000
     assert body["top_up_currency"] == "NGN"
     assert await BillingCustomerLink.objects.filter(

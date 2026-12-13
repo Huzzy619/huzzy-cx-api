@@ -16,7 +16,7 @@ from typing import Any
 from apps.common.cache_layer import notify_changed
 from apps.common.db import atomic_core
 from apps.common.exceptions import KoraError, NotFoundError, ValidationError
-from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
+from apps.voice_agents.models import VoiceAgent, VoiceAgentScenario, VoiceAgentVersion
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,37 @@ class DraftConflictError(KoraError):
 
 def config_hash(config: dict | None) -> str:
     encoded = json.dumps(config or {}, sort_keys=True, default=str).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+# What a scenario tests. Its name and id are labels, so renaming one keeps
+# earlier runs valid; changing any of these makes them stale.
+SCENARIO_CONTENT = (
+    "persona",
+    "goal",
+    "opening",
+    "script",
+    "assertions",
+    "critical",
+    "judge_enabled",
+)
+
+
+def suite_hash(config: dict | None, scenarios) -> str:
+    """Identifies a suite run's inputs: the agent config and its scenarios.
+
+    ``scenarios`` are ``VoiceAgentScenario`` rows (or anything with the same
+    attributes). Order does not matter.
+    """
+    content = sorted(
+        json.dumps(
+            {name: getattr(row, name) for name in SCENARIO_CONTENT},
+            sort_keys=True,
+            default=str,
+        )
+        for row in scenarios
+    )
+    encoded = "\n".join([config_hash(config), *content]).encode()
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -317,11 +348,12 @@ def list_versions(*, voice_agent: VoiceAgent) -> list[dict]:
         .select_related("published_by", "source_version")
         .order_by("-version")
     )
+    scenarios = list(VoiceAgentScenario.objects.filter(voice_agent=agent))
     runs: dict[str, SuiteRun] = {}
     for run in SuiteRun.objects.filter(
         voice_agent=agent, status=SuiteRun.Status.COMPLETED
     ).order_by("created_at"):
-        runs[run.config_hash] = run  # newest wins
+        runs[run.suite_hash] = run  # newest wins
     out = []
     for row in rows:
         if row.status == VoiceAgentVersion.Status.DRAFT and row.id != getattr(
@@ -329,7 +361,7 @@ def list_versions(*, voice_agent: VoiceAgent) -> list[dict]:
         ):
             # Superseded drafts from before autosave: not useful history.
             continue
-        run = runs.get(config_hash(row.config))
+        run = runs.get(suite_hash(row.config, scenarios))
         user = row.published_by
         out.append(
             {
@@ -496,7 +528,6 @@ def lint_config(
 
 async def lint_for_agent(*, voice_agent: VoiceAgent, config: dict) -> list[dict]:
     from apps.integrations.models import ToolDefinition
-    from apps.voice_agents.models import VoiceAgentScenario
 
     integration = {
         row["name"]: row
@@ -556,7 +587,9 @@ def agents_overview(*, organisation_id) -> list[dict]:
         suite = "never_run"
         if run is not None:
             suite = "pass" if run.failed == 0 else "fail"
-            if current is not None and run.config_hash != config_hash(current.config):
+            if current is not None and run.suite_hash != suite_hash(
+                current.config, VoiceAgentScenario.objects.filter(voice_agent=agent)
+            ):
                 suite += "_stale"
         out.append(
             {

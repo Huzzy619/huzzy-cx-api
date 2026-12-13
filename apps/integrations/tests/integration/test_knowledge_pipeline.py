@@ -129,7 +129,7 @@ def docling(monkeypatch):
 def search(monkeypatch):
     store, embedder = FakeStore(), FakeEmbedder()
     monkeypatch.setattr(knowledge_ingest, "knowledge_search_configured", lambda: True)
-    monkeypatch.setattr(knowledge_ingest, "build_milvus_store", lambda: store)
+    monkeypatch.setattr(knowledge_ingest, "build_vector_store", lambda: store)
     monkeypatch.setattr(knowledge_ingest, "build_embedding_client", lambda: embedder)
     return store, embedder
 

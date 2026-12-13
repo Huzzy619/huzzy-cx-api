@@ -9,6 +9,7 @@ from typing import Any, cast
 from ninja.errors import HttpError
 
 from apps.audit.models import SecurityAuditEvent
+from apps.common.request_meta import request_meta
 from apps.common.security import SecurityContext
 from apps.identity.models import OrganisationMembership
 
@@ -193,12 +194,13 @@ async def _aenforce_security_context(request, *checks) -> None:
 
 
 def _failure_event_fields(context: SecurityContext, request, reason: str) -> dict:
+    meta = request_meta(request)
     return dict(
         organisation_id=context.organisation_id,
         actor_id=context.user_id or "service_account",
         action=SecurityAuditEvent.Action.TENANT_ISOLATION_VIOLATION,
-        ip_address=request.META.get("REMOTE_ADDR"),
-        user_agent=request.META.get("HTTP_USER_AGENT", ""),
+        ip_address=meta.ip,
+        user_agent=meta.user_agent,
         resource_type="API_ROUTE",
         resource_id=(request.path or "")[:64],
         payload={

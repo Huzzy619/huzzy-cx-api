@@ -244,3 +244,18 @@ def test_reasoning_llms_take_no_temperature():
     # Unknown or test models keep their temperature.
     assert takes_temperature("test-model") is True
     assert takes_temperature(None) is True
+
+
+def test_multilingual_needs_a_voice_that_reads_the_text():
+    from apps.voice_agents.provider_catalog import validate_compatibility
+
+    def check(layer, provider, model):
+        return validate_compatibility(
+            layer=layer, provider=provider, model=model, language="multi"
+        )
+
+    assert check("stt", "deepgram", "nova-3") == []
+    assert check("tts", "elevenlabs", "eleven_multilingual_v2") == []
+    assert check("tts", "openai", "gpt-4o-mini-tts") == []
+    (error,) = check("tts", "cartesia", "sonic-3")
+    assert "switch_language" in error

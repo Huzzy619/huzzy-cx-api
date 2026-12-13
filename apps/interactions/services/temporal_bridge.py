@@ -2,10 +2,9 @@
 
 from uuid import UUID
 
-from django.conf import settings
-
 from apps.common.db import release_db_connection
 from apps.common.exceptions import NotFoundError, ValidationError
+from apps.common.temporal import connect_temporal
 from apps.interactions.models import Interaction
 
 # Postcall is a fixed enrichment pipeline; signals/updates are not accepted.
@@ -82,13 +81,9 @@ async def _resolve(*, workflow_id: str, organisation_id) -> str:
 
 
 async def _handle(workflow_id: str):
-    from temporalio.client import Client
 
     await release_db_connection()
-    client = await Client.connect(
-        settings.TEMPORAL_ADDRESS,
-        namespace=settings.TEMPORAL_NAMESPACE,
-    )
+    client = await connect_temporal()
     return client.get_workflow_handle(workflow_id)
 
 

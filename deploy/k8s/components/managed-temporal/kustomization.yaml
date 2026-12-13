@@ -1,0 +1,45 @@
+# Use Temporal Cloud (or another managed Temporal) instead of the in-cluster server.
+# Set TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE in the ConfigMap patch of your overlay,
+# and TEMPORAL_API_KEY (or TEMPORAL_TLS_CLIENT_CERT / TEMPORAL_TLS_CLIENT_KEY) in the
+# Secret. Register the search attributes once with
+# scripts/temporal_register_search_attributes.sh.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+patches:
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: temporal
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: temporal-ui
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: temporal-dynamicconfig
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: temporal
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: temporal-ui
+  - patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: temporal-search-attributes

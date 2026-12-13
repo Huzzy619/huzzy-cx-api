@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import httpx
+from django.conf import settings
 
 from apps.common.db import release_db_connection
 from apps.messaging.ports import (
@@ -15,9 +16,16 @@ from apps.messaging.ports import (
 )
 
 
+def graph_base_url() -> str:
+    return settings.META_GRAPH_BASE_URL.rstrip("/")
+
+
+def graph_api_version() -> str:
+    return settings.META_GRAPH_API_VERSION
+
+
 class MetaCloudMessagingAdapter:
     provider_type = "meta_cloud"
-    GRAPH_BASE = "https://graph.facebook.com"
 
     def verify_handshake(
         self,
@@ -39,8 +47,8 @@ class MetaCloudMessagingAdapter:
         secret: str,
     ) -> bool:
         if not secret:
-            # Dev without META_APP_SECRET: accept (matches voice WhatsApp).
-            return True
+            # Nothing to check against: only local development accepts that.
+            return settings.DEBUG
         if not signature_header:
             return False
         expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
@@ -103,8 +111,8 @@ class MetaCloudMessagingAdapter:
         access_token: str,
     ) -> OutboundResult:
         phone_number_id = str(channel_config.get("phone_number_id") or "")
-        version = str(channel_config.get("api_version") or "v21.0")
-        url = f"{self.GRAPH_BASE}/{version}/{phone_number_id}/messages"
+        version = str(channel_config.get("api_version") or graph_api_version())
+        url = f"{graph_base_url()}/{version}/{phone_number_id}/messages"
         if message.template_name:
             payload: dict[str, Any] = {
                 "messaging_product": "whatsapp",
@@ -167,9 +175,9 @@ class MetaCloudMessagingAdapter:
         *,
         media_id: str,
         access_token: str,
-        api_version: str = "v21.0",
+        api_version: str = "",
     ) -> tuple[bytes, str]:
-        meta_url = f"{self.GRAPH_BASE}/{api_version}/{media_id}"
+        meta_url = f"{graph_base_url()}/{api_version or graph_api_version()}/{media_id}"
         headers = {"Authorization": f"Bearer {access_token}"}
         await release_db_connection()
         async with httpx.AsyncClient(timeout=60.0) as client:
@@ -196,8 +204,8 @@ class MetaCloudMessagingAdapter:
         """Upload to WhatsApp; returns the media id to send by (no public URL)."""
 
         phone_number_id = str(channel_config.get("phone_number_id") or "")
-        version = str(channel_config.get("api_version") or "v21.0")
-        url = f"{self.GRAPH_BASE}/{version}/{phone_number_id}/media"
+        version = str(channel_config.get("api_version") or graph_api_version())
+        url = f"{graph_base_url()}/{version}/{phone_number_id}/media"
         await release_db_connection()
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(

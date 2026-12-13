@@ -91,13 +91,30 @@ async def initialize_session(request, payload: SessionInitializeInput):
         raise HttpError(500, "Voice session has no attached agent version.")
     config = version.config
     allowlist = [str(name) for name in allowed_tools_for_session(session)]
-    unverified, verified = split_tool_allowlist(allowlist)
-    from apps.voice_agents.services.tool_specs import integration_tool_specs
-
-    specs = await integration_tool_specs(
-        organisation_id=session.organisation_id,
-        names=[str(name) for name in config.get("integration_tools") or []],
+    from apps.voice_agents.services.tool_specs import (
+        integration_tool_specs,
+        integration_verified_only,
     )
+
+    bound = [str(name) for name in config.get("integration_tools") or []]
+    specs = await integration_tool_specs(
+        organisation_id=session.organisation_id, names=bound
+    )
+    unverified, verified = split_tool_allowlist(
+        allowlist,
+        await integration_verified_only(
+            organisation_id=session.organisation_id, names=bound
+        ),
+    )
+    from apps.voice_agents.services.call_variables import (
+        apply_call_variables,
+        call_variables_for,
+    )
+
+    variables = await call_variables_for(
+        payload.provider_call_id, session.organisation_id
+    )
+    config = apply_call_variables(config, variables)
     return SessionInitializeOutput(
         interaction_id=session.interaction_id,
         voice_session_id=session.id,
@@ -125,7 +142,7 @@ async def tool_knowledge(request, payload: KnowledgeSearchInput):
         session=session,
         tool_name="search_approved_knowledge",
         idempotency_key=payload.idempotency_key,
-        payload={"query": payload.query},
+        payload={"query": payload.query, "sub_agent": payload.sub_agent},
     ).process()
     if result.status == "denied":
         raise HttpError(403, "Tool not permitted for this session.")

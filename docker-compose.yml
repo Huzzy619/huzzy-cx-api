@@ -38,13 +38,16 @@ x-app-env: &app-env
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-insecure-development-key}
   DJANGO_DEBUG: "true"
   DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-*}
-  DATABASE_URL: postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}
+  # Backing services default to the containers below. .env's plain values are
+  # for processes run on the host (localhost), so containers read the *_DOCKER
+  # variant instead: set it to a managed service's URL to use that service.
+  DATABASE_URL: ${DATABASE_URL_DOCKER:-postgresql://${POSTGRES_USER:-kora}:${POSTGRES_PASSWORD:-kora}@postgres:5432/${POSTGRES_DB:-kora}}
   # Under ASGI every request gets its own thread, so persistent connections
   # (CONN_MAX_AGE > 0) are never reused or closed and exhaust Postgres.
   DB_CONN_MAX_AGE: "0"
-  REDIS_URL: redis://redis:6379/0
-  CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-kora}:${RABBITMQ_PASSWORD:-kora}@rabbitmq:5672//
-  CELERY_RESULT_BACKEND: redis://redis:6379/1
+  REDIS_URL: ${REDIS_URL_DOCKER:-redis://redis:6379/0}
+  CELERY_BROKER_URL: ${CELERY_BROKER_URL_DOCKER:-amqp://${RABBITMQ_USER:-kora}:${RABBITMQ_PASSWORD:-kora}@rabbitmq:5672//}
+  CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND_DOCKER:-redis://redis:6379/1}
   AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-dev-auth-jwt-secret-change-me-32b}
   AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-dev-auth-jwt-secret-change-me-32b}
   VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
@@ -60,10 +63,12 @@ x-app-env: &app-env
   LIVEKIT_CLOUD_API_SECRET: ${LIVEKIT_CLOUD_API_SECRET:-}
   META_APP_SECRET: ${META_APP_SECRET:-}
   RECORDINGS_BUCKET: ${RECORDINGS_BUCKET:-recordings}
-  AWS_S3_ENDPOINT_URL: http://minio:9000
+  AWS_S3_ENDPOINT_URL: ${AWS_S3_ENDPOINT_URL_DOCKER:-http://minio:9000}
   AWS_S3_PUBLIC_ENDPOINT_URL: ${AWS_S3_PUBLIC_ENDPOINT_URL:-http://localhost:9000}
-  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
-  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID_DOCKER:-${MINIO_ROOT_USER:-minioadmin}}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY_DOCKER:-${MINIO_ROOT_PASSWORD:-minioadmin_secret}}
+  AWS_S3_REGION_NAME: ${AWS_S3_REGION_NAME:-us-east-1}
+  AWS_S3_ADDRESSING_STYLE: ${AWS_S3_ADDRESSING_STYLE:-path}
   MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
   MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
   # Lago runs on the host (deploy/lago), not in this Compose project. Inside a
@@ -77,7 +82,7 @@ x-app-env: &app-env
   # Empty unless the `knowledge` profile is in use; see docling-serve below.
   DOCLING_SERVE_URL: ${DOCLING_SERVE_URL:-}
   DOCLING_SERVE_API_KEY: ${DOCLING_SERVE_API_KEY:-dev-docling-api-key}
-  TEMPORAL_ADDRESS: temporal:7233
+  TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS_DOCKER:-temporal:7233}
   TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
   TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-kora.health}
   TEMPORAL_POSTCALL: ${TEMPORAL_POSTCALL:-off}
@@ -108,6 +113,8 @@ x-voice-speech-env: &voice-speech-env
   DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
   CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
   ELEVEN_API_KEY: ${ELEVEN_API_KEY:-}
+  # Self-hosted denoising (ai-coustics, billed by them); unset leaves it off.
+  AI_COUSTICS_API_KEY: ${AI_COUSTICS_API_KEY:-}
   CUSTOM_ENDPOINTS: ${CUSTOM_ENDPOINTS:-{}}
   CUSTOM_LLM_MODEL: ${CUSTOM_LLM_MODEL:-}
   CUSTOM_LLM_BASE_URL: ${CUSTOM_LLM_BASE_URL:-}
@@ -258,6 +265,12 @@ services:
         sip_port: 5060
         rtp_port: 10000-10020
         use_external_ip: false
+        # Send RTP back to the address the caller's RTP comes from. A softphone
+        # on the host advertises 127.0.0.1 in its SDP, which inside this
+        # container is the container itself, so without this the caller never
+        # hears the agent.
+        symmetric_rtp: true
+        ignore_local_addr_in_sdp: true
         health_port: 8080
         logging:
           level: info
@@ -353,8 +366,14 @@ services:
     volumes:
       - ./temporal_worker/temporal_worker:/app/temporal_worker
     environment:
-      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS_DOCKER:-temporal:7233}
       TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+      TEMPORAL_API_KEY: ${TEMPORAL_API_KEY:-}
+      TEMPORAL_TLS: ${TEMPORAL_TLS:-}
+      TEMPORAL_TLS_CLIENT_CERT: ${TEMPORAL_TLS_CLIENT_CERT:-}
+      TEMPORAL_TLS_CLIENT_KEY: ${TEMPORAL_TLS_CLIENT_KEY:-}
+      TEMPORAL_TLS_SERVER_ROOT_CA: ${TEMPORAL_TLS_SERVER_ROOT_CA:-}
+      TEMPORAL_TLS_DOMAIN: ${TEMPORAL_TLS_DOMAIN:-}
       TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-kora.health}
       TEMPORAL_POSTCALL: ${TEMPORAL_POSTCALL:-off}
       KORA_API_BASE_URL: http://api:8000/api/v1
@@ -471,20 +490,24 @@ services:
     # Prefork defaults to one child per visible CPU (10 on Docker Desktop),
     # each holding a full Django import. Cap it, and recycle children so slow
     # leaks in long-lived processes cannot accumulate.
+    # watchfiles restarts it when Python under the mounted checkout changes,
+    # as uvicorn --reload does for the API (dev only).
     command:
-      - celery
-      - -A
+      - watchfiles
+      - --filter
+      - python
+      - --sigint-timeout
+      - "30"
+      - >-
+        celery -A config worker -l info
+        -Q default,outbox,voice-events,ai-enrichment,suite-runs
+        --concurrency=${CELERY_WORKER_CONCURRENCY:-2}
+        --max-tasks-per-child=${CELERY_WORKER_MAX_TASKS_PER_CHILD:-500}
+        --max-memory-per-child=${CELERY_WORKER_MAX_MEMORY_PER_CHILD_KB:-262144}
+        --without-gossip --without-mingle
+      - apps
       - config
-      - worker
-      - -l
-      - info
-      - -Q
-      - default,outbox,voice-events,ai-enrichment,suite-runs
-      - --concurrency=${CELERY_WORKER_CONCURRENCY:-2}
-      - --max-tasks-per-child=${CELERY_WORKER_MAX_TASKS_PER_CHILD:-500}
-      - --max-memory-per-child=${CELERY_WORKER_MAX_MEMORY_PER_CHILD_KB:-262144}
-      - --without-gossip
-      - --without-mingle
+      - workers
     environment:
       <<: *app-env
       RUN_MIGRATIONS: "false"
@@ -501,13 +524,13 @@ services:
     container_name: huzzy-cx-celery-beat
     # Schedule state stays in the container, not in the bind-mounted checkout.
     command:
-      - celery
-      - -A
+      - watchfiles
+      - --filter
+      - python
+      - celery -A config beat -l info --schedule=/tmp/celerybeat-schedule
+      - apps
       - config
-      - beat
-      - -l
-      - info
-      - --schedule=/tmp/celerybeat-schedule
+      - workers
     environment:
       <<: *app-env
       RUN_MIGRATIONS: "false"

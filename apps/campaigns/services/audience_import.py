@@ -20,21 +20,16 @@ import logging
 import time
 from datetime import datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from asgiref.sync import sync_to_async
-from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
-from apps.campaigns.models import (
-    AudienceImport,
-    ContactPreference,
-    OutboundCampaign,
-    SuppressionEntry,
-)
+from apps.campaigns.models import AudienceImport, OutboundCampaign
 from apps.campaigns.services import audience_columns
 from apps.campaigns.services.dialler_audience import import_campaign_audience
+from apps.campaigns.services.eligibility import blocked_numbers, is_valid_time_zone
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.phone import normalise_phone
 
@@ -54,16 +49,6 @@ REASONS = {
 }
 
 MAPPABLE = audience_columns.KEYS
-
-
-def _zone_ok(name: str) -> bool:
-    if not name:
-        return False
-    try:
-        ZoneInfo(name)
-    except ZoneInfoNotFoundError, ValueError:
-        return False
-    return True
 
 
 def _parse_consent_at(raw: str, fallback: datetime) -> datetime | None:
@@ -98,32 +83,11 @@ def check_contact(
         return "duplicate"
     if not consent_ref or consent_at is None or consent_at > timezone.now():
         return "missing_consent"
-    if not _zone_ok(zone):
+    if not is_valid_time_zone(zone):
         return "invalid_time_zone"
     if phone in blocked:
         return "suppressed"
     return ""
-
-
-def _blocked_numbers(organisation_id, phones: set[str]) -> set[str]:
-    now = timezone.now()
-    opted = set(
-        ContactPreference.objects.filter(
-            organisation_id=organisation_id,
-            phone_number__in=phones,
-            allow_calls=False,
-        ).values_list("phone_number", flat=True)
-    )
-    suppressed = set(
-        SuppressionEntry.objects.filter(
-            organisation_id=organisation_id,
-            phone_number__in=phones,
-            is_active=True,
-        )
-        .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
-        .values_list("phone_number", flat=True)
-    )
-    return opted | suppressed
 
 
 def _validate(
@@ -167,7 +131,7 @@ def _validate(
     if unknown:
         raise ValidationError(f"Column(s) not in the file: {', '.join(unknown)}.")
     default_zone = (default_time_zone or "").strip()
-    if not columns["time_zone"] and not _zone_ok(default_zone):
+    if not columns["time_zone"] and not is_valid_time_zone(default_zone):
         raise ValidationError("Map a time zone column or choose a valid default.")
 
     existing = set(campaign.contacts.values_list("phone_number", flat=True))
@@ -190,7 +154,7 @@ def _validate(
         normalise_phone(str(item["row"].get(columns["phone_number"]) or ""))
         for item in parsed
     }
-    blocked = _blocked_numbers(campaign.organisation_id, {p for p in phones if p})
+    blocked = blocked_numbers(campaign.organisation_id, {p for p in phones if p})
 
     counts = {key: 0 for key in REASONS}
     seen: set[str] = set()

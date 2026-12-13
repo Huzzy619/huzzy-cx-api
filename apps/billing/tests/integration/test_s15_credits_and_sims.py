@@ -149,7 +149,11 @@ async def test_chat_test_included(db, agent_with_draft):
     agent, version = agent_with_draft
     wallets = OrgCreditWallet.objects.filter(organisation=agent.organisation)
     before = await wallets.afirst()
-    with patch(_MODEL, new_callable=AsyncMock, return_value="Hi, how can I help?"):
+    with patch(
+        _MODEL,
+        new_callable=AsyncMock,
+        return_value=("Hi, how can I help?", [], "openai:gpt-6-sol"),
+    ):
         result = await run_chat_test(
             voice_agent=agent,
             message="Hello",
@@ -167,7 +171,7 @@ async def test_chat_test_reports_a_model_that_does_not_answer(db, agent_with_dra
     from apps.voice_agents.models import ChatTestThread
 
     agent, version = agent_with_draft
-    with patch(_MODEL, new_callable=AsyncMock, return_value=None):
+    with patch(_MODEL, new_callable=AsyncMock, return_value=(None, [], "")):
         with pytest.raises(ServiceUnavailableError, match="did not answer"):
             await run_chat_test(
                 voice_agent=agent,
@@ -226,3 +230,73 @@ async def test_start_session_does_not_debit(
     assert len(dispatched) == 1
     after = (await wallets.aget()).balance
     assert after == before
+
+
+async def _hold_for_call(organisation) -> CreditLedgerEntry:
+    return await hold_credits(
+        reason=CreditLedgerEntry.Reason.WHATSAPP_VOICE_HOLD,
+        organisation=organisation,
+        amount=25,
+        idempotency_key="wa-hold-call",
+        ref_type="whatsapp_voice_call",
+        ref_id="call",
+    )
+
+
+async def _release(organisation, hold: CreditLedgerEntry) -> None:
+    await release_hold(
+        organisation=organisation,
+        hold=hold,
+        idempotency_key="wa-release-call",
+        reason=CreditLedgerEntry.Reason.WHATSAPP_VOICE_RELEASE,
+    )
+
+
+async def _balance(organisation) -> int:
+    return (await OrgCreditWallet.objects.aget(organisation=organisation)).balance
+
+
+async def test_holding_again_after_a_release_debits_again(db, organisation):
+    await top_up_credits(
+        organisation=organisation, amount=100, idempotency_key="grant-1"
+    )
+    first = await _hold_for_call(organisation)
+    await _release(organisation, first)
+
+    second = await _hold_for_call(organisation)
+    assert second.id != first.id
+    assert await _balance(organisation) == 75
+    # A live hold is never debited twice, and callers find it under the same key.
+    assert (await _hold_for_call(organisation)).id == second.id
+    assert await _balance(organisation) == 75
+    live = await CreditLedgerEntry.objects.aget(idempotency_key="wa-hold-call")
+    assert live.id == second.id
+
+    # A late release of the first hold refunds nothing more.
+    await _release(organisation, first)
+    assert await _balance(organisation) == 75
+
+    # The new hold can be released, once.
+    await _release(organisation, second)
+    await _release(organisation, second)
+    assert await _balance(organisation) == 100
+
+    third = await _hold_for_call(organisation)
+    await settle_hold(
+        organisation=organisation,
+        hold=third,
+        idempotency_key="wa-settle-call",
+        reason=CreditLedgerEntry.Reason.WHATSAPP_VOICE_SETTLE,
+    )
+    assert (await _hold_for_call(organisation)).id == third.id
+    assert await _balance(organisation) == 75
+
+
+async def test_holding_again_after_a_release_needs_the_credits(db, organisation):
+    await top_up_credits(organisation=organisation, amount=25, idempotency_key="g")
+    hold = await _hold_for_call(organisation)
+    await _release(organisation, hold)
+    await OrgCreditWallet.objects.filter(organisation=organisation).aupdate(balance=0)
+
+    with pytest.raises(InsufficientCreditsError):
+        await _hold_for_call(organisation)

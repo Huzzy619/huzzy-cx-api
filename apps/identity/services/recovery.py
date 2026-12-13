@@ -6,8 +6,10 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.audit.models import SecurityAuditEvent
+from apps.audit.services.security import record_security_event
 from apps.common.db import atomic_core
 from apps.common.exceptions import RateLimitedError, ValidationError
+from apps.common.request_meta import request_meta
 from apps.identity.models import OneTimeCode, User
 from apps.identity.repositories import (
     membership_repository,
@@ -16,15 +18,14 @@ from apps.identity.repositories import (
 )
 from apps.identity.services import otp as otp_service
 from apps.identity.services import throttle
-from apps.identity.services.events import client_meta, emit_user_event
+from apps.identity.services.events import client_fields, emit_user_event
 from apps.identity.services.registration import hash_password, require_strong_password
-from apps.identity.services.session import _audit
 
 logger = logging.getLogger(__name__)
 
 
 def _ip(request) -> str | None:
-    return client_meta(request)["ip_address"] or None
+    return request_meta(request).ip or None
 
 
 async def _organisation_id(user: User):
@@ -67,7 +68,7 @@ async def request_password_reset(request, *, email: str) -> None:
             "code": issued.code,
             "token": issued.token,
             "expires_minutes": ttl // 60,
-            **client_meta(request),
+            **client_fields(request_meta(request)),
         },
     )
 
@@ -118,18 +119,18 @@ async def reset_password(
     await _apply_password_reset(user, await hash_password(new_password))
     organisation_id = await _organisation_id(user)
     if organisation_id:
-        await _audit(
+        await record_security_event(
             organisation_id=organisation_id,
             actor_id=str(user.id),
             action=SecurityAuditEvent.Action.PASSWORD_RESET,
-            request=request,
+            meta=request_meta(request),
         )
     await emit_user_event(
         user,
         "auth.password_changed",
         {"reason": "reset"},
         organisation_id=organisation_id,
-        request=request,
+        meta=request_meta(request),
     )
     return user
 
@@ -137,13 +138,13 @@ async def reset_password(
 async def send_email_verification(request, user: User) -> bool:
     if user.email_verified_at is not None:
         return False
-    meta = client_meta(request)
+    meta = request_meta(request)
     await otp_service.send_otp(
         user,
         OneTimeCode.Purpose.VERIFY_EMAIL,
         OneTimeCode.Channel.EMAIL,
-        ip=meta["ip_address"] or None,
-        user_agent=meta["user_agent"],
+        ip=meta.ip or None,
+        user_agent=meta.user_agent,
         destination=user.email,
         method="email",
     )
@@ -168,10 +169,10 @@ async def verify_email(request, *, email: str, code: str) -> User:
     await user.asave(update_fields=["email_verified_at", "updated_at"])
     organisation_id = await _organisation_id(user)
     if organisation_id:
-        await _audit(
+        await record_security_event(
             organisation_id=organisation_id,
             actor_id=str(user.id),
             action=SecurityAuditEvent.Action.EMAIL_VERIFIED,
-            request=request,
+            meta=request_meta(request),
         )
     return user

@@ -5,6 +5,7 @@ from apps.notifications.messaging.email.handlers.base_sender import (
     OutgoingEmail,
 )
 from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
+from apps.notifications.messaging.http import provider_url
 
 
 class ResendSender(HttpEmailSender):
@@ -30,4 +31,4 @@ class ResendSender(HttpEmailSender):
         }
         if message.client_reference:
             headers["Idempotency-Key"] = message.client_reference
-        return self.API_URL, headers, body
+        return provider_url("RESEND_API_URL", self.API_URL), headers, body

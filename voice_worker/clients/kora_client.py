@@ -6,7 +6,9 @@ to exactly one method here. The client is async so it never blocks the LiveKit
 event loop.
 """
 
+import functools
 import logging
+import ssl
 from typing import Any
 
 import httpx
@@ -14,6 +16,16 @@ import httpx
 from voice_worker.config.settings import WorkerSettings
 
 logger = logging.getLogger(__name__)
+
+
+@functools.cache
+def shared_ssl_context() -> ssl.SSLContext:
+    """One TLS context per process, built in the worker's prewarm.
+
+    Loading the CA bundle holds the GIL for tens of milliseconds; done per
+    client, it would happen on the event loop at the start of each call.
+    """
+    return httpx.create_ssl_context()
 
 
 class KoraApiError(RuntimeError):
@@ -33,6 +45,7 @@ class KoraClient:
             base_url=settings.kora_api_base_url,
             headers={"Authorization": f"Bearer {settings.voice_worker_token}"},
             timeout=settings.tool_timeout_seconds,
+            verify=shared_ssl_context(),
         )
         self._organisation_id: str | None = None
         # Set after initialise. The shared token is refused everywhere else.
@@ -73,6 +86,7 @@ class KoraClient:
         simulation: bool = False,
         sip: dict[str, str] | None = None,
         outbound: dict[str, str] | None = None,
+        caller_number: str = "",
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "provider_connection_id": provider_connection_id,
@@ -90,6 +104,8 @@ class KoraClient:
             payload["sip"] = sip
         if outbound:
             payload["outbound"] = outbound
+        if caller_number and simulation:
+            payload["caller_number"] = caller_number
         result = await self._client.post(
             "/internal/voice/sessions/initialize", json=payload
         )
@@ -122,15 +138,17 @@ class KoraClient:
         voice_session_id: str,
         query: str,
         idempotency_key: str,
+        sub_agent: str = "",
     ) -> dict[str, Any]:
-        return await self._post(
-            "/internal/voice/tools/knowledge",
-            {
-                "voice_session_id": voice_session_id,
-                "query": query,
-                "idempotency_key": idempotency_key,
-            },
-        )
+        payload = {
+            "voice_session_id": voice_session_id,
+            "query": query,
+            "idempotency_key": idempotency_key,
+        }
+        if sub_agent:
+            # The platform searches this sub-agent's own sources, if it has any.
+            payload["sub_agent"] = sub_agent
+        return await self._post("/internal/voice/tools/knowledge", payload)
 
     async def verify_identity(
         self,

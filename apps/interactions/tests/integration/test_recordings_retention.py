@@ -182,3 +182,67 @@ async def test_recordings_require_read_permission(
         f"/api/v1/{organisation.id}/interactions/{interaction.id}/recordings"
     )
     assert response.status_code == 403
+
+
+@override_settings(**AUTH_SETTINGS)
+async def test_transcript_turns_count_from_the_recording_start(
+    db, organisation, contact_centre, channel_connection
+):
+    from datetime import timedelta
+    from unittest.mock import AsyncMock, patch
+
+    interaction = await _acreate_interaction(
+        organisation, contact_centre, channel_connection
+    )
+    user = await _make_member(
+        organisation=organisation, role=OrganisationMembership.Role.SUPERVISOR
+    )
+    recording_start = timezone.now()
+    interaction.started_at = recording_start - timedelta(seconds=5)
+    await interaction.asave(update_fields=["started_at"])
+    await CallRecording.objects.acreate(
+        organisation=organisation,
+        interaction=interaction,
+        object_key="recordings/one.ogg",
+        status=CallRecording.Status.AVAILABLE,
+        started_at=recording_start,
+    )
+    await CallTranscript.objects.acreate(
+        organisation=organisation,
+        interaction=interaction,
+        storage_key="transcripts/one.json",
+        word_count=2,
+    )
+    spoken = recording_start.timestamp() + 7.25
+    payload = {
+        "history": [
+            {
+                "type": "message",
+                "role": "user",
+                "content": ["Hello there"],
+                "metrics": {"started_speaking_at": spoken},
+            }
+        ]
+    }
+
+    client = await _client(user=user, organisation_id=organisation.id)
+    with (
+        patch(
+            "apps.interactions.services.artifacts.get_transcript_payload",
+            AsyncMock(return_value=payload),
+        ),
+        patch(
+            "apps.interactions.services.artifacts.get_transcript_text",
+            AsyncMock(return_value="user: Hello there"),
+        ),
+    ):
+        response = await client.get(
+            f"/api/v1/{organisation.id}/interactions/{interaction.id}/transcripts"
+        )
+
+    assert response.status_code == 200
+    transcript = response.json()["items"][0]
+    assert transcript["text"] == "user: Hello there"
+    assert transcript["turns"] == [
+        {"role": "user", "text": "Hello there", "at_seconds": 7.2, "interrupted": False}
+    ]

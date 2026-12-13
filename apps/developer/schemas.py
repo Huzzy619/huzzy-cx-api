@@ -48,9 +48,49 @@ class WebhookEventCatalog(Schema):
     events: list[WebhookEventRead]
 
 
-class PortalSessionRead(Schema):
+class WebhookEndpointRead(Schema):
+    id: str
     url: str
-    expires_in_seconds: int
+    description: str
+    # Empty means every event.
+    event_types: list[str]
+    disabled: bool
+    created_at: datetime | None = None
+
+
+class WebhookEndpointCreate(Schema):
+    url: str
+    description: str = ""
+    event_types: list[str] = []
+
+
+class WebhookEndpointUpdate(Schema):
+    url: str | None = None
+    description: str | None = None
+    event_types: list[str] | None = None
+    disabled: bool | None = None
+
+
+class WebhookSecretRead(Schema):
+    secret: str
+
+
+class WebhookTestInput(Schema):
+    event_type: str
+
+
+class WebhookTestSent(Schema):
+    message_id: str
+
+
+class WebhookDeliveryRead(Schema):
+    id: str
+    message_id: str
+    event_type: str
+    status: str
+    response_status_code: int
+    response_duration_ms: int
+    attempted_at: datetime | None = None
 
 
 class WebhookHealthRead(Schema):

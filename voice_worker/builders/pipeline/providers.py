@@ -11,6 +11,7 @@ import logging
 
 from livekit.agents import llm, stt, tts, vad
 
+from voice_worker.builders.pipeline.errors import PipelineConfigError
 from voice_worker.builders.pipeline.resolve import (
     ResolvedLlm,
     ResolvedPipeline,
@@ -78,11 +79,37 @@ def _build_one_tts(resolved: ResolvedTts) -> tts.TTS:
     return spec.build(resolved, get_settings())
 
 
+def _unbuildable(layer: str, resolved, fallback, exc: Exception) -> None:
+    """Log why the agent's own provider is replaced for this call."""
+    logger.error(
+        "Could not build %s %s/%s (%s); this call uses the platform default %s/%s",
+        layer.upper(),
+        resolved.provider,
+        resolved.model,
+        exc,
+        fallback.provider,
+        fallback.model,
+    )
+
+
+def _can_replace(resolved, fallback) -> bool:
+    return _may_fall_back(resolved) and not _same_model(fallback, resolved)
+
+
 def build_llm(resolved: ResolvedLlm) -> llm.LLM:
-    primary = _build_one_llm(resolved)
+    fallback_sel = default_resolved_pipeline(temperature=resolved.temperature).llm
+    try:
+        primary = _build_one_llm(resolved)
+    except PipelineConfigError:
+        raise
+    except Exception as exc:
+        # A missing key or broken plugin must not end the call before it starts.
+        if not _can_replace(resolved, fallback_sel):
+            raise
+        _unbuildable("llm", resolved, fallback_sel, exc)
+        return _build_one_llm(fallback_sel)
     if not _may_fall_back(resolved):
         return primary
-    fallback_sel = default_resolved_pipeline(temperature=resolved.temperature).llm
     if _same_model(fallback_sel, resolved):
         return primary
     try:
@@ -94,17 +121,7 @@ def build_llm(resolved: ResolvedLlm) -> llm.LLM:
 
 
 def build_stt(resolved: ResolvedStt, *, vad_instance: vad.VAD | None = None) -> stt.STT:
-    primary = _build_one_stt(resolved)
-    if resolved.diarization:
-        primary = _maybe_wrap_diarization(primary)
-    if not _may_fall_back(resolved):
-        return primary
-
     fallback_sel = default_resolved_pipeline(language=resolved.language).stt
-    if _same_model(fallback_sel, resolved) or not _fallback_accepts(
-        "stt", fallback_sel
-    ):
-        return primary
     fallback_sel = dataclasses.replace(
         fallback_sel,
         diarization=resolved.diarization
@@ -112,6 +129,29 @@ def build_stt(resolved: ResolvedStt, *, vad_instance: vad.VAD | None = None) -> 
             "stt", fallback_sel.provider, fallback_sel.model, "diarization"
         ),
     )
+    try:
+        primary = _build_one_stt(resolved)
+    except PipelineConfigError:
+        raise
+    except Exception as exc:
+        if not _can_replace(resolved, fallback_sel) or not _fallback_accepts(
+            "stt", fallback_sel
+        ):
+            raise
+        _unbuildable("stt", resolved, fallback_sel, exc)
+        secondary = _build_one_stt(fallback_sel)
+        if fallback_sel.diarization:
+            secondary = _maybe_wrap_diarization(secondary)
+        return secondary
+    if resolved.diarization:
+        primary = _maybe_wrap_diarization(primary)
+    if not _may_fall_back(resolved):
+        return primary
+
+    if _same_model(fallback_sel, resolved) or not _fallback_accepts(
+        "stt", fallback_sel
+    ):
+        return primary
     try:
         secondary = _build_one_stt(fallback_sel)
         if fallback_sel.diarization:
@@ -124,10 +164,20 @@ def build_stt(resolved: ResolvedStt, *, vad_instance: vad.VAD | None = None) -> 
 
 
 def build_tts(resolved: ResolvedTts) -> tts.TTS | tts.FallbackAdapter:
-    primary = _build_one_tts(resolved)
+    fallback_sel = default_resolved_pipeline(language=resolved.language).tts
+    try:
+        primary = _build_one_tts(resolved)
+    except PipelineConfigError:
+        raise
+    except Exception as exc:
+        if not _can_replace(resolved, fallback_sel) or not _fallback_accepts(
+            "tts", fallback_sel
+        ):
+            raise
+        _unbuildable("tts", resolved, fallback_sel, exc)
+        return _build_one_tts(fallback_sel)
     if not _may_fall_back(resolved):
         return primary
-    fallback_sel = default_resolved_pipeline(language=resolved.language).tts
     if _same_model(fallback_sel, resolved) or not _fallback_accepts(
         "tts", fallback_sel
     ):

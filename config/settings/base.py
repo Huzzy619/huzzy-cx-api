@@ -10,7 +10,8 @@ from typing import Any, cast
 
 import environ
 
-from config.db_pool import apply_db_pool
+from config.db_pool import apply_db_pool, apply_managed_db_options
+from config.redis import celery_redis_ssl
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -146,6 +147,15 @@ apply_db_pool(
     min_size=env.int("DB_POOL_MIN_SIZE", default=2),
     timeout=env.float("DB_POOL_TIMEOUT", default=10),
 )
+# Managed Postgres: DB_SSLMODE=require (or verify-full with DB_SSLROOTCERT).
+# DB_EXTERNAL_POOLER=true when DATABASE_URL points at PgBouncer in transaction
+# mode (Neon "-pooler" host, Supabase pooler, RDS Proxy).
+apply_managed_db_options(
+    DATABASES["default"],
+    sslmode=env.str("DB_SSLMODE", default=""),
+    sslrootcert=env.str("DB_SSLROOTCERT", default=""),
+    external_pooler=env.bool("DB_EXTERNAL_POOLER", default=False),
+)
 
 # ---------------------------------------------------------------------------
 # Authentication
@@ -259,10 +269,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Cache / Redis
 # ---------------------------------------------------------------------------
 REDIS_URL = env.str("REDIS_URL", default="redis://localhost:6379/0")
+# Optional per-job Redis (see config/redis.py); blank means REDIS_URL.
+REDIS_CACHE_URL = env.str("REDIS_CACHE_URL", default="")
+REDIS_CHANNELS_URL = env.str("REDIS_CHANNELS_URL", default="")
+REDIS_STATE_URL = env.str("REDIS_STATE_URL", default="")
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": REDIS_URL,
+        "LOCATION": REDIS_CACHE_URL or REDIS_URL,
     },
 }
 
@@ -285,7 +299,7 @@ from config.channel_layer import channel_layer_hosts  # noqa: E402
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
-        "CONFIG": {"hosts": channel_layer_hosts(REDIS_URL)},
+        "CONFIG": {"hosts": channel_layer_hosts(REDIS_CHANNELS_URL or REDIS_URL)},
     },
 }
 
@@ -298,6 +312,9 @@ CELERY_BROKER_URL = env.str(
 CELERY_RESULT_BACKEND = env.str(
     "CELERY_RESULT_BACKEND", default="redis://localhost:6379/1"
 )
+# rediss:// (managed Redis with TLS) needs certificate checking set explicitly.
+CELERY_BROKER_USE_SSL = celery_redis_ssl(CELERY_BROKER_URL)
+CELERY_REDIS_BACKEND_USE_SSL = celery_redis_ssl(CELERY_RESULT_BACKEND)
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_TASK_DEFAULT_QUEUE = "default"
@@ -403,6 +420,9 @@ LAGO_PLAN_CODE = env.str("LAGO_PLAN_CODE", default="kora_default")
 LAGO_WALLET_CODE = env.str("LAGO_WALLET_CODE", default="kora_prepaid")
 LAGO_WALLET_RATE_AMOUNT = env.str("LAGO_WALLET_RATE_AMOUNT", default="1")
 LAGO_DEFAULT_CURRENCY = env.str("LAGO_DEFAULT_CURRENCY", default="NGN")
+# Which PaymentGateway (apps/billing/payment_gateways) takes local-currency payments.
+PAYMENT_GATEWAY = env.str("PAYMENT_GATEWAY", default="paystack")
+PAYSTACK_BASE_URL = env.str("PAYSTACK_BASE_URL", default="https://api.paystack.co")
 PAYSTACK_SECRET_KEY = env.str("PAYSTACK_SECRET_KEY", default="")
 PAYSTACK_PUBLIC_KEY = env.str("PAYSTACK_PUBLIC_KEY", default="")
 
@@ -423,6 +443,9 @@ CALLBACK_RETRY_AFTER_SECONDS = env.int("CALLBACK_RETRY_AFTER_SECONDS", default=6
 # ---------------------------------------------------------------------------
 # When unset, the knowledge provider returns no documents, so the voicebot
 # never invents an answer.
+# Knowledge vector store (apps/integrations/vector_store): milvus (self-hosted or
+# Zilliz Cloud via MILVUS_URI + MILVUS_TOKEN).
+VECTOR_STORE = env.str("VECTOR_STORE", default="milvus")
 MILVUS_URI = env.str("MILVUS_URI", default="")
 MILVUS_TOKEN = env.str("MILVUS_TOKEN", default="")
 MILVUS_KNOWLEDGE_COLLECTION = env.str(
@@ -454,6 +477,12 @@ IDENTITY_VERIFICATION_MAX_ATTEMPTS = env.int(
 # "openai:gpt-4o-mini" / "anthropic:claude-sonnet-4-5".
 # Keys come from OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY above.
 AI_MODEL = env.str("AI_MODEL", default="")
+# Optional gateway for that provider: an OpenAI-compatible server (vLLM, Ollama,
+# LiteLLM, OpenRouter, Azure AI Foundry) with "openai:<model>", or a proxy for
+# the others. AI_GATEWAY_API_KEY is the gateway's key (used only with a gateway
+# URL); blank uses the provider key.
+AI_GATEWAY_URL = env.str("AI_GATEWAY_URL", default="")
+AI_GATEWAY_API_KEY = env.str("AI_GATEWAY_API_KEY", default="")
 
 # Seconds an escalation offer rings before it returns to the queue (INT-62).
 OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)
@@ -547,6 +576,18 @@ TYPESAFE_API_KEY = env.str("TYPESAFE_API_KEY", default="")
 TEMPORAL_ADDRESS = env.str("TEMPORAL_ADDRESS", default="localhost:7233")
 TEMPORAL_NAMESPACE = env.str("TEMPORAL_NAMESPACE", default="default")
 TEMPORAL_TASK_QUEUE = env.str("TEMPORAL_TASK_QUEUE", default="kora.health")
+# Managed Temporal (e.g. Temporal Cloud): an API key, or an mTLS cert/key pair.
+# Cert, key and CA accept inline PEM text or a file path. TEMPORAL_TLS left
+# blank turns TLS on automatically when an API key or client cert is set.
+TEMPORAL_API_KEY = env.str("TEMPORAL_API_KEY", default="")
+_temporal_tls = env.str("TEMPORAL_TLS", default="").strip().lower()
+TEMPORAL_TLS: bool | None = (
+    None if not _temporal_tls else _temporal_tls in {"1", "true", "yes", "on"}
+)
+TEMPORAL_TLS_CLIENT_CERT = env.str("TEMPORAL_TLS_CLIENT_CERT", default="")
+TEMPORAL_TLS_CLIENT_KEY = env.str("TEMPORAL_TLS_CLIENT_KEY", default="")
+TEMPORAL_TLS_SERVER_ROOT_CA = env.str("TEMPORAL_TLS_SERVER_ROOT_CA", default="")
+TEMPORAL_TLS_DOMAIN = env.str("TEMPORAL_TLS_DOMAIN", default="")
 TEMPORAL_POSTCALL = env.str("TEMPORAL_POSTCALL", default="off")
 TEMPORAL_JOBS_NOTIFY = env.str("TEMPORAL_JOBS_NOTIFY", default="celery")
 TEMPORAL_HRA = env.str("TEMPORAL_HRA", default="temporal")
@@ -566,6 +607,23 @@ TWILIO_WHATSAPP_NUMBER = env.str("TWILIO_WHATSAPP_NUMBER", default="")
 # ---------------------------------------------------------------------------
 # console logs messages instead of sending them; use it for local stacks.
 EMAIL_PROVIDER = env.str("EMAIL_PROVIDER", default="mailersend")
+# EMAIL_PROVIDER=smtp: any SMTP server (SES, Postmark, SendGrid, a local relay).
+# Security is ssl (port 465), starttls (587) or none; port 0 picks the default.
+# Provider endpoint overrides (blank = the provider's public URL): another
+# region, a proxy, or a mock server.
+RESEND_API_URL = env.str("RESEND_API_URL", default="")
+MAILERSEND_API_URL = env.str("MAILERSEND_API_URL", default="")
+ZEPTO_API_URL = env.str("ZEPTO_API_URL", default="")
+TERMII_API_URL = env.str("TERMII_API_URL", default="")
+META_GRAPH_BASE_URL = env.str(
+    "META_GRAPH_BASE_URL", default="https://graph.facebook.com"
+)
+META_GRAPH_API_VERSION = env.str("META_GRAPH_API_VERSION", default="v21.0")
+EMAIL_SMTP_HOST = env.str("EMAIL_SMTP_HOST", default="")
+EMAIL_SMTP_PORT = env.int("EMAIL_SMTP_PORT", default=0)
+EMAIL_SMTP_SECURITY = env.str("EMAIL_SMTP_SECURITY", default="starttls")
+EMAIL_SMTP_USER = env.str("EMAIL_SMTP_USER", default="")
+EMAIL_SMTP_PASSWORD = env.str("EMAIL_SMTP_PASSWORD", default="")
 # Never send to reserved test domains (example.com, *.test, *.invalid …) through a
 # real provider: Cypress and seed users live there. See messaging/email/guard.py.
 EMAIL_SUPPRESS_RESERVED_DOMAINS = env.bool(
@@ -630,6 +688,8 @@ LANGSMITH_PROJECT = env.str("LANGSMITH_PROJECT", default="koracx-postcall")
 LANGSMITH_ENDPOINT = env.str(
     "LANGSMITH_ENDPOINT", default="https://api.smith.langchain.com"
 )
+# Outbound customer webhooks provider (apps/developer/providers).
+WEBHOOK_PROVIDER = env.str("WEBHOOK_PROVIDER", default="svix")
 SVIX_AUTH_TOKEN = env.str("SVIX_AUTH_TOKEN", default="")
 SVIX_OPERATIONAL_WEBHOOK_SECRET = env.str("SVIX_OPERATIONAL_WEBHOOK_SECRET", default="")
 # Optional: set for a regional or self-hosted Svix. Empty derives from the token.
@@ -669,6 +729,14 @@ AWS_S3_ENDPOINT_URL = env.str("AWS_S3_ENDPOINT_URL", default="")
 AWS_S3_PUBLIC_ENDPOINT_URL = env.str("AWS_S3_PUBLIC_ENDPOINT_URL", default="")
 AWS_ACCESS_KEY_ID = env.str("AWS_ACCESS_KEY_ID", default="")
 AWS_SECRET_ACCESS_KEY = env.str("AWS_SECRET_ACCESS_KEY", default="")
+# Region the S3-compatible store signs with. MinIO accepts anything; AWS, Neon,
+# R2 ("auto") and others reject requests signed for the wrong region.
+AWS_S3_REGION_NAME = env.str(
+    "AWS_S3_REGION_NAME", default=env.str("AWS_DEFAULT_REGION", default="us-east-1")
+)
+# "path" (MinIO, most self-hosted stores) or "virtual" (AWS S3 and most managed).
+AWS_S3_ADDRESSING_STYLE = env.str("AWS_S3_ADDRESSING_STYLE", default="path")
+RECORDINGS_RETENTION_DAYS = env.int("RECORDINGS_RETENTION_DAYS", default=90)
 # Pydantic Logfire — traces/logs/metrics. Export only when a write token (or
 # local .logfire credential) is present unless LOGFIRE_SEND_TO_LOGFIRE overrides.
 LOGFIRE_TOKEN = env.str("LOGFIRE_TOKEN", default="")

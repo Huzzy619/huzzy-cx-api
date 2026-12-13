@@ -13,6 +13,12 @@ from apps.voice_agents.models import (
 )
 from apps.voice_agents.providers import get_identity_provider
 
+# The caller's number matched no customer, so no code was checked. These tries
+# are recorded but do not count towards the attempt limit: there is no record a
+# guessed code could unlock.
+CUSTOMER_NOT_FOUND = "customer_not_found"
+NOT_RECOGNISED = "not_recognised"
+
 
 @atomic_core
 def mark_authentication_verified(*, session: VoiceSession, customer) -> VoiceSession:
@@ -30,9 +36,7 @@ def mark_authentication_verified(*, session: VoiceSession, customer) -> VoiceSes
             "updated_at",
         ]
     )
-    if not locked.interaction.customer_verified:
-        locked.interaction.customer_verified = True
-        locked.interaction.save(update_fields=["customer_verified", "updated_at"])
+    _link_verified_customer(locked.interaction, customer)
     record_audit_event(
         organisation=session.organisation,
         actor_type="system",
@@ -42,6 +46,20 @@ def mark_authentication_verified(*, session: VoiceSession, customer) -> VoiceSes
         metadata={"customer_id": str(customer.id)},
     )
     return locked
+
+
+def _link_verified_customer(interaction, customer) -> None:
+    """Mark the interaction verified and attach the customer if none is set yet."""
+
+    changed = []
+    if not interaction.customer_verified:
+        interaction.customer_verified = True
+        changed.append("customer_verified")
+    if interaction.customer_id is None:
+        interaction.customer = customer
+        changed.append("customer")
+    if changed:
+        interaction.save(update_fields=[*changed, "updated_at"])
 
 
 @dataclass(frozen=True)
@@ -99,7 +117,7 @@ def _settled_verification(
             attempts_remaining=_remaining_attempts(locked),
         )
     max_attempts = max(int(settings.IDENTITY_VERIFICATION_MAX_ATTEMPTS), 1)
-    attempts = IdentityVerificationAttempt.objects.filter(voice_session=locked).count()
+    attempts = _counted_attempts(locked)
     if attempts < max_attempts:
         return None
     locked.authentication_status = VoiceSession.AuthenticationStatus.FAILED
@@ -139,6 +157,9 @@ def _record_verification(
         IdentityVerificationAttempt.objects.filter(voice_session=locked).count() + 1
     )
 
+    if outcome.reason == CUSTOMER_NOT_FOUND:
+        return _record_unrecognised_caller(locked, method, attempt_number)
+
     if outcome.verified and outcome.customer is not None:
         verified = mark_authentication_verified.sync(
             session=locked, customer=outcome.customer
@@ -155,10 +176,10 @@ def _record_verification(
             status=IdentityVerificationAttempt.Status.VERIFIED,
             customer=verified.verified_customer,
             reason="verified",
-            attempts_remaining=_remaining_attempts(locked, attempt_number),
+            attempts_remaining=_remaining_attempts(locked, consumed_now=1),
         )
 
-    remaining = _remaining_attempts(locked, attempt_number)
+    remaining = _remaining_attempts(locked, consumed_now=1)
     if remaining <= 0:
         locked.authentication_status = VoiceSession.AuthenticationStatus.FAILED
         locked.save(update_fields=["authentication_status", "updated_at"])
@@ -186,11 +207,46 @@ def _record_verification(
     )
 
 
-def _remaining_attempts(session: VoiceSession, consumed: int | None = None) -> int:
-    max_attempts = max(int(settings.IDENTITY_VERIFICATION_MAX_ATTEMPTS), 1)
-    used = (
-        consumed
-        if consumed is not None
-        else IdentityVerificationAttempt.objects.filter(voice_session=session).count()
+def _record_unrecognised_caller(
+    locked: VoiceSession, method: str, attempt_number: int
+) -> IdentityVerificationResult:
+    IdentityVerificationAttempt.objects.create(
+        organisation=locked.organisation,
+        voice_session=locked,
+        method=method,
+        status=IdentityVerificationAttempt.Status.FAILED,
+        attempt_number=attempt_number,
+        failure_reason=CUSTOMER_NOT_FOUND,
     )
+    record_audit_event(
+        organisation=locked.organisation,
+        actor_type="system",
+        action="voice_session.identity_verification_failed",
+        resource_type="voice_session",
+        resource_id=str(locked.id),
+        metadata={"reason": CUSTOMER_NOT_FOUND, "attempt": attempt_number},
+    )
+    return IdentityVerificationResult(
+        status=NOT_RECOGNISED,
+        customer=None,
+        reason=CUSTOMER_NOT_FOUND,
+        attempts_remaining=_remaining_attempts(locked),
+    )
+
+
+def _counted_attempts(session: VoiceSession) -> int:
+    """Attempts that count towards the limit: every try where a code was checked."""
+
+    return (
+        IdentityVerificationAttempt.objects.filter(voice_session=session)
+        .exclude(failure_reason=CUSTOMER_NOT_FOUND)
+        .count()
+    )
+
+
+def _remaining_attempts(session: VoiceSession, consumed_now: int = 0) -> int:
+    """Attempts left, counting ``consumed_now`` tries not yet saved."""
+
+    max_attempts = max(int(settings.IDENTITY_VERIFICATION_MAX_ATTEMPTS), 1)
+    used = _counted_attempts(session) + consumed_now
     return max(max_attempts - used, 0)

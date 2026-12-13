@@ -5,6 +5,7 @@ depend on are written by short ``@atomic_core`` units before and after.
 """
 
 import ipaddress
+import logging
 import secrets
 import uuid
 from uuid import UUID
@@ -25,6 +26,12 @@ from apps.telephony.providers.twilio_trunking import TwilioTrunkingClient
 from apps.telephony.services.livekit_control import get_livekit_control, livekit_sip_uri
 from apps.voice_agents.models import VoiceAgentVersion
 
+logger = logging.getLogger(__name__)
+
+TWILIO_CONNECT_FAILED = (
+    "Twilio could not be connected. Check the account details, then try again."
+)
+
 
 async def list_trunks(*, organisation_id: UUID) -> list[dict]:
     trunks = (
@@ -44,12 +51,17 @@ async def create_trunk(
     allowed_addresses: list[str],
     auth_username: str = "",
     auth_password: str = "",
+    outbound_address: str = "",
+    outbound_transport: str = "tcp",
+    outbound_auth_username: str = "",
+    outbound_auth_password: str = "",
 ) -> dict:
     organisation = await _organisation(organisation_id)
     centre = await _centre(organisation, contact_centre_id)
     cleaned = [_e164(number) for number in numbers]
     _require_trunk_protection(allowed_addresses, auth_username, auth_password)
     await _reject_foreign_numbers(organisation, cleaned)
+    outbound_address = _sip_host(outbound_address)
 
     trunk = await _create_livekit_trunk_rows(
         organisation=organisation,
@@ -63,7 +75,28 @@ async def create_trunk(
     control = get_livekit_control()
     if control is None:
         await _disable(trunk)
-        raise ValidationError("LiveKit is not configured.")
+        raise ValidationError("Calling is not set up for this workspace yet.")
+
+    outbound_id = ""
+    if outbound_address:
+        # Without this leg the trunk cannot dial: campaigns and test calls
+        # fail with missing_sip_trunk. The caller ID is one of its numbers.
+        try:
+            outbound_id = await control.create_outbound_trunk(
+                name=f"{trunk.name} outbound",
+                address=outbound_address,
+                numbers=cleaned,
+                auth_username=outbound_auth_username,
+                auth_password=outbound_auth_password,
+                transport=outbound_transport,
+            )
+        except Exception as exc:  # noqa: BLE001
+            await _disable(trunk)
+            logger.warning("Outbound trunk rejected for %s: %s", trunk.id, exc)
+            raise ValidationError(
+                "The outbound address was not accepted. Check the address and "
+                "credentials, then try again."
+            ) from exc
 
     try:
         trunk_id, rule_id = await control.provision_inbound(
@@ -75,10 +108,27 @@ async def create_trunk(
         )
     except Exception as exc:  # noqa: BLE001
         await _disable(trunk)
-        raise ValidationError(f"LiveKit rejected the trunk: {exc}") from exc
+        logger.warning("Inbound trunk rejected for %s: %s", trunk.id, exc)
+        raise ValidationError(
+            "The trunk could not be set up. Check its numbers and protection, "
+            "then try again."
+        ) from exc
 
-    await _activate_livekit_trunk(trunk=trunk, trunk_id=trunk_id, rule_id=rule_id)
+    await _activate_livekit_trunk(
+        trunk=trunk, trunk_id=trunk_id, rule_id=rule_id, outbound_id=outbound_id
+    )
     return await _trunk_read(trunk)
+
+
+def _sip_host(value: str) -> str:
+    """``host`` or ``host:port`` from what a user may paste (sip:host;...)."""
+    host = (value or "").strip()
+    if host.lower().startswith("sip:"):
+        host = host[4:]
+    host = host.split(";", 1)[0].split("@")[-1].strip().rstrip("/")
+    if host and not all(part for part in host.split(":", 1)):
+        raise ValidationError("outbound_address must be a host or host:port.")
+    return host
 
 
 @atomic_core
@@ -105,13 +155,17 @@ def _create_livekit_trunk_rows(
 
 
 @atomic_core
-def _activate_livekit_trunk(*, trunk: SipTrunk, trunk_id: str, rule_id: str) -> None:
+def _activate_livekit_trunk(
+    *, trunk: SipTrunk, trunk_id: str, rule_id: str, outbound_id: str = ""
+) -> None:
     trunk.livekit_trunk_id = trunk_id
     trunk.livekit_dispatch_rule_id = rule_id
+    trunk.livekit_outbound_trunk_id = outbound_id
     trunk.save(
         update_fields=[
             "livekit_trunk_id",
             "livekit_dispatch_rule_id",
+            "livekit_outbound_trunk_id",
             "updated_at",
         ]
     )
@@ -142,14 +196,15 @@ async def connect_twilio(
     sip_uri = livekit_sip_uri()
     if not sip_uri:
         raise ValidationError(
-            "LIVEKIT_SIP_URI is not configured. Set a public SIP URI Twilio can reach."
+            "Connecting Twilio is not set up for this workspace yet: there is no "
+            "public SIP address for Twilio to send calls to."
         )
 
     organisation = await _organisation(organisation_id)
     centre = await _centre(organisation, contact_centre_id)
     control = get_livekit_control()
     if control is None:
-        raise ValidationError("LiveKit is not configured.")
+        raise ValidationError("Calling is not set up for this workspace yet.")
 
     client = TwilioTrunkingClient(account_sid=account_sid, auth_token=auth_token)
     available = await client.list_incoming_numbers()
@@ -178,6 +233,22 @@ async def connect_twilio(
         auth_username=auth_username,
         allowed_addresses=list(settings.TWILIO_SIP_SIGNALLING_CIDRS),
     )
+
+    # What exists so far, so a failure can remove it.
+    twilio_trunk_sid = credential_list_sid = ""
+    inbound_id = rule_id = outbound_id = ""
+
+    async def abandon(error: Exception) -> None:
+        await _abandon_twilio_connect(
+            trunk,
+            error,
+            client=client,
+            control=control,
+            twilio_trunk_sid=twilio_trunk_sid,
+            credential_list_sid=credential_list_sid,
+            rule_id=rule_id,
+            livekit_trunk_ids=[i for i in (inbound_id, outbound_id) if i],
+        )
 
     try:
         twilio_trunk = await client.create_trunk(
@@ -229,31 +300,79 @@ async def connect_twilio(
             transport="tcp",
         )
     except Exception as exc:  # noqa: BLE001
-        trunk.status = SipTrunk.Status.ERROR
-        trunk.connection_status = "error"
-        trunk.last_error = str(exc)[:2000]
-        await trunk.asave(
-            update_fields=[
-                "status",
-                "connection_status",
-                "last_error",
-                "updated_at",
-            ]
-        )
+        await abandon(exc)
         if isinstance(exc, ValidationError):
             raise
-        raise ValidationError(f"Twilio connect failed: {exc}") from exc
+        # The raw text can name our media server, so it only goes to the log.
+        logger.warning("Twilio connect failed for trunk %s: %s", trunk.id, exc)
+        raise ValidationError(TWILIO_CONNECT_FAILED) from exc
 
-    await _activate_twilio_trunk(
-        trunk=trunk,
-        numbers=cleaned,
-        twilio_trunk_sid=twilio_trunk_sid,
-        termination_uri=termination_uri,
-        inbound_id=inbound_id,
-        outbound_id=outbound_id,
-        rule_id=rule_id,
-    )
+    try:
+        await _activate_twilio_trunk(
+            trunk=trunk,
+            numbers=cleaned,
+            twilio_trunk_sid=twilio_trunk_sid,
+            termination_uri=termination_uri,
+            inbound_id=inbound_id,
+            outbound_id=outbound_id,
+            rule_id=rule_id,
+        )
+    except Exception as exc:
+        await abandon(exc)
+        raise
     return await _trunk_read(trunk)
+
+
+async def _abandon_twilio_connect(
+    trunk: SipTrunk,
+    error: Exception,
+    *,
+    client: TwilioTrunkingClient,
+    control,
+    twilio_trunk_sid: str,
+    credential_list_sid: str,
+    rule_id: str,
+    livekit_trunk_ids: list[str],
+) -> None:
+    """Remove what a failed connect created, then record why it failed.
+
+    Removal is best effort: whatever survives is named on the trunk so it can be
+    deleted by hand, and the original error is the one reported.
+    """
+
+    left: list[str] = []
+
+    async def remove(label: str, deletion) -> None:
+        try:
+            await deletion
+        except Exception:  # noqa: BLE001
+            logger.exception("trunk connect cleanup failed: %s", label)
+            left.append(label)
+
+    if rule_id or livekit_trunk_ids:
+        await remove(
+            f"call routing {rule_id} {' '.join(livekit_trunk_ids)}",
+            control.remove_sip(rule_id=rule_id, trunk_ids=livekit_trunk_ids),
+        )
+    if twilio_trunk_sid:
+        await remove(
+            f"Twilio trunk {twilio_trunk_sid}",
+            client.delete_trunk(trunk_sid=twilio_trunk_sid),
+        )
+    if credential_list_sid:
+        await remove(
+            f"Twilio credential list {credential_list_sid}",
+            client.delete_credential_list(credential_list_sid=credential_list_sid),
+        )
+
+    note = f" Not removed: {', '.join(left)}." if left else ""
+    trunk.status = SipTrunk.Status.ERROR
+    trunk.connection_status = "error"
+    reason = str(error) if isinstance(error, ValidationError) else TWILIO_CONNECT_FAILED
+    trunk.last_error = f"{reason[: 2000 - len(note)]}{note}"
+    await trunk.asave(
+        update_fields=["status", "connection_status", "last_error", "updated_at"]
+    )
 
 
 @atomic_core
@@ -365,9 +484,7 @@ async def bind_did(
         return existing
 
     if trunk.livekit_trunk_id and trunk.auth_username and not auth_password:
-        raise ValidationError(
-            "Digest password is required to update this LiveKit trunk."
-        )
+        raise ValidationError("Enter the trunk's SIP password to add a number to it.")
 
     provider_account_id = (
         trunk.livekit_outbound_trunk_id or trunk.livekit_trunk_id or str(trunk.id)
@@ -385,7 +502,7 @@ async def bind_did(
         control = get_livekit_control()
         try:
             if control is None:
-                raise ValidationError("LiveKit is not configured.")
+                raise ValidationError("Calling is not set up for this workspace yet.")
             await control.add_inbound_number(
                 trunk_id=trunk.livekit_trunk_id,
                 name=trunk.name,
@@ -398,7 +515,10 @@ async def bind_did(
             await _unbind_did(did)
             if isinstance(exc, ValidationError):
                 raise
-            raise ValidationError(f"LiveKit rejected the DID: {exc}") from exc
+            logger.warning("Number %s rejected on trunk %s: %s", number, trunk.id, exc)
+            raise ValidationError(
+                "The number could not be added to this trunk."
+            ) from exc
     return did
 
 
@@ -410,12 +530,62 @@ def _unbind_did(did: InboundDid) -> None:
 
 
 async def disable_trunk(*, organisation_id: UUID, trunk_id: UUID) -> dict:
+    """Stop a trunk taking calls: remove it from LiveKit, then mark it disabled.
+
+    LiveKit answers any call that matches a trunk it holds, whatever our status
+    says, so the rows only change once LiveKit has let go of the trunk.
+    """
     organisation = await _organisation(organisation_id)
     trunk = await _trunk(organisation, trunk_id)
+    await _remove_from_livekit(trunk)
+    await _mark_disabled(trunk)
+    return await _trunk_read(trunk)
+
+
+async def _remove_from_livekit(trunk: SipTrunk) -> None:
+    trunk_ids = [trunk.livekit_trunk_id, trunk.livekit_outbound_trunk_id]
+    if not trunk.livekit_dispatch_rule_id and not any(trunk_ids):
+        return
+    control = get_livekit_control()
+    if control is None:
+        raise ValidationError("Calling is not set up for this workspace yet.")
+    try:
+        await control.remove_sip(
+            rule_id=trunk.livekit_dispatch_rule_id, trunk_ids=trunk_ids
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Trunk %s was not removed from the media server: %s", trunk.id, exc
+        )
+        raise ValidationError(
+            "The trunk could not be disabled, so it is still taking calls. "
+            "Try again in a moment."
+        ) from exc
+
+
+@atomic_core
+def _mark_disabled(trunk: SipTrunk) -> None:
     trunk.status = SipTrunk.Status.DISABLED
     trunk.connection_status = "disabled"
-    await trunk.asave(update_fields=["status", "connection_status", "updated_at"])
-    return await _trunk_read(trunk)
+    trunk.livekit_trunk_id = ""
+    trunk.livekit_outbound_trunk_id = ""
+    trunk.livekit_dispatch_rule_id = ""
+    trunk.save(
+        update_fields=[
+            "status",
+            "connection_status",
+            "livekit_trunk_id",
+            "livekit_outbound_trunk_id",
+            "livekit_dispatch_rule_id",
+            "updated_at",
+        ]
+    )
+    trunk.dids.update(status=InboundDid.Status.DISABLED)
+    ChannelConnection.objects.filter(inbound_dids__trunk=trunk).update(
+        status=ChannelConnection.Status.DISABLED
+    )
+    # ``update`` sends no signal; the cached connection lists must still refresh.
+    routing_changed(trunk.organisation_id)
 
 
 @atomic_core
@@ -527,10 +697,8 @@ def _trunk_payload(trunk: SipTrunk, dids) -> dict:
         "id": trunk.id,
         "name": trunk.name,
         "status": trunk.status,
-        "provider": trunk.provider,
-        "livekit_trunk_id": trunk.livekit_trunk_id,
-        "livekit_outbound_trunk_id": trunk.livekit_outbound_trunk_id,
-        "livekit_dispatch_rule_id": trunk.livekit_dispatch_rule_id,
+        # The media server's ids and name stay internal.
+        "provider": "twilio" if trunk.provider == "twilio" else "sip",
         "twilio_trunk_sid": trunk.twilio_trunk_sid,
         "twilio_termination_uri": trunk.twilio_termination_uri,
         "connection_status": trunk.connection_status or trunk.status,

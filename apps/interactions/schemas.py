@@ -92,6 +92,14 @@ class RecordingPlaybackRead(Schema):
     content_type: str = "audio/ogg"
 
 
+class TranscriptTurn(Schema):
+    role: Literal["assistant", "user"]
+    text: str
+    # Seconds since the recording (or, without one, the call) started.
+    at_seconds: float | None = None
+    interrupted: bool = False
+
+
 class TranscriptRead(Schema):
     id: UUID
     format: str
@@ -99,6 +107,7 @@ class TranscriptRead(Schema):
     word_count: int
     retention_due_at: datetime | None = None
     text: str = ""
+    turns: list[TranscriptTurn] = []
 
 
 class InteractionSummaryRead(Schema):

@@ -1,33 +1,11 @@
 """Screen-pop for the escalation desk. No secrets leave this payload."""
 
 import logging
-from typing import Any
 
+from apps.common.redaction import redact
 from apps.common.ws.publish import apublish
 
 logger = logging.getLogger(__name__)
-
-_SECRET_KEYS = {
-    "password",
-    "secret",
-    "token",
-    "authorization",
-    "api_key",
-    "client_secret",
-    "access_token",
-}
-
-
-def _redact(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            key: _redact(item)
-            for key, item in value.items()
-            if key.lower() not in _SECRET_KEYS
-        }
-    if isinstance(value, list):
-        return [_redact(item) for item in value]
-    return value
 
 
 async def build_screen_pop(interaction) -> dict:
@@ -80,7 +58,7 @@ async def build_screen_pop(interaction) -> dict:
             {
                 "tool_name": row.tool_name,
                 "status": row.status,
-                "summary": _redact(row.result_summary),
+                "summary": redact(row.result_summary),
             }
             for row in tools
         ],

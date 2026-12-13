@@ -111,6 +111,10 @@ def _escalation_section(escalation: Mapping[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
+# The agent language that means "detect and follow the caller's language".
+MULTILINGUAL = "multi"
+
+
 def _spoken_locale(language: str | None, locale: str | None) -> str:
     """The caller's locale when it refines the spoken language.
 
@@ -128,6 +132,12 @@ def _spoken_locale(language: str | None, locale: str | None) -> str:
 
 
 def _language_section(language: str | None, locale: str | None = None) -> str:
+    if (language or "").strip().lower() == MULTILINGUAL:
+        # Speech recognition hears every language; the voice reads the text's.
+        return (
+            "Reply in the language the caller is speaking. If they switch "
+            "language, switch with them, and keep to one language per reply."
+        )
     lang = _spoken_locale(language, locale)
     if not lang:
         return ""
@@ -150,8 +160,17 @@ def _privacy_section(sensitive_data_masking: bool) -> str:
     )
 
 
+# Platform names whose LiveKit tool has another name. ``end_interaction`` is
+# LiveKit's EndCallTool, which the model sees as ``end_call``.
+_LIVE_TOOL_NAMES = {"end_interaction": "end_call"}
+
+
 def _tools_named_hint(tools: Sequence[str] | None) -> str:
-    names = [str(t).strip() for t in (tools or []) if str(t).strip()]
+    names = [
+        _LIVE_TOOL_NAMES.get(str(t).strip(), str(t).strip())
+        for t in (tools or [])
+        if str(t).strip()
+    ]
     if not names:
         return TOOLS_SECTION
     listed = ", ".join(names)

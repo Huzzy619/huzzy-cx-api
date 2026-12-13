@@ -113,6 +113,10 @@ def _escalation_section(escalation: Mapping[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
+# The agent language that means "detect and follow the caller's language".
+MULTILINGUAL = "multi"
+
+
 def _spoken_locale(language: str | None, locale: str | None) -> str:
     """The caller's locale when it refines the spoken language.
 
@@ -130,6 +134,12 @@ def _spoken_locale(language: str | None, locale: str | None) -> str:
 
 
 def _language_section(language: str | None, locale: str | None = None) -> str:
+    if (language or "").strip().lower() == MULTILINGUAL:
+        # Speech recognition hears every language; the voice reads the text's.
+        return (
+            "Reply in the language the caller is speaking. If they switch "
+            "language, switch with them, and keep to one language per reply."
+        )
     lang = _spoken_locale(language, locale)
     if not lang:
         return ""

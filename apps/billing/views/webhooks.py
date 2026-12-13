@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 router = Router(tags=["lago-webhooks"])
 
 
-@router.post("", response={200: dict}, auth=None)
+@router.post("", response={200: dict}, auth=None, include_in_schema=False)
 async def receive_lago_webhook(request):
     body = request.body
     signature = (

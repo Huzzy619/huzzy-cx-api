@@ -9,6 +9,7 @@ from apps.actions.services.policy import ensure_refund_definition
 from apps.actions.services.submit import submit_action
 from apps.common.db import atomic_core
 from apps.common.exceptions import KoraError
+from apps.common.redaction import redact
 from apps.integrations.services.execute import execute_tool
 from apps.workflows.models import WorkflowRun, WorkflowRunNode
 from apps.workflows.services.expressions import ExprError, evaluate
@@ -16,17 +17,6 @@ from apps.workflows.services.runs import load_run
 
 logger = logging.getLogger(__name__)
 
-_SECRET_KEYS = frozenset(
-    {
-        "password",
-        "secret",
-        "token",
-        "authorization",
-        "api_key",
-        "client_secret",
-        "access_token",
-    }
-)
 _MISS = frozenset({"disabled", "jev_miss", "jev_low_confidence"})
 
 
@@ -307,17 +297,7 @@ def _write_node(run, node_id: str, output: dict, *, error: str) -> None:
 
 
 def _public(value):
-    if isinstance(value, dict):
-        return {
-            key: _public(item)
-            for key, item in value.items()
-            if str(key).lower() not in _SECRET_KEYS
-        }
-    if isinstance(value, list):
-        return [_public(item) for item in value[:20]]
-    if isinstance(value, str) and len(value) > 500:
-        return value[:500]
-    return value
+    return redact(value, max_items=20, max_chars=500)
 
 
 def _as_dict(value) -> dict:

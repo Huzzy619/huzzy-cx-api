@@ -5,6 +5,7 @@ from apps.notifications.messaging.email.handlers.base_sender import (
     OutgoingEmail,
 )
 from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
+from apps.notifications.messaging.http import provider_url
 
 
 class ZeptoSender(HttpEmailSender):
@@ -41,4 +42,4 @@ class ZeptoSender(HttpEmailSender):
             "content-type": "application/json",
             "authorization": f"Zoho-enczapikey {api_key}",
         }
-        return self.API_URL, headers, body
+        return provider_url("ZEPTO_API_URL", self.API_URL), headers, body

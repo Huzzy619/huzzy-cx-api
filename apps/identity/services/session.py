@@ -1,9 +1,6 @@
 """Login, MFA, refresh, and logout."""
 
 import logging
-import uuid
-from dataclasses import dataclass
-from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
@@ -11,18 +8,12 @@ from django.utils import timezone
 from ninja.errors import HttpError
 
 from apps.audit.models import SecurityAuditEvent
-from apps.audit.repositories import security_audit_event_repository
+from apps.audit.services.security import record_security_event
 from apps.common.base_service import BaseService
 from apps.common.cache import cache
-from apps.common.client import (
-    ClientInfo,
-    client_for,
-    device_id_for,
-    device_name_for,
-)
 from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
-from apps.common.permissions import permissions_for_role
+from apps.common.request_meta import RequestMeta, request_meta
 from apps.identity.models import (
     DeviceSession,
     MfaFactor,
@@ -39,14 +30,21 @@ from apps.identity.repositories import (
 )
 from apps.identity.services import mfa
 from apps.identity.services import otp as otp_service
+from apps.identity.services.device_sessions import (
+    IssuedSession,
+    build_session,
+    new_device_session,
+    refresh_expiry,
+    resolve_device,
+    revoke_device_family,
+    touch_device,
+)
 from apps.identity.services.events import emit_user_event
 from apps.identity.tokens import (
     TokenError,
     decode_access_token,
-    generate_refresh_token,
     hash_token,
     issue_access_token,
-    refresh_ttl_seconds,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,342 +55,52 @@ CODE_METHODS = {
 }
 
 
-@dataclass(frozen=True)
-class DeviceMeta:
-    """What the caller says about its device (mobile only; web is a browser)."""
-
-    client: ClientInfo
-    device_id: str | None = None
-    name: str = ""
-
-    @property
-    def kind(self) -> str:
-        return (
-            DeviceSession.Kind.MOBILE
-            if self.client.is_mobile
-            else DeviceSession.Kind.WEB
-        )
-
-    @property
-    def platform(self) -> str:
-        return (
-            self.client.platform
-            if self.client.is_mobile and self.client.platform
-            else "web"
-        )
-
-
-def device_meta(request) -> DeviceMeta:
-    if isinstance(request, ClientRequestMeta):
-        return request.device
-    return DeviceMeta(
-        client=client_for(request),
-        device_id=device_id_for(request),
-        name=device_name_for(request),
-    )
-
-
-@dataclass(frozen=True)
-class ClientRequestMeta:
-    """Explicit client metadata for domain helpers (no live HttpRequest)."""
-
-    ip: str | None
-    user_agent: str
-    correlation_id: str
-    device: DeviceMeta = DeviceMeta(client=ClientInfo(kind="web"))
-
-    @property
-    def META(self) -> dict[str, str | None]:
-        return {
-            "REMOTE_ADDR": self.ip,
-            "HTTP_USER_AGENT": self.user_agent,
-        }
-
-
-def client_request_meta(request) -> ClientRequestMeta:
-    """Extract correlation/IP/UA from a Django/Ninja request for services."""
-
-    return ClientRequestMeta(
-        ip=request.META.get("REMOTE_ADDR"),
-        user_agent=request.META.get("HTTP_USER_AGENT", "") or "",
-        correlation_id=_correlation(request),
-        device=device_meta(request),
-    )
-
-
-def _correlation(request) -> str:
-    if isinstance(request, ClientRequestMeta):
-        return request.correlation_id
-    existing = getattr(request, "correlation_id", None)
-    if existing:
-        return str(existing)
-    headers = getattr(request, "headers", None)
-    header = ""
-    if headers is not None:
-        header = headers.get("X-Correlation-Id", "") or ""
-    return header or str(uuid.uuid4())
-
-
-def _log_access(*, event: str, request, organisation_id, user_id) -> None:
+def log_access(*, event: str, meta: RequestMeta, organisation_id, user_id) -> None:
     logger.info(
         "%s correlation_id=%s organisation_id=%s user_id=%s",
         event,
-        _correlation(request),
+        meta.correlation_id,
         organisation_id,
         user_id,
     )
 
 
-def _client_meta(request) -> tuple[str | None, str]:
-    if isinstance(request, ClientRequestMeta):
-        return request.ip, request.user_agent
-    return request.META.get("REMOTE_ADDR"), request.META.get("HTTP_USER_AGENT", "")
-
-
-async def _audit(
-    *,
-    organisation_id,
-    actor_id: str,
-    action: str,
-    request,
-    resource_type: str = "",
-    resource_id: str = "",
-    payload: dict | None = None,
-):
-    ip, ua = _client_meta(request)
-    try:
-        await security_audit_event_repository.acreate(
-            organisation_id=organisation_id,
-            actor_id=actor_id,
-            action=action,
-            ip_address=ip,
-            user_agent=ua,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            payload=payload or {},
-        )
-    except Exception:  # noqa: BLE001
-        logger.warning("security audit write failed action=%s", action, exc_info=True)
-
-
-async def _is_new_device(request, user: User) -> bool:
+async def _is_new_device(meta: RequestMeta, user: User) -> bool:
     if user.last_login_at is None:
         return False
-    ip, ua = _client_meta(request)
     return not await UserSessionToken.objects.filter(
-        user=user, ip_address=ip, user_agent=ua
+        user=user, ip_address=meta.ip, user_agent=meta.user_agent
     ).aexists()
-
-
-@dataclass(frozen=True)
-class _IssuedSession:
-    access: str
-    refresh: str
-    expires_in: int
-    row: dict
-    refresh_expires_in: int = 0
-    device_created: bool = False
-
-
-def _short_user_agent(user_agent: str) -> str:
-    """A readable browser label for the devices list ("Chrome on macOS")."""
-
-    ua = user_agent or ""
-    browser = next(
-        (
-            name
-            for token, name in (
-                ("Edg/", "Edge"),
-                ("Firefox/", "Firefox"),
-                ("Chrome/", "Chrome"),
-                ("Safari/", "Safari"),
-            )
-            if token in ua
-        ),
-        "Browser",
-    )
-    system = next(
-        (
-            name
-            for token, name in (
-                ("iPhone", "iPhone"),
-                ("iPad", "iPad"),
-                ("Android", "Android"),
-                ("Mac OS X", "macOS"),
-                ("Windows", "Windows"),
-                ("Linux", "Linux"),
-            )
-            if token in ua
-        ),
-        "",
-    )
-    return f"{browser} on {system}" if system else browser
-
-
-def resolve_device(
-    request, *, user: User, organisation_id
-) -> tuple[DeviceSession, bool]:
-    """The device session for this sign-in (sync; call inside a transaction).
-
-    A phone reuses its live row (matched on the app's install id) so that
-    switching organisation or changing the password keeps one device. A browser
-    gets a new row per sign-in. Returns ``(device, created)``.
-    """
-
-    meta = device_meta(request)
-    ip, ua = _client_meta(request)
-    now = timezone.now()
-    if meta.kind == DeviceSession.Kind.MOBILE and meta.device_id:
-        device = (
-            DeviceSession.objects.select_for_update()
-            .filter(
-                user=user,
-                device_id=meta.device_id,
-                kind=DeviceSession.Kind.MOBILE,
-                revoked_at__isnull=True,
-            )
-            .order_by("-created_at")
-            .first()
-        )
-        if device is not None:
-            device.organisation_id = organisation_id
-            device.app_version = meta.client.version or device.app_version
-            device.name = meta.name or device.name
-            device.ip_address = ip
-            device.user_agent = ua
-            device.last_seen_at = now
-            device.save(
-                update_fields=[
-                    "organisation",
-                    "app_version",
-                    "name",
-                    "ip_address",
-                    "user_agent",
-                    "last_seen_at",
-                    "updated_at",
-                ]
-            )
-            return device, False
-    device = DeviceSession.objects.create(
-        user=user,
-        organisation_id=organisation_id,
-        kind=meta.kind,
-        platform=meta.platform,
-        device_id=meta.device_id or uuid.uuid4().hex,
-        name=meta.name or _short_user_agent(ua),
-        app_version=meta.client.version or "",
-        user_agent=ua,
-        ip_address=ip,
-        last_seen_at=now,
-    )
-    return device, True
-
-
-def refresh_expiry(device: DeviceSession):
-    """Web: the refresh TTL. Mobile: 30 days sliding, capped 90 days after sign-in."""
-
-    now = timezone.now()
-    if device.kind == DeviceSession.Kind.MOBILE:
-        sliding = now + timedelta(
-            seconds=int(
-                getattr(settings, "AUTH_MOBILE_REFRESH_TOKEN_TTL_SECONDS", 30 * 86400)
-            )
-        )
-        absolute = (device.created_at or now) + timedelta(
-            seconds=int(
-                getattr(settings, "AUTH_MOBILE_SESSION_MAX_AGE_SECONDS", 90 * 86400)
-            )
-        )
-        return min(sliding, absolute)
-    return now + timedelta(seconds=refresh_ttl_seconds())
-
-
-def _new_session(
-    *,
-    request,
-    user: User,
-    membership: OrganisationMembership,
-    mfa_verified: bool,
-    device: DeviceSession,
-    device_created: bool = False,
-) -> _IssuedSession:
-    access = issue_access_token(
-        subject=str(user.id),
-        organisation_id=str(membership.organisation_id),
-        role=membership.role,
-        membership_id=str(membership.id),
-        scopes=list(permissions_for_role(membership.role)),
-        is_service=False,
-        extra_claims={"mfa_verified": mfa_verified, "dvc": str(device.id)},
-    )
-    refresh = generate_refresh_token()
-    ip, ua = _client_meta(request)
-    expires_at = refresh_expiry(device)
-    row = {
-        "user": user,
-        "refresh_token_hash": hash_token(refresh),
-        "ip_address": ip,
-        "user_agent": ua,
-        "expires_at": expires_at,
-        "organisation_id": membership.organisation_id,
-        "membership": membership,
-        "device_session": device,
-    }
-    expires_in = int(getattr(settings, "AUTH_ACCESS_TOKEN_TTL_SECONDS", 900))
-    return _IssuedSession(
-        access=access,
-        refresh=refresh,
-        expires_in=expires_in,
-        row=row,
-        refresh_expires_in=max(0, int((expires_at - timezone.now()).total_seconds())),
-        device_created=device_created,
-    )
-
-
-def new_device_session(
-    request, *, user: User, membership: OrganisationMembership, mfa_verified: bool
-) -> _IssuedSession:
-    """Resolve the device and store its new refresh token (sync, in a transaction)."""
-
-    device, created = resolve_device(
-        request, user=user, organisation_id=membership.organisation_id
-    )
-    issued = _new_session(
-        request=request,
-        user=user,
-        membership=membership,
-        mfa_verified=mfa_verified,
-        device=device,
-        device_created=created,
-    )
-    UserSessionToken.objects.create(**issued.row)
-    return issued
 
 
 @atomic_core
 def _create_session(
-    request, *, user: User, membership: OrganisationMembership, mfa_verified: bool
-) -> _IssuedSession:
+    meta: RequestMeta,
+    *,
+    user: User,
+    membership: OrganisationMembership,
+    mfa_verified: bool,
+) -> IssuedSession:
     return new_device_session(
-        request, user=user, membership=membership, mfa_verified=mfa_verified
+        meta, user=user, membership=membership, mfa_verified=mfa_verified
     )
 
 
 async def _issue_session(
     *,
-    request,
+    meta: RequestMeta,
     user: User,
     membership: OrganisationMembership,
     mfa_verified: bool,
-) -> _IssuedSession:
+) -> IssuedSession:
     issued = await _create_session(
-        request, user=user, membership=membership, mfa_verified=mfa_verified
+        meta, user=user, membership=membership, mfa_verified=mfa_verified
     )
     user.last_login_at = timezone.now()
     await user.asave(update_fields=["last_login_at"])
-    _log_access(
+    log_access(
         event="auth.session.issued",
-        request=request,
+        meta=meta,
         organisation_id=membership.organisation_id,
         user_id=user.id,
     )
@@ -421,21 +129,25 @@ async def tokens_payload(
 
 
 async def _login_session(
-    request, user: User, membership: OrganisationMembership, *, via_mfa: bool
+    meta: RequestMeta,
+    user: User,
+    membership: OrganisationMembership,
+    *,
+    via_mfa: bool,
 ) -> dict:
-    new_device = await _is_new_device(request, user)
+    new_device = await _is_new_device(meta, user)
     signed_in_before = user.last_login_at is not None
     issued = await _issue_session(
-        request=request, user=user, membership=membership, mfa_verified=True
+        meta=meta, user=user, membership=membership, mfa_verified=True
     )
     # A phone install signing in for the first time is always a new device.
-    if issued.device_created and device_meta(request).kind == DeviceSession.Kind.MOBILE:
+    if issued.device_created and meta.client.is_mobile:
         new_device = signed_in_before
-    await _audit(
+    await record_security_event(
         organisation_id=membership.organisation_id,
         actor_id=str(user.id),
         action=SecurityAuditEvent.Action.LOGIN_SUCCESS,
-        request=request,
+        meta=meta,
         payload={"mfa": True} if via_mfa else None,
     )
     if new_device:
@@ -447,7 +159,7 @@ async def _login_session(
                 "device_name": issued.row["device_session"].name,
             },
             organisation_id=membership.organisation_id,
-            request=request,
+            meta=meta,
         )
     payload = await tokens_payload(
         access=issued.access,
@@ -463,7 +175,7 @@ async def _login_session(
 
 async def _mfa_challenge_payload(
     *,
-    request,
+    meta: RequestMeta,
     user: User,
     membership: OrganisationMembership,
 ) -> dict:
@@ -476,9 +188,9 @@ async def _mfa_challenge_payload(
         ttl_seconds=int(getattr(settings, "AUTH_MFA_TEMP_TOKEN_TTL_SECONDS", 300)),
         extra_claims={"token_kind": "mfa_challenge", "mfa_verified": False},
     )
-    _log_access(
+    log_access(
         event="auth.mfa.challenge",
-        request=request,
+        meta=meta,
         organisation_id=membership.organisation_id,
         user_id=user.id,
     )
@@ -495,30 +207,26 @@ async def _mfa_challenge_payload(
 
 
 async def session_or_mfa(
-    request, user: User, membership: OrganisationMembership
+    meta: RequestMeta, user: User, membership: OrganisationMembership
 ) -> dict:
     """``membership`` must have ``organisation`` loaded."""
 
     if await mfa.has_confirmed_factor(user):
-        return await _mfa_challenge_payload(
-            request=request, user=user, membership=membership
-        )
-    return await _login_session(request, user, membership, via_mfa=False)
+        return await _mfa_challenge_payload(meta=meta, user=user, membership=membership)
+    return await _login_session(meta, user, membership, via_mfa=False)
 
 
-async def login_with_password(
-    meta: ClientRequestMeta, *, email: str, password: str
-) -> dict:
+async def login_with_password(meta: RequestMeta, *, email: str, password: str) -> dict:
     user = await user_repository.aby_email(email)
     if user is None or not await user.acheck_password(password) or not user.is_active:
         if user is not None:
             membership = await membership_repository.afirst_active_for_user(user)
             if membership is not None:
-                await _audit(
+                await record_security_event(
                     organisation_id=membership.organisation_id,
                     actor_id=str(user.id),
                     action=SecurityAuditEvent.Action.LOGIN_FAILURE,
-                    request=meta,
+                    meta=meta,
                     payload={"email": email},
                 )
         raise HttpError(401, "Invalid email or password.")
@@ -547,14 +255,16 @@ async def _challenge(temp_token: str) -> tuple[User, dict]:
     return user, payload
 
 
-async def _challenge_failed(request, user: User, payload: dict, method: str) -> None:
+async def _challenge_failed(
+    meta: RequestMeta, user: User, payload: dict, method: str
+) -> None:
     membership = await membership_repository.aby_id(payload.get("membership_id"))
     if membership is not None:
-        await _audit(
+        await record_security_event(
             organisation_id=membership.organisation_id,
             actor_id=str(user.id),
             action=SecurityAuditEvent.Action.MFA_CHALLENGE_FAILED,
-            request=request,
+            meta=meta,
             payload={"method": method},
         )
 
@@ -565,7 +275,7 @@ async def _has_method(user: User, method: str) -> bool:
     ).aexists()
 
 
-async def _complete_challenge(request, user: User, payload: dict) -> dict:
+async def _complete_challenge(meta: RequestMeta, user: User, payload: dict) -> dict:
     membership = await membership_repository.aactive_for_user(
         membership_id=payload.get("membership_id"),
         user=user,
@@ -575,12 +285,10 @@ async def _complete_challenge(request, user: User, payload: dict) -> dict:
     ttl = int(getattr(settings, "AUTH_MFA_TEMP_TOKEN_TTL_SECONDS", 300))
     if not await cache.aadd(f"mfa-temp-used:{payload.get('jti')}", 1, timeout=ttl):
         raise HttpError(401, "Invalid or expired MFA token.")
-    return await _login_session(request, user, membership, via_mfa=True)
+    return await _login_session(meta, user, membership, via_mfa=True)
 
 
-async def send_mfa_code(
-    meta: ClientRequestMeta, *, temp_token: str, method: str
-) -> dict:
+async def send_mfa_code(meta: RequestMeta, *, temp_token: str, method: str) -> dict:
     user, _ = await _challenge(temp_token)
     kind: MfaFactor.Kind | None
     try:
@@ -590,7 +298,6 @@ async def send_mfa_code(
     channel = CODE_METHODS.get(kind) if kind is not None else None
     if channel is None or not await _has_method(user, method):
         raise HttpError(400, "That sign-in method isn't set up.")
-    ip, ua = _client_meta(meta)
     destination = user.email
     if method == MfaFactor.Kind.SMS:
         factor = await MfaFactor.objects.filter(
@@ -601,8 +308,8 @@ async def send_mfa_code(
         user,
         OneTimeCode.Purpose.LOGIN,
         channel,
-        ip=ip,
-        user_agent=ua,
+        ip=meta.ip,
+        user_agent=meta.user_agent,
         destination=destination,
         method=method,
     )
@@ -628,8 +335,8 @@ async def verify_mfa(
     totp_code: str | None = None,
 ) -> dict:
     user, payload = await _challenge(temp_token)
-    ip, _ = _client_meta(request)
-    await mfa.throttle_attempt(user, ip, "login")
+    meta = request_meta(request)
+    await mfa.throttle_attempt(user, meta.ip, "login")
     code = (code or totp_code or "").strip()
     method = method or (MfaFactor.Kind.TOTP if totp_code else None)
     method = method or (await mfa.challenge_methods(user))["default_method"]
@@ -651,7 +358,7 @@ async def verify_mfa(
                 user,
                 OneTimeCode.Purpose.LOGIN,
                 code,
-                ip=ip,
+                ip=meta.ip,
                 channel=CODE_METHODS[kind],
             )
             accepted = True
@@ -664,9 +371,9 @@ async def verify_mfa(
         raise HttpError(400, "Use the passkey endpoints for passkey sign-in.")
 
     if not accepted:
-        await _challenge_failed(request, user, payload, method)
+        await _challenge_failed(meta, user, payload, method)
         raise HttpError(401, "Invalid MFA code.")
-    return await _complete_challenge(request, user, payload)
+    return await _complete_challenge(meta, user, payload)
 
 
 async def passkey_login_options(*, temp_token: str) -> dict:
@@ -682,14 +389,14 @@ async def passkey_login_verify(request, *, temp_token: str, credential: dict) ->
     from apps.identity.services import passkeys
 
     user, payload = await _challenge(temp_token)
-    ip, _ = _client_meta(request)
-    await mfa.throttle_attempt(user, ip, "login")
+    meta = request_meta(request)
+    await mfa.throttle_attempt(user, meta.ip, "login")
     try:
         await passkeys.authenticate(user, credential)
     except ValidationError as exc:
-        await _challenge_failed(request, user, payload, MfaFactor.Kind.PASSKEY)
+        await _challenge_failed(meta, user, payload, MfaFactor.Kind.PASSKEY)
         raise HttpError(401, exc.message) from exc
-    return await _complete_challenge(request, user, payload)
+    return await _complete_challenge(meta, user, payload)
 
 
 # --- Refresh and logout ------------------------------------------------------
@@ -700,28 +407,21 @@ class _DeviceMismatch(Exception):
         self.device = device
 
 
-def revoke_device_family(device: DeviceSession) -> int:
-    """Revoke a device and every refresh token it holds (sync, in a transaction)."""
-
-    if device.revoked_at is None:
-        device.revoked_at = timezone.now()
-        device.save(update_fields=["revoked_at", "updated_at"])
-    # Pushes stop at once: delivery skips devices whose session is revoked.
-    return UserSessionToken.objects.filter(
-        device_session=device, is_revoked=False
-    ).update(is_revoked=True)
+class _DeviceExpired(Exception):
+    """The phone's session reached its age limit and was signed out."""
 
 
 @atomic_core
 def _rotate_refresh(
-    request, token_hash: str, device_id: str | None = None
-) -> tuple[User, _IssuedSession] | _DeviceMismatch:
+    meta: RequestMeta, token_hash: str, device_id: str | None = None
+) -> tuple[User, IssuedSession] | _DeviceMismatch | _DeviceExpired:
     """Revoke the presented refresh token and issue its replacement.
 
     The row lock makes a replayed token lose to the request that rotated it.
     A phone's token presented without that phone's install id revokes the
-    whole device (theft signal, MOB-SEC-03); the revocation commits and the
-    caller turns the returned mismatch into a 401.
+    whole device (theft signal, MOB-SEC-03), as does a phone session past its
+    age limit. Both are returned, not raised, so the revocation commits; the
+    caller turns them into a 401.
     """
 
     session = session_token_repository.lock_live_by_hash(token_hash)
@@ -745,34 +445,19 @@ def _rotate_refresh(
             return _DeviceMismatch(device)
         if refresh_expiry(device) <= timezone.now():
             revoke_device_family(device)
-            raise HttpError(401, "Sign in again on this device.")
+            return _DeviceExpired()
 
     session.is_revoked = True
     session.save(update_fields=["is_revoked"])
     if device is None:
         # Issued before device sessions existed: adopt it into a new device row.
         device, _ = resolve_device(
-            request, user=user, organisation_id=membership.organisation_id
+            meta, user=user, organisation_id=membership.organisation_id
         )
     else:
-        ip, ua = _client_meta(request)
-        device.last_seen_at = timezone.now()
-        device.ip_address = ip
-        device.organisation_id = membership.organisation_id
-        meta = device_meta(request)
-        if meta.client.is_mobile and meta.client.version:
-            device.app_version = meta.client.version
-        device.save(
-            update_fields=[
-                "last_seen_at",
-                "ip_address",
-                "organisation",
-                "app_version",
-                "updated_at",
-            ]
-        )
-    issued = _new_session(
-        request=request,
+        touch_device(device, meta, organisation_id=membership.organisation_id)
+    issued = build_session(
+        meta=meta,
         user=user,
         membership=membership,
         mfa_verified=True,
@@ -789,7 +474,8 @@ async def refresh_session(
 ) -> dict:
     if not refresh_token:
         raise HttpError(401, "Refresh token required.")
-    result = await _rotate_refresh(request, hash_token(refresh_token), device_id)
+    meta = request_meta(request)
+    result = await _rotate_refresh(meta, hash_token(refresh_token), device_id)
     if isinstance(result, _DeviceMismatch):
         device = result.device
         logger.warning(
@@ -798,20 +484,22 @@ async def refresh_session(
             device.id,
         )
         if device.organisation_id:
-            await _audit(
+            await record_security_event(
                 organisation_id=device.organisation_id,
                 actor_id=str(device.user_id),
                 action=SecurityAuditEvent.Action.SESSION_REVOKED,
-                request=request,
+                meta=meta,
                 resource_type="DeviceSession",
                 resource_id=str(device.id),
                 payload={"reason": "device_mismatch"},
             )
         raise HttpError(401, "Invalid or expired refresh token.")
+    if isinstance(result, _DeviceExpired):
+        raise HttpError(401, "Sign in again on this device.")
     user, issued = result
-    _log_access(
+    log_access(
         event="auth.session.issued",
-        request=request,
+        meta=meta,
         organisation_id=issued.row["organisation_id"],
         user_id=user.id,
     )
@@ -862,11 +550,11 @@ async def logout_user(
     )
     org_id = getattr(context, "organisation_id", None)
     if org_id:
-        await _audit(
+        await record_security_event(
             organisation_id=org_id,
             actor_id=str(user_id),
             action=SecurityAuditEvent.Action.SESSION_REVOKED,
-            request=request,
+            meta=request_meta(request),
             resource_type="UserSessionToken",
             payload={"reason": "logout", "scope": "device" if device_only else "all"},
         )
@@ -886,7 +574,7 @@ class LoginService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
         return await login_with_password(
-            client_request_meta(self.request),
+            request_meta(self.request),
             email=self.email,
             password=self.password,
         )
@@ -900,7 +588,7 @@ class SendMfaCodeService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
         return await send_mfa_code(
-            client_request_meta(self.request),
+            request_meta(self.request),
             temp_token=self.temp_token,
             method=self.method,
         )

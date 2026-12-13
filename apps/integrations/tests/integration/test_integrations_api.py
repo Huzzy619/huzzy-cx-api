@@ -302,3 +302,66 @@ async def test_knowledge_handler_scopes_by_source_id(organisation, interaction):
     assert [match["source_id"] for match in result["matches"]] == ["src-a"]
     assert [match["source_id"] for match in result["matches"]] == ["src-a"]
     assert [match["source_id"] for match in result["matches"]] == ["src-a"]
+
+
+@override_settings(ENTERPRISE_MOCK_BASE_URL=MOCK, USE_ENTERPRISE_MOCK=True)
+@pytest.mark.django_db
+async def test_a_hand_set_classification_survives_rediscovery(organisation):
+    from apps.actions.models import HighRiskActionDefinition
+
+    call = await _member(organisation)
+    created = await call(
+        "POST",
+        "/sources/openapi",
+        json={
+            "name": "Bank API",
+            "base_url": MOCK,
+            "spec": load_demo_spec(),
+            "auth_type": "none",
+        },
+    )
+    source_id = created.json()["id"]
+    with respx.mock:
+        respx.get(f"{MOCK}/health").mock(
+            return_value=httpx.Response(200, json={"ok": True})
+        )
+        await call("POST", f"/sources/{source_id}/test")
+    tools = (await call("POST", f"/sources/{source_id}/propose")).json()
+    txn = next(tool for tool in tools if tool["name"] == "getTransaction")
+    guessed = txn["requires_idv"]
+
+    changed = await call(
+        "PATCH",
+        f"/sources/{source_id}/tools/{txn['id']}",
+        json={"requires_idv": not guessed},
+    )
+    assert changed.status_code == 200, changed.content
+    assert changed.json()["requires_idv"] is (not guessed)
+    assert changed.json()["classification_locked"] is True
+
+    again = (await call("POST", f"/sources/{source_id}/rediscover")).json()
+    kept = next(tool for tool in again if tool["name"] == "getTransaction")
+    assert kept["requires_idv"] is (not guessed)
+
+    # High risk needs a linked action; the effective identity rule follows it.
+    refused = await call(
+        "PATCH",
+        f"/sources/{source_id}/tools/{txn['id']}",
+        json={"action_tier": "high_risk"},
+    )
+    assert refused.status_code == 200  # still proposed, so not yet enforced
+    await HighRiskActionDefinition.objects.acreate(
+        organisation=organisation,
+        code="refund",
+        maximum_amount=1000,
+        requires_verified_customer=True,
+        allow_ai_initiation=True,
+    )
+    linked = await call(
+        "PATCH",
+        f"/sources/{source_id}/tools/{txn['id']}",
+        json={"hra_code": "refund", "requires_idv": False},
+    )
+    body = linked.json()
+    assert body["action_tier"] == "high_risk" and body["requires_idv"] is False
+    assert body["requires_verified_customer"] is True
