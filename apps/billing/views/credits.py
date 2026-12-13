@@ -46,13 +46,13 @@ async def _enrich(snap: dict, org: Organisation) -> CreditsRead:
         and not snap.get("payment_reference")
     ):
         snap["message"] = (
-            "Cloud graded simulations use credits topped up via Lago. "
-            "Interactive Kora tests stay free."
+            "Graded test runs in the cloud use prepaid credits. "
+            "Interactive tests stay free."
         )
     elif status["lago_linked"] and "message" not in snap:
         snap["message"] = (
-            "Cloud graded simulations use credits topped up via Lago. "
-            "Interactive Kora tests stay free."
+            "Graded test runs in the cloud use prepaid credits. "
+            "Interactive tests stay free."
         )
     return CreditsRead(**snap)
 
@@ -111,7 +111,7 @@ async def get_billing_summary(request):
 @router.get("/invoices", response=InvoicesRead)
 @require_permission(Permission.BILLING_READ)
 async def get_invoices(request):
-    """The latest invoices from Lago, newest first, with their PDF links."""
+    """The latest invoices, newest first, with their PDF links."""
 
     org_id = request.auth.organisation_id
 
@@ -146,14 +146,13 @@ async def get_payment_status(request, reference: str):
     ).afirst()
     if intent is None:
         raise HttpError(404, "Payment not found.")
-    top_up = (intent.provider_payload or {}).get("kora_wallet_top_up") or {}
     return BillingPaymentStatusRead(
         reference=intent.reference,
         status=intent.status,
         amount_cents=intent.amount_cents,
         currency=intent.currency,
         purpose=intent.purpose,
-        top_up_credits=top_up.get("credits"),
+        top_up_credits=intent.top_up.get("credits"),
     )
 
 

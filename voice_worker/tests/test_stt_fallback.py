@@ -2,9 +2,9 @@
 
 import pytest
 from livekit.agents import stt
-from livekit.plugins import silero
 
 from voice_worker.builders.pipeline.stt import STTBuilder
+from voice_worker.builders.pipeline.vad import build_vad
 from voice_worker.config.schemas import AgentConfig, PipelineConfig, SttSelection
 from voice_worker.config.settings import reset_settings
 
@@ -26,7 +26,7 @@ async def test_non_streaming_primary_is_wrapped_with_its_fallback():
         )
     )
 
-    built = STTBuilder(config, vad_instance=silero.VAD.load()).build()
+    built = STTBuilder(config, vad_instance=build_vad()).build()
 
     assert isinstance(built, stt.FallbackAdapter)
     assert built.capabilities.streaming is True

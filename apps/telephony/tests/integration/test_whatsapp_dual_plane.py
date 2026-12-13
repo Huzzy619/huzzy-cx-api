@@ -252,6 +252,29 @@ async def test_inbound_connect_releases_on_accept_failure(
     ).aexists()
 
 
+async def test_inbound_connect_releases_when_recording_the_call_fails(
+    organisation, contact_centre, control, monkeypatch
+):
+    await _enable(organisation, credits=100)
+    row = await _wa_row(organisation, contact_centre, phone_id="pn_record")
+
+    async def boom(**kwargs):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(wa_service, "_record_inbound_call", boom)
+    body = _webhook_body(**_connect_call("call_record"))
+    with pytest.raises(RuntimeError, match="database down"):
+        await wa_service.handle_webhook(
+            connection_id=row.id, headers=_signature(body), body=body
+        )
+
+    release = await CreditLedgerEntry.objects.aget(
+        idempotency_key="wa-release-call_record"
+    )
+    assert release.delta == 25
+    control.accept_whatsapp_call.assert_not_awaited()
+
+
 async def test_inbound_connect_insufficient_credits(
     organisation, contact_centre, control
 ):

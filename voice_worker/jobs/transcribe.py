@@ -57,12 +57,11 @@ def transcript_attributes(*, track_sid: str, segment_id: str, final: bool) -> di
 def default_engine() -> stt.STT:
     """The worker's default speech-to-text, streaming through a VAD if it can't."""
 
-    from livekit.plugins import silero
-
     from voice_worker.builders.pipeline.providers import build_stt
     from voice_worker.builders.pipeline.resolve import default_resolved_pipeline
+    from voice_worker.builders.pipeline.vad import build_vad
 
-    vad = silero.VAD.load()
+    vad = build_vad()
     engine = build_stt(default_resolved_pipeline().stt, vad_instance=vad)
     if not engine.capabilities.streaming:
         engine = stt.StreamAdapter(stt=engine, vad=vad)

@@ -1,5 +1,6 @@
 """Integration API schemas. Secrets are accepted on write and never read back."""
 
+from typing import Literal
 from uuid import UUID
 
 from ninja import Schema
@@ -50,10 +51,16 @@ class ToolRead(Schema):
     http_path: str
     mcp_tool_name: str
     hra_code: str = ""
+    # Effective rule: requires_idv, or a linked action that needs a verified
+    # customer. The model only sees the tool once the caller is verified.
+    requires_verified_customer: bool = False
+    classification_locked: bool = False
 
 
 class ToolUpdate(Schema):
     hra_code: str | None = None
+    action_tier: Literal["read", "write", "high_risk"] | None = None
+    requires_idv: bool | None = None
 
 
 class ExecuteInput(Schema):

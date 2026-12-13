@@ -137,3 +137,11 @@ def test_a_language_with_a_region_wins_over_the_locale():
 def test_a_locale_for_another_language_is_ignored():
     composed = compose_prompt(system_prompt="", language="fr", locale="en-NG")
     assert "appropriate language for fr" in composed.audio
+
+
+def test_a_multilingual_agent_follows_the_callers_language():
+    from apps.voice_agents.prompting import _language_section
+
+    text = _language_section("multi", "en-NG")
+    assert "language the caller is speaking" in text
+    assert "multi" not in text

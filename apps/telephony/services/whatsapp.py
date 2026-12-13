@@ -22,7 +22,6 @@ from apps.common.exceptions import (
     ServiceUnavailableError,
     ValidationError,
 )
-from apps.common.outbox import write_outbox_event
 from apps.common.tenancy import assert_same_organisation
 from apps.contact_centres.models import ChannelConnection, ContactCentre
 from apps.integrations.services.vault import aload_secret, store_secret
@@ -31,6 +30,7 @@ from apps.interactions.services.events import DomainEventInput, apply_interactio
 from apps.organisations.models import Organisation
 from apps.telephony.models import WhatsAppVoiceConnection
 from apps.telephony.services.capabilities import whatsapp_voice_settings_for
+from apps.telephony.services.events import mark_session_ended, open_inbound_interaction
 from apps.telephony.services.livekit_control import get_livekit_cloud_control
 from apps.voice_agents.models import VoiceSession
 
@@ -76,11 +76,7 @@ async def connect_whatsapp(
         raise ValidationError("whatsapp_phone_number_id and access_token are required.")
 
     display = display_e164.strip() or f"wa:{phone_number_id}"
-    agent_name = (
-        voice_agent_name.strip()
-        or getattr(settings, "VOICE_AGENT_NAME", "")
-        or "kora-voice-agent"
-    )
+    agent_name = voice_agent_name.strip() or settings.VOICE_AGENT_NAME
     row = await _save_connection(
         organisation=organisation,
         centre=centre,
@@ -254,24 +250,24 @@ async def _handle_connect(*, row: WhatsAppVoiceConnection, call: dict) -> None:
         ),
     )
 
-    interaction, voice_session = await _record_inbound_call(
-        connection=connection,
-        provider_call_id=call_id,
-        from_number=str(call.get("from") or ""),
-        to_number=str(call.get("to") or row.display_e164 or ""),
-        room_name=room_name,
-    )
-
-    agent_metadata = {
-        "provider_connection_id": connection.provider_account_id,
-        "provider_call_id": call_id,
-        "organisation_id": str(row.organisation_id),
-        "interaction_id": str(interaction.id),
-        "channel": "whatsapp",
-        "room_name": room_name,
-    }
-
     try:
+        interaction, voice_session = await _record_inbound_call(
+            connection=connection,
+            provider_call_id=call_id,
+            from_number=str(call.get("from") or ""),
+            to_number=str(call.get("to") or row.display_e164 or ""),
+            room_name=room_name,
+        )
+
+        agent_metadata = {
+            "provider_connection_id": connection.provider_account_id,
+            "provider_call_id": call_id,
+            "organisation_id": str(row.organisation_id),
+            "interaction_id": str(interaction.id),
+            "channel": "whatsapp",
+            "room_name": room_name,
+        }
+
         await control.accept_whatsapp_call(
             whatsapp_phone_number_id=row.whatsapp_phone_number_id,
             whatsapp_api_key=access_token_value,
@@ -309,11 +305,13 @@ def _record_inbound_call(
     to_number: str,
     room_name: str,
 ) -> tuple[Interaction, VoiceSession]:
-    interaction, _created = _get_or_create_interaction(
+    interaction, _created = open_inbound_interaction(
         connection=connection,
         provider_call_id=provider_call_id,
+        channel=Interaction.Channel.WHATSAPP,
         from_number=from_number,
         to_number=to_number,
+        causation_id=provider_call_id,
     )
     session = _get_or_create_session(interaction=interaction, room_name=room_name)
     return interaction, session
@@ -395,9 +393,7 @@ def _settle_terminated_call(
         .first()
     )
     if session is not None:
-        session.status = VoiceSession.Status.ENDED
-        session.ended_at = timezone.now()
-        session.save(update_fields=["status", "ended_at", "updated_at"])
+        mark_session_ended(session, ended_at=timezone.now())
 
 
 async def _attach_cloud_hooks(
@@ -423,56 +419,6 @@ async def _attach_cloud_hooks(
     await VoiceSession.objects.filter(pk=session.pk).aupdate(
         hook_error=session.hook_error
     )
-
-
-def _get_or_create_interaction(
-    *,
-    connection: ChannelConnection,
-    provider_call_id: str,
-    from_number: str,
-    to_number: str,
-) -> tuple[Interaction, bool]:
-    existing = Interaction.objects.filter(
-        channel_connection=connection,
-        provider_call_id=provider_call_id,
-    ).first()
-    if existing is not None:
-        return existing, False
-    try:
-        with transaction.atomic():
-            interaction = Interaction.objects.create(
-                organisation=connection.organisation,
-                contact_centre=connection.contact_centre,
-                channel_connection=connection,
-                channel=Interaction.Channel.WHATSAPP,
-                direction=Interaction.Direction.INBOUND,
-                provider_call_id=provider_call_id,
-                from_number=from_number,
-                to_number=to_number or connection.inbound_number,
-                status=Interaction.Status.INITIATED,
-            )
-            write_outbox_event(
-                organisation=connection.organisation,
-                aggregate_type="interaction",
-                aggregate_id=interaction.id,
-                event_type="interaction.initiated",
-                payload={
-                    "channel": interaction.channel,
-                    "direction": interaction.direction,
-                    "provider_call_id": provider_call_id,
-                },
-                correlation_id=interaction.correlation_id,
-                causation_id=provider_call_id,
-            )
-            return interaction, True
-    except IntegrityError:
-        return (
-            Interaction.objects.get(
-                channel_connection=connection,
-                provider_call_id=provider_call_id,
-            ),
-            False,
-        )
 
 
 def _get_or_create_session(

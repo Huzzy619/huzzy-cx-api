@@ -182,7 +182,7 @@ async def start_session(
     agent_id: UUID,
     payload: StartSimulationSessionInput | None = None,
 ):
-    """Browser test call: dispatch worker + mint LiveKit join token."""
+    """Browser test call: start the agent and return the details to join the call."""
 
     try:
         result = await StartSimulationSessionService(
@@ -196,7 +196,7 @@ async def start_session(
     return StartSimulationSessionOutput(
         token=result.token,
         room_name=result.room_name,
-        livekit_url=result.livekit_url,
+        media_url=result.media_url,
         voice_agent_version_id=result.voice_agent_version_id,
         provider_call_id=result.provider_call_id,
     )

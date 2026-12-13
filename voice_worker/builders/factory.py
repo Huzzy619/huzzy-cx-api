@@ -29,8 +29,11 @@ class VoiceAgentFactory:
         return AgentClassBuilder(self._ctx).build()
 
     def build_room_options(self) -> room_io.RoomOptions:
+        settings = get_settings()
         return RoomOptionsBuilder(
-            self._ctx.config, resolve_capabilities(get_settings())
+            self._ctx.config,
+            resolve_capabilities(settings),
+            ai_coustics_key=settings.ai_coustics_api_key,
         ).build()
 
     @classmethod

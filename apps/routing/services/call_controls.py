@@ -94,7 +94,7 @@ async def _start_hold_audio(session: VoiceSession, interaction: Interaction) -> 
     control = media_plane(session.media_plane or SELF_HOSTED).control()
     if control is None:
         return False
-    agent_name = getattr(settings, "VOICE_AGENT_NAME", None) or "kora-voice-agent"
+    agent_name = settings.VOICE_AGENT_NAME
     try:
         await control.create_agent_dispatch(
             room_name=session.room_name,
@@ -222,6 +222,6 @@ async def rejoin_call(
         "assignment_id": str(assignment.id),
         "room_name": session.room_name,
         "token": token,
-        "livekit_url": plane.public_url,
+        "media_url": plane.public_url,
         "on_hold": await calls.is_on_hold(interaction.id),
     }

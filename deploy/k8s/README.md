@@ -291,4 +291,15 @@ API probes (do not use `/admin/login/`):
 
 ## Out of scope
 
-Terraform, CI deploy pipelines, managed Postgres/Redis/Temporal Cloud / LiveKit Cloud cutover (use ExternalName Services later if needed).
+Terraform and CI deploy pipelines.
+
+## Managed services
+
+Each in-cluster backing service can be swapped for a managed one by adding a component to an overlay's `components:` list and setting env values. No code changes are needed:
+
+- `components/managed-postgres`: Neon, RDS, Supabase or Cloud SQL. Set `DATABASE_URL` in the Secret, plus `DB_SSLMODE` and `DB_EXTERNAL_POOLER` as needed.
+- `components/managed-redis`: Upstash, ElastiCache or Redis Cloud. Set `REDIS_URL` and `CELERY_RESULT_BACKEND` (use `rediss://` for TLS) in the Secret.
+- `components/managed-object-storage`: AWS S3, R2 or Neon. Set `AWS_S3_*`, including `AWS_S3_REGION_NAME` and `AWS_S3_ADDRESSING_STYLE`.
+- `components/managed-temporal`: Temporal Cloud. Set `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE`, plus `TEMPORAL_API_KEY` or the mTLS pair. Then run `scripts/temporal_register_search_attributes.sh` once.
+
+Each component's header lists what else depends on the service. Self-hosted Temporal uses Postgres, and self-hosted LiveKit uses Redis. Prod's `postgres` PodDisruptionBudget stays behind, matching no pods. LiveKit Cloud needs no component: set `LIVEKIT_URL` and its keys (see the media-plane section above).

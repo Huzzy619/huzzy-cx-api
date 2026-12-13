@@ -52,6 +52,43 @@ spec:
                 secretKeyRef:
                   name: kora-app
                   key: TEMPORAL_WORKER_TOKEN
+            # Managed Temporal (Cloud): API key or mTLS pair from the Secret.
+            - name: TEMPORAL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_API_KEY
+                  optional: true
+            - name: TEMPORAL_TLS_CLIENT_CERT
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_TLS_CLIENT_CERT
+                  optional: true
+            - name: TEMPORAL_TLS_CLIENT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_TLS_CLIENT_KEY
+                  optional: true
+            - name: TEMPORAL_TLS
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_TLS
+                  optional: true
+            - name: TEMPORAL_TLS_SERVER_ROOT_CA
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_TLS_SERVER_ROOT_CA
+                  optional: true
+            - name: TEMPORAL_TLS_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: kora-app
+                  key: TEMPORAL_TLS_DOMAIN
+                  optional: true
           resources:
             requests:
               cpu: 100m

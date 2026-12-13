@@ -9,18 +9,10 @@ from apps.actions.models import ActionRequest, ExecutionAttempt
 from apps.common.db import atomic_core, release_db_connection
 from apps.common.exceptions import NotFoundError
 from apps.common.outbox import OutboxEvent, write_outbox_event
+from apps.common.redaction import redact
 
 logger = logging.getLogger(__name__)
 
-_SECRET_KEYS = {
-    "password",
-    "secret",
-    "token",
-    "authorization",
-    "api_key",
-    "client_secret",
-    "access_token",
-}
 _TERMINAL = {
     ExecutionAttempt.Outcome.SUCCEEDED,
     ExecutionAttempt.Outcome.FAILED,
@@ -212,7 +204,7 @@ async def _post(request: ActionRequest, key: str) -> tuple[str, int | None]:
                     "request_id": str(request.id),
                     "amount": str(request.amount),
                     "currency": request.currency,
-                    "payload": _redact(request.payload),
+                    "payload": redact(request.payload),
                 },
                 headers={"X-Idempotency-Key": key},
             )
@@ -267,15 +259,3 @@ def _stored(attempt: ExecutionAttempt) -> dict:
         "idempotency_key": attempt.idempotency_key,
         "reconcile_result": attempt.reconcile_result,
     }
-
-
-def _redact(value):
-    if isinstance(value, dict):
-        return {
-            key: _redact(item)
-            for key, item in value.items()
-            if str(key).lower() not in _SECRET_KEYS
-        }
-    if isinstance(value, list):
-        return [_redact(item) for item in value]
-    return value

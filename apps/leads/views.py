@@ -8,8 +8,8 @@ from ninja.errors import HttpError
 from pydantic import EmailStr, Field
 
 from apps.common.exceptions import RateLimitedError
+from apps.common.request_meta import request_meta
 from apps.identity.services import throttle
-from apps.identity.services.events import client_meta
 from apps.leads.services import create_lead
 
 router = Router(tags=["public"], auth=None)
@@ -42,7 +42,7 @@ async def post_lead(request, payload: LeadInput):
         raise HttpError(400, "Your request could not be sent.")
     if not payload.name.strip():
         raise HttpError(422, "Name is required.")
-    ip = client_meta(request)["ip_address"] or None
+    ip = request_meta(request).ip or None
     if ip:
         try:
             await throttle.hit(

@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from django.utils import timezone
+
 from apps.ai_core.decisions import decide_choice, decide_escalation
 from apps.common.db import atomic_core
 from apps.voice_agents.models import VoiceSession
@@ -50,6 +52,7 @@ async def triage_voice_turn(
 def _append_trace(*, session_id, trace_entry: dict) -> None:
     locked = VoiceSession.objects.select_for_update().get(pk=session_id)
     trace = list(locked.decision_trace or [])
-    trace.append(trace_entry)
+    # The decision itself has no time; the timeline needs one to place it.
+    trace.append({**trace_entry, "at": timezone.now().isoformat()})
     locked.decision_trace = trace
     locked.save(update_fields=["decision_trace", "updated_at"])

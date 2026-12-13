@@ -7,6 +7,7 @@ changes to ``apps.interactions.services``.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from django.db import IntegrityError, transaction
 from django.utils.dateparse import parse_datetime
@@ -25,6 +26,7 @@ from apps.interactions.services.events import (
     apply_interaction_event,
 )
 from apps.telephony.ports import CanonicalVoiceEvent
+from apps.voice_agents.models import VoiceSession
 
 
 @dataclass(frozen=True)
@@ -142,6 +144,70 @@ def get_or_create_interaction(
     session-initialisation path.
     """
 
+    channel = connection.channel
+    if channel not in {Interaction.Channel.VOICE, Interaction.Channel.WHATSAPP}:
+        channel = Interaction.Channel.VOICE
+    return _find_or_create_interaction(
+        connection=connection,
+        provider_call_id=provider_call_id,
+        event_type="interaction.created",
+        causation_id=causation_id,
+        verify_tenancy=True,
+        channel=channel,
+        direction=direction,
+        status=Interaction.Status.CREATED,
+        from_number=from_number or "",
+        to_number=to_number or connection.inbound_number,
+        is_simulation=is_simulation,
+        metadata=metadata or {},
+    )
+
+
+def open_inbound_interaction(
+    *,
+    connection: ChannelConnection,
+    provider_call_id: str,
+    channel: str,
+    from_number: str,
+    to_number: str,
+    causation_id: str,
+) -> tuple[Interaction, bool]:
+    """Idempotently record a call that a provider webhook reports as arriving."""
+
+    return _find_or_create_interaction(
+        connection=connection,
+        provider_call_id=provider_call_id,
+        event_type="interaction.initiated",
+        causation_id=causation_id,
+        channel=channel,
+        direction=Interaction.Direction.INBOUND,
+        status=Interaction.Status.INITIATED,
+        from_number=from_number,
+        to_number=to_number or connection.inbound_number,
+    )
+
+
+def mark_session_ended(session: VoiceSession, *, ended_at: datetime) -> None:
+    """End a session the provider says is over, unless it already finished."""
+
+    if session.status in {VoiceSession.Status.ENDED, VoiceSession.Status.FAILED}:
+        return
+    session.status = VoiceSession.Status.ENDED
+    session.ended_at = ended_at
+    session.save(update_fields=["status", "ended_at", "updated_at"])
+
+
+def _find_or_create_interaction(
+    *,
+    connection: ChannelConnection,
+    provider_call_id: str,
+    event_type: str,
+    causation_id: str,
+    verify_tenancy: bool = False,
+    **fields,
+) -> tuple[Interaction, bool]:
+    """One interaction per provider call, announced on the outbox when created."""
+
     existing = interaction_repository.filter_first(
         channel_connection=connection,
         provider_call_id=provider_call_id,
@@ -151,37 +217,26 @@ def get_or_create_interaction(
 
     try:
         with transaction.atomic():
-            channel = connection.channel
-            if channel not in {
-                Interaction.Channel.VOICE,
-                Interaction.Channel.WHATSAPP,
-            }:
-                channel = Interaction.Channel.VOICE
             interaction = interaction_repository.create(
                 organisation=connection.organisation,
                 contact_centre=connection.contact_centre,
                 channel_connection=connection,
-                channel=channel,
-                direction=direction,
                 provider_call_id=provider_call_id,
-                from_number=from_number or "",
-                to_number=to_number or connection.inbound_number,
-                status=Interaction.Status.CREATED,
-                is_simulation=is_simulation,
-                metadata=metadata or {},
+                **fields,
             )
-            assert_same_organisation(
-                organisation=connection.organisation,
-                objects=[
-                    ("contact_centre", connection.contact_centre),
-                    ("channel_connection", connection),
-                ],
-            )
+            if verify_tenancy:
+                assert_same_organisation(
+                    organisation=connection.organisation,
+                    objects=[
+                        ("contact_centre", connection.contact_centre),
+                        ("channel_connection", connection),
+                    ],
+                )
             write_outbox_event(
                 organisation=connection.organisation,
                 aggregate_type="interaction",
                 aggregate_id=interaction.id,
-                event_type="interaction.created",
+                event_type=event_type,
                 payload={
                     "channel": interaction.channel,
                     "direction": interaction.direction,

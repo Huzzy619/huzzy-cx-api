@@ -6,6 +6,8 @@ from voice_worker.config.schemas import (
     AgentConfig,
     LlmSelection,
     PipelineConfig,
+    SttSelection,
+    TtsSelection,
     parse_agent_config,
 )
 from voice_worker.config.settings import WorkerSettings, reset_settings
@@ -79,3 +81,24 @@ def test_ambient_clip_names():
     assert ambient_clip_name("office") == "OFFICE_AMBIENCE"
     assert ambient_clip_name("city") == "CITY_AMBIENCE"
     assert ambient_clip_name("nope") is None
+
+
+def test_multilingual_agents_need_a_voice_that_reads_the_text():
+    import pytest
+
+    from voice_worker.builders.pipeline.errors import PipelineConfigError
+
+    def config(tts_provider, tts_model):
+        return AgentConfig(
+            system_prompt="Help.",
+            language="multi",
+            pipeline=PipelineConfig(
+                stt=SttSelection(provider="deepgram", model="nova-3"),
+                tts=TtsSelection(provider=tts_provider, model=tts_model),
+            ),
+        )
+
+    resolved = resolve_pipeline(config("elevenlabs", "eleven_multilingual_v2"))
+    assert resolved.tts.language == "multi"
+    with pytest.raises(PipelineConfigError):
+        resolve_pipeline(config("cartesia", "sonic-3"))

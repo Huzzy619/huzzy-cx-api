@@ -9,6 +9,7 @@ import logging
 from django.conf import settings
 
 from apps.common.db import release_db_connection
+from apps.common.temporal import connect_temporal
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,6 @@ async def start_postcall_workflow(
 async def _start(
     *, interaction_id: str, organisation_id: str, correlation_id: str
 ) -> str:
-    from temporalio.client import Client
     from temporalio.common import (
         SearchAttributeKey,
         SearchAttributePair,
@@ -47,10 +47,7 @@ async def _start(
 
     workflow_id = postcall_workflow_id(interaction_id)
     await release_db_connection()
-    client = await Client.connect(
-        settings.TEMPORAL_ADDRESS,
-        namespace=settings.TEMPORAL_NAMESPACE,
-    )
+    client = await connect_temporal()
     try:
         await client.start_workflow(
             WORKFLOW,

@@ -224,6 +224,10 @@ class LiveKitTelephonyAdapter:
                 "trunk_id": trunk_id,
             },
         }
+        if connection.inbound_number:
+            # The caller ID. A trunk can carry several numbers; without this
+            # LiveKit dials from whichever comes first.
+            job["outbound"]["from_number"] = connection.inbound_number
         if metadata.get("voice_agent_version_id"):
             job["voice_agent_version_id"] = str(metadata["voice_agent_version_id"])
         try:

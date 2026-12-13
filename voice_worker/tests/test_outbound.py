@@ -252,7 +252,7 @@ def test_ivr_detection_is_no_longer_used_for_voicemail(monkeypatch):
     )
     for name in ("STTBuilder", "TTSBuilder", "LLMBuilder"):
         monkeypatch.setattr(f"voice_worker.builders.session.{name}", MagicMock())
-    monkeypatch.setattr("livekit.plugins.silero.VAD.load", lambda: MagicMock())
+    monkeypatch.setattr("voice_worker.builders.session.build_vad", MagicMock)
     context = _context(outbound_call=True)
     context.config.call_config = CallConfig(voice_mail_detection=True)
 

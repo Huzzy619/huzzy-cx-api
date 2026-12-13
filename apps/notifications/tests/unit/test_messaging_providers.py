@@ -168,7 +168,7 @@ def test_http_providers_require_an_api_key(sender, setting):
 @override_settings(EMAIL_PASSWORD="app-pass", **SENDER)
 def test_gmail_sends_multipart_over_smtp_ssl():
     with mock.patch(
-        "apps.notifications.messaging.email.handlers.gmail_sender.smtplib.SMTP_SSL"
+        "apps.notifications.messaging.email.handlers.smtp_sender.smtplib.SMTP_SSL"
     ) as smtp_class:
         smtp = smtp_class.return_value.__enter__.return_value
         message_id = _send(GmailSender(), reply_to_email="help@kora.test")
@@ -270,3 +270,29 @@ def test_whatsapp_and_push_factories_fall_back_to_console():
         assert isinstance(
             PushNotificationSenderFactory.get_push_provider(), FirebasePushHandler
         )
+
+
+@override_settings(
+    EMAIL_SMTP_HOST="smtp.relay.test",
+    EMAIL_SMTP_PORT=0,
+    EMAIL_SMTP_SECURITY="starttls",
+    EMAIL_SMTP_USER="relay-user",
+    EMAIL_SMTP_PASSWORD="relay-pass",
+    **SENDER,
+)
+def test_smtp_sender_uses_starttls_on_the_configured_host():
+    with mock.patch(
+        "apps.notifications.messaging.email.handlers.smtp_sender.smtplib.SMTP"
+    ) as smtp_class:
+        smtp = smtp_class.return_value.__enter__.return_value
+        _send(EmailSenderFactory.get_email_provider("smtp"))
+    assert smtp_class.call_args.args[:2] == ("smtp.relay.test", 587)
+    smtp.starttls.assert_called_once()
+    smtp.login.assert_called_once_with("relay-user", "relay-pass")
+    smtp.send_message.assert_called_once()
+
+
+@override_settings(EMAIL_SMTP_HOST="", **SENDER)
+def test_smtp_sender_requires_a_host():
+    with pytest.raises(ProviderNotConfiguredError):
+        _send(EmailSenderFactory.get_email_provider("smtp"))

@@ -16,7 +16,8 @@ from livekit.agents import (
 
 from voice_worker.builders import VoiceAgentContext, VoiceAgentFactory
 from voice_worker.builders.agent import KoraVoiceAgent
-from voice_worker.builders.tools.functions import FunctionToolsBuilder
+from voice_worker.builders.agent.scope import apply_scope
+from voice_worker.builders.context import CallScope
 from voice_worker.builders.utils import max_call_seconds, resolve_ambient_sound
 from voice_worker.call.dtmf import DtmfBuffer
 from voice_worker.call.hangup import enforce_max_duration, hang_up
@@ -29,7 +30,6 @@ from voice_worker.call.triage import (
     bridge_line,
     should_interrupt_for_handoff,
 )
-from voice_worker.call.verification import unlock_verified_tools
 from voice_worker.clients.kora_client import KoraClient
 from voice_worker.config.capabilities import resolve_capabilities
 from voice_worker.config.constants import TOOL_GET_SUPPORT_CASE
@@ -166,10 +166,17 @@ class CallRuntimeState:
         if result.get("status") == "verified":
             context = self.context
             assert context is not None, "set when the call was prepared"
-            tools = FunctionToolsBuilder(context, allowed=self.verified_tools).build()
-            await unlock_verified_tools(self.agent, tools)
+            context.scope.verified = True
+            await apply_scope(context, self.agent)
             await self.session.generate_reply(
                 instructions="The verification code was accepted. Continue helping.",
+                allow_interruptions=True,
+            )
+            return
+        if result.get("status") == "not_recognised":
+            # No code was checked: the platform's message says what to offer.
+            await self.session.generate_reply(
+                instructions=str(result.get("message") or ""),
                 allow_interruptions=True,
             )
             return
@@ -313,6 +320,7 @@ async def prepare_context(
         simulation=hints.simulation,
         sip=metadata.get("sip"),
         outbound=metadata.get("outbound"),
+        caller_number=CallRuntimeState._as_str(metadata.get("caller_number")) or "",
     )
 
     config = parse_agent_config(initialised.get("config"))
@@ -332,6 +340,7 @@ async def prepare_context(
         channel=str(metadata.get("channel") or ""),
         outbound=bool(metadata.get("outbound")),
         integration_tool_specs=list(initialised.get("integration_tool_specs") or []),
+        scope=CallScope(verified=bool(initialised.get("customer_verified"))),
     )
     factory = VoiceAgentFactory.from_context(agent_ctx)
     session = factory.build_session()
@@ -416,6 +425,8 @@ async def _dial(ctx: JobContext, state: CallRuntimeState, call: dict[str, str]) 
         call=call,
         detect_voicemail=bool(call_config and call_config.voice_mail_detection),
         capabilities=resolve_capabilities(get_settings()),
+        ringing_duration=call_config.ringing_duration if call_config else None,
+        media_encryption=call_config.media_encryption if call_config else None,
     )
     if answered:
         # Recording and disclosure only; the person who answered speaks first.

@@ -112,7 +112,7 @@ async def accept_workspace_offer(request, assignment_id: UUID):
         "interaction_id": str(result["interaction_id"]),
         "room_name": result["room_name"],
         "token": result["token"],
-        "livekit_url": result["livekit_url"],
+        "media_url": result["media_url"],
         "can_publish": True,
         "assistant_removed": result["assistant_removed"],
     }

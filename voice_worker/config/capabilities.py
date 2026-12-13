@@ -45,8 +45,10 @@ class Capabilities:
 
 
 def resolve_capabilities(settings: WorkerSettings) -> Capabilities:
-    host = (urlsplit(settings.livekit_url).hostname or "").lower()
-    cloud_transport = host.endswith(".livekit.cloud")
+    cloud_transport = settings.livekit_is_cloud
+    if cloud_transport is None:
+        host = (urlsplit(settings.livekit_url).hostname or "").lower()
+        cloud_transport = host.endswith(".livekit.cloud")
     inference_pair = bool(
         settings.livekit_inference_api_key and settings.livekit_inference_api_secret
     )
@@ -96,7 +98,12 @@ def check_startup(settings: WorkerSettings) -> None:
 def describe(settings: WorkerSettings) -> str:
     """One log line saying what calls will use. Never includes secrets."""
     caps = resolve_capabilities(settings)
-    noise = "on request" if caps.cloud_transport else "unavailable"
+    if caps.cloud_transport:
+        noise = "on request"
+    elif settings.ai_coustics_api_key:
+        noise = "on request (ai-coustics)"
+    else:
+        noise = "unavailable"
     return (
         f"voice worker: mode={settings.voice_pipeline_mode} "
         f"turn_detector={caps.turn_detector_version} "

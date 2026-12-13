@@ -1,14 +1,17 @@
 """S01 auth, membership, and session revocation."""
 
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import pyotp
 import pytest
-from django.test import override_settings
+from django.test import RequestFactory, override_settings
 
+from apps.audit.repositories import security_audit_event_repository
 from apps.common.outbox import OutboxEvent
 from apps.developer.models import ServiceAccount
 from apps.identity.models import OrganisationMembership, User
+from apps.identity.services.membership import suspend_member
 from apps.interactions.models import Interaction, InteractionEvent
 from apps.interactions.services.foundation import create_initiated_interaction
 from apps.organisations.models import Organisation
@@ -356,3 +359,25 @@ def test_outbox_failure_rolls_back_interaction(db, monkeypatch):
         organisation=organisation,
     ).exists()
     assert account.client_id
+
+
+async def test_a_failed_audit_write_does_not_fail_a_membership_change(db):
+    """The change is already committed, so the caller must not see an error."""
+
+    organisation = await factories.OrganisationFactory.create()
+    membership = await factories.MembershipFactory.create(organisation=organisation)
+
+    with patch.object(
+        security_audit_event_repository,
+        "acreate",
+        side_effect=RuntimeError("audit store is down"),
+    ):
+        await suspend_member(
+            RequestFactory().post("/"),
+            organisation_id=organisation.id,
+            actor_id="actor",
+            membership_id=str(membership.id),
+        )
+
+    await membership.arefresh_from_db()
+    assert membership.status == OrganisationMembership.Status.SUSPENDED

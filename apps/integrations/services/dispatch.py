@@ -15,6 +15,8 @@ from apps.integrations.services.vault import aload_secret
 
 _token_cache: dict[str, tuple[str, float]] = {}
 _MCP_PROTOCOL = "2025-03-26"
+# Non-path parameters travel as a JSON body for these methods, else as a query.
+_BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 
 async def authorization_headers(source: IntegrationSource) -> dict[str, str]:
@@ -41,7 +43,8 @@ async def call_openapi(
 ) -> tuple[int, dict[str, Any]]:
     await assert_egress_allowed(source.base_url)
     path = tool.http_path or "/"
-    query: dict[str, Any] = {}
+    method = (tool.http_method or "GET").upper()
+    remaining: dict[str, Any] = {}
     for key, value in parameters.items():
         if _unsafe_parameter(value):
             raise ValidationError("Parameter value is not allowed.")
@@ -49,16 +52,20 @@ async def call_openapi(
         if token in path:
             path = path.replace(token, quote(str(value), safe=""))
         else:
-            query[key] = value
+            remaining[key] = value
+    sends_body = method in _BODY_METHODS
+    query = None if sends_body else (remaining or None)
+    body = (remaining or None) if sends_body else None
     url = urljoin(source.base_url.rstrip("/") + "/", path.lstrip("/"))
     await assert_same_host(source.base_url, url)
     headers = {"Accept": "application/json", **await authorization_headers(source)}
     await release_db_connection()
     async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
         response = await client.request(
-            tool.http_method or "GET",
+            method,
             url,
-            params=query or None,
+            params=query,
+            json=body,
             headers=headers,
         )
     return response.status_code, _json_body(response)
@@ -275,10 +282,12 @@ def _json_body(response: httpx.Response) -> dict[str, Any]:
 
 
 def _unsafe_parameter(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(_unsafe_parameter(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_unsafe_parameter(item) for item in value)
     if not isinstance(value, str):
         return False
     text = value.strip()
     parsed = urlparse(text)
-    return bool(parsed.scheme and parsed.netloc) or text.startswith("//")
-    return bool(parsed.scheme and parsed.netloc) or text.startswith("//")
     return bool(parsed.scheme and parsed.netloc) or text.startswith("//")

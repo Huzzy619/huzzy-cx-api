@@ -126,8 +126,8 @@ async def test_api_key_cannot_manage_keys_or_reach_control_plane(client, owner):
         headers=bearer,
     )
     assert creating.status_code in (401, 403)
-    portal = await client.post(f"{owner.base}/svix/portal-session", headers=bearer)
-    assert portal.status_code in (401, 403)
+    endpoints = await client.get(f"{owner.base}/webhook-endpoints", headers=bearer)
+    assert endpoints.status_code in (401, 403)
     bridge = await client.post(
         f"/api/v1/{owner.organisation.id}/internal/temporal/workflows/x/signal/y",
         json={"payload": {}},

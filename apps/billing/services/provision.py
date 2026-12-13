@@ -35,9 +35,7 @@ async def provision_organisation_billing(
     """
 
     if not lago_configured() and client is None:
-        raise ValidationError(
-            "Lago is not configured. Set LAGO_API_URL and LAGO_API_KEY."
-        )
+        raise ValidationError("Billing is not set up for this deployment yet.")
 
     existing = await get_billing_link(organisation=organisation)
     if existing is not None and existing.lago_wallet_id:

@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
@@ -12,19 +13,45 @@ from apps.billing.lago_client import (
     extract_invoice_id_from_wallet_tx,
     extract_wallet_transaction_id,
     lago_configured,
+    lago_session,
 )
 from apps.billing.models import BillingCustomerLink, BillingPaymentIntent
 from apps.billing.payment_gateways import get_gateway
-from apps.billing.payment_gateways.paystack.client import (
-    PaystackError,
-    PaystackNotConfiguredError,
+from apps.billing.payment_gateways.base import (
+    PaymentGateway,
+    PaymentGatewayError,
+    PaymentGatewayNotConfiguredError,
 )
-from apps.billing.payment_gateways.utils import invoice_reference
+from apps.billing.payment_gateways.utils import invoice_reference, invoice_references
 from apps.billing.plan_catalog import plan_for_code
+from apps.billing.services.lago_invoices import (
+    DIRECT_INVOICE_PREFIX,
+    invoice_age,
+    invoice_id,
+    invoice_total_cents,
+    is_credit_type,
+    subscription_external_ids,
+    wallet_transaction_fees,
+)
+from apps.billing.services.seat_charges import seat_charges_for_organisation
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.organisations.models import Organisation
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class InvoiceCharge:
+    """What one checkout is for, whichever way its intent is recorded."""
+
+    reference: str
+    lago_invoice_id: str
+    organisation: Organisation | None
+    purpose: str
+    amount_cents: int
+    currency: str
+    idempotency_key: str
+    intent_payload: dict[str, Any] | None
 
 
 async def start_invoice_checkout(
@@ -46,233 +73,253 @@ async def start_invoice_checkout(
     """
 
     reference = invoice_reference(lago_invoice_id)
-    existing = await BillingPaymentIntent.objects.filter(reference=reference).afirst()
+    existing = await BillingPaymentIntent.objects.filter(
+        reference__in=invoice_references(lago_invoice_id)
+    ).afirst()
     if existing is not None:
-        if intent_payload:
-            existing.provider_payload = {
-                **(existing.provider_payload or {}),
-                **intent_payload,
-            }
-            await existing.asave(update_fields=["provider_payload", "updated_at"])
-        if existing.status == BillingPaymentIntent.Status.SUCCEEDED:
-            return existing
-        if existing.authorization_url and existing.status in {
-            BillingPaymentIntent.Status.PENDING,
-            BillingPaymentIntent.Status.CREATED,
-        }:
+        # Keep the reference it was started under, old prefix or new.
+        reference = existing.reference
+        await _merge_payload(existing, intent_payload)
+        if _is_reusable(existing):
             return existing
 
-    if amount_cents <= 0:
-        intent, _ = await BillingPaymentIntent.objects.aupdate_or_create(
-            reference=reference,
-            defaults={
-                "organisation": organisation,
-                "gateway": gateway_name or BillingPaymentIntent.Gateway.PAYSTACK,
-                "purpose": purpose,
-                "lago_invoice_id": lago_invoice_id,
-                "amount_cents": 0,
-                "currency": (currency or "NGN").upper(),
-                "status": BillingPaymentIntent.Status.SUCCEEDED,
-                "authorization_url": "",
-                "provider_payload": {
-                    "skipped": True,
-                    "reason": "zero_amount",
-                    **(intent_payload or {}),
-                },
-                "idempotency_key": idempotency_key,
-            },
+    charge = InvoiceCharge(
+        reference=reference,
+        lago_invoice_id=lago_invoice_id,
+        organisation=organisation,
+        purpose=purpose,
+        amount_cents=max(amount_cents, 0),
+        currency=(currency or "NGN").upper(),
+        idempotency_key=idempotency_key,
+        intent_payload=intent_payload,
+    )
+    if charge.amount_cents == 0:
+        return await _save_intent(
+            charge,
+            gateway=gateway_name or BillingPaymentIntent.Gateway.PAYSTACK,
+            status=BillingPaymentIntent.Status.SUCCEEDED,
+            provider_payload={"skipped": True, "reason": "zero_amount"},
         )
-        return intent
-
-    currency_u = (currency or "NGN").upper()
-    gateway_key = (gateway_name or "").strip().lower() or None
-    if currency_u == "USD":
+    if charge.currency == "USD":
         # Stripe is native inside Lago; Kora only records an observe intent.
-        intent, _ = await BillingPaymentIntent.objects.aupdate_or_create(
-            reference=reference,
-            defaults={
-                "organisation": organisation,
-                "gateway": BillingPaymentIntent.Gateway.STRIPE,
-                "purpose": purpose,
-                "lago_invoice_id": lago_invoice_id,
-                "amount_cents": amount_cents,
-                "currency": currency_u,
-                "status": BillingPaymentIntent.Status.PENDING,
-                "authorization_url": "",
-                "provider_payload": {
-                    "observe_stripe": True,
-                    **(intent_payload or {}),
-                },
-                "idempotency_key": idempotency_key,
-            },
+        return await _save_intent(
+            charge,
+            gateway=BillingPaymentIntent.Gateway.STRIPE,
+            status=BillingPaymentIntent.Status.PENDING,
+            provider_payload={"observe_stripe": True},
         )
-        return intent
-
-    gateway = get_gateway(gateway_key or "paystack")
-    api_base = getattr(settings, "PUBLIC_API_BASE_URL", "") or ""
-    callback_url = (
-        f"{api_base.rstrip('/')}/api/v1/billing/paystack/callback" if api_base else ""
+    gateway = get_gateway((gateway_name or "").strip().lower() or None)
+    return await _start_gateway_checkout(
+        charge, gateway, email=email, metadata=metadata
     )
 
-    try:
-        session = await gateway.initialize_checkout(
-            email=email or getattr(settings, "DEFAULT_FROM_EMAIL", "no-reply@kora.cx"),
-            amount_cents=amount_cents,
-            reference=reference,
-            currency=currency_u,
-            callback_url=callback_url,
-            metadata={
-                "lago_invoice_id": lago_invoice_id,
-                "organisation_id": str(organisation.id) if organisation else "",
-                **(metadata or {}),
-            },
-        )
-    except PaystackNotConfiguredError as exc:
-        raise ServiceUnavailableError(
-            "Payments are not configured on this deployment."
-        ) from exc
-    except PaystackError as exc:
-        provider_message = exc.body.get("message") if isinstance(exc.body, dict) else ""
-        if str(provider_message).casefold() == "duplicate transaction reference":
-            # A concurrent webhook/request may have initialized this invoice first.
-            for _ in range(10):
-                existing = await BillingPaymentIntent.objects.filter(
-                    reference=reference
-                ).afirst()
-                if existing is not None and existing.authorization_url:
-                    return existing
-                await asyncio.sleep(0.1)
-            await BillingPaymentIntent.objects.aupdate_or_create(
-                reference=reference,
-                defaults={
-                    "organisation": organisation,
-                    "gateway": gateway.name,
-                    "purpose": purpose,
-                    "lago_invoice_id": lago_invoice_id,
-                    "amount_cents": amount_cents,
-                    "currency": currency_u,
-                    "status": BillingPaymentIntent.Status.CREATED,
-                    "authorization_url": "",
-                    "provider_payload": {
-                        "checkout_initialization": {
-                            "provider": "paystack",
-                            "status": "duplicate_reference",
-                        },
-                        **(intent_payload or {}),
-                    },
-                    "idempotency_key": idempotency_key,
-                },
-            )
-            raise ServiceUnavailableError(
-                "Another checkout is still being created. Refresh before retrying."
-            ) from exc
 
-        intent_status = (
-            BillingPaymentIntent.Status.FAILED
-            if exc.status_code is not None and 400 <= exc.status_code < 500
-            else BillingPaymentIntent.Status.CREATED
-        )
-        provider_payload = {
-            "checkout_initialization": {
-                "provider": "paystack",
-                "status_code": exc.status_code,
-            },
-            **(intent_payload or {}),
-        }
-        await BillingPaymentIntent.objects.aupdate_or_create(
-            reference=reference,
-            defaults={
-                "organisation": organisation,
-                "gateway": gateway.name,
-                "purpose": purpose,
-                "lago_invoice_id": lago_invoice_id,
-                "amount_cents": amount_cents,
-                "currency": currency_u,
-                "status": intent_status,
-                "authorization_url": "",
-                "provider_payload": provider_payload,
-                "idempotency_key": idempotency_key,
-            },
-        )
-        logger.warning(
-            "Paystack checkout initialization failed reference=%s status=%s",
-            reference,
-            exc.status_code,
-        )
-        if (
-            exc.status_code == 400
-            and isinstance(provider_message, str)
-            and "email" in provider_message.casefold()
-        ):
-            raise ValidationError(
-                "Paystack rejected the billing email. Update it in Organisation "
-                "settings and try again."
-            ) from exc
-        if intent_status == BillingPaymentIntent.Status.CREATED:
-            raise ServiceUnavailableError(
-                "Checkout status is being reconciled. Refresh before retrying."
-            ) from exc
-        raise ServiceUnavailableError(
-            "Paystack could not start checkout. Check billing details and try again."
-        ) from exc
+async def _merge_payload(
+    intent: BillingPaymentIntent, intent_payload: dict[str, Any] | None
+) -> None:
+    if not intent_payload:
+        return
+    intent.provider_payload = {**(intent.provider_payload or {}), **intent_payload}
+    await intent.asave(update_fields=["provider_payload", "updated_at"])
 
+
+def _is_reusable(intent: BillingPaymentIntent) -> bool:
+    """Already paid, or a checkout page is still open for it."""
+
+    if intent.status == BillingPaymentIntent.Status.SUCCEEDED:
+        return True
+    return bool(intent.authorization_url) and intent.status in {
+        BillingPaymentIntent.Status.PENDING,
+        BillingPaymentIntent.Status.CREATED,
+    }
+
+
+async def _save_intent(
+    charge: InvoiceCharge,
+    *,
+    gateway: str,
+    status: str,
+    provider_payload: dict[str, Any],
+    authorization_url: str = "",
+) -> BillingPaymentIntent:
     intent, _ = await BillingPaymentIntent.objects.aupdate_or_create(
-        reference=reference,
+        reference=charge.reference,
         defaults={
-            "organisation": organisation,
-            "gateway": gateway.name,
-            "purpose": purpose,
-            "lago_invoice_id": lago_invoice_id,
-            "amount_cents": amount_cents,
-            "currency": currency_u,
-            "status": BillingPaymentIntent.Status.PENDING,
-            "authorization_url": session.authorization_url,
+            "organisation": charge.organisation,
+            "gateway": gateway,
+            "purpose": charge.purpose,
+            "lago_invoice_id": charge.lago_invoice_id,
+            "amount_cents": charge.amount_cents,
+            "currency": charge.currency,
+            "status": status,
+            "authorization_url": authorization_url,
             "provider_payload": {
-                **(session.raw or {}),
-                **(intent_payload or {}),
+                **provider_payload,
+                **(charge.intent_payload or {}),
             },
-            "idempotency_key": idempotency_key,
+            "idempotency_key": charge.idempotency_key,
         },
     )
     return intent
 
 
-def _invoice_subscription_external_ids(invoice: dict[str, Any]) -> list[str]:
-    candidates: list[str] = []
+async def _start_gateway_checkout(
+    charge: InvoiceCharge,
+    gateway: PaymentGateway,
+    *,
+    email: str,
+    metadata: dict[str, Any] | None,
+) -> BillingPaymentIntent:
+    api_base = getattr(settings, "PUBLIC_API_BASE_URL", "") or ""
+    callback_url = f"{api_base.rstrip('/')}{gateway.callback_path}" if api_base else ""
+    organisation = charge.organisation
 
-    def add(value: dict | None, *, allow_external_id: bool = False) -> None:
-        if not isinstance(value, dict):
-            return
-        external_id = value.get("external_subscription_id")
-        if allow_external_id:
-            external_id = external_id or value.get("external_id")
-        if external_id:
-            candidates.append(str(external_id))
+    try:
+        session = await gateway.initialize_checkout(
+            email=email or getattr(settings, "DEFAULT_FROM_EMAIL", "no-reply@kora.cx"),
+            amount_cents=charge.amount_cents,
+            reference=charge.reference,
+            currency=charge.currency,
+            callback_url=callback_url,
+            metadata={
+                "lago_invoice_id": charge.lago_invoice_id,
+                "organisation_id": str(organisation.id) if organisation else "",
+                **(metadata or {}),
+            },
+        )
+    except PaymentGatewayNotConfiguredError as exc:
+        raise ServiceUnavailableError(
+            "Payments are not configured on this deployment."
+        ) from exc
+    except PaymentGatewayError as exc:
+        if exc.is_duplicate_reference:
+            return await _await_concurrent_checkout(charge, gateway, exc)
+        error = await _record_failed_checkout(charge, gateway, exc)
+        raise error from exc
 
-    add(invoice)
-    add(invoice.get("subscription"), allow_external_id=True)
-    subscriptions = invoice.get("subscriptions")
-    if isinstance(subscriptions, list):
-        for subscription in subscriptions:
-            add(subscription, allow_external_id=True)
-    fees = invoice.get("fees")
-    if isinstance(fees, list):
-        for fee in fees:
-            if isinstance(fee, dict):
-                add(fee.get("subscription"), allow_external_id=True)
-    return list(dict.fromkeys(candidates))
+    return await _save_intent(
+        charge,
+        gateway=gateway.name,
+        status=BillingPaymentIntent.Status.PENDING,
+        provider_payload=session.raw or {},
+        authorization_url=session.authorization_url,
+    )
+
+
+async def _await_concurrent_checkout(
+    charge: InvoiceCharge, gateway: PaymentGateway, exc: PaymentGatewayError
+) -> BillingPaymentIntent:
+    """A concurrent webhook/request may have initialized this invoice first."""
+
+    for _ in range(10):
+        existing = await BillingPaymentIntent.objects.filter(
+            reference=charge.reference
+        ).afirst()
+        if existing is not None and existing.authorization_url:
+            return existing
+        await asyncio.sleep(0.1)
+    await _save_intent(
+        charge,
+        gateway=gateway.name,
+        status=BillingPaymentIntent.Status.CREATED,
+        provider_payload={
+            "checkout_initialization": {
+                "provider": gateway.name,
+                "status": "duplicate_reference",
+            }
+        },
+    )
+    raise ServiceUnavailableError(
+        "Another checkout is still being created. Refresh before retrying."
+    ) from exc
+
+
+async def _record_failed_checkout(
+    charge: InvoiceCharge, gateway: PaymentGateway, exc: PaymentGatewayError
+) -> ServiceUnavailableError | ValidationError:
+    """Record the refused checkout; returns the error to show the customer.
+
+    A 4xx is a definite refusal (FAILED). Anything else may still have gone
+    through, so the intent stays CREATED until it is reconciled.
+    """
+
+    refused = exc.status_code is not None and 400 <= exc.status_code < 500
+    await _save_intent(
+        charge,
+        gateway=gateway.name,
+        status=(
+            BillingPaymentIntent.Status.FAILED
+            if refused
+            else BillingPaymentIntent.Status.CREATED
+        ),
+        provider_payload={
+            "checkout_initialization": {
+                "provider": gateway.name,
+                "status_code": exc.status_code,
+            }
+        },
+    )
+    logger.warning(
+        "Payment checkout initialization failed reference=%s status=%s",
+        charge.reference,
+        exc.status_code,
+    )
+    if exc.status_code == 400 and "email" in exc.provider_message.casefold():
+        return ValidationError(
+            "The payment provider rejected the billing email. "
+            "Update it in Organisation settings and try again."
+        )
+    if not refused:
+        return ServiceUnavailableError(
+            "Checkout status is being reconciled. Refresh before retrying."
+        )
+    return ServiceUnavailableError(
+        "The payment provider could not start checkout. Check billing details "
+        "and try again."
+    )
 
 
 def _is_credit_invoice(invoice: dict[str, Any]) -> bool:
-    if str(invoice.get("invoice_type") or "").lower() == "credit":
-        return True
-    fees = invoice.get("fees")
-    return isinstance(fees, list) and any(
-        isinstance(fee, dict)
-        and isinstance(fee.get("item"), dict)
-        and fee["item"].get("item_type") == "WalletTransaction"
-        for fee in fees
-    )
+    return is_credit_type(invoice) or bool(wallet_transaction_fees(invoice))
+
+
+async def open_subscription_intents(
+    *, organisation_id, subscription_external_id: str
+) -> list[BillingPaymentIntent]:
+    """Unpaid invoice checkouts for one subscription, newest first."""
+
+    intents = BillingPaymentIntent.objects.filter(
+        organisation_id=organisation_id,
+        purpose=BillingPaymentIntent.Purpose.INVOICE,
+        status__in=[
+            BillingPaymentIntent.Status.CREATED,
+            BillingPaymentIntent.Status.PENDING,
+        ],
+    ).order_by("-created_at")
+    return [
+        intent
+        async for intent in intents
+        if subscription_external_id in intent.subscription_external_ids
+    ]
+
+
+async def _billed_subscriptions(
+    client: LagoClient, invoice: dict[str, Any]
+) -> list[str] | None:
+    """Subscriptions an invoice bills, or None when it cannot be read.
+
+    Lago's invoice list names none, so the invoice itself is fetched.
+    """
+
+    external_ids = subscription_external_ids(invoice)
+    if external_ids:
+        return external_ids
+    try:
+        response = await client.get_invoice(lago_invoice_id=invoice_id(invoice))
+    except Exception:  # noqa: BLE001
+        logger.info("Lago get_invoice failed for invoice %s", invoice_id(invoice))
+        return None
+    return subscription_external_ids(response.get("invoice") or response)
 
 
 async def resolve_subscription_invoice(
@@ -290,12 +337,10 @@ async def resolve_subscription_invoice(
     if client is None and not lago_configured():
         return None
 
-    owns = client is None
-    client = client or LagoClient()
-    try:
-        for _ in range(max(1, attempts)):
+    async with lago_session(client, LagoClient) as lago:
+        for attempt in range(max(1, attempts)):
             try:
-                listed = await client.list_invoices(
+                listed = await lago.list_invoices(
                     external_customer_id=external_customer_id,
                     payment_status="pending",
                     per_page=10,
@@ -312,37 +357,28 @@ async def resolve_subscription_invoice(
                 for inv in (raw_invoices or [])
                 if isinstance(inv, dict) and not _is_credit_invoice(inv)
             ]
-            matched = [
-                inv
-                for inv in invoices
-                if subscription_external_id in _invoice_subscription_external_ids(inv)
-            ]
-            if matched:
-                return max(
-                    matched,
-                    key=lambda inv: str(
-                        inv.get("created_at") or inv.get("lago_id") or ""
-                    ),
-                )
-            # Fresh subscription invoices may omit subscription ids briefly;
-            # once polling is nearly exhausted, take the newest non-credit pending.
-            if invoices and _ == attempts - 1:
-                return max(
-                    invoices,
-                    key=lambda inv: str(
-                        inv.get("created_at") or inv.get("lago_id") or ""
-                    ),
-                )
+            unnamed = []
+            for invoice in sorted(invoices, key=invoice_age, reverse=True):
+                external_ids = await _billed_subscriptions(lago, invoice)
+                if external_ids is None:
+                    continue
+                if subscription_external_id in external_ids:
+                    return invoice
+                kind = invoice.get("invoice_type") or "subscription"
+                if not external_ids and kind == "subscription":
+                    unnamed.append(invoice)
+            # A fresh subscription invoice may not name its subscription yet; once
+            # polling is nearly exhausted, take the newest one that names none.
+            # One billing another subscription is never taken.
+            if unnamed and attempt == attempts - 1:
+                return unnamed[0]
             await asyncio.sleep(delay_seconds)
-    finally:
-        if owns:
-            await client.aclose()
     return None
 
 
 def _direct_subscription_invoice_id(subscription_external_id: str) -> str:
     digest = hashlib.sha256(subscription_external_id.encode("utf-8")).hexdigest()[:32]
-    return f"kora-sub-{digest}"[:64]
+    return f"{DIRECT_INVOICE_PREFIX}{digest}"[:64]
 
 
 async def _direct_subscription_checkout(
@@ -357,12 +393,10 @@ async def _direct_subscription_checkout(
     invoice, which previously left upgrades stuck on awaiting_payment.
     """
 
-    from apps.billing.services.seat_charges import compute_seat_charges
-    from apps.billing.services.subscriptions import active_seat_count
-
     spec = plan_for_code(link.pending_plan_code or link.plan_code)
-    seat_count = await active_seat_count(organisation_id=organisation.id)
-    seat_charges = compute_seat_charges(plan_code=spec.code, seat_count=seat_count)
+    seat_charges = await seat_charges_for_organisation(
+        organisation_id=organisation.id, plan_code=spec.code
+    )
     amount_cents = int(spec.workspace_amount_cents) + int(
         seat_charges.get("amount_cents") or 0
     )
@@ -375,7 +409,7 @@ async def _direct_subscription_checkout(
         organisation=organisation,
         purpose=BillingPaymentIntent.Purpose.INVOICE,
         intent_payload={
-            "lago_subscription_external_ids": [subscription_external_id],
+            **BillingPaymentIntent.subscription_payload([subscription_external_id]),
             "kora_direct_subscription_checkout": True,
             "kora_workspace_amount_cents": spec.workspace_amount_cents,
             "kora_seat_charges": seat_charges,
@@ -399,19 +433,11 @@ async def ensure_subscription_checkout(
     if not subscription_external_id or link.pending_change_status != "awaiting_payment":
         return None
 
-    existing = BillingPaymentIntent.objects.filter(
+    for intent in await open_subscription_intents(
         organisation_id=organisation.id,
-        purpose=BillingPaymentIntent.Purpose.INVOICE,
-        status__in=[
-            BillingPaymentIntent.Status.CREATED,
-            BillingPaymentIntent.Status.PENDING,
-        ],
-    ).order_by("-created_at")
-    async for intent in existing:
-        external_ids = (intent.provider_payload or {}).get(
-            "lago_subscription_external_ids"
-        ) or []
-        if subscription_external_id in external_ids and intent.authorization_url:
+        subscription_external_id=subscription_external_id,
+    ):
+        if intent.authorization_url:
             return intent
 
     invoice = await resolve_subscription_invoice(
@@ -421,13 +447,9 @@ async def ensure_subscription_checkout(
         attempts=3,
         delay_seconds=0.35,
     )
-    from apps.billing.services.seat_charges import compute_seat_charges
-    from apps.billing.services.subscriptions import active_seat_count
-
-    seat_count = await active_seat_count(organisation_id=organisation.id)
-    seat_charges = compute_seat_charges(
+    seat_charges = await seat_charges_for_organisation(
+        organisation_id=organisation.id,
         plan_code=link.pending_plan_code or link.plan_code,
-        seat_count=seat_count,
     )
     email = getattr(organisation, "billing_email", "") or ""
     if invoice is not None:
@@ -437,9 +459,9 @@ async def ensure_subscription_checkout(
             organisation=organisation,
             email=email,
             purpose=BillingPaymentIntent.Purpose.INVOICE,
-            intent_payload={
-                "lago_subscription_external_ids": [subscription_external_id],
-            },
+            intent_payload=BillingPaymentIntent.subscription_payload(
+                [subscription_external_id]
+            ),
             seat_charges=seat_charges,
         )
 
@@ -454,6 +476,30 @@ async def ensure_subscription_checkout(
     )
 
 
+async def _top_up_invoice_if_ours(
+    client: LagoClient, listed: dict[str, Any], *, wallet_transaction_id: str
+) -> dict[str, Any] | None:
+    """The listed invoice read in full, if it bills this wallet top-up.
+
+    Lago's invoice list names no fees, so the invoice itself is fetched.
+    """
+
+    if listed.get("invoice_type") not in (None, "", "credit"):
+        return None
+    try:
+        response = await client.get_invoice(lago_invoice_id=invoice_id(listed))
+    except Exception:  # noqa: BLE001
+        logger.info("Lago get_invoice failed for invoice %s", invoice_id(listed))
+        return None
+    invoice = response.get("invoice") or response
+    fees = wallet_transaction_fees(invoice)
+    billed = {str(fee["item"].get("lago_item_id") or "") for fee in fees} - {""}
+    another_top_up = billed and wallet_transaction_id not in billed
+    if not fees or (wallet_transaction_id and another_top_up):
+        return None
+    return invoice
+
+
 async def resolve_pending_invoice_for_customer(
     *,
     external_customer_id: str,
@@ -466,8 +512,8 @@ async def resolve_pending_invoice_for_customer(
 
     Lago creates the invoice asynchronously, so the create response may not
     carry ``lago_invoice_id`` yet. Poll the wallet transaction first, then fall
-    back to the newest pending invoice — never the oldest, which may belong to
-    an abandoned top-up of a different amount.
+    back to the newest pending credit invoice. A subscription invoice, or one
+    for another transaction (an abandoned top-up), is never taken.
     """
 
     if not lago_configured():
@@ -499,9 +545,8 @@ async def resolve_pending_invoice_for_customer(
                     logger.info("Lago get_invoice %s failed; listing", invoice_id)
 
             # The invoice for this transaction is created shortly after the
-            # wallet transaction. Only fall back to the newest pending invoice
-            # once polling has had a chance, otherwise an abandoned top-up's
-            # invoice could be charged instead.
+            # wallet transaction. Only search the pending invoices once polling
+            # has had a chance.
             if attempt + 1 >= attempts:
                 try:
                     listed = await client.list_invoices(
@@ -513,13 +558,12 @@ async def resolve_pending_invoice_for_customer(
                     logger.exception("Lago list_invoices failed")
                     listed = {}
                 invoices = listed.get("invoices") or []
-                if invoices:
-                    return max(
-                        invoices,
-                        key=lambda inv: str(
-                            inv.get("created_at") or inv.get("lago_id") or ""
-                        ),
+                for candidate in sorted(invoices, key=invoice_age, reverse=True):
+                    invoice = await _top_up_invoice_if_ours(
+                        client, candidate, wallet_transaction_id=tx_id
                     )
+                    if invoice is not None:
+                        return invoice
             await asyncio.sleep(delay_seconds)
     return None
 
@@ -535,12 +579,10 @@ async def checkout_from_invoice_dict(
     seat_charges: dict[str, Any] | None = None,
     organisation: Organisation | None = None,
 ) -> BillingPaymentIntent | None:
-    lago_id = str(invoice.get("lago_id") or invoice.get("id") or "")
+    lago_id = invoice_id(invoice)
     if not lago_id:
         return None
-    amount_cents = int(
-        invoice.get("total_amount_cents") or invoice.get("fees_amount_cents") or 0
-    )
+    amount_cents = invoice_total_cents(invoice)
     payload = dict(intent_payload or {})
     if seat_charges and int(seat_charges.get("amount_cents") or 0) > 0:
         amount_cents += int(seat_charges["amount_cents"])

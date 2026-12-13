@@ -11,6 +11,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 
 from apps.common.db import release_db_connection
+from apps.common.temporal import connect_temporal
 
 logger = logging.getLogger(__name__)
 
@@ -38,16 +39,12 @@ async def start_notification_dispatch(*, inbox_item_id, organisation_id) -> str:
 
 
 async def _start(*, inbox_item_id: str, organisation_id: str) -> str:
-    from temporalio.client import Client
     from temporalio.common import ActivityIDConflictPolicy, ActivityIDReusePolicy
     from temporalio.exceptions import ActivityAlreadyStartedError
 
     activity_id = notify_activity_id(inbox_item_id)
     await release_db_connection()
-    client = await Client.connect(
-        settings.TEMPORAL_ADDRESS,
-        namespace=settings.TEMPORAL_NAMESPACE,
-    )
+    client = await connect_temporal()
     try:
         await client.start_activity(
             ACTIVITY,

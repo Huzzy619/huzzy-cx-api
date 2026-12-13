@@ -67,3 +67,12 @@ def purge_expired_notifications() -> int:
         logger.info("notification unread_age_seconds=%.0f", age)
     deleted, _detail = NotificationInboxItem.objects.filter(expires_at__lt=now).delete()
     return deleted
+
+
+@shared_task(name="notifications.escalation_email")
+def send_escalation_email(voice_session_id: str, reason: str) -> int:
+    from apps.voice_agents.services.escalation_email import send_escalation_email_now
+
+    return async_to_sync(send_escalation_email_now)(
+        voice_session_id=voice_session_id, reason=reason
+    )

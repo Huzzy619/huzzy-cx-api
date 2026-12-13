@@ -105,6 +105,8 @@ async def test_place_call_dispatches_the_agent_with_the_number_to_dial(
         "channel_connection_id": str(connection.id),
         "phone_number": CALLEE,
         "trunk_id": "ST_out",
+        # The callee sees this number, not whichever number LiveKit picks first.
+        "from_number": CALLER_ID,
     }
 
 

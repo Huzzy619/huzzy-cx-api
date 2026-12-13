@@ -1,8 +1,10 @@
 """Telephony API schemas."""
 
+from typing import Literal
 from uuid import UUID
 
 from ninja import Schema
+from pydantic import Field
 
 
 class SipTrunkCreate(Schema):
@@ -12,6 +14,13 @@ class SipTrunkCreate(Schema):
     allowed_addresses: list[str] = []
     auth_username: str = ""
     auth_password: str = ""
+    # Optional outbound leg, for agents that dial out (campaigns, test calls).
+    # The address is the provider's SIP host, e.g. sip.example.com or
+    # sip.example.com:5060; the credentials are what the provider gave you.
+    outbound_address: str = Field(default="", max_length=255)
+    outbound_transport: Literal["tcp", "udp", "tls"] = "tcp"
+    outbound_auth_username: str = ""
+    outbound_auth_password: str = ""
 
 
 class DidSummary(Schema):
@@ -26,10 +35,8 @@ class SipTrunkRead(Schema):
     id: UUID
     name: str
     status: str
-    provider: str = "livekit"
-    livekit_trunk_id: str
-    livekit_outbound_trunk_id: str = ""
-    livekit_dispatch_rule_id: str
+    # "sip" for a carrier trunk, "twilio" for a connected Twilio account.
+    provider: str = "sip"
     twilio_trunk_sid: str = ""
     twilio_termination_uri: str = ""
     connection_status: str = ""

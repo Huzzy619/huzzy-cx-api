@@ -12,8 +12,8 @@ from django.conf import settings
 
 from apps.common.cache import cache
 from apps.common.exceptions import RateLimitedError
+from apps.common.request_meta import request_meta
 from apps.identity.services import throttle
-from apps.identity.services.events import client_meta
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ async def check(request, name: str, *, user_id: str | None = None) -> None:
     if not settings.MOBILE_RATE_LIMITS_ENABLED:
         return
     limit = LIMITS[name]
-    ip = client_meta(request)["ip_address"]
+    ip = request_meta(request).ip
     counters = []
     if user_id and limit.per_user:
         counters.append(("user", f"mobile:{name}:user:{user_id}", limit.per_user))

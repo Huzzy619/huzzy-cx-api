@@ -12,6 +12,7 @@ from django.utils import timezone
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.phone import require_phone
+from apps.common.request_meta import request_meta
 from apps.identity.crypto import decrypt_secret, encrypt_secret
 from apps.identity.models import MfaFactor, OneTimeCode, User
 from apps.identity.services import otp as otp_service
@@ -168,7 +169,7 @@ def activate_factor(
         "auth.mfa_enabled",
         {"method": factor.kind},
         organisation_id=organisation_id,
-        request=request,
+        meta=request_meta(request),
     )
 
 
@@ -452,7 +453,7 @@ def _remove_factor(
         "auth.mfa_disabled",
         {"method": kind, "has_other_methods": bool(remaining)},
         organisation_id=organisation_id,
-        request=request,
+        meta=request_meta(request),
     )
 
 

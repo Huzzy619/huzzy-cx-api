@@ -17,7 +17,7 @@ from apps.audit.models import AuditEvent
 from apps.campaigns.models import CampaignContact, DialAttempt, OutboundCampaign
 from apps.campaigns.services.dialler_common import _audit, _setting
 from apps.campaigns.services.dialler_engine import _dial, _reserve_attempt
-from apps.campaigns.services.dialler_lifecycle import _campaign_preview_data
+from apps.campaigns.services.preview import campaign_preview_data
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.phone import normalise_phone
@@ -191,7 +191,7 @@ def _local_window(campaign: OutboundCampaign, now) -> list[dict[str, Any]]:
 
 
 def _estimate(campaign: OutboundCampaign) -> dict[str, Any]:
-    preview = _campaign_preview_data(campaign)
+    preview = campaign_preview_data(campaign)
     rate = int(_setting("CAMPAIGN_PROVISIONAL_CREDITS_PER_CONNECTED_MINUTE", 10))
     naira_per_credit = Decimal(
         str(getattr(settings, "LAGO_WALLET_RATE_AMOUNT", "1") or "1")

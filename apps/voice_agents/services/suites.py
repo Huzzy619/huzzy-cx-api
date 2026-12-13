@@ -32,7 +32,7 @@ from apps.voice_agents.models import (
     VoiceAgentVersion,
     WorkspaceUsageCounter,
 )
-from apps.voice_agents.services.studio import config_hash
+from apps.voice_agents.services.studio import config_hash, suite_hash
 
 logger = logging.getLogger(__name__)
 
@@ -409,6 +409,7 @@ def start_suite_run(
         voice_agent=agent,
         voice_agent_version=version,
         config_hash=config_hash(version.config),
+        suite_hash=suite_hash(version.config, scenarios),
         mode=mode,
         total=len(scenarios),
         credits_charged=cost["credits"],
@@ -484,7 +485,7 @@ async def execute_scenario(result_id) -> None:
     """Worker body: simulate, score, judge, store, then maybe finalise."""
 
     from apps.voice_agents.services import suite_engine
-    from apps.voice_agents.services.tool_specs import integration_tool_specs
+    from apps.voice_agents.services.text_tools import load_toolbox
 
     claimed = await _claim(result_id)
     if claimed is None:
@@ -501,15 +502,15 @@ async def execute_scenario(result_id) -> None:
     try:
         if run.mode == SuiteRun.Mode.AUDIO:
             raise ValidationError(
-                "Audio runs need LiveKit Cloud simulation, which is not set up "
-                "for this workspace."
+                "Audio test runs are not set up for this workspace yet."
             )
-        specs = await integration_tool_specs(
-            organisation_id=run.organisation_id,
-            names=list(config.get("integration_tools") or []),
-        )
+        toolbox = await load_toolbox(organisation_id=run.organisation_id, config=config)
         sim = await suite_engine.simulate(
-            config=config, scenario=scenario, integration_specs=specs
+            config=config,
+            scenario=scenario,
+            integration_specs=toolbox.integration_specs,
+            organisation_id=run.organisation_id,
+            verified_only=toolbox.verified_only,
         )
         transcript = sim.transcript
         assertions = suite_engine.score(scenario=scenario, sim=sim)
@@ -689,10 +690,13 @@ async def run_detail(run: SuiteRun) -> dict:
     live_run = None
     if agent.active_version_id:
         live = await VoiceAgentVersion.objects.aget(pk=agent.active_version_id)
+        scenarios = [
+            row async for row in VoiceAgentScenario.objects.filter(voice_agent=agent)
+        ]
         live_run = await (
             SuiteRun.objects.filter(
                 voice_agent=agent,
-                config_hash=config_hash(live.config),
+                suite_hash=suite_hash(live.config, scenarios),
                 status=SuiteRun.Status.COMPLETED,
             )
             .exclude(pk=run.pk)
@@ -758,7 +762,8 @@ def evaluate_gate(
     *, voice_agent: VoiceAgent, version: VoiceAgentVersion, acknowledgement: str = ""
 ) -> dict:
     agent = VoiceAgent.objects.select_related("organisation").get(pk=voice_agent.pk)
-    scenarios = VoiceAgentScenario.objects.filter(voice_agent=agent).count()
+    scenario_rows = list(VoiceAgentScenario.objects.filter(voice_agent=agent))
+    scenarios = len(scenario_rows)
     reasons: list[dict] = []
     base = {
         "scenarios": scenarios,
@@ -780,11 +785,13 @@ def evaluate_gate(
             ],
         }
 
-    h = config_hash(version.config)
+    # A run counts only for this config and these scenarios: editing a
+    # scenario after the run means its verdict no longer applies.
+    h = suite_hash(version.config, scenario_rows)
     completed = SuiteRun.objects.filter(
         voice_agent=agent, status=SuiteRun.Status.COMPLETED
     ).order_by("-created_at")
-    run = completed.filter(config_hash=h).first()
+    run = completed.filter(suite_hash=h).first()
     accepted_via = "current_run"
     if run is None:
         used = _usage(agent.organisation_id)

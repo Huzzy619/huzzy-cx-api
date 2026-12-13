@@ -3,6 +3,23 @@
 from __future__ import annotations
 
 from apps.billing.plan_catalog import PlanSpec, plan_for_code
+from apps.identity.models import OrganisationMembership
+
+
+async def active_seat_count(*, organisation_id) -> int:
+    return await OrganisationMembership.objects.filter(
+        organisation_id=organisation_id,
+        status=OrganisationMembership.Status.ACTIVE,
+    ).acount()
+
+
+async def seat_charges_for_organisation(
+    *, organisation_id, plan_code: str | None
+) -> dict:
+    """``compute_seat_charges`` for the organisation's active members."""
+
+    seat_count = await active_seat_count(organisation_id=organisation_id)
+    return compute_seat_charges(plan_code=plan_code, seat_count=seat_count)
 
 
 def seat_period_months(spec: PlanSpec) -> int:

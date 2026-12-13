@@ -64,6 +64,10 @@ class WorkerSettings(BaseSettings):
     livekit_url: str = ""
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
+    # True when LIVEKIT_URL is a LiveKit Cloud project (enables Krisp and the
+    # Cloud credentials for Inference). Unset: guessed from a *.livekit.cloud
+    # host, so set it when Cloud sits behind a custom domain.
+    livekit_is_cloud: bool | None = None
     voice_agent_name: str = "kora-voice-agent"
     # Pre-warmed job processes. Unset keeps the LiveKit default, which in
     # `start` mode is one per visible CPU (each loads the full model stack).
@@ -87,6 +91,9 @@ class WorkerSettings(BaseSettings):
     deepgram_api_key: str = ""
     cartesia_api_key: str = ""
     eleven_api_key: str = ""
+    # ai-coustics licence key: denoising when self-hosted (no LiveKit Cloud).
+    # Usage is billed by ai-coustics, not LiveKit.
+    ai_coustics_api_key: str = ""
 
     # Unified custom endpoints: id -> endpoint config.
     # Example:

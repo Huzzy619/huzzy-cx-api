@@ -33,7 +33,7 @@ def verify_operational_payload(body: bytes, headers: dict[str, str]) -> dict[str
 
     secret = getattr(settings, "SVIX_OPERATIONAL_WEBHOOK_SECRET", "")
     if not secret:
-        raise HttpError(503, "Svix operational webhook is not configured.")
+        raise HttpError(503, "Webhook status updates are not set up.")
     from svix.webhooks import Webhook, WebhookVerificationError
 
     try:
@@ -120,7 +120,7 @@ def apply_operational_event(event: dict[str, Any]) -> bool:
     return True
 
 
-@router.post("/operational", response={200: dict})
+@router.post("/operational", response={200: dict}, include_in_schema=False)
 async def svix_operational(request):
     headers = {key.lower(): value for key, value in request.headers.items()}
     event = verify_operational_payload(request.body, headers)

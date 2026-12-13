@@ -7,31 +7,31 @@ from typing import Any
 import httpx
 from django.conf import settings
 
-from apps.billing.payment_gateways.base import CheckoutSession, VerifiedTransaction
+from apps.billing.payment_gateways.base import (
+    CheckoutSession,
+    PaymentGatewayError,
+    PaymentGatewayNotConfiguredError,
+    VerifiedTransaction,
+)
 from apps.billing.payment_gateways.paystack.models import (
     PaystackTransaction,
     PaystackTransactionVerify,
 )
 from apps.common.db import release_db_connection
 
-BASE_URL = "https://api.paystack.co"
+
+def _base_url() -> str:
+    return settings.PAYSTACK_BASE_URL.rstrip("/")
 
 
-class PaystackNotConfiguredError(RuntimeError):
+class PaystackNotConfiguredError(PaymentGatewayNotConfiguredError):
     pass
 
 
-class PaystackError(RuntimeError):
-    def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int | None = None,
-        body: Any = None,
-    ):
-        super().__init__(message)
-        self.status_code = status_code
-        self.body = body
+class PaystackError(PaymentGatewayError):
+    @property
+    def is_duplicate_reference(self) -> bool:
+        return self.provider_message.casefold() == "duplicate transaction reference"
 
 
 def paystack_configured() -> bool:
@@ -50,6 +50,10 @@ def _headers() -> dict[str, str]:
 
 class PaystackGateway:
     name = "paystack"
+    callback_path = "/api/v1/billing/payments/return"
+
+    def is_configured(self) -> bool:
+        return paystack_configured()
 
     async def initialize_checkout(
         self,
@@ -83,7 +87,7 @@ class PaystackGateway:
             await release_db_connection()
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.post(
-                    f"{BASE_URL}/transaction/initialize",
+                    f"{_base_url()}/transaction/initialize",
                     headers=_headers(),
                     json=payload,
                 )
@@ -137,7 +141,7 @@ class PaystackGateway:
             await release_db_connection()
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.get(
-                    f"{BASE_URL}/transaction/verify/{reference}",
+                    f"{_base_url()}/transaction/verify/{reference}",
                     headers=_headers(),
                 )
         except httpx.TimeoutException as exc:

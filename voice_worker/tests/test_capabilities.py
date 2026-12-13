@@ -152,3 +152,20 @@ def test_startup_summary_states_choices_without_secrets():
 def test_bad_custom_endpoint_configuration_fails_startup(raw):
     with pytest.raises(ConfigurationError, match="CUSTOM_ENDPOINTS"):
         check_startup(_settings(custom_endpoints=raw, **_PROVIDER_KEYS))
+
+
+def test_custom_domain_in_front_of_cloud_needs_the_explicit_flag():
+    guessed = resolve_capabilities(_settings(livekit_url="wss://rtc.example.com"))
+    assert guessed.cloud_transport is False
+    flagged = resolve_capabilities(
+        _settings(livekit_url="wss://rtc.example.com", livekit_is_cloud=True)
+    )
+    assert flagged.cloud_transport is True
+    assert flagged.inference_credentials is True
+
+
+def test_flag_can_mark_a_cloud_host_as_self_hosted():
+    caps = resolve_capabilities(
+        _settings(livekit_url="wss://p.livekit.cloud", livekit_is_cloud=False)
+    )
+    assert caps.cloud_transport is False

@@ -24,10 +24,7 @@ DEFAULT_RETENTION_DAYS = 90
 
 
 def _retention_due_at():
-    days = int(
-        getattr(settings, "RECORDINGS_RETENTION_DAYS", DEFAULT_RETENTION_DAYS)
-        or DEFAULT_RETENTION_DAYS
-    )
+    days = settings.RECORDINGS_RETENTION_DAYS or DEFAULT_RETENTION_DAYS
     return timezone.now() + timedelta(days=max(days, 1))
 
 
@@ -43,6 +40,14 @@ def _bucket() -> str:
     return getattr(settings, "RECORDINGS_BUCKET", "recordings")
 
 
+def s3_region() -> str:
+    return settings.AWS_S3_REGION_NAME or "us-east-1"
+
+
+def s3_path_style() -> bool:
+    return settings.AWS_S3_ADDRESSING_STYLE != "virtual"
+
+
 def _s3_client(*, public: bool = False):
     try:
         import boto3
@@ -50,13 +55,11 @@ def _s3_client(*, public: bool = False):
     except ImportError:
         return None
 
-    endpoint = getattr(settings, "AWS_S3_ENDPOINT_URL", "") or ""
+    endpoint = settings.AWS_S3_ENDPOINT_URL
     if public:
-        endpoint = (
-            getattr(settings, "AWS_S3_PUBLIC_ENDPOINT_URL", "") or ""
-        ) or endpoint
-    key = getattr(settings, "AWS_ACCESS_KEY_ID", "") or ""
-    secret = getattr(settings, "AWS_SECRET_ACCESS_KEY", "") or ""
+        endpoint = settings.AWS_S3_PUBLIC_ENDPOINT_URL or endpoint
+    key = settings.AWS_ACCESS_KEY_ID
+    secret = settings.AWS_SECRET_ACCESS_KEY
     if not endpoint or not key or not secret:
         return None
     return boto3.client(
@@ -64,17 +67,20 @@ def _s3_client(*, public: bool = False):
         endpoint_url=endpoint,
         aws_access_key_id=key,
         aws_secret_access_key=secret,
-        region_name=getattr(settings, "AWS_DEFAULT_REGION", None) or "us-east-1",
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        region_name=s3_region(),
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path" if s3_path_style() else "virtual"},
+        ),
     )
 
 
 def _object_exists(object_key: str) -> bool:
     client = _s3_client()
     if client is None:
-        # Dev without MinIO client: assume object present so UI can still progress
-        # when egress reported success.
-        return True
+        # Without storage credentials nothing can be played back, so never mark
+        # a recording available on the egress report alone.
+        return False
     try:
         client.head_object(Bucket=_bucket(), Key=object_key)
         return True
@@ -288,25 +294,73 @@ def history_from_session_report(report: dict | None) -> list[dict[str, Any]]:
     return []
 
 
+def _spoken_text(item: dict[str, Any]) -> str:
+    content = item.get("content") or item.get("text") or item.get("message")
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict):
+                parts.append(str(part.get("text") or part.get("content") or ""))
+        content = " ".join(p for p in parts if p)
+    return str(content or "")
+
+
 def lines_from_history(history: list[dict[str, Any]]) -> list[str]:
     lines: list[str] = []
     for item in history:
         if not isinstance(item, dict):
             continue
         role = item.get("role") or item.get("type") or item.get("speaker") or "unknown"
-        content = item.get("content") or item.get("text") or item.get("message")
-        if isinstance(content, list):
-            parts = []
-            for part in content:
-                if isinstance(part, str):
-                    parts.append(part)
-                elif isinstance(part, dict):
-                    parts.append(str(part.get("text") or part.get("content") or ""))
-            content = " ".join(p for p in parts if p)
+        content = _spoken_text(item)
         if not content:
             continue
         lines.append(f"{role}: {content}")
     return lines
+
+
+TRANSCRIPT_ROLES = ("assistant", "user")
+
+
+def turns_from_payload(payload: dict, *, origin: float | None) -> list[dict]:
+    """Spoken turns from a stored transcript, with seconds since ``origin``.
+
+    ``origin`` is a Unix time (the recording's or the call's start). Turns come
+    from the report history when it was stored, else from the text lines,
+    which have no timings.
+    """
+
+    turns = []
+    for item in payload.get("history") or []:
+        if not isinstance(item, dict) or item.get("type", "message") != "message":
+            continue
+        role = item.get("role")
+        text = _spoken_text(item)
+        if role not in TRANSCRIPT_ROLES or not text:
+            continue
+        metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
+        spoken_at = metrics.get("started_speaking_at") or item.get("created_at")
+        at_seconds = None
+        if origin is not None and isinstance(spoken_at, int | float):
+            at_seconds = round(max(spoken_at - origin, 0.0), 1)
+        turns.append(
+            {
+                "role": role,
+                "text": text,
+                "at_seconds": at_seconds,
+                "interrupted": bool(item.get("interrupted")),
+            }
+        )
+    if turns:
+        return turns
+    for line in payload.get("lines") or []:
+        role, sep, text = str(line).partition(": ")
+        if sep and role in TRANSCRIPT_ROLES and text:
+            turns.append(
+                {"role": role, "text": text, "at_seconds": None, "interrupted": False}
+            )
+    return turns
 
 
 async def lines_from_interaction_events(*, interaction: Interaction) -> list[str]:

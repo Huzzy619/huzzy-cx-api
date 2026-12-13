@@ -2,12 +2,12 @@
 
 import pytest
 from livekit.agents import stt, tts
-from livekit.plugins import silero
 
 from voice_worker.builders.pipeline.errors import PipelineConfigError
 from voice_worker.builders.pipeline.providers import build_stt, build_tts
 from voice_worker.builders.pipeline.resolve import resolve_llm, resolve_stt, resolve_tts
 from voice_worker.builders.pipeline.specs import llm_spec, stt_spec, tts_spec
+from voice_worker.builders.pipeline.vad import build_vad
 from voice_worker.config.schemas import (
     AgentConfig,
     LlmSelection,
@@ -168,7 +168,7 @@ def test_no_fallback_that_would_refuse_the_language():
     config = _config(
         language="th", stt_sel=SttSelection(provider="deepgram", model="nova-2")
     )
-    built = build_stt(resolve_stt(config), vad_instance=silero.VAD.load())
+    built = build_stt(resolve_stt(config), vad_instance=build_vad())
     assert not isinstance(built, stt.FallbackAdapter)
 
 
@@ -177,7 +177,7 @@ def test_fallback_kept_when_it_accepts_the_language():
         stt_sel=SttSelection(provider="deepgram", model="nova-2"),
         tts_sel=TtsSelection(provider="openai", model="gpt-4o-mini-tts"),
     )
-    built = build_stt(resolve_stt(config), vad_instance=silero.VAD.load())
+    built = build_stt(resolve_stt(config), vad_instance=build_vad())
     assert isinstance(built, stt.FallbackAdapter)
     assert isinstance(build_tts(resolve_tts(config)), tts.FallbackAdapter)
 

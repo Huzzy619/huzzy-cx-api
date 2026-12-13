@@ -215,6 +215,7 @@ class InitializeVoiceSessionService(BaseService):
                 else None
             ),
             simulation=bool(getattr(payload, "simulation", False)),
+            caller_number=getattr(payload, "caller_number", "") or "",
         )
 
 
@@ -238,6 +239,7 @@ class StartSimulationSessionService(BaseService):
             voice_agent=agent,
             version_id=self.payload.version_id if self.payload else None,
             actor_identity=str(identity),
+            caller_number=self.payload.caller_number if self.payload else "",
         )
         from apps.activation.services.onboarding import mark_first_test
 
@@ -321,6 +323,7 @@ class ChatTestService(BaseService):
             message=self.payload.message,
             thread_id=self.payload.thread_id,
             version_id=self.payload.version_id,
+            caller_number=self.payload.caller_number,
         )
         from apps.activation.services.onboarding import mark_first_test
 

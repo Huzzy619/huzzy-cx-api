@@ -8,24 +8,24 @@ import logging
 import threading
 import time
 
-import logfire
+from apps.common import metrics
 
 logger = logging.getLogger("apps.common.cache_layer")
 
-_lookups = logfire.metric_counter(
+_lookups = metrics.counter(
     "cache.lookup",
     description="Cache reads by domain and outcome (hit, miss, negative)",
 )
-_refreshes = logfire.metric_counter(
+_refreshes = metrics.counter(
     "cache.refresh", description="Values rebuilt before they expired (early refresh)"
 )
-_errors = logfire.metric_counter(
+_errors = metrics.counter(
     "cache.error", description="Redis errors the cache layer absorbed"
 )
-_build_time = logfire.metric_histogram(
+_build_time = metrics.histogram(
     "cache.build_seconds", unit="s", description="Time spent rebuilding a cached value"
 )
-_lease_waits = logfire.metric_counter(
+_lease_waits = metrics.counter(
     "cache.lease_wait", description="Readers that waited for another reader's build"
 )
 

@@ -358,6 +358,12 @@ async def _store_media(
 
 
 async def _signing_secret(channel: MessagingChannel) -> str:
+    """The secret inbound webhooks are signed with; empty when none is configured.
+
+    A secret that should be there but cannot be read refuses the webhook, so it
+    is never mistaken for an unsigned channel.
+    """
+
     if channel.provider_type == MessagingChannel.ProviderType.META_CLOUD:
         return (getattr(settings, "META_APP_SECRET", "") or "").strip()
     ref = channel.signing_secret_vault_ref or channel.access_token_vault_ref
@@ -365,9 +371,14 @@ async def _signing_secret(channel: MessagingChannel) -> str:
         return ""
     try:
         secrets = await aload_secret(organisation_id=channel.organisation_id, ref=ref)
-    except Exception:
-        return ""
-    return str(secrets.get("signing_secret") or "")
+    except NotFoundError as exc:
+        logger.error("webhook signing secret unreadable for channel %s", channel.id)
+        raise ValidationError("Invalid webhook signature.") from exc
+    secret = str(secrets.get("signing_secret") or "")
+    if channel.signing_secret_vault_ref and not secret:
+        logger.error("webhook signing secret missing for channel %s", channel.id)
+        raise ValidationError("Invalid webhook signature.")
+    return secret
 
 
 async def _active_channel(channel_id: UUID) -> MessagingChannel:
@@ -409,6 +420,4 @@ async def _claim(channel_id, provider_message_id: str) -> bool:
 
 async def _release(channel_id, provider_message_id: str) -> None:
     if provider_message_id:
-        await cache.adelete(_claim_key(channel_id, provider_message_id))
-        await cache.adelete(_claim_key(channel_id, provider_message_id))
         await cache.adelete(_claim_key(channel_id, provider_message_id))

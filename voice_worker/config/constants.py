@@ -26,6 +26,12 @@ TOOL_VERIFY_IDENTITY = "verify_caller_identity"
 TOOL_GET_SUPPORT_CASE = "get_support_case"
 TOOL_HANDOFF = "request_human_handoff"
 TOOL_END_INTERACTION = "end_interaction"
+TOOL_TRANSFER_SUBAGENT = "transfer_to_subagent"
+TOOL_SWITCH_LANGUAGE = "switch_language"
+
+# Consecutive tool calls in one turn before the agent must answer. LiveKit's
+# default is 3, which cuts off chains like verify -> look up -> act.
+MAX_TOOL_STEPS = 6
 
 # Catalog ambient ids (see provider_catalog.AMBIENT).
 AMBIENT_SOUND_CLIPS = tuple(sorted(AMBIENT_IDS))

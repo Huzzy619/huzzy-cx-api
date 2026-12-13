@@ -1,50 +1,122 @@
-"""Included HTTP chat test against a draft or published voice agent version."""
+"""Included HTTP chat test against a draft or published voice agent version.
+
+The agent answers with its own model and tools, like a call in text mode:
+see ``text_tools`` for what each tool does in a test.
+"""
 
 import logging
 import uuid
 
-from apps.ai_core import (
-    build_chat_model,
-    chat_model_configured,
-    message_text,
-    to_langchain_messages,
-)
+from apps.ai_core import chat_model_configured, resolve_model_name
 from apps.common.db import atomic_core, release_db_connection
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
+from apps.common.phone import require_phone
 from apps.voice_agents.models import ChatTestThread, VoiceAgent
-from apps.voice_agents.provider_catalog import takes_temperature
 from apps.voice_agents.services.sessions import resolve_version_for_simulation
 
 logger = logging.getLogger(__name__)
 
 
-async def _llm_reply(*, config: dict, messages: list[dict]) -> str | None:
-    model = str(config.get("model") or "").strip() or None
-    if not chat_model_configured(model=model):
-        return None
+def _model_history(*, system: str, stored: list[dict]) -> list[dict]:
+    """The stored thread as model messages, tool calls included.
+
+    Consecutive tool rows came from one model reply, so they are replayed as
+    one assistant message with tool calls followed by their results.
+    """
+
+    import json
+
+    history: list[dict] = [{"role": "system", "content": system}]
+    pending: list[dict] = []
+
+    def flush() -> None:
+        if not pending:
+            return
+        history.append(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"name": r["name"], "args": r.get("input") or {}, "id": r["id"]}
+                    for r in pending
+                ],
+            }
+        )
+        history.extend(
+            {
+                "role": "tool",
+                "content": json.dumps(r.get("output") or {}, default=str),
+                "tool_call_id": r["id"],
+            }
+            for r in pending
+        )
+        pending.clear()
+
+    for row in stored:
+        role = row.get("role")
+        if role == "tool" and row.get("id") and row.get("name"):
+            pending.append(row)
+            continue
+        flush()
+        if role in {"user", "assistant"} and row.get("content"):
+            history.append({"role": role, "content": row["content"]})
+    flush()
+    return history
+
+
+async def _llm_reply(
+    *,
+    organisation_id,
+    config: dict,
+    stored: list[dict],
+    message: str,
+    caller_number: str = "",
+) -> tuple[str | None, list[dict], str]:
+    """The agent's reply, the tool rows it produced, and the model used."""
 
     from apps.voice_agents.prompting import compose_prompt_from_config
+    from apps.voice_agents.services import suite_engine
+    from apps.voice_agents.services.text_tools import agent_turn, load_toolbox
+    from apps.voice_agents.tools import compose_subagent
 
-    composed = compose_prompt_from_config(config)
+    model = suite_engine.agent_model_name(config)
+    scripted = suite_engine.scripted_enabled(config)
+    if not scripted and not chat_model_configured(model=model):
+        return None, [], ""
+
+    toolbox = await load_toolbox(organisation_id=organisation_id, config=config)
+    toolbox.caller_number = caller_number
     # Chat test is text modality even when the agent is voice-capable.
-    system = composed.for_mode("text")
+    system = compose_prompt_from_config(config).for_mode("text")
+    for row in stored:
+        if row.get("role") != "tool":
+            continue
+        output = row.get("output") or {}
+        if (
+            row.get("name") == "verify_caller_identity"
+            and output.get("status") == "verified"
+        ):
+            toolbox.verified = True
+            toolbox.customer_id = str(output.get("customer_id") or "")
+        if row.get("name") == "transfer_to_subagent" and output.get("sub_agent"):
+            try:
+                system = compose_subagent(config, output["sub_agent"])[
+                    "system_prompt_text"
+                ]
+                toolbox.sub_agent = output["sub_agent"]
+            except ValidationError:
+                pass  # the sub-agent was renamed since; keep the main prompt
+    history = _model_history(system=system, stored=stored)
+    history.append({"role": "user", "content": message})
     try:
-        llm = build_chat_model(
-            model=model,
-            temperature=(
-                float(config.get("temperature") or 0.2)
-                if takes_temperature(model)
-                else None
-            ),
-            timeout=30,
-        )
-        await release_db_connection()
-        response = await llm.ainvoke(to_langchain_messages(messages, system=system))
-        text = message_text(response)
-        return text or None
+        agent = suite_engine.agent_model(config)
+        await release_db_connection()  # agent_turn also releases before each model call
+        turn = await agent_turn(agent, history, toolbox)
     except Exception:  # noqa: BLE001
         logger.exception("Chat test LLM reply failed")
-        return None
+        return None, [], ""
+    used = "scripted" if scripted else resolve_model_name(model)
+    return turn.reply or None, turn.tool_rows, used
 
 
 async def run_chat_test(
@@ -53,9 +125,15 @@ async def run_chat_test(
     message: str,
     thread_id: str | None = None,
     version_id=None,
+    caller_number: str = "",
 ) -> dict:
     if not message.strip():
         raise ValidationError("message is required.")
+    caller = ""
+    if caller_number.strip():
+        caller = require_phone(
+            caller_number, "caller_number must be a phone number with country code."
+        )
 
     version, thread_key, history = await _open_thread(
         voice_agent_id=voice_agent.pk,
@@ -63,12 +141,13 @@ async def run_chat_test(
         version_id=version_id,
     )
     turn = {"role": "user", "content": message.strip()}
-    history_messages = [
-        {"role": row["role"], "content": row["content"]}
-        for row in [*history, turn]
-        if row.get("role") in {"user", "assistant"} and row.get("content")
-    ]
-    reply = await _llm_reply(config=version.config, messages=history_messages)
+    reply, tool_rows, model = await _llm_reply(
+        organisation_id=voice_agent.organisation_id,
+        config=version.config,
+        stored=history,
+        message=turn["content"],
+        caller_number=caller,
+    )
     if not reply:
         # Nothing is stored: a made-up reply would say nothing about the agent.
         raise ServiceUnavailableError(
@@ -78,13 +157,14 @@ async def run_chat_test(
     messages = await _append_turn(
         voice_agent_id=voice_agent.pk,
         thread_key=thread_key,
-        turns=[turn, {"role": "assistant", "content": reply}],
+        turns=[turn, *tool_rows, {"role": "assistant", "content": reply}],
     )
     return {
         "thread_id": thread_key,
         "reply": reply,
         "messages": messages,
         "voice_agent_version_id": version.id,
+        "model": model,
         "simulation": True,
     }
 

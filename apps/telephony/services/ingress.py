@@ -16,7 +16,6 @@ from django.utils.dateparse import parse_datetime
 from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError
-from apps.common.outbox import write_outbox_event
 from apps.contact_centres.models import ChannelConnection
 from apps.interactions.models import Interaction
 from apps.interactions.services.events import (
@@ -26,7 +25,12 @@ from apps.interactions.services.events import (
 )
 from apps.telephony.models import InboundDid, SipTrunk
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services.events import IngestOutcome, IngestSummary
+from apps.telephony.services.events import (
+    IngestOutcome,
+    IngestSummary,
+    mark_session_ended,
+    open_inbound_interaction,
+)
 from apps.telephony.services.livekit_control import get_livekit_control
 from apps.voice_agents.models import VoiceSession
 
@@ -285,9 +289,10 @@ def _record_open_call(event: CanonicalVoiceEvent) -> _OpenedCall:
 
     connection = did.channel_connection
     occurred_at = parse_datetime(event.occurred_at) if event.occurred_at else None
-    interaction, created = _get_or_create_interaction(
+    interaction, created = open_inbound_interaction(
         connection=connection,
         provider_call_id=event.provider_call_id,
+        channel=Interaction.Channel.VOICE,
         from_number=event.from_number or "",
         to_number=event.to_number or "",
         causation_id=event.provider_event_id,
@@ -359,70 +364,13 @@ def _end_call(event: CanonicalVoiceEvent) -> IngestOutcome:
             correlation_id=interaction.correlation_id,
         ),
     )
-    if session is not None and session.status not in {
-        VoiceSession.Status.ENDED,
-        VoiceSession.Status.FAILED,
-    }:
-        session.status = VoiceSession.Status.ENDED
-        session.ended_at = occurred_at or timezone.now()
-        session.save(update_fields=["status", "ended_at", "updated_at"])
+    if session is not None:
+        mark_session_ended(session, ended_at=occurred_at or timezone.now())
     return IngestOutcome(
         interaction=result.interaction,
         outcome=result.outcome,
         interaction_created=False,
     )
-
-
-def _get_or_create_interaction(
-    *,
-    connection,
-    provider_call_id: str,
-    from_number: str,
-    to_number: str,
-    causation_id: str,
-) -> tuple[Interaction, bool]:
-    existing = Interaction.objects.filter(
-        channel_connection=connection,
-        provider_call_id=provider_call_id,
-    ).first()
-    if existing is not None:
-        return existing, False
-
-    try:
-        with transaction.atomic():
-            interaction = Interaction.objects.create(
-                organisation=connection.organisation,
-                contact_centre=connection.contact_centre,
-                channel_connection=connection,
-                channel=Interaction.Channel.VOICE,
-                direction=Interaction.Direction.INBOUND,
-                provider_call_id=provider_call_id,
-                from_number=from_number,
-                to_number=to_number or connection.inbound_number,
-                status=Interaction.Status.INITIATED,
-            )
-            write_outbox_event(
-                organisation=connection.organisation,
-                aggregate_type="interaction",
-                aggregate_id=interaction.id,
-                event_type="interaction.initiated",
-                payload={
-                    "channel": interaction.channel,
-                    "direction": interaction.direction,
-                    "provider_call_id": provider_call_id,
-                },
-                correlation_id=interaction.correlation_id,
-                causation_id=causation_id,
-            )
-            return interaction, True
-    except IntegrityError:
-        return (
-            Interaction.objects.get(
-                channel_connection=connection,
-                provider_call_id=provider_call_id,
-            ),
-            False,
-        )
 
 
 def _get_or_create_session(
@@ -464,7 +412,7 @@ async def _attach_hooks(
     interaction = opened.outcome.interaction
     control = get_livekit_control()
     if control is None:
-        errors.append("LiveKit is not configured.")
+        errors.append("Calling is not set up for this workspace yet.")
     else:
         metadata = {
             "interaction_id": str(interaction.id),

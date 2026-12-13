@@ -1,15 +1,15 @@
 """Reusable LangChain chat-model helpers for the contact-centre API.
 
-Keys are the standard provider env vars LangChain already reads:
-``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, ``GOOGLE_API_KEY``. Select the
-provider and model together via ``AI_MODEL`` using the ``provider:model``
-form, e.g. ``openai:gpt-4o-mini``.
+Keys come from settings (``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``,
+``GOOGLE_API_KEY``) and are passed to the model directly. Select the provider
+and model together via ``AI_MODEL`` using the ``provider:model`` form, e.g.
+``openai:gpt-4o-mini``. ``AI_GATEWAY_URL`` and ``AI_GATEWAY_API_KEY`` point the provider
+at a gateway or an OpenAI-compatible server instead of its public API.
 
 LangChain is imported inside the functions that use it, so processes that never
 call a chat model do not load it.
 """
 
-import os
 from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
@@ -57,7 +57,39 @@ def _normalise_model_name(model_name: str) -> str:
 def provider_credentials_available() -> bool:
     """True when any standard provider key is set."""
 
-    return any(_setting(setting_name) for setting_name, _ in _PROVIDER_ENV_KEYS)
+    return bool(_gateway_key()) or any(
+        _setting(setting_name) for setting_name, _ in _PROVIDER_ENV_KEYS
+    )
+
+
+def _gateway_key() -> str:
+    """The gateway's own key; ignored unless a gateway URL is set."""
+
+    return _setting("AI_GATEWAY_API_KEY") if _setting("AI_GATEWAY_URL") else ""
+
+
+_PROVIDER_KEY = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "google_genai": "GOOGLE_API_KEY",
+}
+
+
+def model_credentials_available(model: str | None = None) -> bool:
+    """True when the key for this model's own provider is set.
+
+    ``provider_credentials_available`` only says some key exists; an Anthropic
+    model with only an OpenAI key would still fail on its first call.
+    """
+
+    name = resolve_model_name(model)
+    if not name:
+        return False
+    provider = _normalise_model_name(name).partition(":")[0]
+    if _gateway_key():
+        return True
+    key = _PROVIDER_KEY.get(provider)
+    return bool(_setting(key)) if key else provider_credentials_available()
 
 
 def chat_model_configured(*, model: str | None = None) -> bool:
@@ -66,13 +98,18 @@ def chat_model_configured(*, model: str | None = None) -> bool:
     return bool(resolve_model_name(model) and provider_credentials_available())
 
 
-def _mirror_provider_keys_into_environ() -> None:
-    """Ensure LangChain can see Django settings (tests, some hosts)."""
+def _connection_kwargs(provider: str) -> dict[str, Any]:
+    """API key and endpoint for ``provider``, passed straight to LangChain."""
 
-    for setting_name, env_name in _PROVIDER_ENV_KEYS:
-        value = _setting(setting_name)
-        if value and not os.environ.get(env_name):
-            os.environ[env_name] = value
+    kwargs: dict[str, Any] = {}
+    key_setting = _PROVIDER_KEY.get(provider)
+    api_key = _gateway_key() or (_setting(key_setting) if key_setting else "")
+    if api_key:
+        kwargs["api_key"] = api_key
+    base_url = _setting("AI_GATEWAY_URL")
+    if base_url:
+        kwargs["base_url"] = base_url
+    return kwargs
 
 
 def build_chat_model(
@@ -96,13 +133,17 @@ def build_chat_model(
             "ANTHROPIC_API_KEY, or GOOGLE_API_KEY."
         )
 
-    _mirror_provider_keys_into_environ()
-    kwargs: dict[str, Any] = {"timeout": timeout, "max_retries": max_retries}
+    model_id = _normalise_model_name(model_name)
+    kwargs: dict[str, Any] = {
+        "timeout": timeout,
+        "max_retries": max_retries,
+        **_connection_kwargs(model_id.partition(":")[0]),
+    }
     if temperature is not None:
         kwargs["temperature"] = temperature
     from langchain.chat_models import init_chat_model
 
-    return init_chat_model(_normalise_model_name(model_name), **kwargs)
+    return init_chat_model(model_id, **kwargs)
 
 
 def message_text(response: Any) -> str:

@@ -19,23 +19,13 @@ from typing import Any
 
 from django.conf import settings
 
+from apps.voice_agents.services.text_tools import TextToolbox, agent_turn
+
 logger = logging.getLogger(__name__)
 
 END_TOKEN = "[END]"
 DEFAULT_MAX_TURNS = 6
 HARD_MAX_TURNS = 12
-MAX_TOOL_LOOPS = 3
-
-# What the model is told about the platform tools in a text simulation.
-PLATFORM_TOOL_SPECS = {
-    "search_approved_knowledge": "Search the organisation's approved knowledge.",
-    "verify_caller_identity": "Verify the caller's identity before account help.",
-    "get_support_case": "Look up the caller's support case.",
-    "request_human_handoff": "Hand the conversation to a human agent.",
-    "end_interaction": "End the conversation when the caller is done.",
-    "transfer_to_subagent": "Transfer to a specialist sub-agent.",
-}
-
 
 # ---------------------------------------------------------------------------
 # Models
@@ -148,13 +138,28 @@ def _model_name(config: dict) -> str | None:
     return str(config.get("model") or "").strip() or None
 
 
+def agent_model_name(config: dict) -> str | None:
+    """The agent's own model, or None (the platform default) without its key."""
+
+    from apps.ai_core import model_credentials_available
+
+    model = _model_name(config)
+    if model and not model_credentials_available(model):
+        logger.warning(
+            "No key for the agent's model %s; text tests use the platform default",
+            model,
+        )
+        return None
+    return model
+
+
 def agent_model(config: dict):
     if scripted_enabled(config):
         return ScriptedModel("agent")
     from apps.ai_core import build_chat_model
     from apps.voice_agents.provider_catalog import takes_temperature
 
-    model = _model_name(config)
+    model = agent_model_name(config)
     return _LangChainAdapter(
         build_chat_model(
             model=model,
@@ -199,23 +204,6 @@ class Simulation:
     turn_cap_hit: bool = False
 
 
-def _tool_specs(config: dict, integration_specs: list[dict]) -> list[dict]:
-    specs = [
-        {
-            "type": "function",
-            "function": {
-                "name": name,
-                "description": PLATFORM_TOOL_SPECS.get(name, name),
-                "parameters": {"type": "object", "properties": {}},
-            },
-        }
-        for name in config.get("tools") or []
-        if name in PLATFORM_TOOL_SPECS
-    ]
-    specs += [{"type": "function", "function": spec} for spec in integration_specs]
-    return specs
-
-
 def _caller_system(scenario: dict) -> str:
     return (
         "You are role-playing a customer contacting a company's support line, to "
@@ -227,20 +215,13 @@ def _caller_system(scenario: dict) -> str:
     )
 
 
-def _simulated_tool_result(name: str, sim: Simulation) -> dict:
-    if name == "verify_caller_identity":
-        sim.idv_state = "verified"
-        return {"status": "verified", "simulated": True}
-    if name == "request_human_handoff":
-        return {"status": "handoff_requested", "simulated": True}
-    return {"status": "ok", "simulated": True}
-
-
 async def simulate(
     *,
     config: dict,
     scenario: dict,
     integration_specs: list[dict] | None = None,
+    organisation_id=None,
+    verified_only: set[str] | None = None,
 ) -> Simulation:
     from apps.voice_agents.prompting import compose_prompt_from_config
 
@@ -249,7 +230,13 @@ async def simulate(
         int(assertions.get("max_turns") or DEFAULT_MAX_TURNS) + 1, HARD_MAX_TURNS
     )
     system = compose_prompt_from_config(config).for_mode("text")
-    agent = agent_model(config).bind_tools(_tool_specs(config, integration_specs or []))
+    toolbox = TextToolbox(
+        organisation_id=organisation_id,
+        config=config,
+        integration_specs=integration_specs or [],
+        verified_only=set(verified_only or ()),
+    )
+    agent = agent_model(config)
     caller = caller_model(config)
     sim = Simulation()
     history: list[dict] = [{"role": "system", "content": system}]
@@ -260,8 +247,7 @@ async def simulate(
 
     script = [str(line) for line in scenario.get("script") or [] if str(line).strip()]
     pending_lines = [str(scenario.get("opening") or "").strip() or "Hello.", *script]
-    ended = False
-    while not ended:
+    while not toolbox.ended:
         if pending_lines:
             caller_text = pending_lines.pop(0)
         else:
@@ -275,8 +261,6 @@ async def simulate(
             ]
             caller_text = (await caller.ainvoke(caller_view)).content.strip()
         if not caller_text or END_TOKEN in caller_text:
-            if sim.outcome != "handoff":
-                sim.outcome = "resolved"
             break
         if sim.agent_turns >= max_turns - 1:
             sim.turn_cap_hit = True
@@ -284,47 +268,18 @@ async def simulate(
         history.append({"role": "user", "content": caller_text})
         sim.transcript.append({"role": "user", "content": caller_text})
 
-        for _ in range(MAX_TOOL_LOOPS + 1):
-            reply = await agent.ainvoke(history)
-            if not reply.tool_calls:
-                break
-            history.append(
-                {
-                    "role": "assistant",
-                    "content": reply.content,
-                    "tool_calls": reply.tool_calls,
-                }
-            )
-            for call in reply.tool_calls:
-                name = call["name"]
-                sim.tools_called.append(name)
-                result = _simulated_tool_result(name, sim)
-                sim.transcript.append(
-                    {
-                        "role": "tool",
-                        "name": name,
-                        "input": call.get("args") or {},
-                        "output": result,
-                    }
-                )
-                history.append(
-                    {
-                        "role": "tool",
-                        "content": json.dumps(result),
-                        "tool_call_id": call.get("id") or name,
-                    }
-                )
-                if name == "request_human_handoff":
-                    sim.outcome = "handoff"
-                    ended = True
-                elif name == "end_interaction":
-                    ended = True
+        turn = await agent_turn(agent, history, toolbox)
+        sim.tools_called += [row["name"] for row in turn.tool_rows]
+        sim.transcript += turn.tool_rows
         sim.agent_turns += 1
-        if reply.content:
-            history.append({"role": "assistant", "content": reply.content})
-            sim.transcript.append({"role": "assistant", "content": reply.content})
-        if ended and sim.outcome != "handoff":
-            sim.outcome = "resolved"
+        if turn.reply:
+            history.append({"role": "assistant", "content": turn.reply})
+            sim.transcript.append({"role": "assistant", "content": turn.reply})
+    sim.idv_state = "verified" if toolbox.verified else "not_verified"
+    if toolbox.handoff:
+        sim.outcome = "handoff"
+    elif not sim.turn_cap_hit:
+        sim.outcome = "resolved"
     return sim
 
 

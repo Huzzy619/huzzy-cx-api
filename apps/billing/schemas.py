@@ -1,5 +1,14 @@
 from ninja import Schema
-from pydantic import Field
+from pydantic import AliasChoices, Field
+
+
+def _internal(public: str, internal: str, default=...):
+    """A field sent as ``public`` but filled from the billing code's ``internal`` key.
+
+    Responses never name the billing or payment provider.
+    """
+
+    return Field(default, validation_alias=AliasChoices(public, internal))
 
 
 class WhatsAppVoicePricing(Schema):
@@ -13,9 +22,11 @@ class CreditsRead(Schema):
     balance: int
     whatsapp_voice: WhatsAppVoicePricing | None = None
     message: str
-    lago_configured: bool = False
-    lago_linked: bool = False
-    pending_lago_top_up: bool = False
+    payments_configured: bool = _internal(
+        "payments_configured", "lago_configured", False
+    )
+    billing_linked: bool = _internal("billing_linked", "lago_linked", False)
+    pending_top_up: bool = _internal("pending_top_up", "pending_lago_top_up", False)
     checkout_url: str | None = None
     payment_reference: str | None = None
     top_up_credits: int | None = None
@@ -83,8 +94,8 @@ class CreditLedgerEntryRead(Schema):
 
 
 class BillingStatusRead(Schema):
-    lago_configured: bool
-    lago_linked: bool
+    payments_configured: bool = _internal("payments_configured", "lago_configured")
+    billing_linked: bool = _internal("billing_linked", "lago_linked")
     external_customer_id: str | None = None
     currency: str
     balance: int

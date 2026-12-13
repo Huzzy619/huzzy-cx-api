@@ -4,6 +4,8 @@ Use it as ``async with LagoClient() as client: await client.create_event(...)``.
 """
 
 import logging
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import quote
 
@@ -353,6 +355,23 @@ class LagoClient:
 
 def get_lago_client() -> LagoClient:
     return LagoClient()
+
+
+@asynccontextmanager
+async def lago_session(
+    client: LagoClient | None, factory: Callable[[], LagoClient]
+) -> AsyncIterator[LagoClient]:
+    """Use the caller's ``client``, or make one and close it afterwards.
+
+    ``factory`` is the calling module's ``LagoClient``, so patching it there works.
+    """
+
+    session = client or factory()
+    try:
+        yield session
+    finally:
+        if client is None:
+            await session.aclose()
 
 
 def extract_wallet_transaction_id(response: dict) -> str:

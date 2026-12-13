@@ -7,6 +7,7 @@ exposes its own router so the API surface stays close to the domain it serves.
 from ninja import NinjaAPI
 
 from apps.actions.views.actions import router as actions_router
+from apps.actions.views.definitions import router as action_definitions_router
 from apps.actions.views.internal import router as internal_actions_router
 from apps.activation.views import agents_router as activation_agents_router
 from apps.activation.views import router as activation_router
@@ -29,13 +30,14 @@ from apps.contact_centres.views.centres import router as contact_centres_router
 from apps.customers.views.customers import router as customers_router
 from apps.developer.views.internal import router as internal_svix_router
 from apps.developer.views.keys import router as developer_keys_router
-from apps.developer.views.portal import router as developer_portal_router
+from apps.developer.views.webhooks import router as developer_webhooks_router
 from apps.identity.views.auth import router as identity_auth_router
 from apps.identity.views.internal import router as internal_auth_router
 from apps.identity.views.organisations import router as identity_org_router
 from apps.integrations.views.internal import router as internal_tools_router
 from apps.integrations.views.knowledge import router as integrations_knowledge_router
 from apps.integrations.views.sources import router as integrations_router
+from apps.integrations.views.support_cases import router as support_cases_router
 from apps.interactions.views.analytics import router as analytics_router
 from apps.interactions.views.interactions import router as interactions_router
 from apps.interactions.views.internal import router as internal_interactions_router
@@ -79,10 +81,9 @@ Each API key is limited to a fixed window (default 600 requests per 60 seconds).
 When exceeded the API returns `429` with a `Retry-After` header (seconds).
 
 ## Webhooks
-Outbound events are delivered through Svix and signed with the Standard
-Webhooks scheme (`svix-id`, `svix-timestamp`, `svix-signature`; the equivalent
-`webhook-*` headers are accepted by Standard Webhooks libraries). Manage
-endpoints in the Developer > Webhooks page.
+Outbound events are signed with the Standard Webhooks scheme (`webhook-id`,
+`webhook-timestamp`, `webhook-signature`), so any Standard Webhooks library can
+verify them. Manage endpoints in the Developer > Webhooks page.
 """
 
 api = NinjaAPI(
@@ -189,6 +190,8 @@ _org("/suite", voice_suite_router, tags=["voice-agents"])
 _org("/internal/voice", voice_internal_router, tags=["voice-internal"])
 _org("/campaigns", campaigns_router, tags=["campaigns"])
 _org("/actions", actions_router, tags=["actions"])
+_org("/action-definitions", action_definitions_router, tags=["action-definitions"])
+_org("/support-cases", support_cases_router, tags=["support-cases"])
 _org("/internal/actions", internal_actions_router, tags=["actions-internal"])
 _org("/workflows", workflows_router, tags=["workflows"])
 _org(
@@ -203,7 +206,7 @@ _org("/integrations", integrations_router, tags=["integrations"])
 _org("/integrations", integrations_knowledge_router, tags=["integrations"])
 _org("/internal/tools", internal_tools_router, tags=["internal-tools"])
 _org("/developers", developer_keys_router, tags=["developers"])
-_org("/developers", developer_portal_router, tags=["developers"])
+_org("/developers", developer_webhooks_router, tags=["developers"])
 _org("/billing", billing_credits_router, tags=["billing"])
 _org("/billing", billing_subscriptions_router, tags=["billing"])
 _org("/audit", audit_router, tags=["audit"])

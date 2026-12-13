@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import logging
 import time
-from functools import singledispatchmethod, wraps
+from functools import wraps
 from typing import Any, TypeVar
 
 from django.db.models import Model, Q, QuerySet
@@ -69,33 +69,24 @@ class BaseRepository[T: Model]:
     async def acreate(self, **kwargs: Any) -> T:
         return await self.model.objects.acreate(**kwargs)
 
-    @singledispatchmethod
     @retry_on_connection_error()
-    def update(self, obj: T, data: dict) -> T:
+    def update(self, obj_or_id: T | Any, data: dict) -> T:
+        obj = obj_or_id if isinstance(obj_or_id, self.model) else self.get(id=obj_or_id)
         for key, value in data.items():
             setattr(obj, key, value)
         obj.save(update_fields=list(data.keys()))
         return obj
 
-    @update.register
     @retry_on_connection_error()
-    def _(self, id: object, data: dict) -> T:  # type: ignore[misc]
-        obj = self.get(id=id)
-        return self.update(obj, data)
-
-    @singledispatchmethod
-    @retry_on_connection_error()
-    async def aupdate(self, obj: T, data: dict) -> T:
+    async def aupdate(self, obj_or_id: T | Any, data: dict) -> T:
+        if isinstance(obj_or_id, self.model):
+            obj = obj_or_id
+        else:
+            obj = await self.aget(id=obj_or_id)
         for key, value in data.items():
             setattr(obj, key, value)
         await obj.asave(update_fields=list(data.keys()))
         return obj
-
-    @aupdate.register
-    @retry_on_connection_error()
-    async def _(self, id: object, data: dict) -> T:  # type: ignore[misc]
-        obj = await self.aget(id=id)
-        return await self.aupdate(obj, data)
 
     @retry_on_connection_error()
     def get(

@@ -20,5 +20,20 @@ def to_minor_units(
     return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
+# References show on checkout pages and bank statements, so they name no provider.
+INVOICE_PREFIX = "inv-"
+# References made before the rename; still matched so an invoice is never paid twice.
+LEGACY_INVOICE_PREFIX = "lago-inv-"
+
+
 def invoice_reference(lago_invoice_id: str) -> str:
-    return f"lago-inv-{lago_invoice_id}"
+    return f"{INVOICE_PREFIX}{lago_invoice_id}"
+
+
+def invoice_references(lago_invoice_id: str) -> list[str]:
+    """Every reference this invoice may already have a payment under."""
+
+    return [
+        invoice_reference(lago_invoice_id),
+        f"{LEGACY_INVOICE_PREFIX}{lago_invoice_id}",
+    ]

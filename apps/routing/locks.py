@@ -11,7 +11,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import redis.asyncio as aioredis
-from django.conf import settings
+
+from config.redis import redis_url
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def lock_key(agent_id) -> str:
 
 @asynccontextmanager
 async def redis_client() -> AsyncIterator[aioredis.Redis]:
-    client = aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    client = aioredis.Redis.from_url(redis_url("state"), decode_responses=True)
     try:
         yield client
     finally:

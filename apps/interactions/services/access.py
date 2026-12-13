@@ -1,5 +1,6 @@
 """Organisation-scoped interaction reads and agent actions."""
 
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -31,47 +32,68 @@ def _card_status(status: str) -> str:
     return "failed"
 
 
+# An agent tool that calls an integration is recorded twice: once as the agent's
+# tool call and once as the HTTP call it made, a moment later.
+SAME_CALL_WINDOW = timedelta(seconds=10)
+
+
+async def interaction_tool_calls(organisation_id, interaction_id) -> list[dict]:
+    """Every tool call in a conversation, oldest first, each listed once."""
+
+    items = []
+    voice = VoiceToolInvocation.objects.filter(
+        organisation_id=organisation_id, interaction_id=interaction_id
+    )
+    async for row in voice:
+        items.append(
+            {
+                "id": str(row.id),
+                "tool_name": row.tool_name,
+                "status": _card_status(row.status),
+                "raw_status": row.status,
+                "error_code": row.error_code,
+                "result": row.result,
+                "created_at": row.created_at,
+            }
+        )
+    agent_calls = list(items)
+    integration = ToolInvocation.objects.filter(
+        organisation_id=organisation_id, interaction_id=interaction_id
+    )
+    async for row in integration:
+        if _made_by_agent_tool(row, agent_calls):
+            continue
+        items.append(
+            {
+                "id": str(row.id),
+                "tool_name": row.tool_name,
+                "status": _card_status(row.status),
+                "raw_status": row.status,
+                "error_code": row.error_code,
+                "result": row.result_summary,
+                "created_at": row.created_at,
+            }
+        )
+    items.sort(key=lambda item: (item["created_at"], item["id"]))
+    return items
+
+
+def _made_by_agent_tool(row, agent_calls: list[dict]) -> bool:
+    return any(
+        call["tool_name"] == row.tool_name
+        and timedelta(0) <= row.created_at - call["created_at"] <= SAME_CALL_WINDOW
+        for call in agent_calls
+    )
+
+
 class ListInteractionToolsService(BaseService):
     def __init__(self, organisation_id, interaction_id):
         self.organisation_id = organisation_id
         self.interaction_id = interaction_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        items = []
-        voice = VoiceToolInvocation.objects.filter(
-            organisation_id=self.organisation_id,
-            interaction_id=self.interaction_id,
-        )
-        async for row in voice:
-            items.append(
-                {
-                    "id": str(row.id),
-                    "tool_name": row.tool_name,
-                    "status": _card_status(row.status),
-                    "raw_status": row.status,
-                    "error_code": row.error_code,
-                    "result": row.result,
-                    "created_at": row.created_at,
-                }
-            )
-        integration = ToolInvocation.objects.filter(
-            organisation_id=self.organisation_id,
-            interaction_id=self.interaction_id,
-        )
-        async for row in integration:
-            items.append(
-                {
-                    "id": str(row.id),
-                    "tool_name": row.tool_name,
-                    "status": _card_status(row.status),
-                    "raw_status": row.status,
-                    "error_code": row.error_code,
-                    "result": row.result_summary,
-                    "created_at": row.created_at,
-                }
-            )
-        items.sort(key=lambda item: (item["created_at"], item["id"]), reverse=True)
-        return items
+        items = await interaction_tool_calls(self.organisation_id, self.interaction_id)
+        return list(reversed(items))
 
 
 async def authorised_interaction(
@@ -244,16 +266,38 @@ class ListTranscriptsService(BaseService):
         self.interaction_id = interaction_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.interactions.services.artifacts import get_transcript_text
+        from apps.interactions.services.artifacts import (
+            get_transcript_payload,
+            get_transcript_text,
+            turns_from_payload,
+        )
 
         interaction = await authorised_interaction(
             organisation_id=self.organisation_id,
             interaction_id=self.interaction_id,
         )
+        origin = await _transcript_origin(interaction)
         rows = await call_transcript_repository.for_interaction(interaction)
         for row in rows:
             row.text = await get_transcript_text(transcript=row)  # type: ignore[attr-defined]
+            payload = await get_transcript_payload(transcript=row)
+            row.turns = turns_from_payload(payload, origin=origin)  # type: ignore[attr-defined]
         return rows
+
+
+async def _transcript_origin(interaction) -> float | None:
+    """Turn times count from the recording's start, so a turn can seek the audio."""
+
+    from apps.interactions.models import CallRecording
+
+    recording = (
+        await CallRecording.objects.filter(interaction=interaction)
+        .exclude(started_at=None)
+        .order_by("started_at")
+        .afirst()
+    )
+    start = recording.started_at if recording else interaction.started_at
+    return start.timestamp() if start else None
 
 
 async def get_recording_playback(*, organisation_id, interaction_id, recording_id):

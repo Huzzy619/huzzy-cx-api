@@ -27,6 +27,7 @@ async def search_with_status_update(
             voice_session_id=ctx.voice_session_id,
             query=query,
             idempotency_key=idempotency_key("knowledge"),
+            sub_agent=ctx.scope.sub_agent,
         )
     finally:
         task.cancel()

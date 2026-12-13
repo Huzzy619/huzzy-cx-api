@@ -141,3 +141,67 @@ async def test_verification_fails_closed_without_provider(session_with_customer)
     assert result.reason == "verification_unavailable"
     await session.arefresh_from_db()
     assert not session.is_verified()
+
+
+@override_settings(**VERIFY_SETTINGS)
+async def test_verification_links_customer_to_interaction(session_with_customer):
+    session, customer = session_with_customer
+    await verify_caller_identity(session=session, factor=DEMO_CODE)
+
+    interaction = await session.interaction.__class__.objects.aget(
+        pk=session.interaction_id
+    )
+    assert interaction.customer_verified
+    assert interaction.customer_id == customer.id
+
+
+@pytest.fixture
+def session_unknown_caller(db, published_agent, channel_connection):
+    session = initialize_voice_session.sync(
+        provider_connection_id=channel_connection.provider_account_id,
+        provider_call_id="call-verify-unknown",
+        room_name="room-verify-unknown",
+    )
+    interaction = session.interaction
+    interaction.from_number = "simulation"
+    interaction.save(update_fields=["from_number", "updated_at"])
+    return session
+
+
+@override_settings(**VERIFY_SETTINGS)
+async def test_unknown_caller_does_not_use_up_attempts(session_unknown_caller):
+    session = session_unknown_caller
+
+    for _ in range(4):
+        result = await verify_caller_identity(session=session, factor=DEMO_CODE)
+        assert result.status == "not_recognised"
+        assert result.reason == "customer_not_found"
+        assert result.attempts_remaining == 3
+
+    await session.arefresh_from_db()
+    assert session.authentication_status == VoiceSession.AuthenticationStatus.PENDING
+    # Each try is still recorded for the audit trail.
+    assert (
+        await IdentityVerificationAttempt.objects.filter(
+            voice_session=session, failure_reason="customer_not_found"
+        ).acount()
+        == 4
+    )
+
+
+@override_settings(**VERIFY_SETTINGS)
+async def test_unknown_caller_tool_result_tells_agent_not_to_retry(
+    session_unknown_caller,
+):
+    result = await execute_voice_tool(
+        session=session_unknown_caller,
+        tool_name="verify_caller_identity",
+        idempotency_key="idem-unknown-caller",
+        payload={"factor": DEMO_CODE},
+    )
+
+    assert result.status == "succeeded"
+    assert result.output["status"] == "not_recognised"
+    assert result.output["attempts_remaining"] == 3
+    assert "not linked to a customer" in result.output["message"]
+    assert "Do not ask for the code again" in result.output["message"]

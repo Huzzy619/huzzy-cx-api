@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from django.utils import timezone
 
 from apps.common.outbox import awrite_outbox_event, write_outbox_event
+from apps.common.request_meta import RequestMeta
 
 logger = logging.getLogger(__name__)
 
@@ -18,21 +19,19 @@ class DirectEvent:
     body: dict
 
 
-def client_meta(request) -> dict:
-    if request is None:
+def client_fields(meta: RequestMeta | None) -> dict:
+    """Where the caller came from, as message fields (blank when unknown)."""
+
+    if meta is None:
         return {"ip_address": "", "user_agent": ""}
-    meta = getattr(request, "META", {}) or {}
-    return {
-        "ip_address": meta.get("REMOTE_ADDR") or "",
-        "user_agent": meta.get("HTTP_USER_AGENT", "") or "",
-    }
+    return {"ip_address": meta.ip or "", "user_agent": meta.user_agent}
 
 
-def _body(user, payload: dict | None, request) -> dict:
+def _body(user, payload: dict | None, meta: RequestMeta | None) -> dict:
     return {
         "user_id": str(user.id),
         "occurred_at": timezone.now().isoformat(),
-        **client_meta(request),
+        **client_fields(meta),
         **(payload or {}),
     }
 
@@ -43,7 +42,7 @@ def stage_user_event(
     payload: dict | None = None,
     *,
     organisation_id=None,
-    request=None,
+    meta: RequestMeta | None = None,
 ) -> DirectEvent | None:
     """Record an event from inside an ``atomic_core``.
 
@@ -52,7 +51,7 @@ def stage_user_event(
     ``publish_staged`` after commit. Never put codes or tokens in ``payload``.
     """
 
-    body = _body(user, payload, request)
+    body = _body(user, payload, meta)
     if organisation_id:
         write_outbox_event(
             organisation=organisation_id,
@@ -79,14 +78,14 @@ async def emit_user_event(
     payload: dict | None = None,
     *,
     organisation_id=None,
-    request=None,
+    meta: RequestMeta | None = None,
 ) -> None:
     """Write an outbox row when there is an organisation, else send directly.
 
     Never put codes or tokens in ``payload``; use ``apublish_direct`` for those.
     """
 
-    body = _body(user, payload, request)
+    body = _body(user, payload, meta)
     if organisation_id:
         await awrite_outbox_event(
             organisation=organisation_id,

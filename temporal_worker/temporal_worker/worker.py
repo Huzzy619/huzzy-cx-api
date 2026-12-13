@@ -1,9 +1,7 @@
 """Poll the plane. Health, post-call, jobs, high-risk actions, and canvas workflows have work."""
 
 import asyncio
-import os
 
-from temporalio.client import Client
 from temporalio.worker import Worker
 
 from temporal_worker.common.activities import queue_ready
@@ -15,6 +13,7 @@ from temporal_worker.common.plane import (
     JOBS_QUEUE,
     WORKFLOWS_QUEUE,
 )
+from temporal_worker.config import connect_temporal
 from temporal_worker.dag.activities import execute_dag_node
 from temporal_worker.dag.workflow import VisualDagInterpreterWorkflow
 from temporal_worker.digital.activities import (
@@ -46,9 +45,7 @@ from temporal_worker.postcall.workflow import PostCallEnrichmentWorkflow
 
 
 async def main() -> None:
-    address = os.environ.get("TEMPORAL_ADDRESS", "localhost:7233")
-    namespace = os.environ.get("TEMPORAL_NAMESPACE", "default")
-    client = await Client.connect(address, namespace=namespace)
+    client = await connect_temporal()
     health = Worker(
         client,
         task_queue=HEALTH_QUEUE,

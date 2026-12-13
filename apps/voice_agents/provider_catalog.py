@@ -453,6 +453,17 @@ def validate_compatibility(
         return []
     errors: list[str] = []
     allowed = row.get("languages")
+    if language == "multi" and layer == "tts":
+        # A voice that reads the language from the text follows the caller;
+        # one that is told its language cannot (it needs switch_language).
+        if (row.get("features") or {}).get("language_param", False):
+            errors.append(
+                f"{layer} model {provider}/{model} speaks one set language, so it "
+                "cannot follow a multilingual caller. Choose a model that reads "
+                "the language from the text (ElevenLabs Multilingual v2, OpenAI "
+                "gpt-4o-mini-tts), or set one language and add switch_language."
+            )
+        return errors
     if language and allowed is not None and language not in allowed:
         close = _close_codes(language, allowed)
         hint = (

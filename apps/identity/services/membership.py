@@ -11,13 +11,14 @@ from django.utils import timezone
 from ninja.errors import HttpError
 
 from apps.audit.models import SecurityAuditEvent
-from apps.audit.repositories import security_audit_event_repository
+from apps.audit.services.security import record_security_event
 from apps.billing.models import BillingCustomerLink
 from apps.billing.plan_catalog import plan_for_code
 from apps.common.base_service import BaseService
 from apps.common.db import atomic_core
 from apps.common.exceptions import InvalidTransitionError
 from apps.common.outbox import write_outbox_event
+from apps.common.request_meta import request_meta
 from apps.identity.models import OrganisationMembership, User
 from apps.identity.repositories import (
     membership_repository,
@@ -34,10 +35,6 @@ def issue_invitation_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def _client_meta(request) -> tuple[str | None, str]:
-    return request.META.get("REMOTE_ADDR"), request.META.get("HTTP_USER_AGENT", "")
-
-
 async def _audit_membership(
     request,
     *,
@@ -47,16 +44,14 @@ async def _audit_membership(
     membership: OrganisationMembership,
     payload: dict | None = None,
 ) -> None:
-    ip, ua = _client_meta(request)
-    await security_audit_event_repository.acreate(
+    await record_security_event(
         organisation_id=organisation_id,
         actor_id=actor_id or "",
         action=action,
+        meta=request_meta(request),
         resource_type="OrganisationMembership",
         resource_id=str(membership.id),
-        payload=payload or {},
-        ip_address=ip,
-        user_agent=ua,
+        payload=payload,
     )
 
 
@@ -66,7 +61,7 @@ async def switch_organisation(request, *, user: User, organisation_id: str) -> d
     )
     if membership is None or not membership.organisation.is_active:
         raise HttpError(404, "Organisation membership not found.")
-    return await session_or_mfa(request, user, membership)
+    return await session_or_mfa(request_meta(request), user, membership)
 
 
 def invitation_expired(membership: OrganisationMembership) -> bool:
@@ -148,7 +143,7 @@ async def accept_invitation(
         password_hash=await hash_password(password),
         full_name=full_name,
     )
-    return await session_or_mfa(request, membership.user, membership)
+    return await session_or_mfa(request_meta(request), membership.user, membership)
 
 
 async def load_user(user_id: str) -> User:

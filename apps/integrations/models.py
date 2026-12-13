@@ -179,6 +179,9 @@ class ToolDefinition(BaseModel):
     action_tier = models.CharField(
         max_length=16, choices=ActionTier.choices, default=ActionTier.READ
     )
+    # Set when someone chose action_tier / requires_idv by hand; rediscovery
+    # then keeps their choice instead of re-guessing from the spec.
+    classification_locked = models.BooleanField(default=False)
     status = models.CharField(
         max_length=16, choices=Status.choices, default=Status.PROPOSED
     )

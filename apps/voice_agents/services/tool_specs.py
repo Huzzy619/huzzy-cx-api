@@ -24,3 +24,20 @@ async def integration_tool_specs(*, organisation_id, names: list[str]) -> list[d
         for name in names
         if name in rows
     ]
+
+
+async def integration_verified_only(*, organisation_id, names: list[str]) -> set[str]:
+    """The bound integration tools that need a verified caller."""
+    if not names:
+        return set()
+    from apps.integrations.services.execute import tools_needing_verified
+
+    rows = [
+        row
+        async for row in ToolDefinition.objects.filter(
+            organisation_id=organisation_id,
+            name__in=names,
+            status=ToolDefinition.Status.ENABLED,
+        )
+    ]
+    return await tools_needing_verified(organisation_id, rows)

@@ -7,6 +7,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 
 from apps.common.exceptions import NotFoundError, ValidationError
+from apps.common.phone import require_phone
 from apps.contact_centres.models import ChannelConnection
 from apps.routing.bridge import mint_room_token
 from apps.telephony.services.livekit_control import get_livekit_control
@@ -77,7 +78,7 @@ def resolve_version_for_simulation(
 class SimulationSessionStart:
     token: str
     room_name: str
-    livekit_url: str
+    media_url: str
     voice_agent_version_id: uuid.UUID
     provider_call_id: str
 
@@ -111,22 +112,25 @@ async def start_simulation_session(
     voice_agent: VoiceAgent,
     version_id=None,
     actor_identity: str = "designer",
+    caller_number: str = "",
 ) -> SimulationSessionStart:
     """Dispatch the voice worker into a browser test room (Murya-style)."""
 
     control = get_livekit_control()
     if control is None:
-        raise ValidationError(
-            "LiveKit is not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY, "
-            "and LIVEKIT_API_SECRET."
-        )
+        raise ValidationError("Test calls are not set up for this workspace yet.")
 
+    caller = ""
+    if caller_number.strip():
+        caller = require_phone(
+            caller_number, "caller_number must be a phone number with country code."
+        )
     version, connection = await _prepare_simulation(
         voice_agent_id=voice_agent.pk, version_id=version_id
     )
     call_id = f"sim-{uuid.uuid4()}"
     room_name = f"sim-{voice_agent.id}-{uuid.uuid4().hex[:8]}"
-    agent_name = getattr(settings, "VOICE_AGENT_NAME", None) or "kora-voice-agent"
+    agent_name = settings.VOICE_AGENT_NAME
 
     metadata = {
         "organisation_id": str(voice_agent.organisation_id),
@@ -140,6 +144,8 @@ async def start_simulation_session(
         "direction": "interactive",
         "language": version.config.get("language") or DEFAULT_LANGUAGE,
     }
+    if caller:
+        metadata["caller_number"] = caller
     await control.create_agent_dispatch(
         room_name=room_name,
         agent_name=agent_name,
@@ -153,11 +159,11 @@ async def start_simulation_session(
         identity=actor_identity[:64] or "designer",
         publish=True,
     )
-    livekit_url = plane.public_url or plane.url
+    media_url = plane.public_url or plane.url
     return SimulationSessionStart(
         token=token,
         room_name=room_name,
-        livekit_url=livekit_url,
+        media_url=media_url,
         voice_agent_version_id=version.id,
         provider_call_id=call_id,
     )

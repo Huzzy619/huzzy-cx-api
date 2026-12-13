@@ -4,7 +4,8 @@ Canonical ids are mode-agnostic (``provider`` + ``model``). Optional
 ``inference_id`` is used only when the worker runs with
 ``VOICE_PIPELINE_MODE=inference``.
 
-Keep in sync with ``apps.voice_agents.provider_catalog``.
+The data mirrors ``apps.voice_agents.provider_catalog``; keep the two in sync.
+Configs are validated by the platform only, so no validation lives here.
 """
 
 from __future__ import annotations
@@ -346,39 +347,6 @@ AMBIENT_IDS: frozenset[str] = frozenset(
 )
 
 
-def public_catalog(
-    *, custom_endpoints: list[dict[str, str]] | None = None
-) -> dict[str, Any]:
-    """Catalog payload for the Designer (no secrets)."""
-    return {
-        "defaults": {
-            "language": DEFAULT_LANGUAGE,
-            "llm": {"provider": DEFAULT_LLM_PROVIDER, "model": DEFAULT_LLM_MODEL},
-            "stt": {"provider": DEFAULT_STT_PROVIDER, "model": DEFAULT_STT_MODEL},
-            "tts": {
-                "provider": DEFAULT_TTS_PROVIDER,
-                "model": DEFAULT_TTS_MODEL,
-                "voice": DEFAULT_TTS_VOICE,
-            },
-        },
-        "llm": PROVIDER_CATALOG["llm"],
-        "stt": PROVIDER_CATALOG["stt"],
-        "tts": PROVIDER_CATALOG["tts"],
-        "ambient": PROVIDER_CATALOG["ambient"],
-        "custom_endpoints": custom_endpoints or [],
-    }
-
-
-def _model_ids(layer: str, provider: str) -> set[str]:
-    entry = PROVIDER_CATALOG.get(layer, {}).get(provider) or {}
-    return {m["id"] for m in entry.get("models") or []}
-
-
-def _voice_ids(provider: str) -> set[str]:
-    entry = PROVIDER_CATALOG["tts"].get(provider) or {}
-    return {v["id"] for v in entry.get("voices") or []}
-
-
 def provider_default_model(layer: str, provider: str) -> str | None:
     entry = PROVIDER_CATALOG.get(layer, {}).get(provider) or {}
     if layer == "tts":
@@ -418,15 +386,6 @@ def model_languages(layer: str, provider: str, model: str | None) -> list[str] |
     return row.get("languages")
 
 
-def supports_language(
-    layer: str, provider: str, model: str | None, language: str | None
-) -> bool:
-    if not language:
-        return True
-    allowed = model_languages(layer, provider, model)
-    return allowed is None or language in allowed
-
-
 def supports_feature(
     layer: str, provider: str, model: str | None, feature: str
 ) -> bool:
@@ -434,37 +393,6 @@ def supports_feature(
     if row is None:
         return False
     return bool((row.get("features") or {}).get(feature, False))
-
-
-def _close_codes(language: str, allowed: list[str]) -> list[str]:
-    base = language.split("-", 1)[0].lower()
-    return [code for code in allowed if code.split("-", 1)[0].lower() == base]
-
-
-def validate_compatibility(
-    *, layer: str, provider: str | None, model: str | None, language: str | None
-) -> list[str]:
-    """Errors when the chosen model does not accept ``language``. Enforced at
-    publish so a running agent never fails on a catalog change."""
-    if not provider:
-        return []
-    row = model_spec(layer, provider, model)
-    if row is None:
-        return []
-    errors: list[str] = []
-    allowed = row.get("languages")
-    if language and allowed is not None and language not in allowed:
-        close = _close_codes(language, allowed)
-        hint = (
-            f" Did you mean one of {close}?"
-            if close
-            else f" Supported: {', '.join(allowed)}."
-        )
-        errors.append(
-            f"language {language!r} is not supported by {layer} model "
-            f"{provider}/{model}.{hint}"
-        )
-    return errors
 
 
 def normalize_ambient_id(value: str | None) -> str | None:
@@ -499,74 +427,3 @@ def parse_legacy_model_string(value: str | None) -> tuple[str | None, str | None
         provider, model = text.split("/", 1)
         return provider.lower() or None, model or None
     return None, text
-
-
-def takes_temperature(model: str | None) -> bool:
-    """False for a reasoning LLM, which refuses a sampling temperature.
-
-    Accepts the forms stored on configs: ``provider/model``, LangChain's
-    ``provider:model``, or a bare id (read as OpenAI). Unknown models keep
-    their temperature.
-    """
-    text = (model or "").strip()
-    if ":" in text and "/" not in text:
-        text = text.replace(":", "/", 1)
-    provider, model_id = parse_legacy_model_string(text)
-    return not supports_feature("llm", provider or "openai", model_id, "reasoning")
-
-
-def validate_pipeline_selection(
-    *,
-    layer: Literal["llm", "stt", "tts"],
-    provider: str | None,
-    model: str | None,
-    voice: str | None = None,
-    custom_endpoint_id: str | None = None,
-    known_custom_endpoint_ids: set[str] | None = None,
-) -> list[str]:
-    """Return validation error messages (empty if ok)."""
-    errors: list[str] = []
-    if (
-        provider is None
-        and model is None
-        and voice is None
-        and custom_endpoint_id is None
-    ):
-        return errors
-    if provider is None:
-        errors.append(f"pipeline.{layer}: provider is required when any field is set")
-        return errors
-    providers = PROVIDER_CATALOG.get(layer) or {}
-    if provider not in providers:
-        errors.append(f"pipeline.{layer}: unsupported provider {provider!r}")
-        return errors
-    entry = providers[provider]
-    if entry.get("requires_endpoint"):
-        if not custom_endpoint_id:
-            errors.append(
-                f"pipeline.{layer}: custom_endpoint_id is required "
-                f"for provider {provider!r}"
-            )
-        elif (
-            known_custom_endpoint_ids is not None
-            and custom_endpoint_id not in known_custom_endpoint_ids
-        ):
-            errors.append(
-                f"pipeline.{layer}: unknown custom_endpoint_id {custom_endpoint_id!r}"
-            )
-        return errors
-    if model is not None and model not in _model_ids(layer, provider):
-        errors.append(
-            f"pipeline.{layer}: unknown model {model!r} for provider {provider!r}"
-        )
-
-    if layer == "tts" and voice is not None:
-        allowed = _voice_ids(provider)
-        if allowed and voice not in allowed:
-            # Allow unknown voices for providers that support custom voice UUIDs
-            # (Cartesia / ElevenLabs) — curated list is non-exhaustive.
-            if provider not in {"cartesia", "elevenlabs"}:
-                errors.append(
-                    f"pipeline.tts: unknown voice {voice!r} for provider {provider!r}"
-                )
-    return errors

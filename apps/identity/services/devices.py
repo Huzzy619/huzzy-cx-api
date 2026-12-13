@@ -8,10 +8,12 @@ from django.utils import timezone
 from ninja.errors import HttpError
 
 from apps.audit.models import SecurityAuditEvent
+from apps.audit.services.security import record_security_event
 from apps.common.db import atomic_core
+from apps.common.request_meta import request_meta
 from apps.identity.models import DeviceSession, UserSessionToken
 from apps.identity.schemas import DeviceOut
-from apps.identity.services.session import _audit, revoke_device_family
+from apps.identity.services.device_sessions import revoke_device_family
 
 logger = logging.getLogger(__name__)
 
@@ -74,11 +76,11 @@ async def revoke_device(
     except ValueError as exc:
         raise HttpError(404, "Device not found.") from exc
     device = await _revoke(user_id, device_session_id)
-    await _audit(
+    await record_security_event(
         organisation_id=organisation_id,
         actor_id=user_id,
         action=SecurityAuditEvent.Action.SESSION_REVOKED,
-        request=request,
+        meta=request_meta(request),
         resource_type="DeviceSession",
         resource_id=str(device.id),
         payload={"reason": "device_revoked", "platform": device.platform},
