@@ -114,3 +114,7 @@ AI_GATEWAY_URL = AI_GATEWAY_API_KEY = ""
 OPENAI_API_KEY = ""
 ANTHROPIC_API_KEY = ""
 GOOGLE_API_KEY = ""
+
+# Ask Kora: in-memory checkpoints and a fixed runtime key.
+ASSISTANT_CHECKPOINTER = "memory"
+ASSISTANT_RUNTIME_KEY = "test-runtime-key"

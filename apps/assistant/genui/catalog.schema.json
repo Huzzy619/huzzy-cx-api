@@ -1,0 +1,1083 @@
+{
+  "catalogId": "https://kora.cx/a2ui/assistant/v1",
+  "sourceHash": "285d58b0e6e0b21aef669cd1340408b9eb54a56a233ea89ad2a0326790a47dea",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "protocolVersion": "1.0",
+  "title": "Ask Kora",
+  "description": "Components that Ask Kora renders in answers.",
+  "components": {
+    "Stack": {
+      "type": "object",
+      "description": "A vertical stack of other components. Put their ids in children.",
+      "properties": {
+        "component": {
+          "const": "Stack"
+        },
+        "gap": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "sm",
+                "md",
+                "lg"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "children": {
+          "$ref": "common_types.json#/$defs/ChildList"
+        }
+      },
+      "required": [
+        "component"
+      ]
+    },
+    "MetricCard": {
+      "type": "object",
+      "description": "One headline number with its label, its change and the period it covers.",
+      "properties": {
+        "component": {
+          "const": "MetricCard"
+        },
+        "label": {
+          "description": "What is measured, e.g. 'Answered calls'.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "value": {
+          "description": "The formatted value, e.g. '1,284' or '92%'.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "delta": {
+          "description": "Change against the comparison period, e.g. '+4.1%'.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "trend": {
+          "description": "Direction of the change.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "up",
+                "down",
+                "flat"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "caption": {
+          "description": "The period and comparison, e.g. 'Today vs yesterday'.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "value"
+      ]
+    },
+    "Chart": {
+      "type": "object",
+      "description": "A line chart of a time series or a bar chart of categories. Every chart also has a table view for screen readers.",
+      "properties": {
+        "component": {
+          "const": "Chart"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "kind": {
+          "description": "Line for a time series, bar for categories.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "line",
+                "bar"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "unit": {
+          "description": "Unit of the y values, e.g. 'calls' or '%'.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "series": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "points": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "x": {
+                                      "description": "The label on the x axis, e.g. an ISO date or '09:00'.",
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "$ref": "common_types.json#/$defs/DataBinding"
+                                        },
+                                        {
+                                          "$ref": "common_types.json#/$defs/FunctionCall"
+                                        }
+                                      ]
+                                    },
+                                    "y": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "$ref": "common_types.json#/$defs/DataBinding"
+                                        },
+                                        {
+                                          "$ref": "common_types.json#/$defs/FunctionCall"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "x",
+                                    "y"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "$ref": "common_types.json#/$defs/DataBinding"
+                                },
+                                {
+                                  "$ref": "common_types.json#/$defs/FunctionCall"
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "points"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              },
+              "minItems": 1
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "kind",
+        "series"
+      ]
+    },
+    "DataTable": {
+      "type": "object",
+      "description": "A table of rows with labelled columns.",
+      "properties": {
+        "component": {
+          "const": "DataTable"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "description": "The key of the value in each row.",
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "label": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "align": {
+                        "description": "End for numbers.",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "start",
+                              "end"
+                            ]
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              },
+              "minItems": 1
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "rows": {
+          "description": "One object per row, keyed by column key.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        },
+                        {
+                          "$ref": "common_types.json#/$defs/DataBinding"
+                        },
+                        {
+                          "$ref": "common_types.json#/$defs/FunctionCall"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              }
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "columns",
+        "rows"
+      ]
+    }
+  },
+  "functions": {
+    "required": {
+      "type": "object",
+      "description": "Valid when the value is not empty",
+      "returnType": "validationResult",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "required"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicValue"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "regex": {
+      "type": "object",
+      "description": "Valid when the value matches the pattern",
+      "returnType": "validationResult",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "regex"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "pattern": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "value",
+            "pattern"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "length": {
+      "type": "object",
+      "description": "Valid when the length of the value is within min and max",
+      "returnType": "validationResult",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "length"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "min": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "max": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "numeric": {
+      "type": "object",
+      "description": "Valid when the value is a number within min and max",
+      "returnType": "validationResult",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "numeric"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "min": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "max": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "email": {
+      "type": "object",
+      "description": "Valid when the value is an email address",
+      "returnType": "validationResult",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "email"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "formatString": {
+      "type": "object",
+      "description": "Interpolates ${/path}, ${relative/path} and ${fn(arg: value)} in the value; \\${ is a literal",
+      "returnType": "string",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "formatString"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "formatNumber": {
+      "type": "object",
+      "description": "The number in the locale of the user",
+      "returnType": "string",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "formatNumber"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "decimals": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "grouping": {
+              "$ref": "common_types.json#/$defs/DynamicBoolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "formatCurrency": {
+      "type": "object",
+      "description": "The amount as money, with an ISO 4217 currency code",
+      "returnType": "string",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "formatCurrency"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "currency": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "decimals": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "grouping": {
+              "$ref": "common_types.json#/$defs/DynamicBoolean"
+            }
+          },
+          "required": [
+            "value",
+            "currency"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "formatDate": {
+      "type": "object",
+      "description": "A date or ISO string in a TR35 pattern, for example \"MMM d, yyyy\" or \"HH:mm\"",
+      "returnType": "string",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "formatDate"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "common_types.json#/$defs/DynamicString"
+                },
+                {
+                  "$ref": "common_types.json#/$defs/DynamicNumber"
+                }
+              ]
+            },
+            "format": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "value",
+            "format"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "pluralize": {
+      "type": "object",
+      "description": "The string of the plural category of the value",
+      "returnType": "string",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "pluralize"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "zero": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "one": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "two": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "few": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "many": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "other": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "value",
+            "other"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "openUrl": {
+      "type": "object",
+      "description": "Opens an http(s) URL in a new tab. Only from an event",
+      "returnType": "void",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": true,
+      "properties": {
+        "@call": {
+          "const": "openUrl"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "and": {
+      "type": "object",
+      "description": "True when every value is true",
+      "returnType": "boolean",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "and"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "common_types.json#/$defs/DynamicBoolean"
+                  }
+                },
+                {
+                  "$ref": "common_types.json#/$defs/DataBinding"
+                },
+                {
+                  "$ref": "common_types.json#/$defs/FunctionCall"
+                }
+              ]
+            }
+          },
+          "required": [
+            "values"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "or": {
+      "type": "object",
+      "description": "True when any value is true",
+      "returnType": "boolean",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "or"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "common_types.json#/$defs/DynamicBoolean"
+                  }
+                },
+                {
+                  "$ref": "common_types.json#/$defs/DataBinding"
+                },
+                {
+                  "$ref": "common_types.json#/$defs/FunctionCall"
+                }
+              ]
+            }
+          },
+          "required": [
+            "values"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "not": {
+      "type": "object",
+      "description": "The negated value",
+      "returnType": "boolean",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "not"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "common_types.json#/$defs/DynamicBoolean"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "calc": {
+      "type": "object",
+      "description": "The value of an arithmetic expression over the other args, by name: + - * / % ( ), x ^ y (power), comparisons, && || !, cond ? a : b, min max round floor ceil abs pow sqrt exp ln log10, the constants pi and e, 'text' + name",
+      "returnType": "any",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "calc"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "expression": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": [
+            "expression"
+          ],
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "common_types.json#/$defs/DynamicNumber"
+              },
+              {
+                "$ref": "common_types.json#/$defs/DynamicString"
+              },
+              {
+                "$ref": "common_types.json#/$defs/DynamicBoolean"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    "series": {
+      "type": "object",
+      "description": "A list of count copies of item, for chart data and template lists. Put arithmetic in ${expression} strings in item, using the loop variable (default i, counting from start, default 1) and other named args. A whole-expression string retains the result type, so \"${i * monthlyCost}\" yields a number. Arguments, including nested calc or formatString calls in item, resolve before the series loop; those calls cannot use the loop variable. Example: {\"@call\":\"series\",\"args\":{\"count\":6,\"item\":{\"month\":\"${i}\",\"cost\":\"${i * monthlyCost}\"},\"monthlyCost\":{\"@path\":\"/monthlyCost\"}}}. Omit variable to use i.",
+      "returnType": "array",
+      "allowedCallers": "rendererOnly",
+      "requiresUserActivation": false,
+      "properties": {
+        "@call": {
+          "const": "series"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            },
+            "item": {
+              "$ref": "common_types.json#/$defs/DynamicValue"
+            },
+            "variable": {
+              "$ref": "common_types.json#/$defs/DynamicString"
+            },
+            "start": {
+              "$ref": "common_types.json#/$defs/DynamicNumber"
+            }
+          },
+          "required": [
+            "count",
+            "item"
+          ],
+          "additionalProperties": {
+            "$ref": "common_types.json#/$defs/DynamicValue"
+          }
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    }
+  },
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/Stack"
+        },
+        {
+          "$ref": "#/components/MetricCard"
+        },
+        {
+          "$ref": "#/components/Chart"
+        },
+        {
+          "$ref": "#/components/DataTable"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "oneOf": [
+        {
+          "$ref": "#/functions/required"
+        },
+        {
+          "$ref": "#/functions/regex"
+        },
+        {
+          "$ref": "#/functions/length"
+        },
+        {
+          "$ref": "#/functions/numeric"
+        },
+        {
+          "$ref": "#/functions/email"
+        },
+        {
+          "$ref": "#/functions/formatString"
+        },
+        {
+          "$ref": "#/functions/formatNumber"
+        },
+        {
+          "$ref": "#/functions/formatCurrency"
+        },
+        {
+          "$ref": "#/functions/formatDate"
+        },
+        {
+          "$ref": "#/functions/pluralize"
+        },
+        {
+          "$ref": "#/functions/openUrl"
+        },
+        {
+          "$ref": "#/functions/and"
+        },
+        {
+          "$ref": "#/functions/or"
+        },
+        {
+          "$ref": "#/functions/not"
+        },
+        {
+          "$ref": "#/functions/calc"
+        },
+        {
+          "$ref": "#/functions/series"
+        }
+      ]
+    }
+  }
+}

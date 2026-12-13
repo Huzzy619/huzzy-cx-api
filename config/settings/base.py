@@ -90,6 +90,7 @@ INSTALLED_APPS = [
     "apps.billing",
     "apps.activation",
     "apps.leads",
+    "apps.assistant",
 ]
 
 MIDDLEWARE = [
@@ -483,6 +484,23 @@ AI_MODEL = env.str("AI_MODEL", default="")
 # URL); blank uses the provider key.
 AI_GATEWAY_URL = env.str("AI_GATEWAY_URL", default="")
 AI_GATEWAY_API_KEY = env.str("AI_GATEWAY_API_KEY", default="")
+
+# Ask Kora (AK00 spike). The CopilotKit runtime in the web app calls the AG-UI
+# view with this shared key as well as the user's own bearer token; blank turns
+# the view off. The checkpointer keeps LangGraph state in its own schema of the
+# main database unless ASSISTANT_CHECKPOINT_DATABASE_URL names another one.
+ASSISTANT_RUNTIME_KEY = env.str("ASSISTANT_RUNTIME_KEY", default="")
+ASSISTANT_CHECKPOINT_DATABASE_URL = env.str(
+    "ASSISTANT_CHECKPOINT_DATABASE_URL",
+    default=env.str(
+        "DATABASE_URL", default="postgresql://kora:kora@localhost:5432/kora"
+    ),
+)
+ASSISTANT_CHECKPOINT_SCHEMA = env.str(
+    "ASSISTANT_CHECKPOINT_SCHEMA", default="assistant_lg"
+)
+# "postgres" in every running process; tests use "memory".
+ASSISTANT_CHECKPOINTER = env.str("ASSISTANT_CHECKPOINTER", default="postgres")
 
 # Seconds an escalation offer rings before it returns to the queue (INT-62).
 OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)

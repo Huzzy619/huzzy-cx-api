@@ -3,6 +3,7 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.assistant.views.agui import agui_view
 from apps.notifications.views.preview import preview_index, preview_template
 from config.api import api
 from config.health import healthz, readyz
@@ -49,5 +50,7 @@ urlpatterns = [
     # Backoffice dashboards — before the admin catch-all
     path("admin/", include("backoffice.urls")),
     path("admin/", admin.site.urls),
+    # Ask Kora AG-UI endpoint: a plain async view (streams; not a Ninja route).
+    path("api/v1/assistant/agui", agui_view, name="assistant-agui"),
     path("api/v1/", api.urls),
 ]

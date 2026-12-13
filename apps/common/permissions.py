@@ -45,6 +45,8 @@ class Permission:
     BILLING_READ = "billing:read"
     BILLING_TOP_UP = "billing:top_up"
     BILLING_MANAGE = "billing:manage"
+    # Ask Kora: the AG-UI endpoint and assistant routes (ASK-SEC-15).
+    ASSISTANT_USE = "assistant:use"
 
     # Compatibility aliases used by older call sites during cutover
     INTERACTIONS_READ_ASSIGNED = INTERACTIONS_ACTION
@@ -204,6 +206,13 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.BILLING_MANAGE,
         }
     ),
+}
+
+# Every role may use Ask Kora (ASK-SEC-15). What it can see still follows the
+# role's other permissions.
+ROLE_PERMISSIONS = {
+    role: permissions | {Permission.ASSISTANT_USE}
+    for role, permissions in ROLE_PERMISSIONS.items()
 }
 
 
