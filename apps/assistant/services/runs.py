@@ -34,10 +34,10 @@ from django.utils import timezone
 from langchain_core.callbacks import get_usage_metadata_callback
 
 from apps.ai_core.chat import LlmUnavailable
-from apps.assistant import limits, metering
 from apps.assistant.models import AssistantRun, AssistantThread
-from apps.assistant.projection import project_thread
 from apps.assistant.run_context import RunContext, set_current_run
+from apps.assistant.services import limits, metering
+from apps.assistant.services.projection import project_thread
 from apps.common.db import release_db_connection
 
 logger = logging.getLogger(__name__)

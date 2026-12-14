@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from apps.assistant import graph as graph_module
 from apps.assistant.agent import make_agent
 from apps.assistant.graph import PAGE_CONTEXT_DESCRIPTION, model_messages
-from apps.assistant.history import thread_messages
+from apps.assistant.services.history import thread_messages
 from apps.assistant.tests.fakes import (
     ScriptedModel,
     collect,

@@ -12,10 +12,10 @@ from django.test import AsyncClient, override_settings
 from django.utils import timezone
 from langchain_core.messages import AIMessage
 
-from apps.assistant import limits, projection
 from apps.assistant.agent import make_agent, set_agent_for_tests
 from apps.assistant.models import AssistantMessage, AssistantRun, AssistantThread
-from apps.assistant.runs import active_runs
+from apps.assistant.services import limits, projection
+from apps.assistant.services.runs import active_runs
 from apps.assistant.tests.fakes import (
     ScriptedModel,
     costed,

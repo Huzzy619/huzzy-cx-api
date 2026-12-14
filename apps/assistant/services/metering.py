@@ -10,12 +10,12 @@ import math
 from datetime import UTC, datetime, time
 
 from django.conf import settings
-from django.db.models import Sum
 from django.utils import timezone
 
 from apps.assistant.models import AssistantRun
+from apps.assistant.repositories.assistant import assistant_run_repository
 from apps.billing.services.usage import record_usage
-from apps.organisations.models import Organisation
+from apps.organisations.repositories.organisation import organisation_repository
 
 METRIC_CODE = "assistant_tokens"
 
@@ -34,10 +34,9 @@ def _start_of_today() -> datetime:
 
 
 async def credits_spent_today(organisation_id: str) -> int:
-    totals = await AssistantRun.objects.filter(
-        organisation_id=organisation_id, created_at__gte=_start_of_today()
-    ).aaggregate(total=Sum("credits"))
-    return totals["total"] or 0
+    return await assistant_run_repository.credits_since(
+        organisation_id=organisation_id, since=_start_of_today()
+    )
 
 
 async def over_daily_cap(organisation_id: str) -> bool:
@@ -50,7 +49,7 @@ async def record_run_usage(run: AssistantRun) -> None:
 
     if not run.credits:
         return
-    organisation = await Organisation.objects.aget(id=run.organisation_id)
+    organisation = await organisation_repository.aget(id=run.organisation_id)
     await record_usage(
         organisation=organisation,
         metric_code=METRIC_CODE,

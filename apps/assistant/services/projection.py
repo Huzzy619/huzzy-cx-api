@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemM
 
 from apps.assistant.llm import ModelTier, default_model
 from apps.assistant.models import AssistantMessage, AssistantThread
+from apps.assistant.repositories.assistant import assistant_message_repository
 
 logger = logging.getLogger(__name__)
 
@@ -83,13 +84,7 @@ async def project_thread(
                     thread=thread, message_id=message.id, role=role, text=text
                 )
             )
-    if rows:
-        await AssistantMessage.objects.abulk_create(
-            rows,
-            update_conflicts=True,
-            unique_fields=["thread", "message_id"],
-            update_fields=["text", "updated_at"],
-        )
+    await assistant_message_repository.upsert_texts(rows)
 
     fields = ["last_message_at", "updated_at"]
     thread.last_message_at = timezone.now()
