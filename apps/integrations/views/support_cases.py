@@ -1,55 +1,31 @@
 """Support cases the voice agent can look up for verified callers."""
 
-from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
-from ninja import Router, Schema
+from ninja import Router
 from ninja.pagination import paginate
-from pydantic import Field
 
 from apps.common.exceptions import KoraError
 from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
+from apps.integrations.schemas import (
+    CaseCreate,
+    CaseOut,
+    CaseUpdate,
+    SupportCaseStatus,
+)
 from apps.integrations.services import support_cases
 
 router = Router(tags=["support-cases"], auth=UniversalAuthBearer())
-
-Status = Literal["open", "pending", "resolved", "closed"]
-
-
-class CaseCreate(Schema):
-    subject: str = Field(min_length=1, max_length=255)
-    customer_id: UUID | None = None
-    reference: str = Field(default="", max_length=64)
-    external_reference: str = Field(default="", max_length=255)
-
-
-class CaseUpdate(Schema):
-    subject: str | None = Field(default=None, min_length=1, max_length=255)
-    status: Status | None = None
-    external_reference: str | None = Field(default=None, max_length=255)
-
-
-class CaseOut(Schema):
-    id: UUID
-    reference: str
-    subject: str
-    status: str
-    customer_id: UUID | None
-    external_reference: str
-    created_via: str
-    created_at: datetime
-    updated_at: datetime
 
 
 @router.get("", response=list[CaseOut])
 @paginate(PageEnvelope)
 @require_permission(Permission.INTERACTIONS_READ)
 async def list_cases(
-    request, status: Status | None = None, customer_id: UUID | None = None
+    request, status: SupportCaseStatus | None = None, customer_id: UUID | None = None
 ):
     return support_cases.cases_for(
         organisation_id=request.auth.organisation_id,

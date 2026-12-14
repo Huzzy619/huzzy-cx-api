@@ -73,6 +73,9 @@ class VoiceSessionRepository(BaseRepository[VoiceSession]):
             related_objects=["organisation", "interaction", "voice_agent_version"],
         ).afirst()
 
+    async def abound_to_interaction(self, *, session_id, interaction_id) -> bool:
+        return await self.aexists(pk=session_id, interaction_id=interaction_id)
+
 
 class IdentityVerificationAttemptRepository(
     BaseRepository[IdentityVerificationAttempt]
