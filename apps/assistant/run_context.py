@@ -1,0 +1,38 @@
+"""Who a run is for and how it may behave, held in a ContextVar (ASK-ARCH-10).
+
+The AG-UI view builds it from the forwarded bearer token for every request,
+including a resume after an interrupt, and sets it before the run starts.
+Graph nodes and (from AK02) tools read it; they never take identity from the
+model's arguments.
+"""
+
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+
+from apps.common.security import SecurityContext
+
+
+@dataclass
+class RunContext:
+    principal: SecurityContext
+    organisation_name: str = ""
+    timezone: str = "UTC"
+    # Over the organisation's daily credit cap: short answers, no tools.
+    degraded: bool = False
+    # Filled in by the graph so the run record can keep them.
+    prompt_hash: str = ""
+    models_used: set[str] = field(default_factory=set)
+    # The exception that ended the run. The AG-UI adapter turns it into a bare
+    # RUN_ERROR, so the run keeps it to report a proper error code.
+    failure: BaseException | None = None
+
+
+_current: ContextVar[RunContext | None] = ContextVar("assistant_run", default=None)
+
+
+def current_run() -> RunContext | None:
+    return _current.get()
+
+
+def set_current_run(run: RunContext | None) -> None:
+    _current.set(run)

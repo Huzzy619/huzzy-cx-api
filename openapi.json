@@ -263,8 +263,8 @@
             "title": "Interaction Id",
             "type": "string"
           },
-          "livekit_url": {
-            "title": "Livekit Url",
+          "media_url": {
+            "title": "Media Url",
             "type": "string"
           },
           "room_name": {
@@ -281,7 +281,7 @@
           "interaction_id",
           "room_name",
           "token",
-          "livekit_url",
+          "media_url",
           "can_publish",
           "assistant_removed"
         ],
@@ -1342,6 +1342,10 @@
             "title": "Balance",
             "type": "integer"
           },
+          "billing_linked": {
+            "title": "Billing Linked",
+            "type": "boolean"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
@@ -1357,18 +1361,14 @@
             ],
             "title": "External Customer Id"
           },
-          "lago_configured": {
-            "title": "Lago Configured",
-            "type": "boolean"
-          },
-          "lago_linked": {
-            "title": "Lago Linked",
+          "payments_configured": {
+            "title": "Payments Configured",
             "type": "boolean"
           }
         },
         "required": [
-          "lago_configured",
-          "lago_linked",
+          "payments_configured",
+          "billing_linked",
           "currency",
           "balance"
         ],
@@ -2601,6 +2601,157 @@
         "title": "CampaignReviewCheck",
         "type": "object"
       },
+      "CaseCreate": {
+        "properties": {
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "external_reference": {
+            "default": "",
+            "maxLength": 255,
+            "title": "External Reference",
+            "type": "string"
+          },
+          "reference": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Reference",
+            "type": "string"
+          },
+          "subject": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject"
+        ],
+        "title": "CaseCreate",
+        "type": "object"
+      },
+      "CaseOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_via": {
+            "title": "Created Via",
+            "type": "string"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "external_reference": {
+            "title": "External Reference",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "subject",
+          "status",
+          "customer_id",
+          "external_reference",
+          "created_via",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CaseOut",
+        "type": "object"
+      },
+      "CaseUpdate": {
+        "properties": {
+          "external_reference": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Reference"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "pending",
+                  "resolved",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "title": "CaseUpdate",
+        "type": "object"
+      },
       "ChangeBillingPlanInput": {
         "properties": {
           "idempotency_key": {
@@ -2762,6 +2913,12 @@
       },
       "ChatTestInput": {
         "properties": {
+          "caller_number": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Caller Number",
+            "type": "string"
+          },
           "message": {
             "maxLength": 4000,
             "minLength": 1,
@@ -2808,6 +2965,11 @@
             },
             "title": "Messages",
             "type": "array"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
           },
           "reply": {
             "title": "Reply",
@@ -3168,6 +3330,11 @@
             "title": "Balance",
             "type": "integer"
           },
+          "billing_linked": {
+            "default": false,
+            "title": "Billing Linked",
+            "type": "boolean"
+          },
           "checkout_url": {
             "anyOf": [
               {
@@ -3178,16 +3345,6 @@
               }
             ],
             "title": "Checkout Url"
-          },
-          "lago_configured": {
-            "default": false,
-            "title": "Lago Configured",
-            "type": "boolean"
-          },
-          "lago_linked": {
-            "default": false,
-            "title": "Lago Linked",
-            "type": "boolean"
           },
           "message": {
             "title": "Message",
@@ -3204,9 +3361,14 @@
             ],
             "title": "Payment Reference"
           },
-          "pending_lago_top_up": {
+          "payments_configured": {
             "default": false,
-            "title": "Pending Lago Top Up",
+            "title": "Payments Configured",
+            "type": "boolean"
+          },
+          "pending_top_up": {
+            "default": false,
+            "title": "Pending Top Up",
             "type": "boolean"
           },
           "top_up_amount_cents": {
@@ -3508,6 +3670,84 @@
         "title": "DecisionResultOut",
         "type": "object"
       },
+      "DefinitionCreate": {
+        "properties": {
+          "allow_ai_initiation": {
+            "default": false,
+            "title": "Allow Ai Initiation",
+            "type": "boolean"
+          },
+          "approval_sla_hours": {
+            "default": 24,
+            "maximum": 720,
+            "minimum": 1,
+            "title": "Approval Sla Hours",
+            "type": "integer"
+          },
+          "code": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+            "title": "Code",
+            "type": "string"
+          },
+          "compensate_api_ref": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Compensate Api Ref",
+            "type": "string"
+          },
+          "currency": {
+            "default": "NGN",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "type": "string"
+          },
+          "input_schema": {
+            "additionalProperties": true,
+            "title": "Input Schema",
+            "type": "object"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "maximum_amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Maximum Amount"
+          },
+          "requires_verified_customer": {
+            "default": true,
+            "title": "Requires Verified Customer",
+            "type": "boolean"
+          },
+          "tiers": {
+            "items": {
+              "$ref": "#/components/schemas/TierIn"
+            },
+            "minItems": 1,
+            "title": "Tiers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "maximum_amount",
+          "tiers"
+        ],
+        "title": "DefinitionCreate",
+        "type": "object"
+      },
       "DefinitionIn": {
         "properties": {
           "channel_scope": {
@@ -3536,6 +3776,198 @@
           "name"
         ],
         "title": "DefinitionIn",
+        "type": "object"
+      },
+      "DefinitionOut": {
+        "properties": {
+          "allow_ai_initiation": {
+            "title": "Allow Ai Initiation",
+            "type": "boolean"
+          },
+          "approval_sla_hours": {
+            "title": "Approval Sla Hours",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "compensate_api_ref": {
+            "title": "Compensate Api Ref",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_schema": {
+            "additionalProperties": true,
+            "title": "Input Schema",
+            "type": "object"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "maximum_amount": {
+            "title": "Maximum Amount",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "integer"
+          },
+          "requires_verified_customer": {
+            "title": "Requires Verified Customer",
+            "type": "boolean"
+          },
+          "tiers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tiers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "currency",
+          "tiers",
+          "maximum_amount",
+          "requires_verified_customer",
+          "allow_ai_initiation",
+          "approval_sla_hours",
+          "compensate_api_ref",
+          "input_schema",
+          "policy_version",
+          "is_active"
+        ],
+        "title": "DefinitionOut",
+        "type": "object"
+      },
+      "DefinitionUpdate": {
+        "properties": {
+          "allow_ai_initiation": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Ai Initiation"
+          },
+          "approval_sla_hours": {
+            "anyOf": [
+              {
+                "maximum": 720,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Sla Hours"
+          },
+          "compensate_api_ref": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compensate Api Ref"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "input_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Schema"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "maximum_amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Amount"
+          },
+          "requires_verified_customer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires Verified Customer"
+          },
+          "tiers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TierIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tiers"
+          }
+        },
+        "title": "DefinitionUpdate",
         "type": "object"
       },
       "DeriveIn": {
@@ -6025,7 +6457,7 @@
         "type": "object"
       },
       "InterventionOut": {
-        "description": "One intervention; start also returns the LiveKit join details (MOB-BE-50).",
+        "description": "One intervention; start also returns the details to join the call (MOB-BE-50).",
         "properties": {
           "agent_name": {
             "title": "Agent Name",
@@ -6081,7 +6513,7 @@
             "title": "Interaction Id",
             "type": "string"
           },
-          "livekit_url": {
+          "media_url": {
             "anyOf": [
               {
                 "type": "string"
@@ -6090,7 +6522,7 @@
                 "type": "null"
               }
             ],
-            "title": "Livekit Url"
+            "title": "Media Url"
           },
           "mode": {
             "enum": [
@@ -6461,6 +6893,12 @@
             "maxLength": 500,
             "minLength": 1,
             "title": "Query",
+            "type": "string"
+          },
+          "sub_agent": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Sub Agent",
             "type": "string"
           },
           "voice_session_id": {
@@ -8144,6 +8582,37 @@
         "title": "PagedCampaignRead",
         "type": "object"
       },
+      "PagedCaseOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CaseOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "page",
+          "page_size"
+        ],
+        "title": "PagedCaseOut",
+        "type": "object"
+      },
       "PagedChannelConnectionRead": {
         "properties": {
           "count": {
@@ -9050,24 +9519,6 @@
           "status"
         ],
         "title": "PendingPlanChangeRead",
-        "type": "object"
-      },
-      "PortalSessionRead": {
-        "properties": {
-          "expires_in_seconds": {
-            "title": "Expires In Seconds",
-            "type": "integer"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "expires_in_seconds"
-        ],
-        "title": "PortalSessionRead",
         "type": "object"
       },
       "PostcallIn": {
@@ -10364,8 +10815,8 @@
             "title": "Interaction Id",
             "type": "string"
           },
-          "livekit_url": {
-            "title": "Livekit Url",
+          "media_url": {
+            "title": "Media Url",
             "type": "string"
           },
           "on_hold": {
@@ -10386,7 +10837,7 @@
           "assignment_id",
           "room_name",
           "token",
-          "livekit_url",
+          "media_url",
           "on_hold"
         ],
         "title": "RejoinOut",
@@ -11263,6 +11714,12 @@
       },
       "SessionInitializeInput": {
         "properties": {
+          "caller_number": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Caller Number",
+            "type": "string"
+          },
           "language": {
             "anyOf": [
               {
@@ -11454,7 +11911,7 @@
         "type": "object"
       },
       "SipCallInput": {
-        "description": "Attributes LiveKit puts on the SIP participant.",
+        "description": "Attributes the media server puts on the SIP participant.",
         "properties": {
           "call_id": {
             "maxLength": 255,
@@ -11525,6 +11982,32 @@
             },
             "title": "Numbers",
             "type": "array"
+          },
+          "outbound_address": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Outbound Address",
+            "type": "string"
+          },
+          "outbound_auth_password": {
+            "default": "",
+            "title": "Outbound Auth Password",
+            "type": "string"
+          },
+          "outbound_auth_username": {
+            "default": "",
+            "title": "Outbound Auth Username",
+            "type": "string"
+          },
+          "outbound_transport": {
+            "default": "tcp",
+            "enum": [
+              "tcp",
+              "udp",
+              "tls"
+            ],
+            "title": "Outbound Transport",
+            "type": "string"
           }
         },
         "required": [
@@ -11566,25 +12049,12 @@
             "title": "Last Error",
             "type": "string"
           },
-          "livekit_dispatch_rule_id": {
-            "title": "Livekit Dispatch Rule Id",
-            "type": "string"
-          },
-          "livekit_outbound_trunk_id": {
-            "default": "",
-            "title": "Livekit Outbound Trunk Id",
-            "type": "string"
-          },
-          "livekit_trunk_id": {
-            "title": "Livekit Trunk Id",
-            "type": "string"
-          },
           "name": {
             "title": "Name",
             "type": "string"
           },
           "provider": {
-            "default": "livekit",
+            "default": "sip",
             "title": "Provider",
             "type": "string"
           },
@@ -11612,8 +12082,6 @@
           "id",
           "name",
           "status",
-          "livekit_trunk_id",
-          "livekit_dispatch_rule_id",
           "dids"
         ],
         "title": "SipTrunkRead",
@@ -11724,6 +12192,12 @@
       },
       "StartSimulationSessionInput": {
         "properties": {
+          "caller_number": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Caller Number",
+            "type": "string"
+          },
           "version_id": {
             "anyOf": [
               {
@@ -11742,8 +12216,8 @@
       },
       "StartSimulationSessionOutput": {
         "properties": {
-          "livekit_url": {
-            "title": "Livekit Url",
+          "media_url": {
+            "title": "Media Url",
             "type": "string"
           },
           "provider_call_id": {
@@ -11767,7 +12241,7 @@
         "required": [
           "token",
           "room_name",
-          "livekit_url",
+          "media_url",
           "voice_agent_version_id",
           "provider_call_id"
         ],
@@ -11836,6 +12310,19 @@
           "expires_in"
         ],
         "title": "StepUpOut",
+        "type": "object"
+      },
+      "StopOut": {
+        "properties": {
+          "stopping": {
+            "title": "Stopping",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stopping"
+        ],
+        "title": "StopOut",
         "type": "object"
       },
       "StudioStateOut": {
@@ -12271,6 +12758,190 @@
         "title": "TestCallInput",
         "type": "object"
       },
+      "ThreadHistoryOut": {
+        "description": "The thread as AG-UI messages (camelCase JSON) for ``agent.setMessages``,\nand the interrupt it waits on, if any (a plan to approve).",
+        "properties": {
+          "interrupt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interrupt"
+          },
+          "messages": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "ThreadHistoryOut",
+        "type": "object"
+      },
+      "ThreadIn": {
+        "properties": {
+          "title": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "ThreadIn",
+        "type": "object"
+      },
+      "ThreadOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_message_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message At"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "pinned",
+          "last_message_at",
+          "created_at"
+        ],
+        "title": "ThreadOut",
+        "type": "object"
+      },
+      "ThreadPage": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "page",
+          "page_size"
+        ],
+        "title": "ThreadPage",
+        "type": "object"
+      },
+      "ThreadPatch": {
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "ThreadPatch",
+        "type": "object"
+      },
+      "TierIn": {
+        "properties": {
+          "max_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Amount"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles"
+        ],
+        "title": "TierIn",
+        "type": "object"
+      },
       "TimelineItemOut": {
         "properties": {
           "at": {
@@ -12370,6 +13041,11 @@
             "title": "Action Tier",
             "type": "string"
           },
+          "classification_locked": {
+            "default": false,
+            "title": "Classification Locked",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -12408,6 +13084,11 @@
             "title": "Requires Idv",
             "type": "boolean"
           },
+          "requires_verified_customer": {
+            "default": false,
+            "title": "Requires Verified Customer",
+            "type": "boolean"
+          },
           "speech_hint": {
             "title": "Speech Hint",
             "type": "string"
@@ -12435,6 +13116,22 @@
       },
       "ToolUpdate": {
         "properties": {
+          "action_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "read",
+                  "write",
+                  "high_risk"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Tier"
+          },
           "hra_code": {
             "anyOf": [
               {
@@ -12445,6 +13142,17 @@
               }
             ],
             "title": "Hra Code"
+          },
+          "requires_idv": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires Idv"
           }
         },
         "title": "ToolUpdate",
@@ -12578,6 +13286,14 @@
             "title": "Text",
             "type": "string"
           },
+          "turns": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TranscriptTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          },
           "word_count": {
             "title": "Word Count",
             "type": "integer"
@@ -12590,6 +13306,44 @@
           "word_count"
         ],
         "title": "TranscriptRead",
+        "type": "object"
+      },
+      "TranscriptTurn": {
+        "properties": {
+          "at_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Seconds"
+          },
+          "interrupted": {
+            "default": false,
+            "title": "Interrupted",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "assistant",
+              "user"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "TranscriptTurn",
         "type": "object"
       },
       "TransferInput": {
@@ -13084,6 +13838,183 @@
         "title": "VoiceToolRunInput",
         "type": "object"
       },
+      "WebhookDeliveryRead": {
+        "properties": {
+          "attempted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempted At"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "response_duration_ms": {
+            "title": "Response Duration Ms",
+            "type": "integer"
+          },
+          "response_status_code": {
+            "title": "Response Status Code",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "message_id",
+          "event_type",
+          "status",
+          "response_status_code",
+          "response_duration_ms"
+        ],
+        "title": "WebhookDeliveryRead",
+        "type": "object"
+      },
+      "WebhookEndpointCreate": {
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "event_types": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Types",
+            "type": "array"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "WebhookEndpointCreate",
+        "type": "object"
+      },
+      "WebhookEndpointRead": {
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "event_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Types",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "description",
+          "event_types",
+          "disabled"
+        ],
+        "title": "WebhookEndpointRead",
+        "type": "object"
+      },
+      "WebhookEndpointUpdate": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled"
+          },
+          "event_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Types"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "WebhookEndpointUpdate",
+        "type": "object"
+      },
       "WebhookEventCatalog": {
         "properties": {
           "events": {
@@ -13178,6 +14109,45 @@
           "configured"
         ],
         "title": "WebhookHealthRead",
+        "type": "object"
+      },
+      "WebhookSecretRead": {
+        "properties": {
+          "secret": {
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "title": "WebhookSecretRead",
+        "type": "object"
+      },
+      "WebhookTestInput": {
+        "properties": {
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_type"
+        ],
+        "title": "WebhookTestInput",
+        "type": "object"
+      },
+      "WebhookTestSent": {
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "title": "WebhookTestSent",
         "type": "object"
       },
       "WhatsAppConnectRequest": {
@@ -13684,7 +14654,7 @@
     }
   },
   "info": {
-    "description": "Agentic CX control plane for Kora CX.\n\n## Authentication\nSend `Authorization: Bearer <token>`. Public API keys look like\n`kora_live_<id>_<secret>` or `kora_test_<id>_<secret>`, carry explicit scopes\n(for example `interactions:read`, `campaigns:run`, `callbacks:create`) and are\nbound to one organisation.\n\n## Rate limits\nEach API key is limited to a fixed window (default 600 requests per 60 seconds).\nWhen exceeded the API returns `429` with a `Retry-After` header (seconds).\n\n## Webhooks\nOutbound events are delivered through Svix and signed with the Standard\nWebhooks scheme (`svix-id`, `svix-timestamp`, `svix-signature`; the equivalent\n`webhook-*` headers are accepted by Standard Webhooks libraries). Manage\nendpoints in the Developer > Webhooks page.\n",
+    "description": "Agentic CX control plane for Kora CX.\n\n## Authentication\nSend `Authorization: Bearer <token>`. Public API keys look like\n`kora_live_<id>_<secret>` or `kora_test_<id>_<secret>`, carry explicit scopes\n(for example `interactions:read`, `campaigns:run`, `callbacks:create`) and are\nbound to one organisation.\n\n## Rate limits\nEach API key is limited to a fixed window (default 600 requests per 60 seconds).\nWhen exceeded the API returns `429` with a `Retry-After` header (seconds).\n\n## Webhooks\nOutbound events are signed with the Standard Webhooks scheme (`webhook-id`,\n`webhook-timestamp`, `webhook-signature`), so any Standard Webhooks library can\nverify them. Manage endpoints in the Developer > Webhooks page.\n",
     "title": "Kora CX API",
     "version": "1.0.0"
   },
@@ -15011,9 +15981,9 @@
         ]
       }
     },
-    "/api/v1/billing/paystack/callback": {
+    "/api/v1/billing/payments/return": {
       "get": {
-        "operationId": "apps_billing_views_paystack_callback_paystack_callback",
+        "operationId": "apps_billing_views_paystack_callback_payment_return",
         "parameters": [
           {
             "in": "query",
@@ -15041,7 +16011,7 @@
             "description": "OK"
           }
         },
-        "summary": "Paystack Callback",
+        "summary": "Payment Return",
         "tags": [
           "billing-callback"
         ]
@@ -15076,30 +16046,6 @@
         "summary": "Mint Worker Token",
         "tags": [
           "internal-auth"
-        ]
-      }
-    },
-    "/api/v1/internal/svix/operational": {
-      "post": {
-        "operationId": "apps_developer_views_internal_svix_operational",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Svix Operational",
-        "tags": [
-          "svix-internal"
         ]
       }
     },
@@ -15453,30 +16399,6 @@
         ]
       }
     },
-    "/api/v1/webhooks/lago": {
-      "post": {
-        "operationId": "apps_billing_views_webhooks_receive_lago_webhook",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Receive Lago Webhook",
-        "tags": [
-          "lago-webhooks"
-        ]
-      }
-    },
     "/api/v1/webhooks/messaging/{channel_id}": {
       "get": {
         "operationId": "apps_messaging_views_webhooks_verify_messaging_webhook",
@@ -15533,30 +16455,6 @@
         "summary": "Receive Messaging Webhook",
         "tags": [
           "messaging-webhooks"
-        ]
-      }
-    },
-    "/api/v1/webhooks/paystack": {
-      "post": {
-        "operationId": "apps_billing_views_paystack_webhooks_receive_paystack_webhook",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Receive Paystack Webhook",
-        "tags": [
-          "paystack-webhooks"
         ]
       }
     },
@@ -15650,6 +16548,156 @@
         "summary": "Receive Whatsapp Webhook",
         "tags": [
           "whatsapp-webhooks"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/action-definitions": {
+      "get": {
+        "operationId": "apps_actions_views_definitions_list_definitions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DefinitionOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Definitions",
+        "tags": [
+          "action-definitions"
+        ]
+      },
+      "post": {
+        "operationId": "apps_actions_views_definitions_create_definition",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create Definition",
+        "tags": [
+          "action-definitions"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/action-definitions/{definition_id}": {
+      "get": {
+        "operationId": "apps_actions_views_definitions_get_definition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "definition_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Definition Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Definition",
+        "tags": [
+          "action-definitions"
+        ]
+      },
+      "patch": {
+        "operationId": "apps_actions_views_definitions_update_definition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "definition_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Definition Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update Definition",
+        "tags": [
+          "action-definitions"
         ]
       }
     },
@@ -16366,6 +17414,216 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/threads": {
+      "get": {
+        "description": "Pinned first, then the most recent conversation.",
+        "operationId": "apps_assistant_views_threads_list_threads",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Threads",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "post": {
+        "operationId": "apps_assistant_views_threads_create_thread",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create Thread",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/threads/{thread_id}": {
+      "patch": {
+        "operationId": "apps_assistant_views_threads_update_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update Thread",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/threads/{thread_id}/messages": {
+      "get": {
+        "description": "The thread from the checkpoint, for the client to seed its agent with.",
+        "operationId": "apps_assistant_views_threads_thread_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadHistoryOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Thread History",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/threads/{thread_id}/stop": {
+      "post": {
+        "description": "Ask the thread's running answer to stop. The run ends within a second\non whichever API process runs it.",
+        "operationId": "apps_assistant_views_threads_stop_thread_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Stop Thread Run",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/audit/events": {
       "get": {
         "description": "Paginated operational audit events (campaigns, config changes, etc.).",
@@ -16646,7 +17904,7 @@
     },
     "/api/v1/{organisation_id}/billing/invoices": {
       "get": {
-        "description": "The latest invoices from Lago, newest first, with their PDF links.",
+        "description": "The latest invoices, newest first, with their PDF links.",
         "operationId": "apps_billing_views_credits_get_invoices",
         "parameters": [],
         "responses": {
@@ -19461,16 +20719,20 @@
         ]
       }
     },
-    "/api/v1/{organisation_id}/developers/svix/portal-session": {
-      "post": {
-        "operationId": "apps_developer_views_portal_create_portal_session",
+    "/api/v1/{organisation_id}/developers/webhook-endpoints": {
+      "get": {
+        "operationId": "apps_developer_views_webhooks_list_endpoints",
         "parameters": [],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PortalSessionRead"
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookEndpointRead"
+                  },
+                  "title": "Response",
+                  "type": "array"
                 }
               }
             },
@@ -19482,7 +20744,318 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Create Portal Session",
+        "summary": "List Endpoints",
+        "tags": [
+          "developers"
+        ]
+      },
+      "post": {
+        "operationId": "apps_developer_views_webhooks_create_endpoint",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointRead"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create Endpoint",
+        "tags": [
+          "developers"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}": {
+      "delete": {
+        "operationId": "apps_developer_views_webhooks_delete_endpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete Endpoint",
+        "tags": [
+          "developers"
+        ]
+      },
+      "patch": {
+        "operationId": "apps_developer_views_webhooks_update_endpoint",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointRead"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update Endpoint",
+        "tags": [
+          "developers"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/deliveries": {
+      "get": {
+        "operationId": "apps_developer_views_webhooks_list_deliveries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookDeliveryRead"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Deliveries",
+        "tags": [
+          "developers"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/deliveries/{message_id}/retry": {
+      "post": {
+        "operationId": "apps_developer_views_webhooks_retry_delivery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Retry Delivery",
+        "tags": [
+          "developers"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/secret": {
+      "get": {
+        "operationId": "apps_developer_views_webhooks_get_endpoint_secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSecretRead"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Endpoint Secret",
+        "tags": [
+          "developers"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/secret/rotate": {
+      "post": {
+        "operationId": "apps_developer_views_webhooks_rotate_endpoint_secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSecretRead"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Rotate Endpoint Secret",
+        "tags": [
+          "developers"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/test": {
+      "post": {
+        "operationId": "apps_developer_views_webhooks_send_test_event",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookTestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookTestSent"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Send Test Event",
         "tags": [
           "developers"
         ]
@@ -19490,7 +21063,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-events": {
       "get": {
-        "operationId": "apps_developer_views_portal_list_webhook_events",
+        "operationId": "apps_developer_views_webhooks_list_webhook_events",
         "parameters": [],
         "responses": {
           "200": {
@@ -19517,7 +21090,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-health": {
       "get": {
-        "operationId": "apps_developer_views_portal_get_webhook_health",
+        "operationId": "apps_developer_views_webhooks_get_webhook_health",
         "parameters": [],
         "responses": {
           "200": {
@@ -25066,6 +26639,215 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/support-cases": {
+      "get": {
+        "operationId": "apps_integrations_views_support_cases_list_cases",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "pending",
+                    "resolved",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedCaseOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Cases",
+        "tags": [
+          "support-cases"
+        ]
+      },
+      "post": {
+        "operationId": "apps_integrations_views_support_cases_open_case",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Open Case",
+        "tags": [
+          "support-cases"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/support-cases/{case_id}": {
+      "get": {
+        "operationId": "apps_integrations_views_support_cases_get_case",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Case",
+        "tags": [
+          "support-cases"
+        ]
+      },
+      "patch": {
+        "operationId": "apps_integrations_views_support_cases_update_case",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update Case",
+        "tags": [
+          "support-cases"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/telephony/config": {
       "get": {
         "operationId": "apps_telephony_views_trunks_telephony_config",
@@ -26368,7 +28150,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/start-session": {
       "post": {
-        "description": "Browser test call: dispatch worker + mint LiveKit join token.",
+        "description": "Browser test call: start the agent and return the details to join the call.",
         "operationId": "apps_voice_agents_views_agents_start_session",
         "parameters": [
           {

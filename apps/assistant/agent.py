@@ -12,17 +12,16 @@ from typing import Any
 from ag_ui_langgraph import LangGraphAgent
 from django.conf import settings
 
-from apps.ai_core.chat import build_chat_model
+from apps.assistant.checkpoint import conninfo
 from apps.assistant.graph import build_graph
+from apps.assistant.llm import default_model
 
 AGENT_NAME = "ask_kora"
 
 _agent: LangGraphAgent | None = None
 _lock = asyncio.Lock()
-
-
-def default_model() -> Any:
-    return build_chat_model(temperature=0.2, timeout=60)
+# How many times this process compiled the graph; tests check it stays at one.
+graphs_built = 0
 
 
 def _serde() -> Any:
@@ -41,35 +40,26 @@ def _serde() -> Any:
 
 
 async def _postgres_checkpointer() -> Any:
+    """The checkpointer over a small pool of its own (tables: migration 0002)."""
+
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-    from psycopg import sql
     from psycopg.rows import dict_row
     from psycopg_pool import AsyncConnectionPool
 
-    schema = settings.ASSISTANT_CHECKPOINT_SCHEMA
-    url = settings.ASSISTANT_CHECKPOINT_DATABASE_URL
+    params = conninfo()
     pool = AsyncConnectionPool(
-        url,
         min_size=1,
         max_size=4,
         open=False,
         kwargs={
+            **params,
             "autocommit": True,
             "prepare_threshold": None,
             "row_factory": dict_row,
-            "options": f"-c search_path={schema}",
         },
     )
     await pool.open()
-    async with pool.connection() as conn:
-        await conn.execute(
-            sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema))
-        )
-    checkpointer = AsyncPostgresSaver(pool, serde=_serde())  # type: ignore[arg-type]
-    # Creates or migrates LangGraph's own tables in the schema. AK01 moves
-    # this into a Django migration (RunPython) so deploys own it.
-    await checkpointer.setup()
-    return checkpointer
+    return AsyncPostgresSaver(pool, serde=_serde())  # type: ignore[arg-type]
 
 
 async def _checkpointer() -> Any:
@@ -107,11 +97,12 @@ def make_agent(graph: Any) -> LangGraphAgent:
 async def get_agent() -> LangGraphAgent:
     """The process-wide agent, built on first use."""
 
-    global _agent
+    global _agent, graphs_built
     if _agent is None:
         async with _lock:
             if _agent is None:
                 graph = build_graph(default_model, checkpointer=await _checkpointer())
+                graphs_built += 1
                 _agent = make_agent(graph)
     return _agent
 

@@ -485,22 +485,45 @@ AI_MODEL = env.str("AI_MODEL", default="")
 AI_GATEWAY_URL = env.str("AI_GATEWAY_URL", default="")
 AI_GATEWAY_API_KEY = env.str("AI_GATEWAY_API_KEY", default="")
 
-# Ask Kora (AK00 spike). The CopilotKit runtime in the web app calls the AG-UI
-# view with this shared key as well as the user's own bearer token; blank turns
-# the view off. The checkpointer keeps LangGraph state in its own schema of the
-# main database unless ASSISTANT_CHECKPOINT_DATABASE_URL names another one.
+# Ask Kora. The CopilotKit runtime in the web app calls the AG-UI view with
+# this shared key as well as the user's own bearer token; blank turns the view
+# off. LangGraph checkpoints live in their own schema of the main database,
+# created by the assistant migrations.
 ASSISTANT_RUNTIME_KEY = env.str("ASSISTANT_RUNTIME_KEY", default="")
-ASSISTANT_CHECKPOINT_DATABASE_URL = env.str(
-    "ASSISTANT_CHECKPOINT_DATABASE_URL",
-    default=env.str(
-        "DATABASE_URL", default="postgresql://kora:kora@localhost:5432/kora"
-    ),
-)
 ASSISTANT_CHECKPOINT_SCHEMA = env.str(
     "ASSISTANT_CHECKPOINT_SCHEMA", default="assistant_lg"
 )
 # "postgres" in every running process; tests use "memory".
 ASSISTANT_CHECKPOINTER = env.str("ASSISTANT_CHECKPOINTER", default="postgres")
+# Model tiers (ASK-DEC-04); blank falls back to AI_MODEL.
+ASSISTANT_MODEL_FAST = env.str("ASSISTANT_MODEL_FAST", default="")
+ASSISTANT_MODEL_MAIN = env.str("ASSISTANT_MODEL_MAIN", default="")
+ASSISTANT_MODEL_DEEP = env.str("ASSISTANT_MODEL_DEEP", default="")
+# Runs at once in one API process; more get 429 (ASK-ARCH-02).
+ASSISTANT_MAX_CONCURRENT_RUNS = env.int("ASSISTANT_MAX_CONCURRENT_RUNS", default=20)
+# Credits an organisation may spend per day (UTC); 0 means no cap. Over the
+# cap Ask Kora gives short answers without tools and says so (ASK-QA-42).
+ASSISTANT_DAILY_CREDIT_CAP = env.int("ASSISTANT_DAILY_CREDIT_CAP", default=5000)
+# Credits per 1,000 model tokens (input and output together).
+ASSISTANT_CREDITS_PER_1K_TOKENS = env.float(
+    "ASSISTANT_CREDITS_PER_1K_TOKENS", default=1.0
+)
+# Messages per user and per organisation (ASK-QA-40).
+ASSISTANT_USER_MESSAGES_PER_10_MIN = env.int(
+    "ASSISTANT_USER_MESSAGES_PER_10_MIN", default=30
+)
+ASSISTANT_USER_MESSAGES_PER_DAY = env.int(
+    "ASSISTANT_USER_MESSAGES_PER_DAY", default=300
+)
+ASSISTANT_ORG_MESSAGES_PER_DAY = env.int("ASSISTANT_ORG_MESSAGES_PER_DAY", default=5000)
+# History the model sees, in estimated tokens, before older turns are
+# summarised (ASK-QA-41). The checkpoint always keeps every message.
+ASSISTANT_COMPACT_AFTER_TOKENS = env.int(
+    "ASSISTANT_COMPACT_AFTER_TOKENS", default=40000
+)
+# The AK00 demo tools (KPI snapshot with demo data, plan proposal). Off in
+# production; on in development until AK02 brings real tools.
+ASSISTANT_DEMO_TOOLS = env.bool("ASSISTANT_DEMO_TOOLS", default=DEBUG)
 
 # Seconds an escalation offer rings before it returns to the queue (INT-62).
 OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)

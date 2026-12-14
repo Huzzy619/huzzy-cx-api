@@ -8,44 +8,41 @@ request must carry both:
   the runtime and checked here again, because the runtime is not trusted to
   authorise.
 
-The run itself is a detached task that writes events to a queue, and the
-response streams the queue. When the client disconnects, Django cancels the
-response, but the task finishes the run and its result lands in the
-checkpoint, so the client can reload it (ASK-AGUI-43).
+Then, in order: the ``assistant:use`` permission, a valid run, the thread's
+owner, message rate limits, this process's run limit, and one run per thread.
+The run itself happens in ``apps.assistant.runs``.
 """
 
-import asyncio
 import hmac
-import logging
-from collections.abc import AsyncIterator
+import uuid
 
-from ag_ui.core import EventType, RunAgentInput, RunErrorEvent
+from ag_ui.core import RunAgentInput
 from ag_ui.encoder import EventEncoder
 from django.conf import settings
-from django.core.cache import cache
 from django.http import HttpRequest, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from pydantic import ValidationError
 
+from apps.assistant import limits, metering
+from apps.assistant.models import AssistantRun, AssistantThread
+from apps.assistant.run_context import RunContext
+from apps.common.db import release_db_connection
 from apps.common.permissions import Permission
 from apps.common.security import SecurityContext, resolve_security_context_from_token
 from apps.identity.tokens import TokenError
-
-logger = logging.getLogger(__name__)
+from apps.organisations.models import Organisation
 
 RUNTIME_KEY_HEADER = "HTTP_X_KORA_RUNTIME_KEY"
-# A run that takes longer than this is stopped (ASK-AGUI-43).
-RUN_TIMEOUT_SECONDS = 120
-# Until AK01's AssistantThread table, the first user of a thread id owns it.
-_THREAD_OWNER_TTL = 60 * 60 * 24 * 30
-
-# Detached runs are kept here so they are not garbage-collected mid-run.
-_detached_runs: set[asyncio.Task] = set()
+# Seconds a client should wait when this process is at its run limit.
+BUSY_RETRY_AFTER = 5
 
 
-def _error(status: int, detail: str) -> JsonResponse:
-    return JsonResponse({"detail": detail}, status=status)
+def _error(status: int, detail: str, retry_after: int | None = None) -> JsonResponse:
+    response = JsonResponse({"detail": detail}, status=status)
+    if retry_after is not None:
+        response["Retry-After"] = str(retry_after)
+    return response
 
 
 def _runtime_key_valid(request: HttpRequest) -> bool:
@@ -68,51 +65,42 @@ async def _authenticate(request: HttpRequest) -> SecurityContext | None:
     return context if context.user_id and not context.is_service else None
 
 
-async def _claim_thread(thread_id: str, context: SecurityContext) -> bool:
-    """True when the thread is new or already belongs to this user."""
+async def _own_thread(
+    thread_id: uuid.UUID, context: SecurityContext
+) -> AssistantThread | None:
+    """The thread, created on first use; ``None`` when it is someone else's."""
 
-    owner = f"{context.organisation_id}:{context.user_id}"
-    key = f"assistant:thread-owner:{thread_id}"
-    await cache.aadd(key, owner, timeout=_THREAD_OWNER_TTL)
-    return await cache.aget(key) == owner
-
-
-def _start_detached_run(run_input: RunAgentInput, agent) -> asyncio.Queue:
-    """Run the agent in its own task and return the queue of its events.
-
-    ``None`` on the queue marks the end of the run.
-    """
-
-    queue: asyncio.Queue = asyncio.Queue()
-
-    async def run() -> None:
-        try:
-            async with asyncio.timeout(RUN_TIMEOUT_SECONDS):
-                async for event in agent.run(run_input):
-                    queue.put_nowait(event)
-        except Exception:
-            logger.exception(
-                "Ask Kora run failed", extra={"thread": run_input.thread_id}
-            )
-            queue.put_nowait(
-                RunErrorEvent(
-                    type=EventType.RUN_ERROR,
-                    message="Ask Kora could not finish this answer.",
-                    code="ASSISTANT_RUN_FAILED",
-                )
-            )
-        finally:
-            queue.put_nowait(None)
-
-    task = asyncio.create_task(run())
-    _detached_runs.add(task)
-    task.add_done_callback(_detached_runs.discard)
-    return queue
+    thread, _ = await AssistantThread.super_objects.aget_or_create(
+        id=thread_id,
+        defaults={
+            "organisation_id": context.organisation_id,
+            "user_id": context.user_id,
+        },
+    )
+    mine = str(thread.organisation_id) == str(context.organisation_id) and str(
+        thread.user_id
+    ) == str(context.user_id)
+    return thread if mine else None
 
 
-async def _stream(queue: asyncio.Queue, encoder: EventEncoder) -> AsyncIterator[bytes]:
-    while (event := await queue.get()) is not None:
-        yield encoder.encode(event).encode()
+def _sends_new_message(run_input: RunAgentInput) -> bool:
+    """True when the run carries a new user message, not a resume or the
+    result of a frontend tool."""
+
+    forwarded = run_input.forwarded_props or {}
+    if isinstance(forwarded, dict) and (forwarded.get("command") or {}).get("resume"):
+        return False
+    return bool(run_input.messages) and run_input.messages[-1].role == "user"
+
+
+async def _run_context(context: SecurityContext) -> RunContext:
+    organisation = await Organisation.objects.aget(id=context.organisation_id)
+    return RunContext(
+        principal=context,
+        organisation_name=organisation.name,
+        timezone=organisation.timezone,
+        degraded=await metering.over_daily_cap(context.organisation_id),
+    )
 
 
 @csrf_exempt
@@ -129,20 +117,57 @@ async def agui_view(request: HttpRequest):
         return _error(403, f"Missing permission: {Permission.ASSISTANT_USE}")
     try:
         run_input = RunAgentInput.model_validate_json(request.body)
-    except ValidationError:
+        thread_id = uuid.UUID(run_input.thread_id)
+    except ValidationError, ValueError:
         return _error(400, "The request is not a valid AG-UI run.")
-    if not await _claim_thread(run_input.thread_id, context):
+    thread = await _own_thread(thread_id, context)
+    if thread is None:
         return _error(403, "This conversation belongs to someone else.")
+    if _sends_new_message(run_input):
+        hit = await limits.count_message(str(context.user_id), context.organisation_id)
+        if hit is not None:
+            return _error(429, hit.detail, retry_after=hit.retry_after)
 
     # Imported here: the agent loads LangChain, which the API must not load
     # at startup (apps/common/tests/test_startup_imports.py).
     from apps.assistant.agent import get_agent
+    from apps.assistant.runs import Run, active_runs, start_run, stream_events
 
-    encoder = EventEncoder(accept=request.headers.get("Accept") or "")
+    if len(active_runs) >= settings.ASSISTANT_MAX_CONCURRENT_RUNS:
+        return _error(429, "Ask Kora is busy. Try again in a moment.", BUSY_RETRY_AFTER)
+    run_id = uuid.uuid4()
+    if not await limits.claim_thread_run(str(thread.id), str(run_id)):
+        return _error(409, "Ask Kora is still answering in this conversation.")
+
+    try:
+        run_context = await _run_context(context)
+        record = await AssistantRun.objects.acreate(
+            id=run_id,
+            organisation_id=context.organisation_id,
+            user_id=context.user_id,
+            thread=thread,
+            degraded=run_context.degraded,
+        )
+    except Exception:
+        await limits.release_thread_run(str(thread.id), str(run_id))
+        raise
+
     agent = (await get_agent()).clone()
-    queue = _start_detached_run(run_input, agent)
+    queue = start_run(
+        Run(
+            run_input=run_input,
+            agent=agent,
+            thread=thread,
+            record=record,
+            context=run_context,
+        )
+    )
+    encoder = EventEncoder(accept=request.headers.get("Accept") or "")
+    # The response streams for as long as the run lasts; don't hold a pooled
+    # connection for all of it.
+    await release_db_connection()
     response = StreamingHttpResponse(
-        _stream(queue, encoder), content_type=encoder.get_content_type()
+        stream_events(queue, encoder.encode), content_type=encoder.get_content_type()
     )
     response["Cache-Control"] = "no-cache"
     response["X-Accel-Buffering"] = "no"

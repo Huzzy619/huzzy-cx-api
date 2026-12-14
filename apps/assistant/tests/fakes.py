@@ -1,4 +1,4 @@
-"""A scripted chat model and helpers for running the hello graph in tests."""
+"""A scripted chat model and helpers for running the Ask Kora graph in tests."""
 
 import json
 from typing import Any
@@ -31,6 +31,8 @@ class ScriptedModel(FakeMessagesListChatModel):
         chunk = AIMessageChunk(
             content=reply.content,
             id=reply.id,
+            usage_metadata=getattr(reply, "usage_metadata", None),
+            response_metadata=getattr(reply, "response_metadata", None) or {},
             tool_call_chunks=[
                 {
                     "id": call["id"],
@@ -42,6 +44,44 @@ class ScriptedModel(FakeMessagesListChatModel):
             ],
         )
         yield ChatGenerationChunk(message=chunk)
+
+
+def route_to(kind: str):
+    """A router that always gives ``kind``, instead of asking the fast model."""
+
+    async def router(messages):  # noqa: ARG001
+        return kind
+
+    return router
+
+
+def scripted_graph(model: ScriptedModel, checkpointer: Any = None, **kwargs: Any):
+    """The real graph with the scripted model at every tier and a fixed route."""
+
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from apps.assistant.graph import build_graph
+
+    kwargs.setdefault("router", route_to("data"))
+    return build_graph(
+        lambda tier: model,  # noqa: ARG005
+        checkpointer=checkpointer or InMemorySaver(),
+        **kwargs,
+    )
+
+
+def costed(text: str, *, input_tokens: int, output_tokens: int) -> AIMessage:
+    """A reply that reports token usage, as a real model does."""
+
+    return AIMessage(
+        content=text,
+        usage_metadata={
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": input_tokens + output_tokens,
+        },
+        response_metadata={"model_name": "scripted-model"},
+    )
 
 
 def tool_call(name: str, args: dict[str, Any] | None = None) -> AIMessage:

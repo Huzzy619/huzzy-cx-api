@@ -1,28 +1,34 @@
 """The hello graph through the real AG-UI adapter, with a scripted model."""
 
+import asyncio
 import json
+import re
+from pathlib import Path
 
 import pytest
+from django.test import override_settings
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langgraph.checkpoint.memory import InMemorySaver
 
+from apps.assistant import graph as graph_module
 from apps.assistant.agent import make_agent
-from apps.assistant.graph import PAGE_CONTEXT_DESCRIPTION, build_graph, model_messages
+from apps.assistant.graph import PAGE_CONTEXT_DESCRIPTION, model_messages
+from apps.assistant.history import thread_messages
 from apps.assistant.tests.fakes import (
     ScriptedModel,
     collect,
     render_ui_operations,
+    route_to,
     run_input,
+    scripted_graph,
     tool_call,
 )
 
 pytestmark = pytest.mark.unit
 
 
-def _agent(*replies):
+def _agent(*replies, **graph_options):
     model = ScriptedModel(responses=list(replies), calls=[])
-    graph = build_graph(lambda: model, checkpointer=InMemorySaver())
-    return make_agent(graph), model
+    return make_agent(scripted_graph(model, **graph_options)), model
 
 
 def _types(events):
@@ -205,3 +211,95 @@ def test_model_never_sees_the_clients_answer_to_an_emitted_surface():
     assert surface_ack not in model_messages(thread)
     assert answered in model_messages(thread)
     assert len(model_messages(thread)) == len(thread) - 1
+
+
+async def test_small_talk_binds_no_server_tools():
+    agent, model = _agent(AIMessage(content="Hi!"), router=route_to("smalltalk"))
+
+    await collect(agent.clone(), run_input("hello there"))
+
+    assert model.bound_tools == []
+
+
+async def test_a_failing_router_falls_back_to_answering_with_tools():
+    async def broken_router(messages):  # noqa: ARG001
+        raise RuntimeError("fast model down")
+
+    agent, model = _agent(AIMessage(content="Here."), router=broken_router)
+
+    events = await collect(agent.clone(), run_input("figures?"))
+
+    assert _types(events)[-1] == "RUN_FINISHED"
+    bound = {getattr(tool, "name", None) for tool in model.bound_tools}
+    assert "get_kpi_snapshot" in bound
+
+
+@override_settings(ASSISTANT_DEMO_TOOLS=False)
+async def test_without_demo_tools_a_data_question_binds_no_server_tools():
+    agent, model = _agent(AIMessage(content="I can't look that up yet."))
+
+    await collect(agent.clone(), run_input("figures?"))
+
+    assert model.bound_tools == []
+
+
+@override_settings(ASSISTANT_COMPACT_AFTER_TOKENS=50)
+async def test_long_threads_are_summarised_and_the_model_sees_the_summary():
+    summaries: list[list] = []
+
+    async def summariser(previous, messages):
+        summaries.append(messages)
+        return "SUMMARY-OF-EARLIER-TURNS"
+
+    long_reply = "x" * 400
+    agent, model = _agent(
+        *[AIMessage(content=long_reply) for _ in range(8)],
+        AIMessage(content="final"),
+        summariser=summariser,
+    )
+    for turn in range(9):
+        await collect(agent.clone(), run_input(f"question {turn}", thread_id="t-long"))
+
+    assert summaries, "the thread was never compacted"
+    last_prompt = model.calls[-1]
+    assert "SUMMARY-OF-EARLIER-TURNS" in last_prompt[0].content
+    # The model saw the recent turns only, not the whole thread.
+    assert len(last_prompt) - 1 < 9 * 2
+
+
+async def test_a_twenty_turn_thread_keeps_one_copy_of_each_message():
+    """ASK-ARCH: the checkpoint grows linearly; no duplicated history."""
+
+    agent, _ = _agent(*[AIMessage(content=f"answer {n}") for n in range(20)])
+    for turn in range(20):
+        await collect(agent.clone(), run_input(f"question {turn}", thread_id="t-20"))
+
+    state = await agent.graph.aget_state({"configurable": {"thread_id": "t-20"}})
+    messages = state.values["messages"]
+    assert len(messages) == 40
+    assert len({message.id for message in messages}) == 40
+    size = len(json.dumps(thread_messages(state.values)))
+    assert size < 40 * 500, size
+
+
+def test_graph_code_never_calls_a_blocking_invoke():
+    """Every node is async and awaits ``ainvoke`` (ASK-DEC-05)."""
+
+    package = Path(graph_module.__file__).parent
+    for path in package.rglob("*.py"):
+        if "tests" in path.parts:
+            continue
+        source = path.read_text()
+        assert not re.search(r"(?<!a)\.invoke\(", source), path
+
+
+async def test_the_process_compiles_the_graph_once(monkeypatch):
+    from apps.assistant import agent as agent_module
+
+    monkeypatch.setattr(agent_module, "_agent", None)
+    monkeypatch.setattr(agent_module, "graphs_built", 0)
+
+    agents = await asyncio.gather(*[agent_module.get_agent() for _ in range(5)])
+
+    assert agent_module.graphs_built == 1
+    assert all(item is agents[0] for item in agents)

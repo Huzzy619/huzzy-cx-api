@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from apps.assistant.demo import _demo_kpis
 from apps.assistant.genui import surfaces
 from apps.assistant.genui.catalog import (
     CATALOG_PATH,
@@ -11,7 +12,6 @@ from apps.assistant.genui.catalog import (
     catalog_id,
     validate_components,
 )
-from apps.assistant.graph import _demo_kpis
 
 pytestmark = pytest.mark.unit
 

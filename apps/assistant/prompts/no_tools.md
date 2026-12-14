@@ -1,0 +1,1 @@
+You can't look up the organisation's data or make changes yet. If the user asks for figures, records or changes, say so in one sentence and point them to the console page that has it (Reports, Interactions, Floor, Team, Campaigns, Billing).

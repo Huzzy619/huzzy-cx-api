@@ -1,0 +1,124 @@
+"""Ask Kora records: threads, a message projection, and one row per run.
+
+The LangGraph checkpoint is the source of truth for a conversation
+(ASK-DEC-10). These tables hold what the checkpoint can't answer cheaply:
+who owns a thread, the thread list, searchable text, and what each run cost.
+"""
+
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from django.db import models
+
+from apps.common.models import BaseModel
+
+
+class AssistantThread(BaseModel):
+    """One conversation. Its id is the AG-UI ``threadId`` and the LangGraph
+    ``thread_id`` (ASK-AGUI-03). Archiving sets ``archived_at``."""
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        user_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_threads",
+    )
+    user = models.ForeignKey(
+        "identity.User",
+        on_delete=models.CASCADE,
+        related_name="assistant_threads",
+    )
+    title = models.CharField(max_length=200, blank=True, default="")
+    pinned = models.BooleanField(default=False)
+    last_message_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["user", "organisation", "-last_message_at"],
+                name="assistant_thread_user_idx",
+            ),
+        ]
+
+
+class AssistantMessage(BaseModel):
+    """The text of a user or assistant message, copied from the checkpoint
+    after each run, for thread previews and search."""
+
+    class Role(models.TextChoices):
+        USER = "user", "User"
+        ASSISTANT = "assistant", "Assistant"
+
+    if TYPE_CHECKING:
+        thread_id: UUID
+
+    thread = models.ForeignKey(
+        AssistantThread, on_delete=models.CASCADE, related_name="messages"
+    )
+    # The LangChain message id in the checkpoint.
+    message_id = models.CharField(max_length=128)
+    role = models.CharField(max_length=20, choices=Role.choices)
+    text = models.TextField()
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["thread", "message_id"],
+                name="uniq_assistant_message_per_thread",
+            ),
+        ]
+
+
+class AssistantRun(BaseModel):
+    """One request to the agent: what it cost and how it ended."""
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        COMPLETED = "completed", "Completed"
+        INTERRUPTED = "interrupted", "Waiting for the user"
+        STOPPED = "stopped", "Stopped"
+        FAILED = "failed", "Failed"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        user_id: UUID
+        thread_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_runs",
+    )
+    user = models.ForeignKey(
+        "identity.User",
+        on_delete=models.CASCADE,
+        related_name="assistant_runs",
+    )
+    thread = models.ForeignKey(
+        AssistantThread, on_delete=models.CASCADE, related_name="runs"
+    )
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.RUNNING
+    )
+    error_code = models.CharField(max_length=64, blank=True, default="")
+    # Over the daily credit cap: short answer, no tools.
+    degraded = models.BooleanField(default=False)
+    models_used = models.JSONField(default=list, blank=True)
+    prompt_hash = models.CharField(max_length=64, blank=True, default="")
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    credits = models.PositiveIntegerField(default=0)
+    first_token_ms = models.PositiveIntegerField(null=True, blank=True)
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["organisation", "-created_at"],
+                name="assistant_run_org_idx",
+            ),
+        ]
