@@ -118,4 +118,4 @@ GOOGLE_API_KEY = ""
 # Ask Kora: in-memory checkpoints and a fixed runtime key.
 ASSISTANT_CHECKPOINTER = "memory"
 ASSISTANT_RUNTIME_KEY = "test-runtime-key"
-ASSISTANT_DEMO_TOOLS = True
+ASSISTANT_PLAN_EXECUTOR = "inline"

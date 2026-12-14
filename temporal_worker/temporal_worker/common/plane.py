@@ -10,6 +10,7 @@ WORKFLOWS_QUEUE = "kora.workflows"
 CAMPAIGNS_QUEUE = "kora.campaigns"
 ACTIONS_QUEUE = "kora.actions"
 JOBS_QUEUE = "kora.jobs"
+ASSISTANT_QUEUE = "kora.assistant"
 
 PLANE_QUEUES = (
     HEALTH_QUEUE,
@@ -18,6 +19,7 @@ PLANE_QUEUES = (
     CAMPAIGNS_QUEUE,
     ACTIONS_QUEUE,
     JOBS_QUEUE,
+    ASSISTANT_QUEUE,
 )
 
 IDLE_QUEUES = (CAMPAIGNS_QUEUE,)

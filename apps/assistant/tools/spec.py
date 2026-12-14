@@ -69,6 +69,50 @@ class ToolContext:
 ToolFunction = Callable[[ToolContext, Any], Awaitable[Any]]
 
 
+class Risk(StrEnum):
+    """S11 tiers, as the plan card shows them (ASK-PLAN-UX-15)."""
+
+    LOW = "low"
+    MEDIUM = "medium"  # affects customers (AK08)
+    HIGH = "high"  # needs someone else's approval (AK08)
+
+
+@dataclass(frozen=True)
+class Preview:
+    """What a step will do, computed by code before anyone approves it
+    (ASK-PLAN-02): the step in plain words and what changes."""
+
+    description: str
+    before: str = ""
+    after: str = ""
+
+
+class StepBlocked(Exception):
+    """A dry run found the step can't run as it stands (e.g. nobody by that
+    name). The message is shown on the step, which can't be approved until
+    it is edited."""
+
+
+@dataclass(frozen=True)
+class WriteContract:
+    """How a write tool previews, runs and checks a change (ASK-PLAN-01, 21, 22).
+
+    The model never calls these: its call to a write tool only adds a step to
+    a plan. They run in the plan engine, as the user, after approval.
+    """
+
+    # The step in plain words, with what changes. Raises StepBlocked.
+    dry_run: Callable[[ToolContext, Any], Awaitable[Preview]]
+    # Makes the change. Must be harmless to run twice with the same key.
+    execute: Callable[[ToolContext, Any, str], Awaitable[dict[str, Any]]]
+    # What happened for this key, or None if nothing did. Checked before a
+    # step whose outcome isn't known runs again.
+    observe: Callable[[ToolContext, Any, str], Awaitable[dict[str, Any] | None]]
+    # The arguments the user may change on the plan card.
+    editable_fields: tuple[str, ...] = ()
+    risk: Risk = Risk.LOW
+
+
 class NoArgs(BaseModel):
     """For tools that take nothing."""
 
@@ -98,6 +142,8 @@ class ToolSpec:
     # The page route this tool mirrors, as "module.function", for the
     # coverage report (ASK-TOOL-21).
     mirrors: str | None = None
+    # Write tools only (kind WRITE): how the plan engine previews and runs it.
+    write: WriteContract | None = None
 
     def scope_for(self, principal: SecurityContext) -> Scope | None:
         """The scope this user gets, or None when the tool is hidden."""

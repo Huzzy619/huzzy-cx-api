@@ -85,42 +85,11 @@ async def test_frontend_tool_is_bound_and_ends_the_run_for_the_client():
         getattr(tool, "name", None) or tool["function"]["name"]
         for tool in model.bound_tools
     }
-    assert {"propose_plan", "open_record"} <= bound
+    assert "open_record" in bound
     starts = [e for e in events if e.type == "TOOL_CALL_START"]
     assert [e.tool_call_name for e in starts] == ["open_record"]
     # The graph stopped after the call: the client runs the tool.
     assert len(model.calls) == 1
-
-
-async def test_plan_interrupts_and_resumes_with_the_decision():
-    agent, model = _agent(
-        tool_call("propose_plan", {"title": "Pause campaign", "steps": ["Pause it"]}),
-        AIMessage(content="The plan was approved."),
-    )
-
-    first = await collect(
-        agent.clone(), run_input("pause the campaign", thread_id="t-plan")
-    )
-
-    interrupts = [e for e in first if e.type == "CUSTOM" and e.name == "on_interrupt"]
-    assert interrupts, _types(first)
-    payload = interrupts[0].value
-    payload = json.loads(payload) if isinstance(payload, str) else payload
-    assert payload["kind"] == "plan"
-    assert payload["steps"] == ["Pause it"]
-
-    resumed = await collect(
-        agent.clone(),
-        run_input(
-            "",
-            thread_id="t-plan",
-            forwarded_props={"command": {"resume": {"decision": "approve"}}},
-        ),
-    )
-
-    text = "".join(e.delta for e in resumed if e.type == "TEXT_MESSAGE_CONTENT")
-    assert text == "The plan was approved."
-    assert "approved" in model.calls[-1][-1].content
 
 
 async def test_state_snapshots_expose_no_raw_messages_or_internal_keys(monkeypatch):
@@ -138,42 +107,6 @@ async def test_state_snapshots_expose_no_raw_messages_or_internal_keys(monkeypat
     assert snapshots
     for snapshot in snapshots:
         assert set(snapshot) <= {"tools", "ui"}, set(snapshot)
-
-
-async def test_every_tool_call_of_a_plan_message_gets_an_answer():
-    two_plans = AIMessage(
-        content="",
-        tool_calls=[
-            {
-                "id": "plan_a",
-                "name": "propose_plan",
-                "args": {"title": "A", "steps": ["a"]},
-            },
-            {
-                "id": "plan_b",
-                "name": "propose_plan",
-                "args": {"title": "B", "steps": ["b"]},
-            },
-        ],
-    )
-    agent, model = _agent(two_plans, AIMessage(content="Rejected."))
-
-    await collect(agent.clone(), run_input("do two things", thread_id="t-two"))
-    await collect(
-        agent.clone(),
-        run_input(
-            "",
-            thread_id="t-two",
-            forwarded_props={"command": {"resume": {"decision": "reject"}}},
-        ),
-    )
-
-    answered = {
-        message.tool_call_id
-        for message in model.calls[-1]
-        if getattr(message, "type", "") == "tool"
-    }
-    assert answered == {"plan_a", "plan_b"}
 
 
 def test_model_never_sees_the_clients_answer_to_an_emitted_surface():
@@ -210,15 +143,14 @@ async def test_a_failing_router_falls_back_to_answering_with_tools():
 
     agent, model = _agent(AIMessage(content="Here."), router=broken_router)
 
-    events = await collect(agent.clone(), run_input("figures?"))
+    with running_as("owner"):
+        events = await collect(agent.clone(), run_input("figures?"))
 
     assert _types(events)[-1] == "RUN_FINISHED"
-    bound = {getattr(tool, "name", None) for tool in model.bound_tools}
-    assert "propose_plan" in bound
+    assert model.bound_tools
 
 
-@override_settings(ASSISTANT_DEMO_TOOLS=False)
-async def test_without_demo_tools_a_data_question_binds_no_server_tools():
+async def test_without_a_user_a_data_question_binds_no_server_tools():
     agent, model = _agent(AIMessage(content="I can't look that up yet."))
 
     await collect(agent.clone(), run_input("figures?"))

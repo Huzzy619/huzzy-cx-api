@@ -19,6 +19,7 @@ from apps.assistant.services.runs import active_runs
 from apps.assistant.tests.fakes import (
     ScriptedModel,
     costed,
+    route_to,
     run_input,
     scripted_graph,
     stub_agent_figures,
@@ -461,8 +462,12 @@ async def test_history_returns_the_thread_with_its_surfaces_in_place(monkeypatch
 
 
 async def test_history_reports_a_plan_waiting_for_approval():
-    _use_agent(tool_call("propose_plan", {"title": "Pause", "steps": ["Pause it"]}))
-    user = await _user()
+    remind_at = (timezone.now() + timedelta(hours=1)).isoformat()
+    _use_agent(
+        tool_call("create_reminder", {"text": "Check Billing", "remind_at": remind_at}),
+        router=route_to("action"),
+    )
+    user = await _user(OrganisationMembership.Role.OWNER)
     thread_id = str(uuid.uuid4())
     await _events(await _post(_body(thread_id, "pause it"), token=user.token))
     await _runs_finished()

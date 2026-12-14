@@ -19,6 +19,10 @@ class RunContext:
     timezone: str = "UTC"
     # Over the organisation's daily credit cap: short answers, no tools.
     degraded: bool = False
+    # The thread the run answers in: plans belong to it.
+    thread_id: str = ""
+    # The organisation lets Ask Kora make changes for this user (ASK-PLAN-52).
+    writes_allowed: bool = False
     # Filled in by the graph so the run record can keep them.
     prompt_hash: str = ""
     models_used: set[str] = field(default_factory=set)

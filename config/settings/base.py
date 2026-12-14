@@ -324,6 +324,7 @@ CELERY_TASK_ROUTES = {
     "workers.ai_tasks.*": {"queue": "ai-enrichment"},
     # Live summaries are for someone watching now: not behind enrichment work.
     "workers.assistant_tasks.refresh_live_summaries": {"queue": "voice-events"},
+    "workers.assistant_tasks.deliver_due_reminders": {"queue": "voice-events"},
     "workers.assistant_tasks.*": {"queue": "ai-enrichment"},
     "workers.outbox_tasks.*": {"queue": "outbox"},
     "workers.campaign_tasks.*": {"queue": "voice-events"},
@@ -528,9 +529,8 @@ ASSISTANT_ORG_MESSAGES_PER_DAY = env.int("ASSISTANT_ORG_MESSAGES_PER_DAY", defau
 ASSISTANT_COMPACT_AFTER_TOKENS = env.int(
     "ASSISTANT_COMPACT_AFTER_TOKENS", default=40000
 )
-# The AK00 demo tools (KPI snapshot with demo data, plan proposal). Off in
-# production; on in development until AK02 brings real tools.
-ASSISTANT_DEMO_TOOLS = env.bool("ASSISTANT_DEMO_TOOLS", default=DEBUG)
+# Where approved Ask Kora plans run: temporal (kora.assistant) or inline.
+ASSISTANT_PLAN_EXECUTOR = env.str("ASSISTANT_PLAN_EXECUTOR", default="temporal")
 
 # Seconds an escalation offer rings before it returns to the queue (INT-62).
 OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)
@@ -545,6 +545,11 @@ CELERY_BEAT_SCHEDULE = {
     "assistant-live-summaries": {
         "task": "workers.assistant_tasks.refresh_live_summaries",
         "schedule": 10.0,
+    },
+    # Reminders Ask Kora set for users (AK07).
+    "assistant-reminders": {
+        "task": "workers.assistant_tasks.deliver_due_reminders",
+        "schedule": 30.0,
     },
     "audit-cache-ttls": {
         "task": "workers.cache_tasks.audit_cache_ttls",

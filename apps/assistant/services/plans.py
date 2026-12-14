@@ -1,0 +1,125 @@
+"""Plans for the "My plans" list and the plan card's REST calls (AK07).
+
+Approval and rejection arrive as answers to the thread's interrupt
+(``graph.py``); editing, refreshing and stopping are plain requests, because
+they don't end the conversation's pause.
+"""
+
+from typing import Any
+
+from apps.assistant.models import AssistantPlan, PlanStep
+from apps.assistant.plans import decisions
+from apps.assistant.plans.events import plan_view
+from apps.common.base_service import BaseService
+from apps.common.exceptions import NotFoundError
+from apps.common.security import SecurityContext
+from apps.organisations.repositories.organisation import organisation_repository
+
+PAGE_SIZE = 50
+
+
+async def _timezone(principal: SecurityContext) -> str:
+    organisation = await organisation_repository.aget(id=principal.organisation_id)
+    return organisation.timezone or "UTC"
+
+
+class ListPlansService(BaseService):
+    def __init__(
+        self,
+        *,
+        principal: SecurityContext,
+        status: str | None = None,
+        thread_id=None,
+    ):
+        self.principal = principal
+        self.status = status
+        self.thread_id = thread_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        plans = AssistantPlan.objects.filter(
+            organisation_id=self.principal.organisation_id,
+            created_by_id=self.principal.user_id,
+        ).order_by("-created_at")
+        if self.status:
+            plans = plans.filter(status=self.status)
+        if self.thread_id:
+            plans = plans.filter(thread_id=self.thread_id)
+        rows = [plan async for plan in plans[:PAGE_SIZE]]
+        steps: dict[Any, list[PlanStep]] = {plan.id: [] for plan in rows}
+        async for step in PlanStep.objects.filter(plan_id__in=list(steps)):
+            steps[step.plan_id].append(step)
+        return {
+            "items": [plan_view(plan, steps[plan.id]) for plan in rows],
+            "count": await plans.acount(),
+        }
+
+
+class GetPlanService(BaseService):
+    def __init__(self, *, principal: SecurityContext, plan_id):
+        self.principal = principal
+        self.plan_id = plan_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        plan = await AssistantPlan.objects.filter(
+            pk=self.plan_id,
+            organisation_id=self.principal.organisation_id,
+            created_by_id=self.principal.user_id,
+        ).afirst()
+        if plan is None:
+            raise NotFoundError("Plan not found.")
+        steps = [step async for step in PlanStep.objects.filter(plan=plan)]
+        return plan_view(plan, steps)
+
+
+class EditPlanStepService(BaseService):
+    def __init__(
+        self,
+        *,
+        principal: SecurityContext,
+        plan_id,
+        index: int,
+        revision: int,
+        included: bool | None,
+        changes: dict[str, Any] | None,
+    ):
+        self.principal = principal
+        self.plan_id = plan_id
+        self.index = index
+        self.revision = revision
+        self.included = included
+        self.changes = changes
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return await decisions.edit_step(
+            self.plan_id,
+            self.principal,
+            index=self.index,
+            revision=self.revision,
+            changes=self.changes,
+            included=self.included,
+            timezone_name=await _timezone(self.principal),
+        )
+
+
+class RefreshPlanService(BaseService):
+    def __init__(self, *, principal: SecurityContext, plan_id, revision: int):
+        self.principal = principal
+        self.plan_id = plan_id
+        self.revision = revision
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return await decisions.refresh(
+            self.plan_id,
+            self.principal,
+            revision=self.revision,
+            timezone_name=await _timezone(self.principal),
+        )
+
+
+class CancelPlanService(BaseService):
+    def __init__(self, *, principal: SecurityContext, plan_id):
+        self.principal = principal
+        self.plan_id = plan_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return await decisions.cancel(self.plan_id, self.principal)

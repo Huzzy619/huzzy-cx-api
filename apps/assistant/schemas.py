@@ -85,3 +85,80 @@ class FeedbackOut(Schema):
     message_id: str
     rating: str
     reason: str
+
+
+# Action plans (AK07) ------------------------------------------------------------
+
+
+class PlanFieldOut(Schema):
+    """An argument the user may change, and how to edit it."""
+
+    name: str
+    label: str
+    type: Literal["text", "longtext", "datetime"]
+    value: Any = None
+
+
+class PlanStepOut(Schema):
+    index: int
+    tool: str
+    label: str
+    description: str
+    before: str
+    after: str
+    risk: str
+    included: bool
+    status: str
+    blocked_reason: str
+    error_text: str
+    depends_on: list[int]
+    editable: list[PlanFieldOut]
+
+
+class PlanOut(Schema):
+    id: UUID
+    thread_id: UUID
+    source_call_id: str
+    title: str
+    rationale: str
+    status: str
+    revision: int
+    created_at: datetime
+    expires_at: datetime
+    expired: bool
+    finished_at: datetime | None
+    steps: list[PlanStepOut]
+
+
+class PlanPage(Schema):
+    items: list[PlanOut]
+    count: int
+
+
+class PlanStepPatch(Schema):
+    revision: int
+    included: bool | None = None
+    # New values for the step's editable fields only.
+    changes: dict[str, Any] | None = None
+
+
+class PlanRevisionIn(Schema):
+    revision: int
+
+
+class AssistantSettingsOut(Schema):
+    writes_enabled: bool
+    write_roles: list[str]
+
+
+class AssistantSettingsPatch(Schema):
+    writes_enabled: bool | None = None
+    write_roles: list[str] | None = None
+
+
+class PlanWorkIn(Schema):
+    """The plan workflow's calls (internal)."""
+
+    organisation_id: UUID
+    plan_id: UUID
+    index: int | None = None

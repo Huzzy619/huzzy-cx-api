@@ -77,7 +77,7 @@ class StartRunService(BaseService):
             raise ThreadBusyError("Ask Kora is still answering in this conversation.")
 
         try:
-            context = await self._run_context()
+            context = await self._run_context(thread)
             record = await assistant_run_repository.acreate(
                 id=run_id,
                 organisation_id=self.principal.organisation_id,
@@ -113,7 +113,9 @@ class StartRunService(BaseService):
             raise PermissionDeniedError("This conversation belongs to someone else.")
         return thread
 
-    async def _run_context(self) -> RunContext:
+    async def _run_context(self, thread: AssistantThread) -> RunContext:
+        from apps.assistant.services.writes import writes_allowed
+
         organisation = await organisation_repository.aget(
             id=self.principal.organisation_id
         )
@@ -122,4 +124,6 @@ class StartRunService(BaseService):
             organisation_name=organisation.name,
             timezone=organisation.timezone,
             degraded=await metering.over_daily_cap(self.principal.organisation_id),
+            thread_id=str(thread.id),
+            writes_allowed=await writes_allowed(self.principal),
         )

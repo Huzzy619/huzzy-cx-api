@@ -206,3 +206,186 @@ class InteractionChunk(BaseModel):
                 name="assistant_chunk_inter_idx",
             ),
         ]
+
+
+# Action plans (AK07, ASK-PLAN §2) ------------------------------------------------
+
+
+def default_write_roles() -> list[str]:
+    """Kora makes changes for owners and admins until other roles are turned
+    on (ASK-PLAN-52)."""
+
+    return ["owner", "admin"]
+
+
+class AssistantSettings(BaseModel):
+    """What Ask Kora may do in one organisation (ASK-PLAN-52)."""
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
+    organisation = models.OneToOneField(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_settings",
+    )
+    # "Allow Ask Kora to make changes": off hides every write tool.
+    writes_enabled = models.BooleanField(default=True)
+    # Roles that may have Kora make changes for them.
+    write_roles = models.JSONField(default=default_write_roles, blank=True)
+
+
+class AssistantPlan(BaseModel):
+    """Changes Kora proposed, which run only after the user approves them."""
+
+    class Status(models.TextChoices):
+        AWAITING_USER = "awaiting_user", "Waiting for you"
+        AWAITING_APPROVAL = "awaiting_approval", "Waiting for approval"
+        RUNNING = "running", "Running"
+        SUCCEEDED = "succeeded", "Done"
+        PARTIALLY_SUCCEEDED = "partially_succeeded", "Partly done"
+        FAILED = "failed", "Failed"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Stopped"
+        UNDONE = "undone", "Undone"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        thread_id: UUID
+        created_by_id: UUID
+        approved_by_id: UUID | None
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_plans",
+    )
+    thread = models.ForeignKey(
+        AssistantThread, on_delete=models.CASCADE, related_name="plans"
+    )
+    created_by = models.ForeignKey(
+        "identity.User", on_delete=models.CASCADE, related_name="assistant_plans"
+    )
+    # The id of the model's first write call: drafting the same turn again
+    # (a graph node re-runs when it resumes) finds this plan.
+    source_call_id = models.CharField(max_length=128)
+    tool_call_ids = models.JSONField(default=list, blank=True)
+    title = models.CharField(max_length=200)
+    rationale = models.TextField(blank=True, default="")
+    status = models.CharField(
+        max_length=24, choices=Status.choices, default=Status.AWAITING_USER
+    )
+    # Bumped on every edit; an approval must name the current one (ASK-PLAN-12).
+    revision = models.PositiveIntegerField(default=1)
+    expires_at = models.DateTimeField()
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        "identity.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    workflow_id = models.CharField(max_length=200, blank=True, default="")
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["thread", "source_call_id"],
+                name="assistant_plan_source_call_uniq",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organisation", "created_by", "-created_at"],
+                name="assistant_plan_user_idx",
+            ),
+        ]
+
+
+class PlanStep(BaseModel):
+    """One change in a plan: a write tool call, previewed by code."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        BLOCKED = "blocked", "Blocked"
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        SUCCEEDED = "succeeded", "Done"
+        FAILED = "failed", "Failed"
+        SKIPPED = "skipped", "Skipped"
+        CANCELLED = "cancelled", "Stopped"
+        UNKNOWN = "unknown", "Not sure yet"
+
+    class Risk(models.TextChoices):
+        LOW = "low", "Low"
+        MEDIUM = "medium", "Medium"
+        HIGH = "high", "High"
+
+    if TYPE_CHECKING:
+        plan_id: UUID
+
+    plan = models.ForeignKey(
+        AssistantPlan, on_delete=models.CASCADE, related_name="steps"
+    )
+    index = models.PositiveSmallIntegerField()
+    tool_name = models.CharField(max_length=80)
+    tool_call_id = models.CharField(max_length=128, blank=True, default="")
+    args = models.JSONField(default=dict)
+    args_hash = models.CharField(max_length=64)
+    # Plain words for the step and its before → after, from the tool's dry run.
+    description = models.TextField(blank=True, default="")
+    preview = models.JSONField(default=dict, blank=True)
+    risk = models.CharField(max_length=8, choices=Risk.choices, default=Risk.LOW)
+    depends_on = models.JSONField(default=list, blank=True)
+    included = models.BooleanField(default=True)
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.DRAFT
+    )
+    blocked_reason = models.TextField(blank=True, default="")
+    idempotency_key = models.CharField(max_length=200, blank=True, default="")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    result = models.JSONField(null=True, blank=True)
+    error_code = models.CharField(max_length=64, blank=True, default="")
+    error_text = models.TextField(blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        ordering = ["plan", "index"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["plan", "index"], name="assistant_plan_step_index_uniq"
+            ),
+        ]
+
+
+class AssistantReminder(BaseModel):
+    """A reminder Kora set for a user (the ``create_reminder`` tool)."""
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        user_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_reminders",
+    )
+    user = models.ForeignKey(
+        "identity.User", on_delete=models.CASCADE, related_name="assistant_reminders"
+    )
+    text = models.CharField(max_length=300)
+    remind_at = models.DateTimeField()
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    # The plan step that set it: running the step again finds this row.
+    idempotency_key = models.CharField(max_length=200, unique=True)
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["delivered_at", "remind_at"],
+                name="assistant_reminder_due_idx",
+            ),
+        ]

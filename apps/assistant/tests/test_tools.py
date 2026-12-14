@@ -66,6 +66,8 @@ def test_finance_gets_only_the_tools_that_need_no_permission():
     assert set(registry.permitted(principal("finance"))) == {
         "get_current_time",
         "list_my_access",
+        # A reminder for yourself; the plan still needs the writes setting.
+        "create_reminder",
     }
 
 

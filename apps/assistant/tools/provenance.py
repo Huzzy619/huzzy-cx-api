@@ -33,9 +33,11 @@ _PAST = {
     "Comparing": "Compared",
     "Finding": "Found",
     "Looking": "Looked",
+    "Messaging": "Messaged",
     "Opening": "Opened",
     "Reading": "Read",
     "Searching": "Searched",
+    "Setting": "Set",
     "Working": "Worked",
 }
 

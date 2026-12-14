@@ -178,6 +178,7 @@ def handle_domain_event(envelope: dict) -> None:
         "interaction.completed": _on_interaction_completed,
         # Closed by the workflow (expired, identity not verified) or a person (M10).
         "high_risk_action.rejected": _on_approval_closed,
+        "assistant_plan.approved": _on_assistant_plan_approved,
     }
     event_type = envelope.get("event_type", "")
     _enqueue_webhook_dispatch(envelope)
@@ -329,6 +330,15 @@ def _on_high_risk_submitted(envelope: dict) -> None:
         request_id=envelope["aggregate_id"],
         organisation_id=envelope.get("organisation_id"),
         correlation_id=str(envelope.get("correlation_id") or ""),
+    )
+
+
+def _on_assistant_plan_approved(envelope: dict) -> None:
+    from apps.assistant.plans.starter import start_plan
+
+    async_to_sync(start_plan)(
+        plan_id=envelope["aggregate_id"],
+        organisation_id=envelope.get("organisation_id"),
     )
 
 

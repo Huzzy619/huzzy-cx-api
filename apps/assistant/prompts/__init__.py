@@ -7,8 +7,10 @@ exact prompt that produced it.
 
 import hashlib
 from dataclasses import dataclass
+from datetime import datetime
 from functools import cache
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _DIR = Path(__file__).parent
 
@@ -37,6 +39,14 @@ class Prompt:
         return hashlib.sha256(self.text.encode()).hexdigest()
 
 
+def local_now(timezone: str) -> str:
+    try:
+        zone = ZoneInfo(timezone or "UTC")
+    except ZoneInfoNotFoundError:
+        zone = ZoneInfo("UTC")
+    return datetime.now(zone).isoformat(timespec="minutes")
+
+
 def compose(
     *,
     role: str | None = None,
@@ -44,7 +54,7 @@ def compose(
     timezone: str = "UTC",
     page_context: str | None = None,
     tools: str = "none",
-    demo: bool = False,
+    writes: bool = False,
     access: str = "",
     capped: bool = False,
     degraded: bool = False,
@@ -54,7 +64,8 @@ def compose(
 
     ``tools`` is "data" when the user's data tools are offered, "none" when
     the question needs data but no tool is offered, and "" when the question
-    needs no tools. ``demo`` adds the development demo tools; ``access`` is
+    needs no tools. ``writes`` says changes are offered (a plan, with the
+    time now so reminders land right); ``access`` is
     what the user can and can't see; ``capped`` says the lookups for this
     answer are used up.
     """
@@ -75,9 +86,10 @@ def compose(
             parts.append(fragment("surfaces"))
         if access:
             parts.append(access)
-        if demo:
-            parts.append(fragment("demo_tools"))
-        if tools == "none" and not demo and not access:
+        if writes:
+            parts.append(fragment("writes"))
+            parts.append(f"It is now {local_now(timezone)}.")
+        if tools == "none" and not access:
             parts.append(fragment("no_tools"))
         if capped:
             parts.append(fragment("capped"))

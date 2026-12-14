@@ -1,7 +1,7 @@
 """The Ask Kora graph (ASK-ARCH §3).
 
     ingest → guard → route → select_tools → agent ─┬─ server tool → tools → agent
-                                                   ├─ propose_plan → review_plan
+                                                   ├─ write tool → draft_plan → compact
                                                    ├─ frontend tool → compact → end
                                                    └─ answer → check → compact
 
@@ -13,8 +13,10 @@
 - **select_tools** picks the user's permitted tools that fit the question
   (ASK-TOOL-10, 11).
 - **agent** answers with the main model and the selected tools, for at most
-  ``MAX_TOOL_ROUNDS`` rounds of lookups per answer. The demo tools are added
-  when ``ASSISTANT_DEMO_TOOLS`` is on.
+  ``MAX_TOOL_ROUNDS`` rounds of lookups per answer.
+- **draft_plan** turns the model's write tool calls into a plan, previewed by
+  code, and pauses for the user to approve or reject it (``plans/``,
+  ASK-PLAN-10, 11). Nothing changes until they approve.
 - **tools** runs a round of tool calls (``tools/runner.py``). Each result
   lists the surfaces it can be shown as (``genui/select.py``); the model
   picks some with ``show``, and the surface is built from the stored lookup
@@ -52,17 +54,20 @@ from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 from pydantic import BaseModel
 
-from apps.assistant import demo, prompts
+from apps.assistant import prompts
 from apps.assistant.context import envelope
 from apps.assistant.context import note as context_note
 from apps.assistant.genui import sanitize, select, surfaces
 from apps.assistant.genui.catalog import CatalogError
 from apps.assistant.genui.operations import CHAT_TARGET, RENDER_TOOL, render_ui_args
 from apps.assistant.llm import ModelTier
+from apps.assistant.plans import decisions, drafting, events
 from apps.assistant.run_context import NOTICE_EVENT, RunContext, current_run
 from apps.assistant.tools import grounding, registry, retrieval, runner
 from apps.assistant.tools.access import access_note
 from apps.assistant.tools.registry import Permitted
+from apps.assistant.tools.spec import ToolKind
+from apps.common.exceptions import KoraError
 
 logger = logging.getLogger(__name__)
 
@@ -174,10 +179,16 @@ def page_context(state: AskKoraState) -> str | None:
     return None
 
 
-def demo_tools() -> dict[str, Any]:
-    """The development demo tools, when ``ASSISTANT_DEMO_TOOLS`` is on."""
+def usable_tools(run: RunContext) -> dict[str, Permitted]:
+    """The tools this user may use. Write tools only when the organisation
+    lets Ask Kora make changes for their role (ASK-PLAN-52)."""
 
-    return demo.DEMO_TOOLS if settings.ASSISTANT_DEMO_TOOLS else {}
+    allowed = registry.permitted(run.principal)
+    if run.writes_allowed:
+        return allowed
+    return {
+        name: item for name, item in allowed.items() if item.spec.kind != ToolKind.WRITE
+    }
 
 
 def offered_tools(state: AskKoraState, run: RunContext | None) -> dict[str, Permitted]:
@@ -186,8 +197,16 @@ def offered_tools(state: AskKoraState, run: RunContext | None) -> dict[str, Perm
 
     if run is None:
         return {}
-    allowed = registry.permitted(run.principal)
+    allowed = usable_tools(run)
     return {name: allowed[name] for name in state.get("tools", []) if name in allowed}
+
+
+def write_calls(calls: list[ToolCall], offered: dict[str, Permitted]) -> list[ToolCall]:
+    return [
+        call
+        for call in calls
+        if call["name"] in offered and offered[call["name"]].spec.kind == ToolKind.WRITE
+    ]
 
 
 def current_turn(messages: list[AnyMessage]) -> list[AnyMessage]:
@@ -231,7 +250,7 @@ def frontend_tools(state: AskKoraState) -> list[dict[str, Any]]:
         name = action.get("name") if isinstance(action, dict) else None
         # render_ui is the runtime's tool for model-written surfaces; Ask Kora
         # shows server-built ones only (ASK-AGUI-22).
-        if name is None or name == RENDER_TOOL or name in demo.DEMO_TOOLS:
+        if name is None or name == RENDER_TOOL:
             continue
         tools.append(
             {
@@ -417,6 +436,51 @@ def compact_cut(messages: list[AnyMessage]) -> int:
     return 0
 
 
+def not_run(calls: list[ToolCall], content: str) -> list[AnyMessage]:
+    """A result for every call, so the next model call is valid, and a
+    reply that says nothing changed."""
+
+    return [
+        *(ToolMessage(content=content, tool_call_id=call["id"]) for call in calls),
+        AIMessage(content="I couldn't put that plan together, so nothing changed."),
+    ]
+
+
+PLAN_REPLIES = {
+    "running": "Running it now. Each step ticks on the plan card as it finishes.",
+    "rejected": "OK, I won't make those changes.",
+    "cancelled": "Stopped. Nothing was changed.",
+}
+
+
+def plan_outcome(
+    calls: list[ToolCall], writes: list[ToolCall], view: dict[str, Any]
+) -> list[AnyMessage]:
+    """The tool results and reply once the user has decided (ASK-PLAN-UX-21)."""
+
+    status = view["status"]
+    if status == "running":
+        result = (
+            f'The user approved the plan "{view["title"]}". It is running; '
+            "don't say it's done: the plan card shows each step's outcome."
+        )
+    else:
+        result = f"The plan was {status}. Nothing was changed."
+    write_ids = {call["id"] for call in writes}
+    messages: list[AnyMessage] = [
+        ToolMessage(
+            content=result
+            if call["id"] in write_ids
+            else "Not run: changes go in a plan on their own; look things up first.",
+            tool_call_id=call["id"],
+        )
+        for call in calls
+    ]
+    reply = PLAN_REPLIES.get(status, "Nothing was changed.")
+    messages.append(AIMessage(content=reply))
+    return messages
+
+
 def _record_model(model: Any) -> None:
     run = current_run()
     name = getattr(model, "model_name", None) or getattr(model, "model", None)
@@ -554,14 +618,22 @@ def build_graph(
         needs_tools = state.get("route", "data") in NEEDS_TOOLS
         if run is None or run.degraded or not needs_tools:
             return {"tools": []}
-        allowed = registry.permitted(run.principal)
+        allowed = usable_tools(run)
         chosen = await retrieval.select(
             latest_question(messages), [item.spec for item in allowed.values()]
         )
-        return {"tools": [spec.name for spec in chosen]}
+        names = [spec.name for spec in chosen]
+        if state.get("route") == "action":
+            # A request to change something gets every change Kora may make.
+            names += [
+                name
+                for name, item in allowed.items()
+                if item.spec.kind == ToolKind.WRITE and name not in names
+            ]
+        return {"tools": names}
 
     def system_prompt(
-        state: AskKoraState, *, offered: bool, demo_bound: bool, capped: bool
+        state: AskKoraState, *, offered: dict[str, Permitted], capped: bool
     ):
         run = current_run()
         degraded = bool(run and run.degraded)
@@ -572,14 +644,14 @@ def build_graph(
             tools_mode = "none" if needs_tools else ""
         access = ""
         if run is not None and needs_tools and not degraded:
-            access = access_note(registry.permitted(run.principal))
+            access = access_note(usable_tools(run))
         return prompts.compose(
             role=run.principal.role if run else None,
             organisation_name=run.organisation_name if run else "",
             timezone=run.timezone if run else "UTC",
             page_context=state.get("page_context") or None,
             tools=tools_mode,
-            demo=demo_bound,
+            writes=any(item.spec.kind == ToolKind.WRITE for item in offered.values()),
             access=access,
             capped=capped,
             degraded=degraded,
@@ -600,10 +672,7 @@ def build_graph(
         capped = tool_rounds(state.get("messages", [])) >= MAX_TOOL_ROUNDS
         usable = needs_tools and not degraded and not capped
         offered = offered_tools(state, run) if usable else {}
-        demo_bound = demo_tools() if usable else {}
-        prompt = system_prompt(
-            state, offered=bool(offered), demo_bound=bool(demo_bound), capped=capped
-        )
+        prompt = system_prompt(state, offered=offered, capped=capped)
         if run is not None:
             run.prompt_hash = prompt.hash
         model = model_factory(ModelTier.MAIN)
@@ -612,7 +681,6 @@ def build_graph(
         tools = [
             *(item.spec.model_schema() for item in offered.values()),
             *([sanitize.show_tool_schema()] if showable else []),
-            *demo_bound.values(),
             *frontend_tools(state),
         ]
         if tools:
@@ -631,7 +699,12 @@ def build_graph(
         candidates = dict(state.get("candidates") or {})
         looked_up: list[dict[str, Any]] = []
         ran: dict[str, ToolMessage] = {}
-        registry_calls = [call for call in calls if call["name"] in offered]
+        registry_calls = [
+            call
+            for call in calls
+            if call["name"] in offered
+            and offered[call["name"]].spec.kind != ToolKind.WRITE
+        ]
         if registry_calls and run is not None:
             for outcome in await runner.run_calls(registry_calls, offered, run, config):
                 message = outcome.message
@@ -674,8 +747,6 @@ def build_graph(
                             "status": "ok" if operations else "not_shown",
                         }
                     )
-            elif call["name"] in demo_tools():
-                content = f"Tool {call['name']} was not run: call one tool at a time."
             else:
                 content = (
                     f"Tool {call['name']} was not run: there is no such tool for "
@@ -713,7 +784,9 @@ def build_graph(
         missing = grounding.ungrounded(str(answer.content), results, known_text)
         if not missing:
             return {}
-        prompt = system_prompt(state, offered=True, demo_bound=False, capped=False)
+        prompt = system_prompt(
+            state, offered=offered_tools(state, current_run()), capped=False
+        )
         model = model_factory(ModelTier.MAIN)
         _record_model(model)
         correction = SystemMessage(
@@ -746,36 +819,59 @@ def build_graph(
         return {"messages": [fixed]}
 
     @noting_failures
-    async def review_plan(state: AskKoraState):
+    async def draft_plan(state: AskKoraState):
+        """Draft the plan, then wait for the user's decision (ASK-PLAN-11).
+
+        LangGraph runs this node again from the top when it resumes, with
+        each ``interrupt`` returning the answer it got: drafting finds the
+        plan it drafted, and an approval already made is recognised.
+        """
+
+        run = current_run()
         calls = last_tool_calls(state)
-        call = next(call for call in calls if call["name"] == demo.propose_plan.name)
-        decision = interrupt(
-            {
-                "kind": "plan",
-                "plan_id": call["id"],
-                "revision": 1,
-                "title": call["args"].get("title", ""),
-                "steps": call["args"].get("steps", []),
-            }
-        )
-        approved = isinstance(decision, dict) and decision.get("decision") == "approve"
-        content = (
-            "The user approved the plan. This build does not run plans: say so."
-            if approved
-            else "The user rejected the plan. Nothing was changed."
-        )
-        # Every call of the message needs an answer, or the next model call
-        # fails. Models do send several plans at once despite the prompt.
-        results = [ToolMessage(content=content, tool_call_id=call["id"])]
-        results += [
-            ToolMessage(
-                content="Not run: propose one plan with all the steps.",
-                tool_call_id=other["id"],
+        writes = write_calls(calls, offered_tools(state, run))
+        if run is None or not writes:
+            return {"messages": not_run(calls, "Not run: no changes are allowed.")}
+        last = (state.get("messages") or [])[-1]
+        try:
+            plan = await drafting.draft_plan(
+                principal=run.principal,
+                thread_id=run.thread_id,
+                timezone_name=run.timezone,
+                calls=[dict(call) for call in writes],
+                rationale=str(last.content or ""),
             )
-            for other in calls
-            if other["id"] != call["id"]
-        ]
-        return {"messages": results}
+        except drafting.PlanTooLarge as error:
+            return {"messages": not_run(calls, f"Not proposed: {error}")}
+
+        error = ""
+        while True:
+            view = await events.load_view(plan.id)
+            if view["status"] != "awaiting_user":
+                break
+            answer = interrupt(
+                {
+                    "kind": "plan",
+                    "plan_id": view["id"],
+                    "revision": view["revision"],
+                    "title": view["title"],
+                    "plan": view,
+                    "error": error,
+                }
+            )
+            decision = answer.get("decision") if isinstance(answer, dict) else None
+            try:
+                if decision == "approve":
+                    await decisions.approve(
+                        plan.id, run.principal, int(answer.get("revision") or 0)
+                    )
+                elif decision == "reject":
+                    await decisions.reject(plan.id, run.principal)
+                else:
+                    error = "Approve or reject the plan."
+            except KoraError as failure:
+                error = failure.message
+        return {"messages": plan_outcome(calls, writes, view)}
 
     @noting_failures
     async def compact(state: AskKoraState):
@@ -790,9 +886,10 @@ def build_graph(
         return {"summary": summary, "summary_upto": cut}
 
     def after_agent(state: AskKoraState) -> str:
-        names = {call["name"] for call in last_tool_calls(state)}
-        if demo.propose_plan.name in names and demo_tools():
-            return "review_plan"
+        calls = last_tool_calls(state)
+        names = {call["name"] for call in calls}
+        if write_calls(calls, offered_tools(state, current_run())):
+            return "draft_plan"
         frontend = {tool["function"]["name"] for tool in frontend_tools(state)}
         if names - frontend:
             # Server tools, or a name no tool has: the tools node answers it.
@@ -808,7 +905,7 @@ def build_graph(
     builder.add_node("select_tools", select_tools)
     builder.add_node("agent", agent)
     builder.add_node("tools", run_tools)
-    builder.add_node("review_plan", review_plan)
+    builder.add_node("draft_plan", draft_plan)
     builder.add_node("check", check)
     builder.add_node("compact", compact)
     builder.add_edge(START, "ingest")
@@ -817,10 +914,10 @@ def build_graph(
     builder.add_edge("route", "select_tools")
     builder.add_edge("select_tools", "agent")
     builder.add_conditional_edges(
-        "agent", after_agent, ["tools", "review_plan", "check", "compact"]
+        "agent", after_agent, ["tools", "draft_plan", "check", "compact"]
     )
     builder.add_edge("tools", "agent")
-    builder.add_edge("review_plan", "agent")
+    builder.add_edge("draft_plan", "compact")
     builder.add_edge("check", "compact")
     builder.add_edge("compact", END)
     return builder.compile(checkpointer=checkpointer)

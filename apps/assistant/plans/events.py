@@ -1,0 +1,209 @@
+"""How a plan looks to its user, and how they hear about it (ASK-PLAN-32).
+
+``plan_view`` is the one shape every surface shows: the plan card in the
+thread, the ``assistant.plan.updated`` frame, "My plans" and the REST API.
+Pushes go to the user's phone when a plan settles, and when one is waiting
+for them while they aren't at a desk (ASK-MOB-BE-02).
+"""
+
+import logging
+from datetime import datetime
+from typing import Any
+
+from django.utils import timezone
+from pydantic import BaseModel
+
+from apps.assistant.models import AssistantPlan, PlanStep
+
+logger = logging.getLogger(__name__)
+
+PLAN_FRAME = "assistant.plan.updated"
+AWAITING_EVENT = "assistant.plan.awaiting_you"
+DONE_EVENT = "assistant.plan.done"
+FAILED_EVENT = "assistant.plan.failed"
+# A long message is edited in a text area rather than a one-line field.
+LONG_TEXT = 200
+
+
+def editable_fields(step: PlanStep) -> list[dict[str, Any]]:
+    """The arguments the user may change, with how to edit each one."""
+
+    from apps.assistant.tools import registry
+
+    spec = registry.get(step.tool_name)
+    if spec is None or spec.write is None:
+        return []
+    fields = []
+    for name in spec.write.editable_fields:
+        info = spec.args_model.model_fields.get(name)
+        if info is None:
+            continue
+        kind = "text"
+        if info.annotation is datetime:
+            kind = "datetime"
+        elif any(getattr(rule, "max_length", 0) > LONG_TEXT for rule in info.metadata):
+            kind = "longtext"
+        fields.append(
+            {
+                "name": name,
+                "label": info.title or name.replace("_", " ").capitalize(),
+                "type": kind,
+                "value": step.args.get(name),
+            }
+        )
+    return fields
+
+
+def step_view(step: PlanStep) -> dict[str, Any]:
+    from apps.assistant.tools import registry
+
+    spec = registry.get(step.tool_name)
+    return {
+        "index": step.index,
+        "tool": step.tool_name,
+        "label": spec.label if spec else step.tool_name,
+        "description": step.description,
+        "before": step.preview.get("before", ""),
+        "after": step.preview.get("after", ""),
+        "risk": step.risk,
+        "included": step.included,
+        "status": step.status,
+        "blocked_reason": step.blocked_reason,
+        "error_text": step.error_text,
+        "depends_on": list(step.depends_on or []),
+        "editable": editable_fields(step),
+    }
+
+
+def is_expired(plan: AssistantPlan) -> bool:
+    waiting = plan.status == AssistantPlan.Status.AWAITING_USER
+    return waiting and plan.expires_at <= timezone.now()
+
+
+def plan_view(plan: AssistantPlan, steps: list[PlanStep]) -> dict[str, Any]:
+    return {
+        "id": str(plan.id),
+        "thread_id": str(plan.thread_id),
+        # The model's first change call: the thread shows the card there.
+        "source_call_id": plan.source_call_id,
+        "title": plan.title,
+        "rationale": plan.rationale,
+        "status": plan.status,
+        "revision": plan.revision,
+        "created_at": plan.created_at.isoformat(),
+        "expires_at": plan.expires_at.isoformat(),
+        "expired": is_expired(plan),
+        "finished_at": plan.finished_at.isoformat() if plan.finished_at else None,
+        "steps": [step_view(step) for step in steps],
+    }
+
+
+async def load_view(plan_id) -> dict[str, Any]:
+    plan = await AssistantPlan.objects.aget(pk=plan_id)
+    steps = [step async for step in PlanStep.objects.filter(plan=plan)]
+    return plan_view(plan, steps)
+
+
+async def publish_plan(plan_id) -> dict[str, Any]:
+    """Send the plan as it is now to every tab and phone of its user."""
+
+    from apps.routing.screen_pop import publish_workspace_frame
+
+    view = await load_view(plan_id)
+    plan = await AssistantPlan.objects.only("organisation_id", "created_by_id").aget(
+        pk=plan_id
+    )
+    try:
+        await publish_workspace_frame(
+            organisation_id=plan.organisation_id,
+            frame=PLAN_FRAME,
+            payload=view,
+            user_id=plan.created_by_id,
+        )
+    except Exception:  # noqa: BLE001 - the card reloads the plan on reconnect
+        logger.warning("plan frame failed plan=%s", plan_id, exc_info=True)
+    return view
+
+
+# Pushes -------------------------------------------------------------------------
+
+
+class PlanPush(BaseModel):
+    event: str
+    title: str
+    body: str
+
+
+def push_for(view: dict[str, Any]) -> PlanPush | None:
+    """The push for a plan in this state, if it warrants one."""
+
+    steps = [step for step in view["steps"] if step["included"]]
+    done = sum(1 for step in steps if step["status"] == PlanStep.Status.SUCCEEDED)
+    status = view["status"]
+    if status == AssistantPlan.Status.AWAITING_USER:
+        return PlanPush(
+            event=AWAITING_EVENT,
+            title="A plan is waiting for you",
+            body=view["title"],
+        )
+    if status == AssistantPlan.Status.SUCCEEDED:
+        return PlanPush(event=DONE_EVENT, title="Plan done", body=view["title"])
+    if status in {
+        AssistantPlan.Status.PARTIALLY_SUCCEEDED,
+        AssistantPlan.Status.FAILED,
+    }:
+        return PlanPush(
+            event=FAILED_EVENT,
+            title="Plan didn't fully run",
+            body=f"{view['title']}: {done} of {len(steps)} steps done.",
+        )
+    return None
+
+
+async def push_plan(view: dict[str, Any], *, organisation_id, user_id) -> str:
+    """Send the plan's push to the user's phones. A plan waiting for its
+    user is pushed only when they aren't online at a desk."""
+
+    from apps.notifications.services.push import (
+        PAYLOAD_VERSION,
+        STANDARD,
+        PushMessage,
+        _live_devices,
+        _send,
+    )
+    from apps.notifications.services.router import _user_is_online
+
+    push = push_for(view)
+    if push is None:
+        return "no-push"
+    if push.event == AWAITING_EVENT and await _user_is_online(
+        organisation_id=organisation_id, user_id=user_id
+    ):
+        return "online"
+    devices = await _live_devices(user_id)
+    if not devices:
+        return "no-device"
+    message = PushMessage(
+        title=push.title,
+        body=push.body[:180],
+        data={
+            "v": str(PAYLOAD_VERSION),
+            "type": push.event,
+            "class": STANDARD,
+            "org": str(organisation_id),
+            # The plan's conversation: the card is in it.
+            "route": f"kora://app/ask?thread={view['thread_id']}",
+            "id_plan_id": view["id"],
+            "id_thread_id": view["thread_id"],
+        },
+        push_class=STANDARD,
+        collapse_key=f"plan:{view['id']}",
+        ttl_seconds=60 * 60,
+        category="PLAN",
+    )
+    try:
+        result = await _send(devices, message)
+    except Exception:  # noqa: BLE001 - the plan card has the outcome anyway
+        logger.warning("plan push failed plan=%s", view["id"], exc_info=True)
+        return "failed"
+    return f"sent:{result.sent}"

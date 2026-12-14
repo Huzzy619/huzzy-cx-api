@@ -3,6 +3,8 @@
 from ninja import Router
 
 from apps.assistant.index.writer import index_interaction
+from apps.assistant.plans import execution
+from apps.assistant.schemas import PlanWorkIn
 from apps.common.org_path import require_body_matches_path
 from apps.interactions.permissions import TemporalWorkerAuth
 from apps.interactions.schemas import PostcallIn
@@ -19,3 +21,23 @@ async def index(request, payload: PostcallIn):
         interaction_id=payload.interaction_id,
         organisation_id=payload.organisation_id,
     )
+
+
+@router.post("/plans/outline", response={200: dict})
+async def plan_outline(request, payload: PlanWorkIn):
+    """The steps an approved plan runs, in order (ASK-PLAN-20)."""
+
+    require_body_matches_path(request, payload.organisation_id)
+    return await execution.outline(payload.plan_id)
+
+
+@router.post("/plans/run-step", response={200: dict})
+async def plan_run_step(request, payload: PlanWorkIn):
+    require_body_matches_path(request, payload.organisation_id)
+    return await execution.run_step(payload.plan_id, payload.index or 0)
+
+
+@router.post("/plans/finish", response={200: dict})
+async def plan_finish(request, payload: PlanWorkIn):
+    require_body_matches_path(request, payload.organisation_id)
+    return await execution.finish(payload.plan_id)
