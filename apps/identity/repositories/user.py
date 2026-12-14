@@ -37,6 +37,16 @@ class UserRepository(BaseRepository[User]):
         qs = self.model.objects.filter(id__in=user_ids).only("id", "email", "full_name")
         return [user async for user in qs]
 
+    async def afull_names_by_ids(self, user_ids) -> dict[str, str]:
+        """``{str(user id): full_name}`` for the given ids."""
+
+        return {
+            str(pk): name
+            async for pk, name in self.model.objects.filter(
+                pk__in=user_ids
+            ).values_list("id", "full_name")
+        }
+
     async def aemail_for_id(self, user_id) -> str | None:
         return (
             await self.model.objects.filter(id=user_id)

@@ -94,6 +94,16 @@ class InteractionSummaryRepository(BaseRepository[InteractionSummary]):
     ) -> InteractionSummary | None:
         return await self.afilter_first(interaction=interaction, version=version)
 
+    async def latest_texts(self, interaction_id) -> tuple[str, str] | None:
+        """``(executive_summary, summary)`` of the newest version, if any."""
+
+        return await (
+            self.filter(interaction_id=interaction_id)
+            .order_by("-version")
+            .values_list("executive_summary", "summary")
+            .afirst()
+        )
+
 
 class CallRecordingRepository(BaseRepository[CallRecording]):
     model = CallRecording

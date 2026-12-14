@@ -1,6 +1,7 @@
 """Action request/response schemas."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -80,3 +81,51 @@ class DecisionResultOut(Schema):
 
 
 ApprovalFilter = Literal["pending", "decided", "all"]
+
+
+# --- High-risk action definitions ---------------------------------------------
+
+
+class TierIn(Schema):
+    max_amount: Decimal | None = None  # None: every amount above the others
+    roles: list[str] = Field(min_length=1)
+
+
+class DefinitionCreate(Schema):
+    code: str = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9][a-z0-9_.-]*$")
+    maximum_amount: Decimal = Field(gt=0)
+    tiers: list[TierIn] = Field(min_length=1)
+    currency: str = Field(default="NGN", min_length=3, max_length=3)
+    requires_verified_customer: bool = True
+    allow_ai_initiation: bool = False
+    approval_sla_hours: int = Field(default=24, ge=1, le=720)
+    compensate_api_ref: str = Field(default="", max_length=255)
+    input_schema: dict = Field(default_factory=dict)
+    is_active: bool = True
+
+
+class DefinitionUpdate(Schema):
+    maximum_amount: Decimal | None = Field(default=None, gt=0)
+    tiers: list[TierIn] | None = None
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    requires_verified_customer: bool | None = None
+    allow_ai_initiation: bool | None = None
+    approval_sla_hours: int | None = Field(default=None, ge=1, le=720)
+    compensate_api_ref: str | None = Field(default=None, max_length=255)
+    input_schema: dict | None = None
+    is_active: bool | None = None
+
+
+class DefinitionOut(Schema):
+    id: UUID
+    code: str
+    currency: str
+    tiers: list[dict]
+    maximum_amount: Decimal
+    requires_verified_customer: bool
+    allow_ai_initiation: bool
+    approval_sla_hours: int
+    compensate_api_ref: str
+    input_schema: dict
+    policy_version: int
+    is_active: bool
