@@ -31,6 +31,12 @@ class UserRepository(BaseRepository[User]):
     async def aby_id(self, user_id) -> User | None:
         return await self.model.objects.filter(id=user_id).afirst()
 
+    async def alist_names_by_ids(self, user_ids) -> list[User]:
+        """Users with only ``id``, ``email`` and ``full_name`` loaded."""
+
+        qs = self.model.objects.filter(id__in=user_ids).only("id", "email", "full_name")
+        return [user async for user in qs]
+
 
 class MembershipRepository(BaseRepository[OrganisationMembership]):
     model = OrganisationMembership
