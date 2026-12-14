@@ -37,6 +37,13 @@ class UserRepository(BaseRepository[User]):
         qs = self.model.objects.filter(id__in=user_ids).only("id", "email", "full_name")
         return [user async for user in qs]
 
+    async def aemail_for_id(self, user_id) -> str | None:
+        return (
+            await self.model.objects.filter(id=user_id)
+            .values_list("email", flat=True)
+            .afirst()
+        )
+
 
 class MembershipRepository(BaseRepository[OrganisationMembership]):
     model = OrganisationMembership
