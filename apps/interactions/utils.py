@@ -4,6 +4,7 @@ from typing import Any
 
 from ninja.errors import HttpError
 
+from apps.common.permissions import Permission
 from apps.common.security import SecurityContext
 from apps.interactions.schemas import InteractionCreatedOut
 
@@ -28,3 +29,9 @@ def created_interaction_out(interaction: Any) -> InteractionCreatedOut:
 
 def organisation_id(request: Any):
     return request.auth.organisation_id
+
+
+def can_read_interaction(principal) -> bool:
+    return principal.has_permission(
+        Permission.INTERACTIONS_READ_QUEUE
+    ) or principal.has_permission(Permission.INTERACTIONS_READ_ASSIGNED)

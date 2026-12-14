@@ -2,16 +2,15 @@
 
 from uuid import UUID
 
-from django.utils import timezone
 from ninja import Router
 from ninja.errors import HttpError
 from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
-from apps.interactions.models import InteractionEvent
 from apps.interactions.schemas import (
     DispositionInput,
     InteractionRead,
@@ -39,22 +38,13 @@ from apps.interactions.services.access import (
     ListRecordingsService,
     ListTranscriptsService,
     RejectAssignmentService,
+    RequestTransferService,
     ReviewSummaryService,
     SubmitDispositionService,
-    TransferInteractionService,
 )
+from apps.interactions.utils import can_read_interaction
 
 router = Router(tags=["interactions"], auth=UniversalAuthBearer())
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
-
-
-def _can_read_interaction(principal) -> bool:
-    return principal.has_permission(
-        Permission.INTERACTIONS_READ_QUEUE
-    ) or principal.has_permission(Permission.INTERACTIONS_READ_ASSIGNED)
 
 
 @router.get("/quality", response=list[QualityEvaluationOut])
@@ -168,7 +158,7 @@ async def get_interaction(request, interaction_id: UUID):
     interaction = await GetInteractionService(
         request.auth.organisation_id, interaction_id
     ).process()
-    if not _can_read_interaction(request.auth):
+    if not can_read_interaction(request.auth):
         raise HttpError(403, "You cannot access this interaction.")
     return interaction
 
@@ -187,7 +177,7 @@ async def post_disposition(request, interaction_id: UUID, payload: DispositionIn
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return {"id": str(updated.id), "disposition_code": updated.disposition_code}
 
 
@@ -206,43 +196,14 @@ async def get_interaction_timeline(request, interaction_id: UUID):
 @router.post("/{interaction_id}/transfer", response={202: dict})
 @require_permission(Permission.INTERACTIONS_TRANSFER)
 async def post_transfer(request, interaction_id: UUID, payload: TransferInput):
-    note = payload.handover_note.strip()
-    if payload.mode == "warm" and not note:
-        raise HttpError(
-            422, "A warm transfer needs a handover note for the next person."
-        )
-    interaction = await GetInteractionService(
-        request.auth.organisation_id, interaction_id
+    return 202, await RequestTransferService(
+        organisation_id=request.auth.organisation_id,
+        interaction_id=interaction_id,
+        queue_id=payload.queue_id,
+        mode=payload.mode,
+        handover_note=payload.handover_note,
+        actor=request.auth,
     ).process()
-    try:
-        result = await TransferInteractionService(
-            interaction=interaction,
-            queue_id=payload.queue_id,
-            actor=request.auth,
-        ).process()
-    except KoraError as exc:
-        raise _http(exc) from exc
-    # The note and mode are part of the record, never dropped in the client (INT-21).
-    await InteractionEvent.objects.acreate(
-        organisation_id=interaction.organisation_id,
-        interaction=interaction,
-        source=InteractionEvent.Source.AGENT,
-        source_scope="transfer",
-        source_event_id=str(result.transfer_request_id),
-        event_type="transfer.requested",
-        occurred_at=timezone.now(),
-        payload={
-            "mode": payload.mode,
-            "handover_note": note,
-            "destination_queue_id": str(payload.queue_id),
-            "requested_by": str(request.auth.user_id or ""),
-        },
-    )
-    return {
-        "status": "accepted",
-        "interaction_id": str(interaction.id),
-        "transfer_request_id": str(result.transfer_request_id),
-    }
 
 
 @router.post(
@@ -259,7 +220,7 @@ async def accept_interaction_assignment(
             assignment_id=assignment_id,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return {
         "assignment_id": str(accepted.id),
         "status": accepted.status,
@@ -285,7 +246,7 @@ async def reject_interaction_assignment(
             reason=payload.reason,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return {
         "assignment_id": str(rejected.id),
         "status": rejected.status,
@@ -317,7 +278,7 @@ async def get_recording_playback(request, interaction_id: UUID, recording_id: UU
             recording_id=recording_id,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.get("/{interaction_id}/transcripts", response=list[TranscriptRead])
@@ -333,7 +294,7 @@ async def get_interaction_transcripts(request, interaction_id: UUID):
 @router.get("/{interaction_id}/summary", response=InteractionSummaryRead)
 async def get_interaction_summary(request, interaction_id: UUID):
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()
-    if not _can_read_interaction(request.auth):
+    if not can_read_interaction(request.auth):
         raise HttpError(403, "You cannot access this interaction.")
     return await GetInteractionSummaryService(
         organisation_id=request.auth.organisation_id,
@@ -345,7 +306,7 @@ async def get_interaction_summary(request, interaction_id: UUID):
 @paginate(PageEnvelope)
 async def get_interaction_tools(request, interaction_id: UUID):
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()
-    if not _can_read_interaction(request.auth):
+    if not can_read_interaction(request.auth):
         raise HttpError(403, "You cannot access this interaction.")
     return await ListInteractionToolsService(
         request.auth.organisation_id, interaction_id
