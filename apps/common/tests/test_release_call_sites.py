@@ -23,7 +23,7 @@ OTHER_SLOW_MODULES = (
     "ai_core/decisions.py",
     "ai_core/postcall_summary.py",
     "developer/services/dispatch.py",
-    "developer/views/webhooks.py",
+    "developer/services/webhooks.py",
     "interactions/services/artifacts.py",
     "interactions/services/temporal_bridge.py",
     "interactions/services/temporal_starter.py",
