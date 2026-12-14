@@ -119,6 +119,8 @@ class ListInteractionsService(BaseService):
         membership_id=None,
         q: str | None = None,
         channel: str | None = None,
+        started_from=None,
+        started_to=None,
     ):
         self.organisation_id = organisation_id
         self.status = status
@@ -127,6 +129,8 @@ class ListInteractionsService(BaseService):
         self.membership_id = membership_id
         self.q = q
         self.channel = channel
+        self.started_from = started_from
+        self.started_to = started_to
 
     async def process(self, *args: Any, **kwargs: Any):
         return await interaction_repository.for_organisation(
@@ -137,6 +141,8 @@ class ListInteractionsService(BaseService):
             membership_id=self.membership_id,
             q=self.q,
             channel=self.channel,
+            started_from=self.started_from,
+            started_to=self.started_to,
         )
 
 

@@ -1,15 +1,22 @@
-"""The Ask Kora graph (ASK-ARCH §3), AK01 skeleton.
+"""The Ask Kora graph (ASK-ARCH §3).
 
-    ingest → guard → route → agent ─┬─ server tool ──→ tools → agent
-                                    ├─ propose_plan ─→ review_plan → agent
-                                    └─ answer / frontend tool → compact → end
+    ingest → guard → route → select_tools → agent ─┬─ server tool → tools → agent
+                                                   ├─ propose_plan → review_plan
+                                                   ├─ frontend tool → compact → end
+                                                   └─ answer → check → compact
 
 - **ingest** reads the page context the client published.
 - **guard** is a stub until the injection and policy checks (AK12).
 - **route** asks the fast model what kind of question this is, so the agent
   binds tools only when the question needs them (ASK-ARCH-20).
-- **agent** answers with the main model. Real tools arrive in AK02; until
-  then only the demo tools exist, and only when ``ASSISTANT_DEMO_TOOLS`` is on.
+- **select_tools** picks the user's permitted tools that fit the question
+  (ASK-TOOL-10, 11).
+- **agent** answers with the main model and the selected tools, for at most
+  ``MAX_TOOL_ROUNDS`` rounds of lookups per answer. The demo tools are added
+  when ``ASSISTANT_DEMO_TOOLS`` is on.
+- **tools** runs a round of tool calls (``tools/runner.py``).
+- **check** regenerates an answer once when it has a figure no tool result
+  supports, then flags it (ASK-ARCH-25).
 - **compact** summarises older turns once the history the model sees grows
   past ``ASSISTANT_COMPACT_AFTER_TOKENS``. The checkpoint keeps every message.
 
@@ -43,7 +50,10 @@ from apps.assistant import demo, prompts
 from apps.assistant.genui import surfaces
 from apps.assistant.genui.operations import CHAT_TARGET, RENDER_TOOL, render_ui_args
 from apps.assistant.llm import ModelTier
-from apps.assistant.run_context import current_run
+from apps.assistant.run_context import NOTICE_EVENT, RunContext, current_run
+from apps.assistant.tools import grounding, registry, retrieval, runner
+from apps.assistant.tools.access import access_note
+from apps.assistant.tools.registry import Permitted
 
 PAGE_CONTEXT_DESCRIPTION = "kora.page_context"
 # The client's page context is cut to this many characters.
@@ -54,6 +64,9 @@ KEEP_RECENT_MESSAGES = 10
 # Config for internal model calls (routing, summaries): the AG-UI adapter
 # streams every model call to the client unless its metadata says not to.
 QUIET: RunnableConfig = {"metadata": {"emit-messages": False, "emit-tool-calls": False}}
+
+# Rounds of tool calls the model may make for one answer (ASK-ARCH-22).
+MAX_TOOL_ROUNDS = 8
 
 RouteKind = Literal["smalltalk", "howto", "data", "action", "live"]
 NEEDS_TOOLS: set[str] = {"data", "action", "live"}
@@ -69,6 +82,8 @@ AskKoraState = TypedDict(
         "ag-ui": dict[str, Any],
         "page_context": str,
         "route": str,
+        # The tools offered for the current question, by name.
+        "tools": list[str],
         # Surfaces shown in this thread, each with the tool call whose result
         # it follows, to rebuild history (ASK-AGUI-42).
         "surfaces": Annotated[list[dict[str, Any]], operator.add],
@@ -118,10 +133,46 @@ def page_context(state: AskKoraState) -> str | None:
     return None
 
 
-def server_tools() -> dict[str, Any]:
-    """The server-side tools this build binds (AK02 replaces the demo set)."""
+def demo_tools() -> dict[str, Any]:
+    """The development demo tools, when ``ASSISTANT_DEMO_TOOLS`` is on."""
 
     return demo.DEMO_TOOLS if settings.ASSISTANT_DEMO_TOOLS else {}
+
+
+def offered_tools(state: AskKoraState, run: RunContext | None) -> dict[str, Permitted]:
+    """The selected tools this user may still use. Permission is checked
+    again here, not trusted from the selection in state."""
+
+    if run is None:
+        return {}
+    allowed = registry.permitted(run.principal)
+    return {name: allowed[name] for name in state.get("tools", []) if name in allowed}
+
+
+def current_turn(messages: list[AnyMessage]) -> list[AnyMessage]:
+    """The messages since the user's latest message."""
+
+    for index in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[index], HumanMessage):
+            return messages[index + 1 :]
+    return list(messages)
+
+
+def latest_question(messages: list[AnyMessage]) -> str:
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return str(message.content)
+    return ""
+
+
+def tool_rounds(messages: list[AnyMessage]) -> int:
+    """How many rounds of tool calls the model made for this answer."""
+
+    return sum(
+        1
+        for message in current_turn(messages)
+        if isinstance(message, AIMessage) and message.tool_calls
+    )
 
 
 def frontend_tools(state: AskKoraState) -> list[dict[str, Any]]:
@@ -331,42 +382,95 @@ def build_graph(
         return {"route": kind}
 
     @noting_failures
-    async def agent(state: AskKoraState, config: RunnableConfig):
+    async def select_tools(state: AskKoraState):
+        run = current_run()
+        messages = state.get("messages") or []
+        needs_tools = state.get("route", "data") in NEEDS_TOOLS
+        if run is None or run.degraded or not needs_tools:
+            return {"tools": []}
+        allowed = registry.permitted(run.principal)
+        chosen = await retrieval.select(
+            latest_question(messages), [item.spec for item in allowed.values()]
+        )
+        return {"tools": [spec.name for spec in chosen]}
+
+    def system_prompt(
+        state: AskKoraState, *, offered: bool, demo_bound: bool, capped: bool
+    ):
         run = current_run()
         degraded = bool(run and run.degraded)
         needs_tools = state.get("route", "data") in NEEDS_TOOLS
-        bound = server_tools() if needs_tools and not degraded else {}
-        tools_note = "demo" if bound else ("none" if needs_tools else "")
-        prompt = prompts.compose(
+        if offered:
+            tools_mode = "data"
+        else:
+            tools_mode = "none" if needs_tools else ""
+        access = ""
+        if run is not None and needs_tools and not degraded:
+            access = access_note(registry.permitted(run.principal))
+        return prompts.compose(
             role=run.principal.role if run else None,
             organisation_name=run.organisation_name if run else "",
             timezone=run.timezone if run else "UTC",
             page_context=state.get("page_context") or None,
-            tools=tools_note,
+            tools=tools_mode,
+            demo=demo_bound,
+            access=access,
+            capped=capped,
             degraded=degraded,
             summary=state.get("summary", ""),
         )
-        if run is not None:
-            run.prompt_hash = prompt.hash
+
+    def visible_history(state: AskKoraState) -> list[AnyMessage]:
         history = model_messages(state.get("messages", []))
         if state.get("summary"):
             history = history[state.get("summary_upto", 0) :]
+        return history
+
+    @noting_failures
+    async def agent(state: AskKoraState, config: RunnableConfig):
+        run = current_run()
+        degraded = bool(run and run.degraded)
+        needs_tools = state.get("route", "data") in NEEDS_TOOLS
+        capped = tool_rounds(state.get("messages", [])) >= MAX_TOOL_ROUNDS
+        usable = needs_tools and not degraded and not capped
+        offered = offered_tools(state, run) if usable else {}
+        demo_bound = demo_tools() if usable else {}
+        prompt = system_prompt(
+            state, offered=bool(offered), demo_bound=bool(demo_bound), capped=capped
+        )
+        if run is not None:
+            run.prompt_hash = prompt.hash
         model = model_factory(ModelTier.MAIN)
         _record_model(model)
-        tools = [*bound.values(), *frontend_tools(state)]
+        tools = [
+            *(item.spec.model_schema() for item in offered.values()),
+            *demo_bound.values(),
+            *frontend_tools(state),
+        ]
         if tools:
             model = model.bind_tools(tools)
         response = await model.ainvoke(
-            [SystemMessage(content=prompt.text), *history], config
+            [SystemMessage(content=prompt.text), *visible_history(state)], config
         )
         return {"messages": [response]}
 
     @noting_failures
     async def run_tools(state: AskKoraState, config: RunnableConfig):
+        run = current_run()
+        calls = last_tool_calls(state)
+        offered = offered_tools(state, run)
+        ran: dict[str, ToolMessage] = {}
+        registry_calls = [call for call in calls if call["name"] in offered]
+        if registry_calls and run is not None:
+            for message in await runner.run_calls(registry_calls, offered, run, config):
+                ran[message.tool_call_id] = message
         results: list[ToolMessage] = []
         shown: list[dict[str, Any]] = []
-        for call in last_tool_calls(state):
-            if call["name"] == demo.get_kpi_snapshot.name:
+        for call in calls:
+            if call["id"] in ran:
+                results.append(ran[call["id"]])
+                continue
+            if call["name"] == demo.get_kpi_snapshot.name and demo_tools():
                 data = json.loads(await demo.get_kpi_snapshot.ainvoke(call["args"]))
                 operations = surfaces.kpi_overview(**demo.overview_parts(data))
                 await emit_surface(operations, config)
@@ -379,10 +483,67 @@ def build_graph(
                 content = json.dumps(
                     {"shown_to_user": "cards, chart and table", "data": data}
                 )
-            else:
+            elif call["name"] in demo_tools():
                 content = f"Tool {call['name']} was not run: call one tool at a time."
+            else:
+                content = (
+                    f"Tool {call['name']} was not run: there is no such tool for "
+                    "this user."
+                )
             results.append(ToolMessage(content=content, tool_call_id=call["id"]))
         return {"messages": results, "surfaces": shown}
+
+    @noting_failures
+    async def check(state: AskKoraState, config: RunnableConfig):
+        """Regenerate an answer whose figures no tool result supports, once;
+        if the new one still has such figures, keep it and flag it."""
+
+        messages = state.get("messages") or []
+        answer = messages[-1] if messages else None
+        if not isinstance(answer, AIMessage) or answer.tool_calls:
+            return {}
+        results = [
+            str(message.content)
+            for message in current_turn(messages)
+            if isinstance(message, ToolMessage)
+        ]
+        if not results:
+            return {}  # nothing was looked up, so nothing to check against
+        known_text = latest_question(messages) + "\n" + state.get("page_context", "")
+        missing = grounding.ungrounded(str(answer.content), results, known_text)
+        if not missing:
+            return {}
+        prompt = system_prompt(state, offered=True, demo_bound=False, capped=False)
+        model = model_factory(ModelTier.MAIN)
+        _record_model(model)
+        correction = SystemMessage(
+            content=(
+                "Your last answer had figures that are not in any tool result: "
+                f"{', '.join(missing)}. Rewrite the answer using only figures "
+                "from the tool results. If a figure isn't there, say you don't "
+                "have it."
+            )
+        )
+        history = visible_history(state)[:-1]
+        reply = await model.ainvoke(
+            [SystemMessage(content=prompt.text), *history, correction], QUIET
+        )
+        # Same id: the client replaces the streamed draft with this answer.
+        fixed = AIMessage(content=reply.content, id=answer.id)
+        if grounding.ungrounded(str(fixed.content), results, known_text):
+            run = current_run()
+            if run is not None:
+                run.ungrounded = True
+            await adispatch_custom_event(
+                NOTICE_EVENT,
+                {
+                    "kind": "unverified",
+                    "message": "Some figures in this answer couldn't be matched "
+                    "to Kora's data. Check them in Reports before you use them.",
+                },
+                config=config,
+            )
+        return {"messages": [fixed]}
 
     @noting_failures
     async def review_plan(state: AskKoraState):
@@ -430,29 +591,36 @@ def build_graph(
 
     def after_agent(state: AskKoraState) -> str:
         names = {call["name"] for call in last_tool_calls(state)}
-        if demo.propose_plan.name in names:
+        if demo.propose_plan.name in names and demo_tools():
             return "review_plan"
-        if names & server_tools().keys():
+        frontend = {tool["function"]["name"] for tool in frontend_tools(state)}
+        if names - frontend:
+            # Server tools, or a name no tool has: the tools node answers it.
             return "tools"
-        # An answer, or a frontend tool that the client runs: the run ends.
-        return "compact"
+        if names:
+            return "compact"  # a frontend tool, which the client runs
+        return "check"
 
     builder = StateGraph(AskKoraState, output_schema=PublicState)
     builder.add_node("ingest", ingest)
     builder.add_node("guard", guard)
     builder.add_node("route", route)
+    builder.add_node("select_tools", select_tools)
     builder.add_node("agent", agent)
     builder.add_node("tools", run_tools)
     builder.add_node("review_plan", review_plan)
+    builder.add_node("check", check)
     builder.add_node("compact", compact)
     builder.add_edge(START, "ingest")
     builder.add_edge("ingest", "guard")
     builder.add_edge("guard", "route")
-    builder.add_edge("route", "agent")
+    builder.add_edge("route", "select_tools")
+    builder.add_edge("select_tools", "agent")
     builder.add_conditional_edges(
-        "agent", after_agent, ["tools", "review_plan", "compact"]
+        "agent", after_agent, ["tools", "review_plan", "check", "compact"]
     )
     builder.add_edge("tools", "agent")
     builder.add_edge("review_plan", "agent")
+    builder.add_edge("check", "compact")
     builder.add_edge("compact", END)
     return builder.compile(checkpointer=checkpointer)

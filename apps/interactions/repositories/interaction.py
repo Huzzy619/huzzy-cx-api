@@ -24,6 +24,8 @@ class InteractionRepository(BaseRepository[Interaction]):
         membership_id=None,
         q: str | None = None,
         channel: str | None = None,
+        started_from=None,
+        started_to=None,
     ):
         qs = self.filter(
             organisation_id=organisation_id,
@@ -35,6 +37,10 @@ class InteractionRepository(BaseRepository[Interaction]):
             qs = qs.filter(customer_id=customer_id)
         if channel:
             qs = qs.filter(channel=channel)
+        if started_from:
+            qs = qs.filter(created_at__gte=started_from)
+        if started_to:
+            qs = qs.filter(created_at__lt=started_to)
         if q and q.strip():
             # Customer name or reference, or the exact phone (mobile search, M05).
             term = q.strip()[:100]
@@ -60,6 +66,18 @@ class InteractionRepository(BaseRepository[Interaction]):
         # Return the queryset, not a sliced list: the page envelope counts and pages it.
         # Slicing here capped `count` at 100 and made page 2 unreachable.
         return qs.order_by("-created_at")
+
+    async def handled_by(self, *, interaction_id, membership_id) -> bool:
+        """Whether this member took the conversation (the "mine" rule)."""
+
+        return await self.filter(
+            id=interaction_id,
+            assignments__agent__membership_id=membership_id,
+            assignments__status__in=(
+                InteractionAssignment.Status.ACCEPTED,
+                InteractionAssignment.Status.ENDED,
+            ),
+        ).aexists()
 
     async def in_organisation(
         self, *, organisation_id, interaction_id

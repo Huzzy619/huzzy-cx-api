@@ -2,7 +2,7 @@
 
 The AG-UI view builds it from the forwarded bearer token for every request,
 including a resume after an interrupt, and sets it before the run starts.
-Graph nodes and (from AK02) tools read it; they never take identity from the
+Graph nodes and tools read it; they never take identity from the
 model's arguments.
 """
 
@@ -22,10 +22,19 @@ class RunContext:
     # Filled in by the graph so the run record can keep them.
     prompt_hash: str = ""
     models_used: set[str] = field(default_factory=set)
+    # One entry per tool call (ASK-SEC-12), and the seconds tools have taken.
+    tool_calls: list[dict] = field(default_factory=list)
+    tool_seconds: float = 0.0
+    # The answer kept a figure no tool result supports (ASK-ARCH-25).
+    ungrounded: bool = False
     # The exception that ended the run. The AG-UI adapter turns it into a bare
     # RUN_ERROR, so the run keeps it to report a proper error code.
     failure: BaseException | None = None
 
+
+# Custom AG-UI events the client shows: banners (degraded, limits, unverified
+# figures) and the tool status line.
+NOTICE_EVENT = "kora.notice"
 
 _current: ContextVar[RunContext | None] = ContextVar("assistant_run", default=None)
 

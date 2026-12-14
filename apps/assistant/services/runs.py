@@ -35,7 +35,7 @@ from langchain_core.callbacks import get_usage_metadata_callback
 
 from apps.ai_core.chat import LlmUnavailable
 from apps.assistant.models import AssistantRun, AssistantThread
-from apps.assistant.run_context import RunContext, set_current_run
+from apps.assistant.run_context import NOTICE_EVENT, RunContext, set_current_run
 from apps.assistant.services import limits, metering
 from apps.assistant.services.projection import project_thread
 from apps.common.db import release_db_connection
@@ -46,7 +46,6 @@ logger = logging.getLogger(__name__)
 # reads; the rest is model time).
 RUN_TIMEOUT_SECONDS = 120
 STOP_POLL_SECONDS = 0.25
-NOTICE_EVENT = "kora.notice"
 INTERRUPT_EVENT = "on_interrupt"
 
 # Running tasks, so they are not garbage-collected mid-run, and so the view
@@ -202,6 +201,8 @@ async def _finish(run: Run, usage: dict[str, Any], started: float) -> None:
     record.credits = metering.credits_for(record.input_tokens + record.output_tokens)
     record.models_used = sorted(run.context.models_used | set(usage))
     record.prompt_hash = run.context.prompt_hash
+    record.tool_calls = run.context.tool_calls
+    record.ungrounded = run.context.ungrounded
     record.duration_ms = int((time.monotonic() - started) * 1000)
     record.finished_at = timezone.now()
     try:

@@ -44,14 +44,19 @@ def compose(
     timezone: str = "UTC",
     page_context: str | None = None,
     tools: str = "none",
+    demo: bool = False,
+    access: str = "",
+    capped: bool = False,
     degraded: bool = False,
     summary: str = "",
 ) -> Prompt:
     """Build the system prompt.
 
-    ``tools`` is "demo" when the demo data tools are bound, "none" when the
-    question needs data that this build can't look up, and "" when the
-    question needs no tools.
+    ``tools`` is "data" when the user's data tools are offered, "none" when
+    the question needs data but no tool is offered, and "" when the question
+    needs no tools. ``demo`` adds the development demo tools; ``access`` is
+    what the user can and can't see; ``capped`` says the lookups for this
+    answer are used up.
     """
 
     parts = [fragment("system")]
@@ -64,10 +69,17 @@ def compose(
     parts.append(" ".join(facts))
     if degraded:
         parts.append(fragment("degraded"))
-    elif tools == "demo":
-        parts.append(fragment("demo_tools"))
-    elif tools == "none":
-        parts.append(fragment("no_tools"))
+    else:
+        if tools == "data":
+            parts.append(fragment("tools"))
+        if access:
+            parts.append(access)
+        if demo:
+            parts.append(fragment("demo_tools"))
+        if tools == "none" and not demo and not access:
+            parts.append(fragment("no_tools"))
+        if capped:
+            parts.append(fragment("capped"))
     if summary:
         parts.append(
             "Earlier in this conversation (summarised):\n"

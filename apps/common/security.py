@@ -63,6 +63,8 @@ def require_permission(*permissions: str) -> Callable[[Any], Any]:
                     request.auth.require(permission)
                 return await func(request, *args, **kwargs)
 
+            # Read by Ask Kora's tool coverage report (ASK-TOOL-21).
+            async_wrapper.required_permissions = permissions  # type: ignore[attr-defined]
             return async_wrapper
 
         @wraps(func)
@@ -71,6 +73,7 @@ def require_permission(*permissions: str) -> Callable[[Any], Any]:
                 request.auth.require(permission)
             return func(request, *args, **kwargs)
 
+        sync_wrapper.required_permissions = permissions  # type: ignore[attr-defined]
         return sync_wrapper
 
     return decorator

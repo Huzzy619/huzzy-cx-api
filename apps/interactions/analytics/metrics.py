@@ -33,6 +33,7 @@ def _in_range(
     sample=False,
     voice_agent_id=None,
     version_id=None,
+    handled_by_membership_id=None,
 ):
     qs = Interaction.objects.filter(organisation_id=organisation_id).filter(
         Q(started_at__gte=frm, started_at__lt=to)
@@ -56,6 +57,13 @@ def _in_range(
         if version_id:
             sessions = sessions.filter(voice_agent_version_id=version_id)
         qs = qs.filter(id__in=sessions.values("interaction_id"))
+    if handled_by_membership_id:
+        # One person's own figures (Ask Kora, ASK-SEC-01): the conversations
+        # they took, the same rule as the interactions list's "mine" view.
+        qs = qs.filter(
+            assignments__agent__membership_id=handled_by_membership_id,
+            assignments__status__in=HANDLED,
+        ).distinct()
     return qs
 
 

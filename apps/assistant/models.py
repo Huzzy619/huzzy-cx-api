@@ -108,6 +108,11 @@ class AssistantRun(BaseModel):
     degraded = models.BooleanField(default=False)
     models_used = models.JSONField(default=list, blank=True)
     prompt_hash = models.CharField(max_length=64, blank=True, default="")
+    # One entry per tool call: tool, argument hash, scope, rows, masked and
+    # removed values, milliseconds, status (ASK-SEC-12).
+    tool_calls = models.JSONField(default=list, blank=True)
+    # The answer kept a figure no tool result supports (ASK-ARCH-25).
+    ungrounded = models.BooleanField(default=False)
     input_tokens = models.PositiveIntegerField(default=0)
     output_tokens = models.PositiveIntegerField(default=0)
     credits = models.PositiveIntegerField(default=0)

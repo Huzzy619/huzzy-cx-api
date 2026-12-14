@@ -26,6 +26,22 @@ class QueueRepository(BaseRepository[Queue]):
         qs = self.filter(contact_centre=centre).order_by("name")
         return [queue async for queue in qs]
 
+    async def for_organisation(self, organisation_id) -> list[Queue]:
+        qs = (
+            self.filter(organisation_id=organisation_id)
+            .select_related("contact_centre", "overflow_queue")
+            .order_by("contact_centre__name", "name")
+        )
+        return [queue async for queue in qs]
+
+    async def with_requirements(self, *, organisation_id, queue_id) -> Queue | None:
+        return await self.afilter_first(
+            related_objects=["contact_centre", "overflow_queue"],
+            prefetch_related_objects=["requirements__skill"],
+            organisation_id=organisation_id,
+            id=queue_id,
+        )
+
 
 class ChannelConnectionRepository(BaseRepository[ChannelConnection]):
     model = ChannelConnection
