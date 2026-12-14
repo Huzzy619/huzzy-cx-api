@@ -544,3 +544,87 @@ class VoiceToolRunInput(BaseModel):
     tool_name: str = Field(min_length=1, max_length=120)
     idempotency_key: str = Field(min_length=1, max_length=255)
     payload: dict = Field(default_factory=dict)
+
+
+# --- Agent Studio (S30/S31) -------------------------------------------------------
+
+
+class VersionOut(Schema):
+    id: UUID
+    version: int
+    status: str
+    config: dict
+    published_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class StudioStateOut(Schema):
+    draft: VersionOut | None = None
+    live: VersionOut | None = None
+    changes_ahead: int
+    draft_hash: str | None = None
+    live_hash: str | None = None
+    saved: bool | None = None
+
+
+class DraftIn(Schema):
+    config: dict
+    base_hash: str | None = None
+
+
+class RollbackIn(Schema):
+    version: str = Field(min_length=1, max_length=64)
+    acknowledgement: str = ""
+
+
+class LintIn(Schema):
+    config: dict
+
+
+class Assertions(Schema):
+    outcome: Literal["resolved", "handoff"] | None = None
+    must_call: list[str] = Field(default_factory=list)
+    must_not_call: list[str] = Field(default_factory=list)
+    idv_state: Literal["verified", "not_verified"] | None = None
+    max_turns: int | None = Field(default=None, ge=1, le=10)
+    banned_phrases: list[str] = Field(default_factory=list)
+
+
+class ScenarioIn(Schema):
+    name: str | None = Field(default=None, max_length=120)
+    persona: str | None = Field(default=None, max_length=2000)
+    goal: str | None = Field(default=None, max_length=2000)
+    opening: str | None = Field(default=None, max_length=2000)
+    script: list[str] | None = None
+    assertions: Assertions | None = None
+    critical: bool | None = None
+    judge_enabled: bool | None = None
+    template: str | None = None
+
+
+class ScenarioOut(Schema):
+    id: UUID
+    name: str
+    persona: str
+    goal: str
+    opening: str
+    script: list
+    assertions: dict
+    critical: bool
+    judge_enabled: bool
+    source: str
+    source_interaction_id: UUID | None = None
+    created_at: datetime
+
+
+class DeriveIn(Schema):
+    interaction_id: UUID
+    name: str = Field(default="", max_length=120)
+
+
+class SuiteRunIn(Schema):
+    mode: Literal["text", "audio"] = "text"
+
+
+class SuiteSettingsIn(Schema):
+    publish_requires_all_pass: bool

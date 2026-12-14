@@ -6,6 +6,7 @@ from ninja import Router
 from ninja.errors import HttpError
 
 from apps.common.exceptions import IdvRequiredError, KoraError
+from apps.common.http import kora_http
 from apps.voice_agents.permissions import VoiceWorkerAuth
 from apps.voice_agents.schemas import (
     CredentialInput,
@@ -45,10 +46,6 @@ discovery_router = Router(
 )
 
 
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
-
-
 def _tool_error(result) -> None:
     if result.status == "denied":
         raise HttpError(403, "Tool not permitted for this session.")
@@ -65,7 +62,7 @@ async def issue_credentials(request, payload: CredentialInput):
             payload=payload, principal=request.auth
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return CredentialOutput(
         token=result["token"],
         expires_at=result["expires_at"],
@@ -83,7 +80,7 @@ async def initialize_session(request, payload: SessionInitializeInput):
     try:
         session = await InitializeVoiceSessionService(payload=payload).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     from apps.voice_agents.services.sessions import allowed_tools_for_session
 
     version = session.voice_agent_version

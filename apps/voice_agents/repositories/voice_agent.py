@@ -1,6 +1,7 @@
 from apps.common.base_repository import BaseRepository
 from apps.voice_agents.models import (
     IdentityVerificationAttempt,
+    SuiteRun,
     VoiceAgent,
     VoiceAgentVersion,
     VoiceSession,
@@ -87,8 +88,21 @@ class VoiceToolInvocationRepository(BaseRepository[VoiceToolInvocation]):
     model = VoiceToolInvocation
 
 
+class SuiteRunRepository(BaseRepository[SuiteRun]):
+    model = SuiteRun
+
+    async def recent_for_agent(self, voice_agent, *, limit: int) -> list[SuiteRun]:
+        """Newest first, with the version loaded."""
+
+        qs = self.filter(
+            voice_agent=voice_agent, related_objects=["voice_agent_version"]
+        ).order_by("-created_at")[:limit]
+        return [run async for run in qs]
+
+
 voice_agent_repository = VoiceAgentRepository()
 voice_agent_version_repository = VoiceAgentVersionRepository()
 voice_session_repository = VoiceSessionRepository()
 identity_verification_attempt_repository = IdentityVerificationAttemptRepository()
 voice_tool_invocation_repository = VoiceToolInvocationRepository()
+suite_run_repository = SuiteRunRepository()
