@@ -292,3 +292,24 @@ class CallStateOut(Schema):
     interaction_id: str
     status: str
     hold_audio: bool = False
+
+
+# --- Desk channel parity and density (S21) --------------------------------------
+
+
+class DeskMessageInput(Schema):
+    body: str = ""
+    template_name: str | None = None
+    idempotency_key: str = ""
+    # From POST .../attachments; ``body`` becomes the caption.
+    upload_id: str | None = None
+
+
+class AttachmentUrlOut(Schema):
+    url: str
+    mime_type: str
+    expires_in: int
+
+
+class PreferenceInput(Schema):
+    density: Literal["comfortable", "compact"] | None = None
