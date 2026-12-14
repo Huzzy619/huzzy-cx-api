@@ -503,6 +503,17 @@ class HandoffOutput(Schema):
     reserved_agent_id: UUID | None = None
 
 
+class LiveLineInput(BaseModel):
+    """One final line of a call in progress, for Ask Kora's live view (AK06)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: str = Field(min_length=1, max_length=20)
+    text: str = Field(min_length=1, max_length=4000)
+    # Unix time the line was spoken.
+    spoken_at: float | None = None
+
+
 class SessionEventInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

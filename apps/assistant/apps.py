@@ -13,3 +13,8 @@ class AssistantConfig(AppConfig):
 
         # Purging a transcript removes the search chunks that quote it.
         retention.on_transcript_purged(delete_conversation_chunks)
+
+        # New chat messages are live lines for whoever watches (AK06).
+        from apps.assistant.live import signals
+
+        signals.connect()

@@ -21,6 +21,7 @@ DOMAINS = (
     "changes",
     "workforce",
     "routing",
+    "live",
 )
 
 _tools: dict[str, ToolSpec] = {}

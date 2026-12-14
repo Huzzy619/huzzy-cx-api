@@ -480,6 +480,36 @@ class RecordVoiceSessionEventService(BaseService):
         return {"status": "recorded"}
 
 
+class RecordLiveLineService(BaseService):
+    """A line said on a call in progress: kept for 15 minutes and sent to
+    whoever watches the call (ASK-CI-40). Never stored as an event; the
+    transcript is written once the call ends."""
+
+    def __init__(self, *, session, payload):
+        self.session = session
+        self.payload = payload
+
+    async def process(self, *args: Any, **kwargs: Any):
+        from apps.assistant.live.lines import record_line
+        from apps.interactions.models import Interaction
+
+        started_at = (
+            await Interaction.objects.filter(id=self.session.interaction_id)
+            .values_list("started_at", flat=True)
+            .afirst()
+        )
+        at = None
+        if started_at and self.payload.spoken_at:
+            at = max(self.payload.spoken_at - started_at.timestamp(), 0.0)
+        await record_line(
+            interaction_id=self.session.interaction_id,
+            role=self.payload.role,
+            text=self.payload.text,
+            at=at,
+        )
+        return {"status": "sent"}
+
+
 class EndVoiceSessionService(BaseService):
     """The worker reporting that its job finished."""
 

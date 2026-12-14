@@ -642,6 +642,178 @@ def _history(data, args) -> list[Candidate]:
     ]
 
 
+# Live (AK06) ------------------------------------------------------------------
+
+# Live cards offered from one floor answer, besides its table.
+LIVE_CARDS = 3
+
+
+def _live_props(item: dict[str, Any], as_of: str | None, source: str) -> dict:
+    state = item.get("summary") or {}
+    recent = item.get("recent_lines") or []
+    props = {
+        "interactionId": item["interaction_id"],
+        "customer": item.get("customer"),
+        "channel": item.get("channel") or "unknown",
+        "queue": item.get("queue"),
+        "status": item.get("status") or "unknown",
+        "handledBy": item.get("handled_by") or "ai",
+        "agentName": item.get("agent_name"),
+        "startedAt": item.get("started_at"),
+        "lines": [
+            {"speaker": line["speaker"], "text": line["text"]} for line in recent[-4:]
+        ]
+        or None,
+        "summary": (state.get("lines") or [])[:3] or None,
+        "sentiment": state.get("sentiment"),
+        "trend": state.get("trend"),
+        "signals": [
+            {"key": signal["key"], "reason": signal["reason"]}
+            for signal in (item.get("signals") or [])[:5]
+        ]
+        or None,
+        "asOf": as_of,
+        "source": source,
+    }
+    return {key: value for key, value in props.items() if value is not None}
+
+
+def _live_card(item: dict[str, Any]):
+    def build(data, args, title, source) -> Piece:
+        return Piece("LiveCallCard", _live_props(item, data.get("as_of"), source))
+
+    return build
+
+
+def _live_interaction(data, args) -> list[Candidate]:
+    if not data.get("live"):
+        return []
+    return [
+        Candidate(
+            "card", "live card of the conversation, kept current", "", _live_card(data)
+        )
+    ]
+
+
+def _floor_figures(data, args, title, source) -> Piece:
+    kpis = data["kpis"]
+    items = [
+        {"label": "Waiting", "value": f"{kpis['waiting']:,}"},
+        {"label": "Longest wait", "value": duration(kpis.get("oldest_wait_seconds"))},
+        {"label": "Service level", "value": percent(kpis.get("service_level"))},
+        {
+            "label": "Live now",
+            "value": f"{kpis['ai_live']} AI · {kpis['people_live']} people",
+        },
+    ]
+    return Piece("StatRow", {"items": items, "source": source})
+
+
+def _live_rows(item):
+    reasons = [signal["reason"] for signal in item.get("signals") or []]
+    who = {"ai": "AI", "waiting": "Waiting"}.get(
+        item.get("handled_by"), item.get("agent_name") or "Person"
+    )
+    return {
+        "interaction_id": item["interaction_id"],
+        "customer": item.get("customer") or "Unknown",
+        "channel": item.get("channel"),
+        "queue": item.get("queue"),
+        "handled_by": who,
+        "elapsed": duration(item.get("elapsed_seconds")),
+        "attention": "; ".join(reasons) or "—",
+    }
+
+
+LIVE_TABLE = _table(
+    [
+        ("customer", "Customer", ""),
+        ("channel", "Channel", ""),
+        ("queue", "Queue", ""),
+        ("handled_by", "Handled by", ""),
+        ("elapsed", "For", "end"),
+        ("attention", "Needs attention", ""),
+    ],
+    link=("interaction", "interaction_id"),
+    rows=_live_rows,
+)
+
+
+def _live_table(data, args, title, source) -> Piece:
+    return LIVE_TABLE({"items": data["live"]}, args, title, source)
+
+
+def _floor(data, args) -> list[Candidate]:
+    candidates = [
+        Candidate("figures", "row of the floor's figures now", "", _floor_figures)
+    ]
+    flagged = [item for item in data["live"] if item.get("signals")]
+    candidates += [
+        Candidate(
+            f"card_{number}",
+            "live card of the conversation"
+            + (f" with {item['customer']}" if item.get("customer") else "")
+            + f" ({item['signals'][0]['reason'].lower()})",
+            "",
+            _live_card(item),
+        )
+        for number, item in enumerate(flagged[:LIVE_CARDS], start=1)
+    ]
+    if data["live"]:
+        candidates.append(
+            Candidate(
+                "table",
+                "table of the live conversations, those needing attention first",
+                "Live conversations",
+                _live_table,
+            )
+        )
+    return candidates
+
+
+def _queue_now(data, args, title, source) -> Piece:
+    props = {
+        "queueId": data["id"],
+        "name": data.get("name") or "Queue",
+        "maxWaitSeconds": data.get("target_wait_seconds"),
+        "waiting": data.get("waiting"),
+        "longestWaitSeconds": data.get("oldest_wait_seconds"),
+        "slaPct": data.get("service_level"),
+        "abandonedToday": data.get("abandoned_today"),
+        "live": True,
+        "source": source,
+    }
+    return Piece("QueueStatus", {k: v for k, v in props.items() if v is not None})
+
+
+def _presence_rows(item):
+    return {
+        "id": item["id"],
+        "name": item["name"],
+        "presence": (item.get("presence") or "").replace("_", " ").capitalize(),
+        "live_conversations": item.get("live_conversations", 0),
+    }
+
+
+def _presence(data, args) -> list[Candidate]:
+    return [
+        Candidate(
+            "table",
+            "table of who is available now",
+            "Presence now",
+            _table(
+                [
+                    ("name", "Name", ""),
+                    ("presence", "Presence", ""),
+                    ("live_conversations", "Live conversations", "end"),
+                ],
+                link=("agent", "id"),
+                rows=_presence_rows,
+            ),
+        )
+    ]
+
+
 # Candidates per tool ----------------------------------------------------------
 
 
@@ -902,6 +1074,10 @@ CANDIDATES: dict[str, Callable[[dict[str, Any], dict[str, Any]], list[Candidate]
     "change_events": _changes,
     "find_customer": _customers,
     "get_customer_history": _history,
+    "live_interaction": _live_interaction,
+    "floor_snapshot": _floor,
+    "queue_status": _single("card", "live card of the queue now", _queue_now),
+    "agent_presence": _presence,
 }
 
 

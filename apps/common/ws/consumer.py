@@ -109,6 +109,11 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
         await self.channel_layer.group_add(group, self.channel_name)
         self._joined.append(group)
 
+    async def leave(self, group: str) -> None:
+        await self.channel_layer.group_discard(group, self.channel_name)
+        if group in self._joined:
+            self._joined.remove(group)
+
     async def send_error(
         self,
         code: str,

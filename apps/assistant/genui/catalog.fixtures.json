@@ -290,6 +290,52 @@
       "source": "call-agent"
     }
   },
+  "liveCallCard": {
+    "component": "LiveCallCard",
+    "props": {
+      "interactionId": "00000000-0000-4000-8000-000000000031",
+      "customer": "Ada Obi",
+      "channel": "voice",
+      "queue": "Billing",
+      "status": "in_progress",
+      "handledBy": "ai",
+      "agentName": null,
+      "startedAt": "2026-12-14T09:12:00+01:00",
+      "lines": [
+        {
+          "speaker": "Customer",
+          "text": "I was charged twice for the same order."
+        },
+        {
+          "speaker": "Agent",
+          "text": "I can see both payments. Let me check the refund."
+        },
+        {
+          "speaker": "Customer",
+          "text": "I want to speak to a person, please."
+        }
+      ],
+      "summary": [
+        "Customer was charged twice for one order.",
+        "The AI agent found both payments.",
+        "Customer has asked for a person."
+      ],
+      "sentiment": "negative",
+      "trend": "worsening",
+      "signals": [
+        {
+          "key": "asks_for_person",
+          "reason": "Customer asked for a person"
+        },
+        {
+          "key": "sentiment",
+          "reason": "Customer sounds negative and it's getting worse (AI-judged)"
+        }
+      ],
+      "asOf": "2026-12-14T09:16:30+01:00",
+      "source": "call-live"
+    }
+  },
   "queueStatus": {
     "component": "QueueStatus",
     "props": {
@@ -301,6 +347,20 @@
       "overflow": "Support",
       "active": true,
       "source": "call-queue"
+    }
+  },
+  "liveQueueStatus": {
+    "component": "QueueStatus",
+    "props": {
+      "queueId": "00000000-0000-4000-8000-000000000020",
+      "name": "Billing",
+      "maxWaitSeconds": 120,
+      "waiting": 4,
+      "longestWaitSeconds": 185,
+      "slaPct": 82,
+      "abandonedToday": 3,
+      "live": true,
+      "source": "call-queue-now"
     }
   },
   "billingSummary": {

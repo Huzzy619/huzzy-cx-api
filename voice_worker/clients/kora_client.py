@@ -239,6 +239,20 @@ class KoraClient:
             },
         )
 
+    async def live_line(
+        self,
+        *,
+        voice_session_id: str,
+        role: str,
+        text: str,
+        spoken_at: float | None = None,
+    ) -> dict[str, Any]:
+        """A final line of the call, for whoever watches it live (AK06)."""
+        return await self._post(
+            f"/internal/voice/sessions/{voice_session_id}/lines",
+            {"role": role, "text": text[:4000], "spoken_at": spoken_at},
+        )
+
     async def end_session(
         self,
         *,

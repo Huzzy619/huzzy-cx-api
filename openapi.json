@@ -7298,6 +7298,41 @@
         "title": "LiveActivityTokenIn",
         "type": "object"
       },
+      "LiveLineInput": {
+        "additionalProperties": false,
+        "description": "One final line of a call in progress, for Ask Kora's live view (AK06).",
+        "properties": {
+          "role": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Role",
+            "type": "string"
+          },
+          "spoken_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spoken At"
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "LiveLineInput",
+        "type": "object"
+      },
       "LoginInput": {
         "properties": {
           "email": {
@@ -25369,6 +25404,57 @@
           }
         ],
         "summary": "Hang Up Session",
+        "tags": [
+          "voice-internal"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/lines": {
+      "post": {
+        "description": "A line said on the call, for whoever watches it live (AK06).",
+        "operationId": "apps_voice_agents_views_internal_record_live_line",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "voice_session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Voice Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveLineInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Accepted"
+          }
+        },
+        "security": [
+          {
+            "VoiceWorkerAuth": []
+          }
+        ],
+        "summary": "Record Live Line",
         "tags": [
           "voice-internal"
         ]

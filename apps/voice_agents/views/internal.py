@@ -16,6 +16,7 @@ from apps.voice_agents.schemas import (
     HandoffOutput,
     KnowledgeSearchInput,
     KnowledgeSearchOutput,
+    LiveLineInput,
     SessionEndInput,
     SessionEndOutput,
     SessionEventInput,
@@ -34,6 +35,7 @@ from apps.voice_agents.services.control import (
     InitializeVoiceSessionService,
     IssueSessionCredentialService,
     LoadVoiceSessionService,
+    RecordLiveLineService,
     RecordVoiceSessionEventService,
     RunVoiceToolService,
 )
@@ -250,6 +252,16 @@ async def record_event(request, voice_session_id: UUID, payload: SessionEventInp
     ).process()
     await RecordVoiceSessionEventService(session=session, payload=payload).process()
     return 202, {"status": "recorded"}
+
+
+@router.post("/sessions/{voice_session_id}/lines", response={202: dict})
+async def record_live_line(request, voice_session_id: UUID, payload: LiveLineInput):
+    """A line said on the call, for whoever watches it live (AK06)."""
+
+    session = await LoadVoiceSessionService(
+        voice_session_id=voice_session_id, principal=request.auth
+    ).process()
+    return 202, await RecordLiveLineService(session=session, payload=payload).process()
 
 
 @router.post("/sessions/{voice_session_id}/start-egress", response={200: dict})

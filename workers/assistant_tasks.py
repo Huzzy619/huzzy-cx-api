@@ -10,3 +10,12 @@ def index_recent_conversations(limit: int = 50) -> dict:
     from apps.assistant.index.sweep import index_recent
 
     return async_to_sync(index_recent)(limit)
+
+
+@shared_task
+def refresh_live_summaries() -> dict:
+    """Rolling summaries of watched live conversations (ASK-CI-42)."""
+
+    from apps.assistant.live.summary import refresh_watched
+
+    return async_to_sync(refresh_watched)()

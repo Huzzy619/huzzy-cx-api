@@ -103,7 +103,7 @@ def _agent_name(assignment: InteractionAssignment | None) -> str | None:
     return user.full_name or user.email
 
 
-async def _live_row(row: Interaction) -> dict:
+async def live_row(row: Interaction) -> dict:
     person = await (
         InteractionAssignment.objects.filter(interaction=row, status__in=HANDLED)
         .select_related("agent__membership__user")
@@ -158,7 +158,7 @@ async def floor_metrics(*, organisation_id) -> dict:
         ).order_by("name")
     ]
     live = [
-        await _live_row(row)
+        await live_row(row)
         async for row in Interaction.objects.filter(
             organisation_id=organisation_id, status__in=LIVE_STATUSES
         )

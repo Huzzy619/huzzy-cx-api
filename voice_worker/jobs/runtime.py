@@ -36,6 +36,7 @@ from voice_worker.config.constants import TOOL_GET_SUPPORT_CASE
 from voice_worker.config.schemas import AgentConfig, parse_agent_config
 from voice_worker.config.settings import get_settings
 from voice_worker.jobs.job_metadata import resolve_call, simulation_call_metadata
+from voice_worker.jobs.live_lines import attach_live_lines
 from voice_worker.jobs.observability import attach_session_observability
 
 logger = logging.getLogger(__name__)
@@ -347,6 +348,7 @@ async def prepare_context(
     agent = factory.build_agent()
     room_options = factory.build_room_options()
     attach_session_observability(session, ctx)
+    attach_live_lines(session, client=client, voice_session_id=voice_session_id)
 
     flags = get_session_flags(ctx)
     _populate_session_flags(

@@ -77,6 +77,27 @@ SUMMARY = {
     "credits_used": None,
 }
 # A realistic result for every tool that offers surfaces.
+LIVE_CALL = {
+    "interaction_id": "i-1",
+    "customer": "Chidi Customer",
+    "queue": "Billing",
+    "channel": "voice",
+    "status": "in_progress",
+    "started_at": "2026-12-14T09:10:00+00:00",
+    "elapsed_seconds": 390,
+    "handled_by": "ai",
+    "agent_name": None,
+    "summary": {
+        "lines": ["Charged twice.", "Asked for a manager."],
+        "sentiment": "negative",
+        "trend": "worsening",
+    },
+    "signals": [
+        {"key": "asks_for_person", "reason": "Customer asked for a person", "weight": 3}
+    ],
+    "attention": 3,
+}
+
 SAMPLES = {
     "analytics_summary": WINDOW
     | {
@@ -216,6 +237,55 @@ SAMPLES = {
         "customer": {"id": "c-1", "name": "Ada Obi", "reference": None},
         "items": [INTERACTION | {"summary": "Refund issued."}],
         "showing": 1,
+    },
+    "live_interaction": LIVE_CALL
+    | {
+        "live": True,
+        "recent_lines": [
+            {"speaker": "Customer", "text": "I want to speak to a manager.", "at": 40}
+        ],
+        "as_of": "2026-12-14T09:16:30+00:00",
+    },
+    "floor_snapshot": {
+        "kpis": {
+            "waiting": 2,
+            "oldest_wait_seconds": 185,
+            "service_level": 82,
+            "abandoned_today": 3,
+            "ai_live": 4,
+            "people_live": 1,
+        },
+        "live": [LIVE_CALL, LIVE_CALL | {"interaction_id": "i-2", "signals": []}],
+        "live_count": 2,
+        "needs_attention": 1,
+        "as_of": "2026-12-14T09:16:30+00:00",
+    },
+    "queue_status": {
+        "id": "q-1",
+        "name": "Billing",
+        "waiting": 2,
+        "oldest_wait_seconds": 185,
+        "target_wait_seconds": 120,
+        "service_level": 82,
+        "abandoned_today": 3,
+        "as_of": "2026-12-14T09:16:30+00:00",
+    },
+    "agent_presence": {
+        "items": [
+            {
+                "id": "a-1",
+                "name": "Ada Obi",
+                "presence": "available",
+                "live_conversations": 0,
+            },
+            {
+                "id": "a-2",
+                "name": "Tunde Bello",
+                "presence": "busy",
+                "live_conversations": 1,
+            },
+        ],
+        "as_of": "2026-12-14T09:16:30+00:00",
     },
 }
 

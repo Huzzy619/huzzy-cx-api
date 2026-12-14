@@ -322,6 +322,8 @@ CELERY_TASK_DEFAULT_QUEUE = "default"
 CELERY_TASK_ROUTES = {
     "workers.interaction_tasks.*": {"queue": "voice-events"},
     "workers.ai_tasks.*": {"queue": "ai-enrichment"},
+    # Live summaries are for someone watching now: not behind enrichment work.
+    "workers.assistant_tasks.refresh_live_summaries": {"queue": "voice-events"},
     "workers.assistant_tasks.*": {"queue": "ai-enrichment"},
     "workers.outbox_tasks.*": {"queue": "outbox"},
     "workers.campaign_tasks.*": {"queue": "voice-events"},
@@ -538,6 +540,11 @@ CELERY_BEAT_SCHEDULE = {
     "assistant-index-conversations": {
         "task": "workers.assistant_tasks.index_recent_conversations",
         "schedule": 60.0,
+    },
+    # Each pass refreshes only watched, live conversations that are due (AK06).
+    "assistant-live-summaries": {
+        "task": "workers.assistant_tasks.refresh_live_summaries",
+        "schedule": 10.0,
     },
     "audit-cache-ttls": {
         "task": "workers.cache_tasks.audit_cache_ttls",

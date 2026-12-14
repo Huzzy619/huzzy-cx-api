@@ -13,6 +13,8 @@ from django.utils import timezone
 
 from apps.actions.live import approvals_group, can_decide
 from apps.agents.models import WorkspaceClientSession
+from apps.assistant.live import watching
+from apps.assistant.live.lines import live_group
 from apps.common.ws import SecureConsumer, buffer
 from apps.common.ws.schemas import ClientFrame
 from apps.routing.floor_live import can_watch_floor, floor_group
@@ -35,6 +37,8 @@ class WorkspaceConsumer(SecureConsumer):
         super().__init__(*args, **kwargs)
         self._agent: AgentProfile | None = None
         self._session_id = None
+        # Live conversations this socket watches (AK06): their lines and summaries.
+        self._watching: set[str] = set()
 
     async def on_authenticated(self) -> None:
         principal = self.require_principal
@@ -65,6 +69,9 @@ class WorkspaceConsumer(SecureConsumer):
         )
 
     async def on_disconnected(self, code) -> None:  # noqa: ARG002
+        for interaction_id in self._watching:
+            await watching.stop(interaction_id, self.channel_name)
+        self._watching.clear()
         if self._session_id:
             await self._close_session()
 
@@ -74,7 +81,42 @@ class WorkspaceConsumer(SecureConsumer):
         if frame.type == "resume":
             await self._resume(frame)
             return
+        if frame.type in ("watch", "unwatch"):
+            await self._follow(frame)
+            return
         await super().handle_frame(frame)
+
+    async def _follow(self, frame: ClientFrame) -> None:
+        """Follow a live conversation, or stop (AK06, ASK-UI-30)."""
+
+        interaction_id = watching.interaction_id_of(frame.payload)
+        if interaction_id is None:
+            await self.send_error(
+                "invalid_frame", "Needs an interaction_id.", request_id=frame.request_id
+            )
+            return
+        if frame.type == "unwatch":
+            if interaction_id in self._watching:
+                self._watching.discard(interaction_id)
+                await self.leave(live_group(interaction_id))
+                await watching.stop(interaction_id, self.channel_name)
+            return
+        if interaction_id in self._watching:
+            await watching.keep(interaction_id, self.channel_name)
+            return
+        caught_up = await watching.start(
+            self.require_principal, interaction_id, self.channel_name
+        )
+        if caught_up is None:
+            await self.send_error(
+                "forbidden",
+                "You can't follow this conversation.",
+                request_id=frame.request_id,
+            )
+            return
+        self._watching.add(interaction_id)
+        await self.join(live_group(interaction_id))
+        await self.send_json({"type": "watch.ok", "payload": caught_up})
 
     async def _resume(self, frame: ClientFrame) -> None:
         """MOB-BE-21: replay this socket's groups from ``since`` (minus ``last_id``),
