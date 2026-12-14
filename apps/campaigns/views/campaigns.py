@@ -64,15 +64,12 @@ from apps.campaigns.services.board import (
     StartCampaignService,
 )
 from apps.common.exceptions import KoraError, ValidationError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
 
 router = Router(tags=["campaigns"], auth=UniversalAuthBearer())
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
 
 
 @router.get("", response=list[CampaignRead])
@@ -133,7 +130,7 @@ async def create_campaign(request, payload: CampaignCreate):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, campaign
 
 
@@ -161,7 +158,7 @@ async def patch_campaign_orchestration(
             clear_workflow=payload.clear_workflow,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return await GetCampaignService(
         organisation_id=request.auth.organisation_id, campaign_id=campaign_id
     ).process()
@@ -178,7 +175,7 @@ async def import_audience(request, campaign_id: UUID, payload: AudienceImport):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, audience
 
 
@@ -246,7 +243,7 @@ async def delete_contact(request, campaign_id: UUID, contact_id: UUID):
             actor=request.auth,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 204, None
 
 
@@ -295,7 +292,7 @@ async def approve_campaign(request, campaign_id: UUID):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/{campaign_id}/schedule", response=CampaignRead)
@@ -309,7 +306,7 @@ async def schedule_campaign(request, campaign_id: UUID, payload: ScheduleInput):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/{campaign_id}/start", response=CampaignRead)
@@ -322,7 +319,7 @@ async def start_campaign(request, campaign_id: UUID):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/{campaign_id}/pause", response=CampaignRead)
@@ -335,7 +332,7 @@ async def pause_campaign(request, campaign_id: UUID, payload: PauseInput):
             reason=payload.reason,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/{campaign_id}/resume", response=CampaignRead)
@@ -346,7 +343,7 @@ async def resume_campaign(request, campaign_id: UUID):
             organisation_id=request.auth.organisation_id, campaign_id=campaign_id
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/{campaign_id}/complete", response=CampaignRead)
@@ -359,7 +356,7 @@ async def complete_campaign(request, campaign_id: UUID):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/{campaign_id}/cancel", response=CampaignRead)
@@ -372,7 +369,7 @@ async def cancel_campaign(request, campaign_id: UUID):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/opt-outs", response={201: dict})
@@ -385,7 +382,7 @@ async def register_opt_out(request, payload: OptOutInput):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, {
         "phone_number": preference.phone_number,
         "allow_calls": preference.allow_calls,
@@ -411,7 +408,7 @@ async def add_suppression(request, payload: SuppressionInput):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, {"id": str(entry.id), "phone_number": entry.phone_number}
 
 
@@ -445,7 +442,7 @@ async def create_callback(request, payload: CallbackCreate):
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, callback
 
 
@@ -462,7 +459,7 @@ async def cancel_callback(
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -498,7 +495,7 @@ async def post_audience_import(
             actor=request.auth,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, audience_import.import_body(row)
 
 
@@ -512,7 +509,7 @@ async def get_audience_import(request, campaign_id: UUID, import_id: UUID):
             import_id=import_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return audience_import.import_body(row)
 
 
@@ -531,7 +528,7 @@ async def commit_audience_import(
             actor=request.auth,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return audience_import.import_body(row)
 
 
@@ -545,7 +542,7 @@ async def get_audience_import_errors(request, campaign_id: UUID, import_id: UUID
             import_id=import_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     if not row.error_csv:
         raise HttpError(404, "No rejected rows, or the error file has expired.")
     response = HttpResponse(row.error_csv, content_type="text/csv; charset=utf-8")
@@ -562,7 +559,7 @@ async def get_estimate(request, campaign_id: UUID):
             organisation_id=request.auth.organisation_id, campaign_id=campaign_id
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.patch("/{campaign_id}/limits", response=CampaignRead)
@@ -576,7 +573,7 @@ async def patch_limits(request, campaign_id: UUID, payload: LimitsInput):
             actor=request.auth,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return await GetCampaignService(
         organisation_id=request.auth.organisation_id, campaign_id=campaign_id
     ).process()
@@ -590,7 +587,7 @@ async def get_funnel(request, campaign_id: UUID):
             organisation_id=request.auth.organisation_id, campaign_id=campaign_id
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.get("/{campaign_id}/contacts/{contact_id}", response=dict)
@@ -603,7 +600,7 @@ async def get_contact_detail(request, campaign_id: UUID, contact_id: UUID):
             contact_id=contact_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post("/{campaign_id}/test-call", response=dict)
@@ -617,4 +614,4 @@ async def post_test_call(request, campaign_id: UUID, payload: TestCallInput):
             actor=request.auth,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
