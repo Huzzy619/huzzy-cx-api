@@ -1,14 +1,17 @@
-"""Poll the plane. Health, post-call, jobs, high-risk actions, Ask Kora plans and canvas workflows have work."""
+"""Poll the plane. Health, post-call, jobs, high-risk actions, Ask Kora plans and daily insights, and canvas workflows have work."""
 
 import asyncio
 
 from temporalio.worker import Worker
 
 from temporal_worker.assistant.activities import (
+    insight_build,
+    insight_deliver,
     plan_finish,
     plan_outline,
     plan_run_step,
 )
+from temporal_worker.assistant.insight_workflow import DailyInsightWorkflow
 from temporal_worker.assistant.plan_workflow import AssistantPlanWorkflow
 from temporal_worker.common.activities import queue_ready
 from temporal_worker.common.plane import (
@@ -95,8 +98,14 @@ async def main() -> None:
     assistant = Worker(
         client,
         task_queue=ASSISTANT_QUEUE,
-        workflows=[AssistantPlanWorkflow],
-        activities=[plan_outline, plan_run_step, plan_finish],
+        workflows=[AssistantPlanWorkflow, DailyInsightWorkflow],
+        activities=[
+            plan_outline,
+            plan_run_step,
+            plan_finish,
+            insight_build,
+            insight_deliver,
+        ],
     )
     canvas = Worker(
         client,

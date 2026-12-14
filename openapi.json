@@ -3691,6 +3691,124 @@
         "title": "CustomerSummary",
         "type": "object"
       },
+      "DailyDigestOut": {
+        "properties": {
+          "can_configure": {
+            "default": false,
+            "title": "Can Configure",
+            "type": "boolean"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "explained": {
+            "default": true,
+            "title": "Explained",
+            "type": "boolean"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "headline": {
+            "default": "",
+            "title": "Headline",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InsightItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "last_ready_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ready Date"
+          },
+          "preview": {
+            "default": false,
+            "title": "Preview",
+            "type": "boolean"
+          },
+          "run_at_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run At Local"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "none",
+              "pending",
+              "running",
+              "ready",
+              "failed",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "window_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window From"
+          },
+          "window_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window To"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "DailyDigestOut",
+        "type": "object"
+      },
       "DecideIn": {
         "description": "Optional body for approve / reject. The web sends none.",
         "properties": {
@@ -6172,6 +6290,460 @@
           }
         },
         "title": "Input",
+        "type": "object"
+      },
+      "InsightConfigIn": {
+        "properties": {
+          "audience_roles": {
+            "items": {
+              "enum": [
+                "owner",
+                "admin",
+                "supervisor",
+                "qa",
+                "finance"
+              ],
+              "type": "string"
+            },
+            "title": "Audience Roles",
+            "type": "array"
+          },
+          "channels": {
+            "items": {
+              "enum": [
+                "voice",
+                "whatsapp",
+                "webchat",
+                "instagram",
+                "discord",
+                "tiktok"
+              ],
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "days": {
+            "default": "all",
+            "enum": [
+              "all",
+              "weekdays"
+            ],
+            "title": "Days",
+            "type": "string"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/InsightDeliveryIn"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "focus": {
+            "items": {
+              "enum": [
+                "metric_shift",
+                "reason_spike",
+                "version_regression",
+                "queue_health",
+                "cost_trend",
+                "campaign_health",
+                "best_day"
+              ],
+              "type": "string"
+            },
+            "title": "Focus",
+            "type": "array"
+          },
+          "max_items": {
+            "default": 6,
+            "maximum": 10,
+            "minimum": 3,
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "queue_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Queue Ids",
+            "type": "array"
+          },
+          "run_at_local": {
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Run At Local",
+            "type": "string"
+          },
+          "sensitivity": {
+            "default": "balanced",
+            "enum": [
+              "quieter",
+              "balanced",
+              "more"
+            ],
+            "title": "Sensitivity",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "run_at_local",
+          "delivery"
+        ],
+        "title": "InsightConfigIn",
+        "type": "object"
+      },
+      "InsightConfigOut": {
+        "properties": {
+          "audience_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Audience Roles",
+            "type": "array"
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "credits_per_day": {
+            "title": "Credits Per Day",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "string"
+          },
+          "delivery": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Delivery",
+            "type": "object"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "focus": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Focus",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/InsightKindOut"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "max_items": {
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/InsightNoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "organisation_timezone": {
+            "title": "Organisation Timezone",
+            "type": "string"
+          },
+          "previews_left": {
+            "title": "Previews Left",
+            "type": "integer"
+          },
+          "queue_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Queue Ids",
+            "type": "array"
+          },
+          "run_at_local": {
+            "title": "Run At Local",
+            "type": "string"
+          },
+          "sensitivity": {
+            "title": "Sensitivity",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "run_at_local",
+          "timezone",
+          "organisation_timezone",
+          "days",
+          "focus",
+          "channels",
+          "queue_ids",
+          "sensitivity",
+          "max_items",
+          "audience_roles",
+          "delivery",
+          "kinds",
+          "notes",
+          "previews_left",
+          "credits_per_day"
+        ],
+        "title": "InsightConfigOut",
+        "type": "object"
+      },
+      "InsightDeliveryIn": {
+        "properties": {
+          "email": {
+            "items": {
+              "enum": [
+                "owner",
+                "admin",
+                "supervisor",
+                "qa",
+                "finance"
+              ],
+              "type": "string"
+            },
+            "title": "Email",
+            "type": "array"
+          },
+          "inbox": {
+            "items": {
+              "enum": [
+                "owner",
+                "admin",
+                "supervisor",
+                "qa",
+                "finance"
+              ],
+              "type": "string"
+            },
+            "title": "Inbox",
+            "type": "array"
+          },
+          "push": {
+            "items": {
+              "enum": [
+                "owner",
+                "admin",
+                "supervisor",
+                "qa",
+                "finance"
+              ],
+              "type": "string"
+            },
+            "title": "Push",
+            "type": "array"
+          }
+        },
+        "title": "InsightDeliveryIn",
+        "type": "object"
+      },
+      "InsightFeedbackIn": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "enum": [
+              "",
+              "not_useful",
+              "wrong",
+              "already_knew",
+              "not_my_area"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "useful": {
+            "title": "Useful",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "useful"
+        ],
+        "title": "InsightFeedbackIn",
+        "type": "object"
+      },
+      "InsightItemOut": {
+        "properties": {
+          "actions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "drivers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Drivers",
+            "type": "array"
+          },
+          "figures": {
+            "additionalProperties": true,
+            "title": "Figures",
+            "type": "object"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "my_feedback": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Feedback"
+          },
+          "positive": {
+            "title": "Positive",
+            "type": "boolean"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rank",
+          "kind",
+          "severity",
+          "positive",
+          "headline",
+          "summary",
+          "drivers",
+          "actions",
+          "figures"
+        ],
+        "title": "InsightItemOut",
+        "type": "object"
+      },
+      "InsightKindOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "InsightKindOut",
+        "type": "object"
+      },
+      "InsightNoteOut": {
+        "properties": {
+          "changed_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed On"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "steps",
+          "note"
+        ],
+        "title": "InsightNoteOut",
+        "type": "object"
+      },
+      "InsightWorkIn": {
+        "description": "The daily insights workflow's calls (internal).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
+          "organisation_id": {
+            "format": "uuid",
+            "title": "Organisation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organisation_id",
+          "date"
+        ],
+        "title": "InsightWorkIn",
         "type": "object"
       },
       "IntegrationOut": {
@@ -18348,6 +18920,237 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/insights/config": {
+      "get": {
+        "operationId": "apps_assistant_views_insights_get_insight_config",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightConfigOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Insight Config",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "put": {
+        "operationId": "apps_assistant_views_insights_update_insight_config",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsightConfigIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightConfigOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update Insight Config",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/insights/daily": {
+      "get": {
+        "description": "A day's digest (default: the latest), with only the cards you may see.",
+        "operationId": "apps_assistant_views_insights_daily_insights",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyDigestOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Daily Insights",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/insights/items/{item_id}/feedback": {
+      "post": {
+        "operationId": "apps_assistant_views_insights_insight_feedback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsightFeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Insight Feedback",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/insights/preview": {
+      "post": {
+        "description": "Build yesterday's digest now without sending it; 3 a day.",
+        "operationId": "apps_assistant_views_insights_preview_insights",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyDigestOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Preview Insights",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/insights/retry": {
+      "post": {
+        "operationId": "apps_assistant_views_insights_retry_insights",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyDigestOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Retry Insights",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/assistant/messages/{message_id}/feedback": {
       "post": {
         "description": "Rate one of your own answers: helpful or not, with an optional reason.",
@@ -25620,6 +26423,85 @@
           }
         ],
         "summary": "Index",
+        "tags": [
+          "assistant-internal"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/internal/assistant/insights/build": {
+      "post": {
+        "description": "Build one organisation's digest for one day (ASK-DI-01).",
+        "operationId": "apps_assistant_views_internal_insight_build",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsightWorkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "TemporalWorkerAuth": []
+          }
+        ],
+        "summary": "Insight Build",
+        "tags": [
+          "assistant-internal"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/internal/assistant/insights/deliver": {
+      "post": {
+        "operationId": "apps_assistant_views_internal_insight_deliver",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsightWorkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "TemporalWorkerAuth": []
+          }
+        ],
+        "summary": "Insight Deliver",
         "tags": [
           "assistant-internal"
         ]

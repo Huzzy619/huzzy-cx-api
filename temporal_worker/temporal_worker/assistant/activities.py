@@ -31,3 +31,17 @@ async def plan_run_step(payload: dict) -> dict:
 @activity.defn
 async def plan_finish(payload: dict) -> dict:
     return await activity_post("/internal/assistant/plans/finish", _body(payload))
+
+
+@activity.defn
+async def insight_build(payload: dict) -> dict:
+    return await activity_post(
+        "/internal/assistant/insights/build", payload, timeout=600.0
+    )
+
+
+@activity.defn
+async def insight_deliver(payload: dict) -> dict:
+    return await activity_post(
+        "/internal/assistant/insights/deliver", payload, timeout=300.0
+    )

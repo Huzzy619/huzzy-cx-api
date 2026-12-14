@@ -87,3 +87,25 @@ async def credits_by_day(organisation_id, *, days: int, zone: str) -> dict:
         for day in (first + timedelta(days=n) for n in range(days))
     ]
     return {"days": series, "total": sum(item["credits"] for item in series)}
+
+
+async def record_insight_usage(digest, *, tokens: int, source: str) -> None:
+    """The billing usage row for a daily insights run (AK10, ASK-DI-50),
+    idempotent on the digest and its build time."""
+
+    organisation = await organisation_repository.aget(id=digest.organisation_id)
+    key = f"{METRIC_CODE}_insight_{digest.id}_{digest.generated_at:%Y%m%dT%H%M%S}"
+    await record_usage(
+        organisation=organisation,
+        metric_code=METRIC_CODE,
+        properties={
+            "source": source,
+            "digest_id": str(digest.id),
+            "date": digest.date.isoformat(),
+            "tokens": tokens,
+            "credits": digest.run_cost_credits,
+        },
+        idempotency_key=key,
+        aggregate_id=digest.id,
+        ref=str(digest.id),
+    )

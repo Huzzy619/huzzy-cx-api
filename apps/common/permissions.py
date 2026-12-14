@@ -47,6 +47,8 @@ class Permission:
     BILLING_MANAGE = "billing:manage"
     # Ask Kora: the AG-UI endpoint and assistant routes (ASK-SEC-15).
     ASSISTANT_USE = "assistant:use"
+    # Daily AI insights: their settings, owner and admin only (AK10).
+    INSIGHTS_CONFIGURE = "insights:configure"
 
     # Compatibility aliases used by older call sites during cutover
     INTERACTIONS_READ_ASSIGNED = INTERACTIONS_ACTION
@@ -102,6 +104,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.BILLING_READ,
             Permission.BILLING_TOP_UP,
             Permission.BILLING_MANAGE,
+            Permission.INSIGHTS_CONFIGURE,
         }
     ),
     "admin": frozenset(
@@ -138,6 +141,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.VOICE_AGENTS_PUBLISH,
             Permission.SUMMARIES_REVIEW,
             Permission.BILLING_READ,
+            Permission.INSIGHTS_CONFIGURE,
         }
     ),
     "supervisor": frozenset(

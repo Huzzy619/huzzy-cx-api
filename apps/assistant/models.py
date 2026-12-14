@@ -5,6 +5,7 @@ The LangGraph checkpoint is the source of truth for a conversation
 who owns a thread, the thread list, searchable text, and what each run cost.
 """
 
+from datetime import time
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -494,5 +495,164 @@ class SavedAnswer(BaseModel):
             models.Index(
                 fields=["organisation", "-created_at"],
                 name="assistant_saved_org_idx",
+            ),
+        ]
+
+
+class InsightConfig(BaseModel):
+    """The organisation's daily insights settings (AK10, ASK-DI-30). Owners
+    and admins edit them (``insights:configure``)."""
+
+    class Days(models.TextChoices):
+        ALL = "all", "Every day"
+        WEEKDAYS = "weekdays", "Weekdays only"
+
+    class Sensitivity(models.TextChoices):
+        QUIETER = "quieter", "Quieter"
+        BALANCED = "balanced", "Balanced"
+        MORE = "more", "More"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        updated_by_id: UUID | str | None
+
+    organisation = models.OneToOneField(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="insight_config",
+    )
+    enabled = models.BooleanField(default=False)
+    run_at_local = models.TimeField(default=time(6, 30))
+    # Blank: the organisation's time zone.
+    timezone = models.CharField(max_length=64, blank=True)
+    days = models.CharField(max_length=10, choices=Days.choices, default=Days.ALL)
+    # Detector keys; empty means all of them.
+    focus = models.JSONField(default=list, blank=True)
+    # Only these channels and queues; empty means all.
+    channels = models.JSONField(default=list, blank=True)
+    queue_ids = models.JSONField(default=list, blank=True)
+    sensitivity = models.CharField(
+        max_length=10, choices=Sensitivity.choices, default=Sensitivity.BALANCED
+    )
+    max_items = models.PositiveSmallIntegerField(default=6)
+    audience_roles = models.JSONField(default=list, blank=True)
+    # {channel: [roles]} for inbox, email and push; Reports always shows it.
+    delivery = models.JSONField(default=dict, blank=True)
+    # Steps added to a detector's threshold by feedback (ASK-DI-40), and why.
+    adjustments = models.JSONField(default=dict, blank=True)
+    previews_on = models.DateField(null=True, blank=True)
+    previews_used = models.PositiveSmallIntegerField(default=0)
+    updated_by = models.ForeignKey(
+        "identity.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+
+class DailyInsight(BaseModel):
+    """One day's digest for an organisation (ASK-DI-31). A preview is kept
+    apart from the delivered digest of the same day."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        READY = "ready", "Ready"
+        FAILED = "failed", "Failed"
+        SKIPPED = "skipped", "Skipped"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="daily_insights",
+    )
+    date = models.DateField()
+    preview = models.BooleanField(default=False)
+    window_from = models.DateTimeField()
+    window_to = models.DateTimeField()
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.PENDING
+    )
+    headline = models.CharField(max_length=300, blank=True)
+    # The cards show figures only: no model, or out of credits (ASK-DI-50).
+    explained = models.BooleanField(default=True)
+    generated_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    run_cost_credits = models.PositiveIntegerField(default=0)
+    error = models.TextField(blank=True)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organisation", "date", "preview"],
+                name="uniq_daily_insight_per_day",
+            ),
+        ]
+
+
+class InsightItem(BaseModel):
+    """One card of a digest (ASK-DI-31)."""
+
+    class Severity(models.TextChoices):
+        HIGH = "high", "High"
+        MEDIUM = "medium", "Medium"
+        INFO = "info", "Info"
+
+    if TYPE_CHECKING:
+        insight_id: UUID
+
+    insight = models.ForeignKey(
+        DailyInsight, on_delete=models.CASCADE, related_name="items"
+    )
+    rank = models.PositiveSmallIntegerField()
+    kind = models.CharField(max_length=40)
+    severity = models.CharField(max_length=10, choices=Severity.choices)
+    positive = models.BooleanField(default=False)
+    headline = models.CharField(max_length=120)
+    summary = models.TextField(blank=True)
+    # [{text, evidence}] and [{text, question}]
+    drivers = models.JSONField(default=list, blank=True)
+    actions = models.JSONField(default=list, blank=True)
+    # The detector's numbers: current, usual, change, the series for the trend.
+    figures = models.JSONField(default=dict, blank=True)
+    required_permissions = models.JSONField(default=list, blank=True)
+    # The same finding on another day has the same fingerprint (novelty).
+    fingerprint = models.CharField(max_length=200)
+    useful_count = models.PositiveIntegerField(default=0)
+    not_useful_count = models.PositiveIntegerField(default=0)
+
+    class Meta(BaseModel.Meta):
+        ordering = ["rank"]
+
+
+class InsightFeedback(BaseModel):
+    """A viewer's 👍 or 👎 on an insight card (ASK-INS-13)."""
+
+    class Reason(models.TextChoices):
+        NOT_USEFUL = "not_useful", "Not useful"
+        WRONG = "wrong", "Wrong"
+        ALREADY_KNEW = "already_knew", "Already knew"
+        NOT_MY_AREA = "not_my_area", "Not my area"
+
+    if TYPE_CHECKING:
+        item_id: UUID
+
+    item = models.ForeignKey(
+        InsightItem, on_delete=models.CASCADE, related_name="feedback"
+    )
+    user = models.ForeignKey(
+        "identity.User", on_delete=models.CASCADE, related_name="+"
+    )
+    useful = models.BooleanField()
+    reason = models.CharField(max_length=20, choices=Reason.choices, blank=True)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["item", "user"], name="uniq_insight_feedback_per_user"
             ),
         ]

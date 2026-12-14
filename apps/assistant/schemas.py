@@ -236,3 +236,114 @@ class AskKoraUsageOut(Schema):
 
     days: list[AskKoraDayOut]
     total: int
+
+
+# --- Daily insights (AK10) ---------------------------------------------------
+
+InsightKind = Literal[
+    "metric_shift",
+    "reason_spike",
+    "version_regression",
+    "queue_health",
+    "cost_trend",
+    "campaign_health",
+    "best_day",
+]
+AudienceRole = Literal["owner", "admin", "supervisor", "qa", "finance"]
+
+
+class InsightKindOut(Schema):
+    key: str
+    label: str
+
+
+class InsightNoteOut(Schema):
+    kind: str
+    label: str
+    steps: int
+    note: str
+    changed_on: str | None = None
+
+
+class InsightDeliveryIn(Schema):
+    inbox: list[AudienceRole] = Field(default_factory=list)
+    email: list[AudienceRole] = Field(default_factory=list)
+    push: list[AudienceRole] = Field(default_factory=list)
+
+
+class InsightConfigIn(Schema):
+    enabled: bool
+    run_at_local: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    timezone: str = Field(default="", max_length=64)
+    days: Literal["all", "weekdays"] = "all"
+    focus: list[InsightKind] = Field(default_factory=list)
+    channels: list[
+        Literal["voice", "whatsapp", "webchat", "instagram", "discord", "tiktok"]
+    ] = Field(default_factory=list)
+    queue_ids: list[UUID] = Field(default_factory=list, max_length=50)
+    sensitivity: Literal["quieter", "balanced", "more"] = "balanced"
+    max_items: int = Field(default=6, ge=3, le=10)
+    audience_roles: list[AudienceRole] = Field(default_factory=list)
+    delivery: InsightDeliveryIn
+
+
+class InsightConfigOut(Schema):
+    enabled: bool
+    run_at_local: str
+    timezone: str
+    organisation_timezone: str
+    days: str
+    focus: list[str]
+    channels: list[str]
+    queue_ids: list[str]
+    sensitivity: str
+    max_items: int
+    audience_roles: list[str]
+    delivery: dict[str, list[str]]
+    kinds: list[InsightKindOut]
+    notes: list[InsightNoteOut]
+    previews_left: int
+    credits_per_day: int
+
+
+class InsightItemOut(Schema):
+    id: str
+    rank: int
+    kind: str
+    severity: str
+    positive: bool
+    headline: str
+    summary: str
+    drivers: list[dict[str, Any]]
+    actions: list[dict[str, Any]]
+    figures: dict[str, Any]
+    my_feedback: bool | None = None
+
+
+class DailyDigestOut(Schema):
+    # off: insights are switched off; none: no digest for that day yet.
+    state: Literal["off", "none", "pending", "running", "ready", "failed", "skipped"]
+    date: str | None = None
+    preview: bool = False
+    window_from: datetime | None = None
+    window_to: datetime | None = None
+    headline: str = ""
+    explained: bool = True
+    generated_at: datetime | None = None
+    last_ready_date: str | None = None
+    run_at_local: str | None = None
+    can_configure: bool = False
+    items: list[InsightItemOut] = Field(default_factory=list)
+
+
+class InsightFeedbackIn(Schema):
+    useful: bool
+    reason: Literal["", "not_useful", "wrong", "already_knew", "not_my_area"] = ""
+
+
+class InsightWorkIn(Schema):
+    """The daily insights workflow's calls (internal)."""
+
+    organisation_id: UUID
+    date: str
+    force: bool = False

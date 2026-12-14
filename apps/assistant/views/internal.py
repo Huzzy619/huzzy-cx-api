@@ -4,7 +4,8 @@ from ninja import Router
 
 from apps.assistant.index.writer import index_interaction
 from apps.assistant.plans import execution
-from apps.assistant.schemas import PlanWorkIn
+from apps.assistant.schemas import InsightWorkIn, PlanWorkIn
+from apps.assistant.services import insights
 from apps.common.org_path import require_body_matches_path
 from apps.interactions.permissions import TemporalWorkerAuth
 from apps.interactions.schemas import PostcallIn
@@ -41,3 +42,19 @@ async def plan_run_step(request, payload: PlanWorkIn):
 async def plan_finish(request, payload: PlanWorkIn):
     require_body_matches_path(request, payload.organisation_id)
     return await execution.finish(payload.plan_id)
+
+
+@router.post("/insights/build", response={200: dict})
+async def insight_build(request, payload: InsightWorkIn):
+    """Build one organisation's digest for one day (ASK-DI-01)."""
+
+    require_body_matches_path(request, payload.organisation_id)
+    return await insights.internal_build(
+        payload.organisation_id, payload.date, payload.force
+    )
+
+
+@router.post("/insights/deliver", response={200: dict})
+async def insight_deliver(request, payload: InsightWorkIn):
+    require_body_matches_path(request, payload.organisation_id)
+    return await insights.internal_deliver(payload.organisation_id, payload.date)

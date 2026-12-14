@@ -12,10 +12,17 @@ INBOX_DAYS = 30
 
 
 async def send_to_inbox(
-    *, organisation_id, user_id, title: str, body: str, payload: dict
+    *,
+    organisation_id,
+    user_id,
+    title: str,
+    body: str,
+    payload: dict,
+    push: bool = True,
 ) -> str:
-    """Record the inbox item, then deliver it. Returns the item's id.
-    Delivery failures are logged: the item is in the bell either way."""
+    """Record the inbox item, then deliver it (``push`` off: the bell and
+    the toast only). Returns the item's id. Delivery failures are logged:
+    the item is in the bell either way."""
 
     from apps.notifications.models import NotificationInboxItem
     from apps.notifications.services.dispatch import deliver_notification
@@ -35,6 +42,8 @@ async def send_to_inbox(
         payload={"inbox_id": str(item.id), "title": item.title, "body": body},
         user_id=user_id,
     )
+    if not push:
+        return str(item.id)
     try:
         await deliver_notification(
             inbox_item_id=item.id, organisation_id=organisation_id

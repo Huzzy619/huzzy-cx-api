@@ -556,6 +556,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "workers.assistant_tasks.revert_due_steps",
         "schedule": 30.0,
     },
+    # Daily insights: start each organisation's digest at its local time (AK10).
+    "assistant-daily-insights": {
+        "task": "workers.assistant_tasks.dispatch_daily_insights",
+        "schedule": 900.0,
+    },
     "audit-cache-ttls": {
         "task": "workers.cache_tasks.audit_cache_ttls",
         "schedule": 3600.0,

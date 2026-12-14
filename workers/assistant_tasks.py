@@ -37,3 +37,12 @@ def revert_due_steps() -> int:
     from apps.assistant.plans.reverts import revert_due_steps as revert
 
     return async_to_sync(revert)()
+
+
+@shared_task
+def dispatch_daily_insights() -> int:
+    """Start the daily insight digests that are due (AK10)."""
+
+    from apps.assistant.insights.dispatch import dispatch_due
+
+    return async_to_sync(dispatch_due)()

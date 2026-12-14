@@ -102,6 +102,8 @@ def route_for(event_type: str, payload: dict) -> str:
             return f"kora://app/supervisor/approvals/{action}"
     if event_type.startswith("queue."):
         return "kora://app/supervisor"  # the web Floor; the app opens its Floor tab
+    if event_type.startswith("assistant.insight."):
+        return "kora://app/reports"  # the daily insights digest (AK10)
     return "kora://app/notifications"
 
 
