@@ -1,6 +1,6 @@
 {
   "catalogId": "https://kora.cx/a2ui/assistant/v1",
-  "sourceHash": "285d58b0e6e0b21aef669cd1340408b9eb54a56a233ea89ad2a0326790a47dea",
+  "sourceHash": "29571f6f24a68f15b10cab779975b89dd488bcbe7a856cee664094ed079fa9e9",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "protocolVersion": "1.0",
   "title": "Ask Kora",
@@ -41,7 +41,7 @@
     },
     "MetricCard": {
       "type": "object",
-      "description": "One headline number with its label, its change and the period it covers.",
+      "description": "One headline number with its change and period.",
       "properties": {
         "component": {
           "const": "MetricCard"
@@ -107,8 +107,36 @@
             }
           ]
         },
+        "good": {
+          "description": "Whether the change is good news; colours the change.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
         "caption": {
           "description": "The period and comparison, e.g. 'Today vs yesterday'.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
           "anyOf": [
             {
               "type": "string"
@@ -128,9 +156,160 @@
         "value"
       ]
     },
+    "StatRow": {
+      "type": "object",
+      "description": "Two to four headline numbers side by side.",
+      "properties": {
+        "component": {
+          "const": "StatRow"
+        },
+        "items": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "description": "What is measured, e.g. 'Answered calls'.",
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "value": {
+                        "description": "The formatted value, e.g. '1,284' or '92%'.",
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "delta": {
+                        "description": "Change against the comparison period, e.g. '+4.1%'.",
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "trend": {
+                        "description": "Direction of the change.",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "up",
+                              "down",
+                              "flat"
+                            ]
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "good": {
+                        "description": "Whether the change is good news; colours the change.",
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "caption": {
+                        "description": "The period and comparison, e.g. 'Today vs yesterday'.",
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 4
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ]
+    },
     "Chart": {
       "type": "object",
-      "description": "A line chart of a time series or a bar chart of categories. Every chart also has a table view for screen readers.",
+      "description": "Line chart over time, or bar chart of categories; always has a table view.",
       "properties": {
         "component": {
           "const": "Chart"
@@ -149,13 +328,14 @@
           ]
         },
         "kind": {
-          "description": "Line for a time series, bar for categories.",
+          "description": "Line for a time series, bar for categories, stacked for parts of a whole.",
           "anyOf": [
             {
               "type": "string",
               "enum": [
                 "line",
-                "bar"
+                "bar",
+                "stacked"
               ]
             },
             {
@@ -226,9 +406,13 @@
                                       ]
                                     },
                                     "y": {
+                                      "description": "Null when there is no value.",
                                       "anyOf": [
                                         {
-                                          "type": "number"
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
                                         },
                                         {
                                           "$ref": "common_types.json#/$defs/DataBinding"
@@ -286,6 +470,20 @@
               "$ref": "common_types.json#/$defs/FunctionCall"
             }
           ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
         }
       },
       "required": [
@@ -297,7 +495,7 @@
     },
     "DataTable": {
       "type": "object",
-      "description": "A table of rows with labelled columns.",
+      "description": "Up to 50 rows with labelled columns; rows can open records.",
       "properties": {
         "component": {
           "const": "DataTable"
@@ -408,7 +606,8 @@
                         {
                           "type": [
                             "string",
-                            "number"
+                            "number",
+                            "null"
                           ]
                         },
                         {
@@ -427,7 +626,91 @@
                     "$ref": "common_types.json#/$defs/FunctionCall"
                   }
                 ]
-              }
+              },
+              "maxItems": 50
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "rowLink": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "interaction",
+                        "customer",
+                        "agent",
+                        "queue",
+                        "campaign",
+                        "voice_agent"
+                      ]
+                    },
+                    {
+                      "$ref": "common_types.json#/$defs/DataBinding"
+                    },
+                    {
+                      "$ref": "common_types.json#/$defs/FunctionCall"
+                    }
+                  ]
+                },
+                "key": {
+                  "description": "The row key that holds the record id.",
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "$ref": "common_types.json#/$defs/DataBinding"
+                    },
+                    {
+                      "$ref": "common_types.json#/$defs/FunctionCall"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "key"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "totalCount": {
+          "description": "All matching rows, when more than shown.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "$ref": "common_types.json#/$defs/DataBinding"
@@ -442,6 +725,1023 @@
         "component",
         "columns",
         "rows"
+      ]
+    },
+    "Markdown": {
+      "type": "object",
+      "description": "Formatted text inside a surface.",
+      "properties": {
+        "component": {
+          "const": "Markdown"
+        },
+        "text": {
+          "description": "Paragraphs, **bold** and '- ' bullets; no HTML.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "text"
+      ]
+    },
+    "Callout": {
+      "type": "object",
+      "description": "A short note: information, a warning or a limit of what Kora can see.",
+      "properties": {
+        "component": {
+          "const": "Callout"
+        },
+        "tone": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "info",
+                "warning",
+                "limit"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "tone",
+        "text"
+      ]
+    },
+    "InteractionCard": {
+      "type": "object",
+      "description": "One conversation that opens in replay.",
+      "properties": {
+        "component": {
+          "const": "InteractionCard"
+        },
+        "interactionId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "customer": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "queue": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "startedAt": {
+          "description": "ISO date and time.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "disposition": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "interactionId",
+        "channel",
+        "status",
+        "startedAt"
+      ]
+    },
+    "InteractionList": {
+      "type": "object",
+      "description": "Up to five conversations, with a link to all of them.",
+      "properties": {
+        "component": {
+          "const": "InteractionList"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "items": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "interactionId": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "customer": {
+                        "anyOf": [
+                          {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "channel": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "direction": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "status": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "queue": {
+                        "anyOf": [
+                          {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "startedAt": {
+                        "description": "ISO date and time.",
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "disposition": {
+                        "anyOf": [
+                          {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "summary": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "interactionId",
+                      "channel",
+                      "status",
+                      "startedAt"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              },
+              "maxItems": 5
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "totalCount": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "view": {
+          "description": "The Conversations view that shows them all.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "all",
+                "escalated"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "items"
+      ]
+    },
+    "AgentCard": {
+      "type": "object",
+      "description": "One person with team and status.",
+      "properties": {
+        "component": {
+          "const": "AgentCard"
+        },
+        "agentId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "team": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "languages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              }
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "agentId",
+        "name"
+      ]
+    },
+    "QueueStatus": {
+      "type": "object",
+      "description": "One queue's set-up and health.",
+      "properties": {
+        "component": {
+          "const": "QueueStatus"
+        },
+        "queueId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "contactCentre": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "routing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "maxWaitSeconds": {
+          "anyOf": [
+            {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "overflow": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "active": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "waiting": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "longestWaitSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "slaPct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "agentsAvailable": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "queueId",
+        "name"
+      ]
+    },
+    "BillingSummary": {
+      "type": "object",
+      "description": "Wallet balance and spend.",
+      "properties": {
+        "component": {
+          "const": "BillingSummary"
+        },
+        "balance": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "burnPerDay": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "runOutDate": {
+          "description": "ISO date.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "topUsers": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              },
+              "maxItems": 5
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "balance"
+      ]
+    },
+    "ChoiceChips": {
+      "type": "object",
+      "description": "Options for the user to pick from (through the choose tool).",
+      "properties": {
+        "component": {
+          "const": "ChoiceChips"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "options": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              },
+              "minItems": 2,
+              "maxItems": 6
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "multi": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "options"
+      ]
+    },
+    "ConfirmCard": {
+      "type": "object",
+      "description": "A yes or no question (through the confirm tool).",
+      "properties": {
+        "component": {
+          "const": "ConfirmCard"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "confirmLabel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "danger": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "question"
       ]
     }
   },
@@ -1017,10 +2317,40 @@
           "$ref": "#/components/MetricCard"
         },
         {
+          "$ref": "#/components/StatRow"
+        },
+        {
           "$ref": "#/components/Chart"
         },
         {
           "$ref": "#/components/DataTable"
+        },
+        {
+          "$ref": "#/components/Markdown"
+        },
+        {
+          "$ref": "#/components/Callout"
+        },
+        {
+          "$ref": "#/components/InteractionCard"
+        },
+        {
+          "$ref": "#/components/InteractionList"
+        },
+        {
+          "$ref": "#/components/AgentCard"
+        },
+        {
+          "$ref": "#/components/QueueStatus"
+        },
+        {
+          "$ref": "#/components/BillingSummary"
+        },
+        {
+          "$ref": "#/components/ChoiceChips"
+        },
+        {
+          "$ref": "#/components/ConfirmCard"
         }
       ],
       "discriminator": {

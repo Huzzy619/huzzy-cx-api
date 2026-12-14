@@ -72,6 +72,7 @@ def compose(
     else:
         if tools == "data":
             parts.append(fragment("tools"))
+            parts.append(fragment("surfaces"))
         if access:
             parts.append(access)
         if demo:

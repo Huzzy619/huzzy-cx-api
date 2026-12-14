@@ -65,6 +65,11 @@ class AssistantMessage(BaseModel):
     # User messages: the page context sent with them, ids and keys only
     # (ASK-CTX-41).
     context = models.JSONField(null=True, blank=True)
+    # Assistant answers: the surfaces shown with them, as A2UI operations
+    # (ASK-UI-07), and what was looked up for them, for "How I got this"
+    # (ASK-UX-30). Both as they were when the answer was given.
+    a2ui = models.JSONField(null=True, blank=True)
+    provenance = models.JSONField(null=True, blank=True)
 
     class Rating(models.TextChoices):
         HELPFUL = "up", "Helpful"

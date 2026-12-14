@@ -42,6 +42,12 @@ def pending_interrupt(state: Any) -> Any:
     return None
 
 
+def provenance_by_question(values: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """The lookups behind each answer, by the user message it answered."""
+
+    return values.get("provenance") or {}
+
+
 def context_labels(values: dict[str, Any]) -> dict[str, str]:
     """The page each user message was sent from, by message id, for the
     "Now looking at" lines (ASK-UX-11)."""

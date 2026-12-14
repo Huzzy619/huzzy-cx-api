@@ -1,6 +1,8 @@
 """A scripted chat model and helpers for running the Ask Kora graph in tests."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -8,6 +10,10 @@ from ag_ui.core import RunAgentInput, UserMessage
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
+
+from apps.assistant.run_context import RunContext, set_current_run
+from apps.common.permissions import permissions_for_role
+from apps.common.security import SecurityContext
 
 
 class ScriptedModel(FakeMessagesListChatModel):
@@ -131,3 +137,46 @@ def render_ui_operations(events: list[Any]) -> list[dict[str, Any]]:
         if names.get(event.tool_call_id) == "render_ui":
             operations += json.loads(event.delta)["operations"]
     return operations
+
+
+def principal(role: str) -> SecurityContext:
+    return SecurityContext(
+        user_id="user-1",
+        organisation_id="org-1",
+        membership_id="member-1",
+        role=role,
+        scopes=list(permissions_for_role(role)),
+    )
+
+
+@contextmanager
+def running_as(role: str) -> Iterator[RunContext]:
+    """Run the graph as a user with this role, as the worker does."""
+
+    run = RunContext(principal(role))
+    set_current_run(run)
+    try:
+        yield run
+    finally:
+        set_current_run(None)
+
+
+# Per-agent figures for analytics_by_agent, so a test can run a real lookup
+# without a database.
+BY_AGENT = [
+    {"agent_id": "a-1", "name": "Billing agent", "conversations": 40,
+     "ai_resolved_rate": 60.0, "escalated_rate": 25.0},
+    {"agent_id": "a-2", "name": "Support agent", "conversations": 30,
+     "ai_resolved_rate": 80.0, "escalated_rate": 12.5},
+    {"agent_id": "a-3", "name": "Sales agent", "conversations": 0,
+     "ai_resolved_rate": None, "escalated_rate": None},
+]  # fmt: skip
+
+
+def stub_agent_figures(monkeypatch) -> None:
+    async def by_agent(organisation_id, frm, to, **flags):  # noqa: ARG001
+        return BY_AGENT
+
+    monkeypatch.setattr(
+        "apps.assistant.tools.domains.analytics.metrics.by_agent", by_agent
+    )

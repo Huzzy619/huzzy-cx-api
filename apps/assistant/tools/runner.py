@@ -7,7 +7,8 @@ whole has a budget of tool time. Every result is redacted before the model
 sees it, and every call is logged on the run.
 
 While a tool runs, the client gets ``kora.tool_status`` events with a plain
-label for the status line ("Checking analytics…").
+label for the status line ("Checking analytics…"). When it has run, a
+``kora.provenance`` event says what was looked up, for "How I got this".
 """
 
 import asyncio
@@ -15,6 +16,7 @@ import hashlib
 import json
 import logging
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 from django.http import Http404
@@ -25,6 +27,7 @@ from ninja.errors import HttpError
 from pydantic import ValidationError
 
 from apps.assistant.run_context import RunContext
+from apps.assistant.tools import provenance
 from apps.assistant.tools.redaction import redact_result
 from apps.assistant.tools.registry import Permitted
 from apps.assistant.tools.spec import ToolContext
@@ -72,6 +75,16 @@ def error_message(error: BaseException) -> str:
     return "The lookup failed. Say so; don't guess."
 
 
+def _json_default(value: Any) -> str:
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+def jsonable(data: Any) -> Any:
+    """``data`` as plain JSON values; dates and times in ISO form."""
+
+    return json.loads(json.dumps(data, default=_json_default))
+
+
 def for_model(data: Any, permitted: Permitted) -> str:
     body: dict[str, Any] = {"data": data}
     if permitted.scope.value == "own":
@@ -97,27 +110,47 @@ async def _status(
     )
 
 
+@dataclass
+class ToolRun:
+    """One call's outcome: the message for the model and, when the call
+    worked, the redacted data, its arguments and where it came from."""
+
+    message: ToolMessage
+    data: Any = None
+    args: dict[str, Any] = field(default_factory=dict)
+    provenance: dict[str, Any] | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.provenance is not None
+
+
 async def run_call(
     call: ToolCall,
     offered: dict[str, Permitted],
     run: RunContext,
     config: RunnableConfig,
-) -> ToolMessage:
+) -> ToolRun:
     """Run one call and log it on the run."""
 
     permitted = offered.get(call["name"])
     if permitted is None:
-        return ToolMessage(
-            content=f"There is no tool named {call['name']} for this user.",
-            tool_call_id=call["id"],
+        return ToolRun(
+            ToolMessage(
+                content=f"There is no tool named {call['name']} for this user.",
+                tool_call_id=call["id"],
+            )
         )
     spec = permitted.spec
     if run.tool_seconds >= RUN_TOOL_BUDGET_SECONDS:
-        return ToolMessage(
-            content="The time for lookups in this answer is used up. Answer with "
-            "what you have, and say what you couldn't check.",
-            tool_call_id=call["id"],
+        return ToolRun(
+            ToolMessage(
+                content="The time for lookups in this answer is used up. Answer "
+                "with what you have, and say what you couldn't check.",
+                tool_call_id=call["id"],
+            )
         )
+    outcome = ToolRun(ToolMessage(content="", tool_call_id=call["id"], name=spec.name))
     entry: dict[str, Any] = {
         "tool": spec.name,
         "args_hash": args_hash(call["args"]),
@@ -133,13 +166,27 @@ async def run_call(
         )
         redacted = redact_result(data)
         content = for_model(redacted.value, permitted)
+        rows = row_count(redacted.value)
         entry |= {
             "status": "ok",
-            "rows": row_count(redacted.value),
+            "rows": rows,
             "masked": redacted.masked,
             "removed": redacted.removed,
         }
+        outcome.data = jsonable(redacted.value)
+        outcome.args = args.model_dump(mode="json")
+        outcome.provenance = provenance.entry(
+            call_id=call["id"] or "",
+            spec=spec,
+            scope=permitted.scope,
+            args=args,
+            rows=rows,
+            tz=run.timezone,
+        )
         await _status(call, permitted, "done", config)
+        await adispatch_custom_event(
+            provenance.PROVENANCE_EVENT, outcome.provenance, config=config
+        )
     except ValidationError as error:
         content = f"Invalid arguments: {error.errors(include_url=False)}"
         entry["status"] = "invalid_args"
@@ -154,7 +201,8 @@ async def run_call(
     run.tool_seconds += elapsed
     entry["ms"] = int(elapsed * 1000)
     run.tool_calls.append(entry)
-    return ToolMessage(content=content, tool_call_id=call["id"], name=spec.name)
+    outcome.message.content = content
+    return outcome
 
 
 async def run_calls(
@@ -162,7 +210,7 @@ async def run_calls(
     offered: dict[str, Permitted],
     run: RunContext,
     config: RunnableConfig,
-) -> list[ToolMessage]:
+) -> list[ToolRun]:
     """Run one round of calls together, results in call order."""
 
     return list(

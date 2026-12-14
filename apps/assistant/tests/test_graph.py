@@ -16,10 +16,11 @@ from apps.assistant.services.history import thread_messages
 from apps.assistant.tests.fakes import (
     ScriptedModel,
     collect,
-    render_ui_operations,
     route_to,
     run_input,
+    running_as,
     scripted_graph,
+    stub_agent_figures,
     tool_call,
 )
 
@@ -45,27 +46,6 @@ async def test_plain_answer_streams_text_between_run_events():
     assert types[-1] == "RUN_FINISHED"
     text = "".join(e.delta for e in events if e.type == "TEXT_MESSAGE_CONTENT")
     assert text == "Hello from Kora."
-
-
-async def test_data_tool_emits_a_server_built_render_ui_surface():
-    agent, model = _agent(
-        tool_call("get_kpi_snapshot", {"period": "today"}),
-        AIMessage(content="Here are today's figures."),
-    )
-
-    events = await collect(agent.clone(), run_input("how are we doing today?"))
-
-    (operation,) = render_ui_operations(events)
-    assert operation["version"] == "1.0"
-    assert (
-        operation["createSurface"]["catalogId"] == "https://kora.cx/a2ui/assistant/v1"
-    )
-    # The model saw the data tool's result before its final answer.
-    assert any(
-        getattr(message, "type", "") == "tool" and "shown_to_user" in message.content
-        for message in model.calls[-1]
-    )
-    assert _types(events)[-1] == "RUN_FINISHED"
 
 
 async def test_page_context_reaches_the_prompt_fenced_as_data():
@@ -105,7 +85,7 @@ async def test_frontend_tool_is_bound_and_ends_the_run_for_the_client():
         getattr(tool, "name", None) or tool["function"]["name"]
         for tool in model.bound_tools
     }
-    assert {"get_kpi_snapshot", "propose_plan", "open_record"} <= bound
+    assert {"propose_plan", "open_record"} <= bound
     starts = [e for e in events if e.type == "TOOL_CALL_START"]
     assert [e.tool_call_name for e in starts] == ["open_record"]
     # The graph stopped after the call: the client runs the tool.
@@ -143,13 +123,16 @@ async def test_plan_interrupts_and_resumes_with_the_decision():
     assert "approved" in model.calls[-1][-1].content
 
 
-async def test_state_snapshots_expose_no_raw_messages_or_internal_keys():
+async def test_state_snapshots_expose_no_raw_messages_or_internal_keys(monkeypatch):
+    stub_agent_figures(monkeypatch)
     agent, _ = _agent(
-        tool_call("get_kpi_snapshot", {"period": "today"}),
+        tool_call("analytics_by_agent", {"period": "last_30_days"}),
+        tool_call("show", {"parts": [{"candidate": "c1"}]}),
         AIMessage(content="Done."),
     )
 
-    events = await collect(agent.clone(), run_input("figures please"))
+    with running_as("owner"):
+        events = await collect(agent.clone(), run_input("figures please"))
 
     snapshots = [e.snapshot for e in events if e.type == "STATE_SNAPSHOT"]
     assert snapshots
@@ -196,7 +179,7 @@ async def test_every_tool_call_of_a_plan_message_gets_an_answer():
 def test_model_never_sees_the_clients_answer_to_an_emitted_surface():
     """The client answers the emitted render_ui call, which is not in state."""
 
-    asked = tool_call("get_kpi_snapshot")
+    asked = tool_call("analytics_by_agent")
     answered = ToolMessage(content="{}", tool_call_id=asked.tool_calls[0]["id"])
     surface_ack = ToolMessage(content='{"status":"rendered"}', tool_call_id="render-1")
     thread = [
@@ -231,7 +214,7 @@ async def test_a_failing_router_falls_back_to_answering_with_tools():
 
     assert _types(events)[-1] == "RUN_FINISHED"
     bound = {getattr(tool, "name", None) for tool in model.bound_tools}
-    assert "get_kpi_snapshot" in bound
+    assert "propose_plan" in bound
 
 
 @override_settings(ASSISTANT_DEMO_TOOLS=False)

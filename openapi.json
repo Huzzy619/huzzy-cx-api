@@ -10106,6 +10106,86 @@
         "title": "ProfileUpdate",
         "type": "object"
       },
+      "ProvenanceOut": {
+        "description": "One lookup behind an answer. ``id`` is the tool call id that figures\nin the answer's surfaces point at (ASK-UI-05).",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "excludes_simulations": {
+            "default": false,
+            "title": "Excludes Simulations",
+            "type": "boolean"
+          },
+          "filters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Filters",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "own_only": {
+            "default": false,
+            "title": "Own Only",
+            "type": "boolean"
+          },
+          "read_at": {
+            "title": "Read At",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tool",
+          "label",
+          "read_at"
+        ],
+        "title": "ProvenanceOut",
+        "type": "object"
+      },
       "ProviderCatalogOutput": {
         "properties": {
           "ambient": {
@@ -12877,6 +12957,17 @@
             },
             "title": "Messages",
             "type": "array"
+          },
+          "provenance": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/ProvenanceOut"
+              },
+              "type": "array"
+            },
+            "default": {},
+            "title": "Provenance",
+            "type": "object"
           }
         },
         "required": [

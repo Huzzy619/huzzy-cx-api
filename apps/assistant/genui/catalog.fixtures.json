@@ -1,0 +1,325 @@
+{
+  "metric": {
+    "component": "MetricCard",
+    "props": {
+      "label": "Answered calls",
+      "value": "1,284",
+      "delta": "+4.1%",
+      "trend": "up",
+      "good": true,
+      "caption": "Demo data",
+      "source": "call-summary"
+    }
+  },
+  "statRow": {
+    "component": "StatRow",
+    "props": {
+      "items": [
+        {
+          "label": "Conversations",
+          "value": "1,284",
+          "delta": "+52",
+          "trend": "up"
+        },
+        {
+          "label": "AI resolved",
+          "value": "71%",
+          "delta": "+3.0 pts",
+          "trend": "up",
+          "good": true
+        },
+        {
+          "label": "Escalated",
+          "value": "18%",
+          "delta": "-1.2 pts",
+          "trend": "down",
+          "good": true
+        },
+        {
+          "label": "Avg handle time",
+          "value": "4m 12s"
+        }
+      ],
+      "source": "call-summary"
+    }
+  },
+  "chart": {
+    "component": "Chart",
+    "props": {
+      "title": "Calls per hour",
+      "kind": "line",
+      "series": [
+        {
+          "name": "Answered",
+          "points": [
+            {
+              "x": "08:00",
+              "y": 92
+            },
+            {
+              "x": "10:00",
+              "y": 188
+            },
+            {
+              "x": "12:00",
+              "y": 241
+            },
+            {
+              "x": "14:00",
+              "y": 230
+            },
+            {
+              "x": "16:00",
+              "y": 207
+            },
+            {
+              "x": "18:00",
+              "y": 126
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "barChart": {
+    "component": "Chart",
+    "props": {
+      "title": "Escalation rate by agent",
+      "kind": "bar",
+      "unit": "%",
+      "series": [
+        {
+          "name": "Escalation rate",
+          "points": [
+            {
+              "x": "Billing agent",
+              "y": 24.5
+            },
+            {
+              "x": "Support agent",
+              "y": 12
+            },
+            {
+              "x": "Sales agent",
+              "y": null
+            }
+          ]
+        }
+      ],
+      "source": "call-agents"
+    }
+  },
+  "stackedChart": {
+    "component": "Chart",
+    "props": {
+      "title": "Outcomes by day",
+      "kind": "stacked",
+      "series": [
+        {
+          "name": "AI resolved",
+          "points": [
+            {
+              "x": "Mon",
+              "y": 40
+            },
+            {
+              "x": "Tue",
+              "y": 52
+            }
+          ]
+        },
+        {
+          "name": "Escalated",
+          "points": [
+            {
+              "x": "Mon",
+              "y": 9
+            },
+            {
+              "x": "Tue",
+              "y": 14
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "table": {
+    "component": "DataTable",
+    "props": {
+      "title": "Busiest queues",
+      "columns": [
+        {
+          "key": "queue",
+          "label": "Queue"
+        },
+        {
+          "key": "waiting",
+          "label": "Waiting",
+          "align": "end"
+        },
+        {
+          "key": "sla",
+          "label": "Service level",
+          "align": "end"
+        }
+      ],
+      "rows": [
+        {
+          "id": "q-1",
+          "queue": "Billing",
+          "waiting": 7,
+          "sla": "81%"
+        },
+        {
+          "id": "q-2",
+          "queue": "Support",
+          "waiting": 4,
+          "sla": "90%"
+        },
+        {
+          "id": "q-3",
+          "queue": "Sales",
+          "waiting": 1,
+          "sla": null
+        }
+      ],
+      "rowLink": {
+        "type": "queue",
+        "key": "id"
+      },
+      "totalCount": 12,
+      "source": "call-queues"
+    }
+  },
+  "markdown": {
+    "component": "Markdown",
+    "props": {
+      "text": "Escalations rose on **Tuesday**.\n\n- Billing disputes doubled\n- Wait times were normal"
+    }
+  },
+  "callout": {
+    "component": "Callout",
+    "props": {
+      "tone": "limit",
+      "text": "You can see your own conversations only."
+    }
+  },
+  "interactionCard": {
+    "component": "InteractionCard",
+    "props": {
+      "interactionId": "00000000-0000-4000-8000-000000000001",
+      "customer": "Ada Obi",
+      "channel": "voice",
+      "direction": "inbound",
+      "status": "completed",
+      "queue": "Billing",
+      "startedAt": "2026-12-14T09:12:00Z",
+      "disposition": "refund_issued",
+      "summary": "Asked about a double charge; refund issued."
+    }
+  },
+  "interactionList": {
+    "component": "InteractionList",
+    "props": {
+      "title": "Escalated calls today",
+      "items": [
+        {
+          "interactionId": "00000000-0000-4000-8000-000000000001",
+          "customer": "Ada Obi",
+          "channel": "voice",
+          "direction": "inbound",
+          "status": "completed",
+          "queue": "Billing",
+          "startedAt": "2026-12-14T09:12:00Z",
+          "disposition": "refund_issued"
+        },
+        {
+          "interactionId": "00000000-0000-4000-8000-000000000002",
+          "customer": null,
+          "channel": "chat",
+          "direction": "inbound",
+          "status": "abandoned",
+          "queue": "Billing",
+          "startedAt": "2026-12-14T09:12:00Z",
+          "disposition": null
+        }
+      ],
+      "totalCount": 14,
+      "view": "escalated",
+      "source": "call-search"
+    }
+  },
+  "agentCard": {
+    "component": "AgentCard",
+    "props": {
+      "agentId": "00000000-0000-4000-8000-000000000010",
+      "name": "Tobi Adeyemi",
+      "team": "Billing",
+      "status": "available",
+      "languages": [
+        "en",
+        "yo"
+      ],
+      "source": "call-agent"
+    }
+  },
+  "queueStatus": {
+    "component": "QueueStatus",
+    "props": {
+      "queueId": "00000000-0000-4000-8000-000000000020",
+      "name": "Billing",
+      "contactCentre": "Lagos",
+      "routing": "longest_idle",
+      "maxWaitSeconds": 300,
+      "overflow": "Support",
+      "active": true,
+      "source": "call-queue"
+    }
+  },
+  "billingSummary": {
+    "component": "BillingSummary",
+    "props": {
+      "balance": "₦412,500",
+      "burnPerDay": "₦18,200",
+      "runOutDate": "2027-01-06",
+      "topUsers": [
+        {
+          "label": "Billing agent",
+          "value": "₦9,100 a day"
+        },
+        {
+          "label": "Support agent",
+          "value": "₦6,400 a day"
+        }
+      ]
+    }
+  },
+  "choiceChips": {
+    "component": "ChoiceChips",
+    "props": {
+      "question": "Which period?",
+      "options": [
+        {
+          "label": "Today",
+          "value": "today"
+        },
+        {
+          "label": "This week",
+          "value": "this_week"
+        },
+        {
+          "label": "Last 30 days",
+          "value": "last_30_days"
+        }
+      ]
+    }
+  },
+  "confirmCard": {
+    "component": "ConfirmCard",
+    "props": {
+      "question": "Include test calls from the simulator?",
+      "confirmLabel": "Include them"
+    }
+  }
+}

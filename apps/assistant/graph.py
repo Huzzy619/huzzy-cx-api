@@ -15,7 +15,11 @@
 - **agent** answers with the main model and the selected tools, for at most
   ``MAX_TOOL_ROUNDS`` rounds of lookups per answer. The demo tools are added
   when ``ASSISTANT_DEMO_TOOLS`` is on.
-- **tools** runs a round of tool calls (``tools/runner.py``).
+- **tools** runs a round of tool calls (``tools/runner.py``). Each result
+  lists the surfaces it can be shown as (``genui/select.py``); the model
+  picks some with ``show``, and the surface is built from the stored lookup
+  (ASK-UI-02). The runtime's own ``render_ui`` tool is never offered to the
+  model: answers carry only server-built surfaces.
 - **check** regenerates an answer once when it has a figure no tool result
   supports, then flags it (ASK-ARCH-25).
 - **compact** summarises older turns once the history the model sees grows
@@ -25,6 +29,7 @@ Every node is async and uses ``ainvoke`` (ASK-DEC-05).
 """
 
 import json
+import logging
 import operator
 from collections.abc import Awaitable, Callable
 from functools import wraps
@@ -50,13 +55,16 @@ from pydantic import BaseModel
 from apps.assistant import demo, prompts
 from apps.assistant.context import envelope
 from apps.assistant.context import note as context_note
-from apps.assistant.genui import surfaces
+from apps.assistant.genui import sanitize, select, surfaces
+from apps.assistant.genui.catalog import CatalogError
 from apps.assistant.genui.operations import CHAT_TARGET, RENDER_TOOL, render_ui_args
 from apps.assistant.llm import ModelTier
 from apps.assistant.run_context import NOTICE_EVENT, RunContext, current_run
 from apps.assistant.tools import grounding, registry, retrieval, runner
 from apps.assistant.tools.access import access_note
 from apps.assistant.tools.registry import Permitted
+
+logger = logging.getLogger(__name__)
 
 PAGE_CONTEXT_DESCRIPTION = "kora.page_context"
 # The client's page context is cut to this many characters.
@@ -68,6 +76,9 @@ KEEP_RECENT_MESSAGES = 10
 # streams every model call to the client unless its metadata says not to.
 QUIET: RunnableConfig = {"metadata": {"emit-messages": False, "emit-tool-calls": False}}
 
+# The result of a clarifying question the user moved on from.
+UNANSWERED = "The user didn't answer this and asked something else."
+
 # Rounds of tool calls the model may make for one answer (ASK-ARCH-22).
 MAX_TOOL_ROUNDS = 8
 
@@ -77,6 +88,17 @@ NEEDS_TOOLS: set[str] = {"data", "action", "live"}
 
 def merge_dicts(old: dict, new: dict) -> dict:
     return {**(old or {}), **(new or {})}
+
+
+def merge_provenance(
+    old: dict[str, list[dict[str, Any]]], new: dict[str, list[dict[str, Any]]]
+) -> dict[str, list[dict[str, Any]]]:
+    """Add lookups to each question's list."""
+
+    merged = dict(old or {})
+    for question, entries in (new or {}).items():
+        merged[question] = [*merged.get(question, []), *entries]
+    return merged
 
 
 # The AG-UI adapter writes the run's frontend tools to state["copilotkit"]
@@ -98,6 +120,14 @@ AskKoraState = TypedDict(
         # Surfaces shown in this thread, each with the tool call whose result
         # it follows, to rebuild history (ASK-AGUI-42).
         "surfaces": Annotated[list[dict[str, Any]], operator.add],
+        # This answer's lookups by tool call id ({tool, args, data}), and the
+        # surfaces they can be shown as by candidate id ({call, kind, about,
+        # title}). Both start empty with each question.
+        "lookups": dict[str, dict[str, Any]],
+        "candidates": dict[str, dict[str, Any]],
+        # What was looked up for each question, by user message id, for
+        # "How I got this" (ASK-UX-30).
+        "provenance": Annotated[dict[str, list[dict[str, Any]]], merge_provenance],
         # Older turns, summarised, and how many messages the summary covers.
         "summary": str,
         "summary_upto": int,
@@ -169,6 +199,13 @@ def current_turn(messages: list[AnyMessage]) -> list[AnyMessage]:
     return list(messages)
 
 
+def latest_question_id(messages: list[AnyMessage]) -> str | None:
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return message.id
+    return None
+
+
 def latest_question(messages: list[AnyMessage]) -> str:
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
@@ -191,7 +228,10 @@ def frontend_tools(state: AskKoraState) -> list[dict[str, Any]]:
 
     tools = []
     for action in state.get("copilotkit", {}).get("actions", []) or []:
-        if not isinstance(action, dict) or action.get("name") in demo.DEMO_TOOLS:
+        name = action.get("name") if isinstance(action, dict) else None
+        # render_ui is the runtime's tool for model-written surfaces; Ask Kora
+        # shows server-built ones only (ASK-AGUI-22).
+        if name is None or name == RENDER_TOOL or name in demo.DEMO_TOOLS:
             continue
         tools.append(
             {
@@ -243,6 +283,79 @@ async def emit_surface(
     )
 
 
+def offer(
+    tool: str,
+    call_id: str,
+    data: Any,
+    args: dict[str, Any],
+    candidates: dict[str, dict[str, Any]],
+) -> str:
+    """Add the surfaces this result can be shown as to ``candidates`` and
+    return the line that tells the model about them."""
+
+    lines = []
+    for candidate in select.candidates_for(tool, data, args):
+        candidate_id = f"c{len(candidates) + 1}"
+        candidates[candidate_id] = {
+            "call": call_id,
+            "kind": candidate.kind,
+            "about": candidate.about,
+            "title": candidate.title,
+        }
+        lines.append(f"{candidate_id}: {candidate.about}")
+    if not lines:
+        return ""
+    return "\nSurfaces you can show with `show`: " + "; ".join(lines) + "."
+
+
+def build_shown(
+    raw_args: Any,
+    lookups: dict[str, dict[str, Any]],
+    candidates: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]] | None, str]:
+    """The surface for a ``show`` call, built from the stored lookups, and
+    what to tell the model. Anything unusable leaves the answer as text
+    (ASK-UI-03)."""
+
+    request = sanitize.read_show(raw_args, set(candidates))
+    if request is None:
+        return None, "Nothing was shown: no usable candidate ids. Answer in text."
+    pieces: list[surfaces.Piece] = []
+    shown: list[str] = []
+    for candidate_id, title in request.parts:
+        entry = candidates[candidate_id]
+        lookup = lookups.get(entry["call"])
+        if lookup is None:
+            continue
+        found = select.find(
+            lookup["tool"], lookup["data"], lookup["args"], entry["kind"]
+        )
+        if found is None:
+            continue
+        title = title or found.title
+        try:
+            piece = found.build(lookup["data"], lookup["args"], title, entry["call"])
+        except KeyError, TypeError, ValueError:
+            logger.warning("Ask Kora surface builder failed", exc_info=True)
+            continue
+        pieces.append(piece)
+        shown.append(entry["about"])
+    if not pieces:
+        return None, "Nothing was shown: those lookups are gone. Answer in text."
+    if request.note:
+        tone, text = request.note
+        pieces.append(surfaces.Piece("Callout", {"tone": tone, "text": text}))
+    try:
+        operations = surfaces.surface(pieces)
+    except CatalogError:
+        logger.warning("Ask Kora surface failed the catalog check", exc_info=True)
+        return None, "Nothing was shown: the surface couldn't be built. Answer in text."
+    return operations, (
+        f"Shown to the user: {'; '.join(shown)}. Now answer in one to three "
+        "sentences about what matters; don't repeat every number."
+    )
+
+
 def last_tool_calls(state: AskKoraState) -> list[ToolCall]:
     """The tool calls of the last message, when the model made it."""
 
@@ -257,16 +370,32 @@ def model_messages(messages: list[AnyMessage]) -> list[AnyMessage]:
     The client answers the ``render_ui`` call that the graph emits for a
     server-built surface (``{"status": "rendered", ...}``). That call is not
     in the graph's state, so its result answers nothing, and the model
-    provider rejects a tool message without a matching tool call.
+    provider rejects a tool message without a matching tool call. It also
+    rejects a tool call without a result, so a call the user left unanswered
+    gets one.
     """
 
     called: set[str] = set()
+    waiting: list[str] = []
     kept: list[AnyMessage] = []
     for message in messages:
+        if isinstance(message, ToolMessage):
+            if message.tool_call_id not in called:
+                continue
+            if message.tool_call_id in waiting:
+                waiting.remove(message.tool_call_id)
+        else:
+            # A question the user didn't answer (they asked something else
+            # instead of picking a chip) still needs a result.
+            kept += [
+                ToolMessage(content=UNANSWERED, tool_call_id=call_id)
+                for call_id in waiting
+            ]
+            waiting = []
         if isinstance(message, AIMessage):
-            called.update(call["id"] or "" for call in message.tool_calls)
-        if isinstance(message, ToolMessage) and message.tool_call_id not in called:
-            continue
+            ids = [call["id"] or "" for call in message.tool_calls]
+            called.update(ids)
+            waiting = ids
         kept.append(message)
     return kept
 
@@ -333,7 +462,10 @@ def build_graph(
                         "Classify the user's latest message for a contact-centre "
                         "console assistant: smalltalk, howto (how to use the "
                         "product), data (figures or records), action (change "
-                        "something) or live (what is happening right now)."
+                        "something) or live (what is happening right now). "
+                        "A message that asks for figures or records is data, "
+                        "even when it also asks you to check what they mean "
+                        "first."
                     )
                 ),
                 *messages[-6:],
@@ -389,6 +521,9 @@ def build_graph(
         moved = context_note.changed_line(previous, resolved.label)
         note = "\n".join(part for part in (resolved.note, moved) if part)
         return {
+            # A new question: earlier answers' lookups can't be shown again.
+            "lookups": {},
+            "candidates": {},
             "page_context": note[:PAGE_CONTEXT_LIMIT],
             "contexts": {
                 latest.id: {"label": resolved.label, "context": resolved.stored}
@@ -473,8 +608,10 @@ def build_graph(
             run.prompt_hash = prompt.hash
         model = model_factory(ModelTier.MAIN)
         _record_model(model)
+        showable = usable and bool(state.get("candidates"))
         tools = [
             *(item.spec.model_schema() for item in offered.values()),
+            *([sanitize.show_tool_schema()] if showable else []),
             *demo_bound.values(),
             *frontend_tools(state),
         ]
@@ -490,10 +627,29 @@ def build_graph(
         run = current_run()
         calls = last_tool_calls(state)
         offered = offered_tools(state, run)
+        lookups = dict(state.get("lookups") or {})
+        candidates = dict(state.get("candidates") or {})
+        looked_up: list[dict[str, Any]] = []
         ran: dict[str, ToolMessage] = {}
         registry_calls = [call for call in calls if call["name"] in offered]
         if registry_calls and run is not None:
-            for message in await runner.run_calls(registry_calls, offered, run, config):
+            for outcome in await runner.run_calls(registry_calls, offered, run, config):
+                message = outcome.message
+                if outcome.ok:
+                    tool = message.name or ""
+                    lookups[message.tool_call_id] = {
+                        "tool": tool,
+                        "args": outcome.args,
+                        "data": outcome.data,
+                    }
+                    message.content = str(message.content) + offer(
+                        tool,
+                        message.tool_call_id,
+                        outcome.data,
+                        outcome.args,
+                        candidates,
+                    )
+                    looked_up.append(outcome.provenance or {})
                 ran[message.tool_call_id] = message
         results: list[ToolMessage] = []
         shown: list[dict[str, Any]] = []
@@ -501,19 +657,23 @@ def build_graph(
             if call["id"] in ran:
                 results.append(ran[call["id"]])
                 continue
-            if call["name"] == demo.get_kpi_snapshot.name and demo_tools():
-                data = json.loads(await demo.get_kpi_snapshot.ainvoke(call["args"]))
-                operations = surfaces.kpi_overview(**demo.overview_parts(data))
-                await emit_surface(operations, config)
-                shown.append(
-                    {
-                        "after_tool_call": call["id"],
-                        "message": surface_activity(operations),
-                    }
-                )
-                content = json.dumps(
-                    {"shown_to_user": "cards, chart and table", "data": data}
-                )
+            if call["name"] == sanitize.SHOW_TOOL:
+                operations, content = build_shown(call["args"], lookups, candidates)
+                if operations:
+                    await emit_surface(operations, config)
+                    shown.append(
+                        {
+                            "after_tool_call": call["id"],
+                            "message": surface_activity(operations),
+                        }
+                    )
+                if run is not None:
+                    run.tool_calls.append(
+                        {
+                            "tool": sanitize.SHOW_TOOL,
+                            "status": "ok" if operations else "not_shown",
+                        }
+                    )
             elif call["name"] in demo_tools():
                 content = f"Tool {call['name']} was not run: call one tool at a time."
             else:
@@ -522,7 +682,16 @@ def build_graph(
                     "this user."
                 )
             results.append(ToolMessage(content=content, tool_call_id=call["id"]))
-        return {"messages": results, "surfaces": shown}
+        update: dict[str, Any] = {
+            "messages": results,
+            "surfaces": shown,
+            "lookups": lookups,
+            "candidates": candidates,
+        }
+        question = latest_question_id(state.get("messages") or [])
+        if looked_up and question:
+            update["provenance"] = {question: looked_up}
+        return update
 
     @noting_failures
     async def check(state: AskKoraState, config: RunnableConfig):

@@ -21,6 +21,7 @@ from apps.assistant.tests.fakes import (
     costed,
     run_input,
     scripted_graph,
+    stub_agent_figures,
     tool_call,
 )
 from apps.billing.models import UsageEmissionAudit
@@ -422,14 +423,17 @@ async def test_another_users_thread_is_not_found_in_the_threads_api():
         assert response.status_code == 404
 
 
-async def test_history_returns_the_thread_with_its_surfaces_in_place():
+async def test_history_returns_the_thread_with_its_surfaces_in_place(monkeypatch):
+    stub_agent_figures(monkeypatch)
     _use_agent(
-        tool_call("get_kpi_snapshot", {"period": "today"}),
-        AIMessage(content="Here are today's figures."),
+        tool_call("analytics_by_agent", {"period": "last_30_days"}),
+        tool_call("show", {"parts": [{"candidate": "c1"}]}),
+        AIMessage(content="The billing agent escalates most."),
     )
-    user = await _user()
+    user = await _user(OrganisationMembership.Role.OWNER)
     thread_id = str(uuid.uuid4())
-    await _events(await _post(_body(thread_id, "figures"), token=user.token))
+    question = "Escalation rate by agent last 30 days"
+    await _events(await _post(_body(thread_id, question), token=user.token))
     await _runs_finished()
 
     response = await _api(user).get(user.threads_url(f"/{thread_id}/messages"))
@@ -437,13 +441,23 @@ async def test_history_returns_the_thread_with_its_surfaces_in_place():
     assert response.status_code == 200
     body = response.json()
     roles = [message["role"] for message in body["messages"]]
-    assert roles == ["user", "assistant", "tool", "activity", "assistant"]
-    surface = body["messages"][3]
+    assert roles == [
+        "user",
+        "assistant",  # the lookup
+        "tool",
+        "assistant",  # show
+        "tool",
+        "activity",  # the surface, right after show's result
+        "assistant",
+    ]
+    surface = body["messages"][5]
     assert surface["id"].startswith("genui:")
     assert surface["activityType"] == "generative-ui-surface"
     # CopilotKit drops a surface whose status is not streaming, ready or error.
     assert surface["content"]["status"] == "ready"
     assert body["interrupt"] is None
+    (entry,) = body["provenance"][body["messages"][0]["id"]]
+    assert entry["tool"] == "analytics_by_agent"
 
 
 async def test_history_reports_a_plan_waiting_for_approval():

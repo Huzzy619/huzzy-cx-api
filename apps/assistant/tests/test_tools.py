@@ -7,12 +7,14 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from apps.assistant.agent import make_agent
-from apps.assistant.run_context import RunContext, set_current_run
 from apps.assistant.tests.fakes import (
     ScriptedModel,
     collect,
+    principal,
     run_input,
+    running_as,
     scripted_graph,
+    stub_agent_figures,
     tool_call,
 )
 from apps.assistant.tools import grounding, registry, retrieval
@@ -20,21 +22,10 @@ from apps.assistant.tools.access import access_note
 from apps.assistant.tools.redaction import redact_result
 from apps.assistant.tools.spec import Scope
 from apps.common.permissions import ROLE_PERMISSIONS, permissions_for_role
-from apps.common.security import SecurityContext
 
 pytestmark = pytest.mark.unit
 
 ROLES = ("owner", "admin", "supervisor", "agent", "qa", "finance")
-
-
-def principal(role: str) -> SecurityContext:
-    return SecurityContext(
-        user_id="user-1",
-        organisation_id="org-1",
-        membership_id="member-1",
-        role=role,
-        scopes=list(permissions_for_role(role)),
-    )
 
 
 def level(role: str, tool: str) -> str:
@@ -213,24 +204,25 @@ def _graph_agent(*replies):
     return make_agent(scripted_graph(model)), model
 
 
-async def test_an_unsupported_figure_is_regenerated_under_the_same_message_id():
+async def test_an_unsupported_figure_is_regenerated_under_the_same_message_id(
+    monkeypatch,
+):
+    stub_agent_figures(monkeypatch)
     agent, model = _graph_agent(
-        tool_call("get_kpi_snapshot", {"period": "today"}),
-        AIMessage(content="You answered 9,999 calls today.", id="answer-1"),
-        AIMessage(content="You answered 1,284 calls today."),
+        tool_call("analytics_by_agent", {"period": "last_30_days"}),
+        AIMessage(
+            content="The billing agent handled 9,999 conversations.", id="answer-1"
+        ),
+        AIMessage(content="The billing agent handled 40 conversations."),
     )
-    run = RunContext(principal("finance"))
-    set_current_run(run)
-    try:
+    with running_as("owner") as run:
         events = await collect(
-            agent.clone(), run_input("calls today?", thread_id="g-1")
+            agent.clone(), run_input("busiest agent?", thread_id="g-1")
         )
-    finally:
-        set_current_run(None)
 
     state = await agent.graph.aget_state({"configurable": {"thread_id": "g-1"}})
     last = state.values["messages"][-1]
-    assert last.content == "You answered 1,284 calls today."
+    assert last.content == "The billing agent handled 40 conversations."
     assert last.id == "answer-1"
     assert run.ungrounded is False
     notices = [e for e in events if e.type == "CUSTOM" and e.name == "kora.notice"]
@@ -239,20 +231,17 @@ async def test_an_unsupported_figure_is_regenerated_under_the_same_message_id():
     assert "9999" in model.calls[-1][-1].content
 
 
-async def test_an_answer_still_unsupported_after_one_retry_is_flagged():
+async def test_an_answer_still_unsupported_after_one_retry_is_flagged(monkeypatch):
+    stub_agent_figures(monkeypatch)
     agent, _ = _graph_agent(
-        tool_call("get_kpi_snapshot", {"period": "today"}),
-        AIMessage(content="You answered 9,999 calls today."),
-        AIMessage(content="You answered 8,888 calls today."),
+        tool_call("analytics_by_agent", {"period": "last_30_days"}),
+        AIMessage(content="The billing agent handled 9,999 conversations."),
+        AIMessage(content="The billing agent handled 8,888 conversations."),
     )
-    run = RunContext(principal("finance"))
-    set_current_run(run)
-    try:
+    with running_as("owner") as run:
         events = await collect(
-            agent.clone(), run_input("calls today?", thread_id="g-2")
+            agent.clone(), run_input("busiest agent?", thread_id="g-2")
         )
-    finally:
-        set_current_run(None)
 
     assert run.ungrounded is True
     notices = [

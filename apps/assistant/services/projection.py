@@ -10,7 +10,13 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from django.utils import timezone
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 
 from apps.assistant.llm import ModelTier, default_model
 from apps.assistant.models import AssistantMessage, AssistantThread
@@ -60,6 +66,40 @@ async def model_title(question: str) -> str:
         return _fallback_title(question)
 
 
+def answer_extras(values: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The surfaces and lookups of each turn, by the id of the turn's last
+    answer: what the user saw with it (ASK-UI-07, ASK-UX-30)."""
+
+    surfaces_after: dict[str, list[Any]] = {}
+    for surface in values.get("surfaces") or []:
+        operations = surface["message"]["content"]["operations"]
+        surfaces_after.setdefault(surface["after_tool_call"], []).append(operations)
+    provenance = values.get("provenance") or {}
+
+    extras: dict[str, dict[str, Any]] = {}
+    question: str | None = None
+    shown: list[Any] = []
+    answer: str | None = None
+
+    def close() -> None:
+        if answer is not None:
+            extras[answer] = {
+                "a2ui": shown or None,
+                "provenance": provenance.get(question or "") or None,
+            }
+
+    for message in values.get("messages") or []:
+        if isinstance(message, HumanMessage):
+            close()
+            question, shown, answer = message.id, [], None
+        elif isinstance(message, ToolMessage):
+            shown += surfaces_after.get(message.tool_call_id, [])
+        elif isinstance(message, AIMessage) and _text(message) and message.id:
+            answer = message.id
+    close()
+    return extras
+
+
 async def project_thread(
     thread: AssistantThread,
     values: dict[str, Any],
@@ -71,6 +111,7 @@ async def project_thread(
 
     rows = []
     contexts = values.get("contexts") or {}
+    extras = answer_extras(values)
     for message in values.get("messages") or []:
         if isinstance(message, HumanMessage):
             role = AssistantMessage.Role.USER
@@ -81,6 +122,7 @@ async def project_thread(
         text = _text(message)
         if text and message.id:
             context = contexts.get(message.id, {}).get("context")
+            extra = extras.get(message.id, {})
             rows.append(
                 AssistantMessage(
                     thread=thread,
@@ -88,6 +130,8 @@ async def project_thread(
                     role=role,
                     text=text,
                     context=context if role == AssistantMessage.Role.USER else None,
+                    a2ui=extra.get("a2ui"),
+                    provenance=extra.get("provenance"),
                 )
             )
     await assistant_message_repository.upsert_texts(rows)

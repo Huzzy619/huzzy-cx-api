@@ -121,6 +121,7 @@ class ThreadHistoryService(BaseService):
         from apps.assistant.services.history import (
             context_labels,
             pending_interrupt,
+            provenance_by_question,
             thread_messages,
         )
 
@@ -132,6 +133,7 @@ class ThreadHistoryService(BaseService):
             "messages": thread_messages(state.values or {}),
             "interrupt": pending_interrupt(state),
             "contexts": context_labels(state.values or {}),
+            "provenance": provenance_by_question(state.values or {}),
         }
 
 

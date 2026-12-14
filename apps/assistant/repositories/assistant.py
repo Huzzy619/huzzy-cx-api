@@ -50,7 +50,7 @@ class AssistantMessageRepository(BaseRepository[AssistantMessage]):
                 rows,
                 update_conflicts=True,
                 unique_fields=["thread", "message_id"],
-                update_fields=["text", "context", "updated_at"],
+                update_fields=["text", "context", "a2ui", "provenance", "updated_at"],
             )
 
     def for_thread(self, thread):
