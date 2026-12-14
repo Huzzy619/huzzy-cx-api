@@ -35,16 +35,25 @@ async def owned_thread(
 
 
 class ListThreadsService(BaseService):
-    def __init__(self, *, organisation_id, user_id, page: int, page_size: int):
+    def __init__(
+        self, *, organisation_id, user_id, page: int, page_size: int, q: str = ""
+    ):
         self.organisation_id = organisation_id
         self.user_id = user_id
         self.page = max(page, 1)
         self.page_size = min(max(page_size, 1), MAX_PAGE_SIZE)
+        self.q = " ".join(q.split())[:100]
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        threads = assistant_thread_repository.for_user(
-            organisation_id=self.organisation_id, user_id=self.user_id
-        )
+        if self.q:
+            # Search: titles and message text, the user's own threads only (AK11).
+            threads = assistant_thread_repository.search(
+                organisation_id=self.organisation_id, user_id=self.user_id, q=self.q
+            )
+        else:
+            threads = assistant_thread_repository.for_user(
+                organisation_id=self.organisation_id, user_id=self.user_id
+            )
         start = (self.page - 1) * self.page_size
         return {
             "items": [t async for t in threads[start : start + self.page_size]],

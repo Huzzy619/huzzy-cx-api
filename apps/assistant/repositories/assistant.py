@@ -25,6 +25,15 @@ class AssistantThreadRepository(BaseRepository[AssistantThread]):
             "-pinned", F("last_message_at").desc(nulls_last=True), "-created_at"
         )
 
+    def search(self, *, organisation_id, user_id, q: str) -> QuerySet[AssistantThread]:
+        """The user's threads whose title or messages mention ``q`` (AK11)."""
+
+        return (
+            self.for_user(organisation_id=organisation_id, user_id=user_id)
+            .filter(Q(title__icontains=q) | Q(messages__text__icontains=q))
+            .distinct()
+        )
+
     async def owned(
         self, *, organisation_id, user_id, thread_id, archived_too: bool = False
     ) -> AssistantThread | None:

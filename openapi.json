@@ -8223,6 +8223,124 @@
         "title": "MembershipOut",
         "type": "object"
       },
+      "MemoryList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MemoryList",
+        "type": "object"
+      },
+      "MemoryOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "refs": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryRefOut"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "refs",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "MemoryOut",
+        "type": "object"
+      },
+      "MemoryPatchIn": {
+        "properties": {
+          "renew": {
+            "default": false,
+            "title": "Renew",
+            "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "MemoryPatchIn",
+        "type": "object"
+      },
+      "MemoryRefOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "title": "MemoryRefOut",
+        "type": "object"
+      },
       "MessageRead": {
         "properties": {
           "body": {
@@ -19151,6 +19269,112 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/memories": {
+      "get": {
+        "description": "Your memories; nobody else sees them.",
+        "operationId": "apps_assistant_views_memories_list_memories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryList"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Memories",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/memories/{memory_id}": {
+      "delete": {
+        "operationId": "apps_assistant_views_memories_delete_memory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Memory Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete Memory",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "patch": {
+        "description": "Change a memory's words, or keep it for another 180 days.",
+        "operationId": "apps_assistant_views_memories_update_memory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Memory Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update Memory",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/assistant/messages/{message_id}/feedback": {
       "post": {
         "description": "Rate one of your own answers: helpful or not, with an optional reason.",
@@ -19863,7 +20087,7 @@
     },
     "/api/v1/{organisation_id}/assistant/threads": {
       "get": {
-        "description": "Pinned first, then the most recent conversation.",
+        "description": "Pinned first, then the most recent conversation. ``q`` searches titles\nand messages.",
         "operationId": "apps_assistant_views_threads_list_threads",
         "parameters": [
           {
@@ -19884,6 +20108,16 @@
               "default": 30,
               "title": "Page Size",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
             }
           }
         ],

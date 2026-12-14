@@ -54,7 +54,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 from pydantic import BaseModel
 
-from apps.assistant import prompts
+from apps.assistant import memory_chat, prompts
 from apps.assistant.context import envelope
 from apps.assistant.context import note as context_note
 from apps.assistant.genui import sanitize, select, surfaces
@@ -63,6 +63,7 @@ from apps.assistant.genui.operations import CHAT_TARGET, RENDER_TOOL, render_ui_
 from apps.assistant.llm import ModelTier
 from apps.assistant.plans import decisions, drafting, events
 from apps.assistant.run_context import NOTICE_EVENT, RunContext, current_run
+from apps.assistant.services import memory
 from apps.assistant.tools import grounding, registry, retrieval, runner
 from apps.assistant.tools.access import access_note
 from apps.assistant.tools.registry import Permitted
@@ -133,6 +134,8 @@ AskKoraState = TypedDict(
         # What was looked up for each question, by user message id, for
         # "How I got this" (ASK-UX-30).
         "provenance": Annotated[dict[str, list[dict[str, Any]]], merge_provenance],
+        # What Kora remembers about the user that bears on this question (AK11).
+        "memories": str,
         # Older turns, summarised, and how many messages the summary covers.
         "summary": str,
         "summary_upto": int,
@@ -619,6 +622,12 @@ def build_graph(
         latest = messages[-1] if messages else None
         if not isinstance(latest, HumanMessage) or not latest.id:
             return {"page_context": resolved.note[:PAGE_CONTEXT_LIMIT]}
+        try:
+            remembered = await memory.relevant(run.principal, str(latest.content))
+        except Exception:
+            # Memory helps an answer; it never stops one (AK11).
+            logger.warning("Memory lookup failed", exc_info=True)
+            remembered = []
         earlier = list((state.get("contexts") or {}).values())
         previous = earlier[-1]["label"] if earlier else None
         moved = context_note.changed_line(previous, resolved.label)
@@ -628,6 +637,7 @@ def build_graph(
             "lookups": {},
             "candidates": {},
             "page_context": note[:PAGE_CONTEXT_LIMIT],
+            "memories": memory.memory_note(remembered),
             "contexts": {
                 latest.id: {"label": resolved.label, "context": resolved.stored}
             },
@@ -695,6 +705,7 @@ def build_graph(
             capped=capped,
             degraded=degraded,
             summary=state.get("summary", ""),
+            memories=state.get("memories", "") if run is not None else None,
         )
 
     def visible_history(state: AskKoraState) -> list[AnyMessage]:
@@ -720,6 +731,8 @@ def build_graph(
         tools = [
             *(item.spec.model_schema() for item in offered.values()),
             *([sanitize.show_tool_schema()] if showable else []),
+            # Remembering needs no data, so any route may use it (AK11).
+            *(memory_chat.schemas() if run is not None and not degraded else []),
             *frontend_tools(state),
         ]
         if tools:
@@ -769,7 +782,18 @@ def build_graph(
             if call["id"] in ran:
                 results.append(ran[call["id"]])
                 continue
-            if call["name"] == sanitize.SHOW_TOOL:
+            if call["name"] in memory_chat.NAMES and run is not None:
+                messages = state.get("messages") or []
+                content = await memory_chat.run(
+                    call["name"],
+                    call["args"],
+                    run.principal,
+                    messages,
+                    current_turn(messages),
+                    latest_question(messages),
+                )
+                run.tool_calls.append({"tool": call["name"], "status": "ok"})
+            elif call["name"] == sanitize.SHOW_TOOL:
                 operations, content, recipe = build_shown_with_recipe(
                     call["args"], lookups, candidates
                 )

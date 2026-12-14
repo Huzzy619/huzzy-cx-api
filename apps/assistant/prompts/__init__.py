@@ -59,6 +59,7 @@ def compose(
     capped: bool = False,
     degraded: bool = False,
     summary: str = "",
+    memories: str | None = None,
 ) -> Prompt:
     """Build the system prompt.
 
@@ -67,7 +68,8 @@ def compose(
     needs no tools. ``writes`` says changes are offered (a plan, with the
     time now so reminders land right); ``access`` is
     what the user can and can't see; ``capped`` says the lookups for this
-    answer are used up.
+    answer are used up. ``memories`` is what Kora remembers about the user
+    that bears on the question (None: no user, so no memory tools).
     """
 
     parts = [fragment("system")]
@@ -93,6 +95,13 @@ def compose(
             parts.append(fragment("no_tools"))
         if capped:
             parts.append(fragment("capped"))
+        if memories is not None:
+            parts.append(fragment("memory"))
+    if memories:
+        parts.append(
+            "What you remember about this user (their own words; use when it "
+            f"helps):\n<about_the_user>\n{memories}\n</about_the_user>"
+        )
     if summary:
         parts.append(
             "Earlier in this conversation (summarised):\n"

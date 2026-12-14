@@ -656,3 +656,51 @@ class InsightFeedback(BaseModel):
                 fields=["item", "user"], name="uniq_insight_feedback_per_user"
             ),
         ]
+
+
+class AssistantMemory(BaseModel):
+    """Something a user asked Ask Kora to remember about them (AK11,
+    ASK-ARCH-30): a preference, a fact about their work, or a name they use
+    ("my team"). Private to the user; saved only when they said yes."""
+
+    class Kind(models.TextChoices):
+        PREFERENCE = "preference", "Preference"
+        FACT = "fact", "Fact"
+        ALIAS = "alias", "Name for something"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        user_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_memories",
+    )
+    user = models.ForeignKey(
+        "identity.User", on_delete=models.CASCADE, related_name="assistant_memories"
+    )
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.FACT)
+    text = models.CharField(max_length=300)
+    # Records a name points at ([{type, id, label}]), checked again on use.
+    refs = models.JSONField(default=list, blank=True)
+    # The text's embedding, for ranking by relevance; empty without one.
+    embedding = models.JSONField(default=list, blank=True)
+    expires_at = models.DateTimeField()
+    confirmed_at = models.DateTimeField()
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    source_message = models.ForeignKey(
+        AssistantMessage,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["organisation", "user", "expires_at"],
+                name="assistant_memory_user_idx",
+            ),
+        ]

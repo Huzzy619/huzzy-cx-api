@@ -347,3 +347,31 @@ class InsightWorkIn(Schema):
     organisation_id: UUID
     date: str
     force: bool = False
+
+
+# --- Memory (AK11) -----------------------------------------------------------
+
+
+class MemoryRefOut(Schema):
+    type: str
+    id: str
+    label: str = ""
+
+
+class MemoryOut(Schema):
+    id: str
+    kind: str
+    text: str
+    refs: list[MemoryRefOut]
+    expires_at: datetime
+    created_at: datetime
+    last_used_at: datetime | None = None
+
+
+class MemoryList(Schema):
+    items: list[MemoryOut]
+
+
+class MemoryPatchIn(Schema):
+    text: str | None = Field(default=None, min_length=3, max_length=300)
+    renew: bool = False

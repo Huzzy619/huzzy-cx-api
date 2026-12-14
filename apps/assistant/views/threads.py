@@ -31,11 +31,12 @@ router = Router(tags=["assistant"], auth=UniversalAuthBearer())
 
 @router.get("", response=ThreadPage)
 @require_permission(Permission.ASSISTANT_USE)
-async def list_threads(request, page: int = 1, page_size: int = 30):
-    """Pinned first, then the most recent conversation."""
+async def list_threads(request, page: int = 1, page_size: int = 30, q: str = ""):
+    """Pinned first, then the most recent conversation. ``q`` searches titles
+    and messages."""
 
     return await ListThreadsService(
-        **thread_owner(request), page=page, page_size=page_size
+        **thread_owner(request), page=page, page_size=page_size, q=q
     ).process()
 
 

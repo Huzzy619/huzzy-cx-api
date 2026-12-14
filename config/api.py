@@ -19,6 +19,7 @@ from apps.agents.views.workspace import router as workspace_router
 from apps.assistant.views.assistance import router as assistant_router
 from apps.assistant.views.insights import router as assistant_insights_router
 from apps.assistant.views.internal import router as internal_assistant_router
+from apps.assistant.views.memories import router as assistant_memories_router
 from apps.assistant.views.plans import router as assistant_plans_router
 from apps.assistant.views.saved_answers import router as assistant_saved_router
 from apps.assistant.views.threads import router as assistant_threads_router
@@ -223,3 +224,4 @@ _org("/assistant", assistant_router, tags=["assistant"])
 _org("/assistant", assistant_plans_router, tags=["assistant"])
 _org("/assistant", assistant_saved_router, tags=["assistant"])
 _org("/assistant", assistant_insights_router, tags=["assistant"])
+_org("/assistant", assistant_memories_router, tags=["assistant"])
