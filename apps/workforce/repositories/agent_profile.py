@@ -13,6 +13,12 @@ class AgentProfileRepository(BaseRepository[AgentProfile]):
         )
         return [profile async for profile in qs]
 
+    async def active_for_organisation(self, organisation_id) -> list[AgentProfile]:
+        qs = self.filter(
+            organisation_id=organisation_id, status=AgentProfile.Status.ACTIVE
+        )
+        return [profile async for profile in qs]
+
     async def in_organisation(
         self, *, organisation_id, profile_id
     ) -> AgentProfile | None:
