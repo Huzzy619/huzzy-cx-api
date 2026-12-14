@@ -36,6 +36,7 @@ _PAST = {
     "Opening": "Opened",
     "Reading": "Read",
     "Searching": "Searched",
+    "Working": "Worked",
 }
 
 

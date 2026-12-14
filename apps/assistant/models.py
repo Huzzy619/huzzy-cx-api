@@ -8,6 +8,8 @@ who owns a thread, the thread list, searchable text, and what each run cost.
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchVectorField
 from django.db import models
 
 from apps.common.models import BaseModel
@@ -151,5 +153,56 @@ class AssistantRun(BaseModel):
             models.Index(
                 fields=["organisation", "-created_at"],
                 name="assistant_run_org_idx",
+            ),
+        ]
+
+
+class InteractionChunk(BaseModel):
+    """A searchable piece of a finished conversation (ASK-CI-30): its summary,
+    or a window of its transcript or messages with the seconds it covers.
+
+    The text is kept here with a full-text index, so search works without a
+    vector store; when one is configured it holds the same chunks' vectors
+    under the same ids. Results are always read back from this table with
+    the user's access applied (ASK-CI-32). Retention deletes transcript and
+    message chunks with the transcript (ASK-CI-31).
+    """
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        interaction_id: UUID
+
+    class Kind(models.TextChoices):
+        SUMMARY = "summary", "Summary"
+        TRANSCRIPT = "transcript", "Transcript"
+        MESSAGES = "messages", "Messages"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="interaction_chunks",
+    )
+    interaction = models.ForeignKey(
+        "interactions.Interaction",
+        on_delete=models.CASCADE,
+        related_name="search_chunks",
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    position = models.PositiveIntegerField(default=0)
+    # Seconds from the start of the recording (voice) or conversation.
+    t_start = models.FloatField(null=True, blank=True)
+    t_end = models.FloatField(null=True, blank=True)
+    # Seconds of each line of ``text``, so an answer can play from the line
+    # that matched rather than from the start of the window.
+    line_times = models.JSONField(default=list, blank=True)
+    text = models.TextField()
+    search = SearchVectorField(null=True)
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            GinIndex(fields=["search"], name="assistant_chunk_search_idx"),
+            models.Index(
+                fields=["organisation", "interaction"],
+                name="assistant_chunk_inter_idx",
             ),
         ]

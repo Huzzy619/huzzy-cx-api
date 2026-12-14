@@ -24186,6 +24186,46 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/internal/assistant/index": {
+      "post": {
+        "description": "Index a conversation once post-call enrichment is done (ASK-CI-31).",
+        "operationId": "apps_assistant_views_internal_index",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostcallIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "TemporalWorkerAuth": []
+          }
+        ],
+        "summary": "Index",
+        "tags": [
+          "assistant-internal"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/internal/interactions": {
       "post": {
         "operationId": "apps_interactions_views_internal_create_interaction",

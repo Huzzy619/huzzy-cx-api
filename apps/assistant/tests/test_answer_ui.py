@@ -136,6 +136,87 @@ SAMPLES = {
     "list_queues": {"items": [QUEUE, QUEUE | {"id": "q-2", "name": "Support"}]},
     "resolve_queue": {"items": [QUEUE]},
     "queue_config": QUEUE,
+    "metrics_query": WINDOW
+    | {
+        "metrics": ["escalated_rate", "conversations"],
+        "current": {"escalated_rate": 18.4, "conversations": 120},
+        "previous": {"escalated_rate": 12.0, "conversations": 100},
+        "delta": {"escalated_rate": 6.4, "conversations": 20},
+        "group_by": "channel",
+        "groups": [
+            {
+                "key": "voice",
+                "label": "Voice",
+                "conversations": 80,
+                "escalated_rate": 22.0,
+            },
+            {
+                "key": "chat",
+                "label": "Chat",
+                "conversations": 40,
+                "escalated_rate": 11.1,
+            },
+        ],
+        "group_count": 2,
+    },  # fmt: skip
+    "semantic_search_interactions": WINDOW
+    | {
+        "query": "charged twice",
+        "found_by": "keyword",
+        "quotes_allowed": True,
+        "items": [
+            {
+                "n": 1,
+                "interaction_id": INTERACTION["id"],
+                "channel": "voice",
+                "customer": "Ada Obi",
+                "queue": "Billing",
+                "started_at": "2026-12-14T09:12:00+00:00",
+                "status": "completed",
+                "kind": "transcript",
+                "t_start": 42.0,
+                "t_end": 61.0,
+                "t_match": 47.5,
+                "text": "<customer_content>\nAgent: How can I help?\n"
+                "Customer: I was charged twice for December.\n</customer_content>",
+            },
+            {
+                "n": 2,
+                "interaction_id": INTERACTION["id"],
+                "channel": "voice",
+                "customer": "Ada Obi",
+                "queue": "Billing",
+                "started_at": "2026-12-14T09:12:00+00:00",
+                "status": "completed",
+                "kind": "summary",
+                "t_start": None,
+                "t_end": None,
+                "text": "<customer_content>\nDouble charge refunded.\n"
+                "</customer_content>",
+            },
+        ],
+    },  # fmt: skip
+    "change_events": WINDOW
+    | {
+        "items": [
+            {
+                "at": "2026-12-10T08:00:00+00:00",
+                "kind": "ai_agent_published",
+                "title": "Billing agent version 4 published",
+                "ref": {"type": "voice_agent", "id": "va-1"},
+            }
+        ],
+        "total": 1,
+    },  # fmt: skip
+    "find_customer": {
+        "items": [{"id": "c-1", "name": "Ada Obi", "reference": "REF-1042"}],
+        "showing": 1,
+    },
+    "get_customer_history": {
+        "customer": {"id": "c-1", "name": "Ada Obi", "reference": None},
+        "items": [INTERACTION | {"summary": "Refund issued."}],
+        "showing": 1,
+    },
 }
 
 
@@ -213,6 +294,91 @@ def test_many_agents_get_a_table_instead_of_bars():
 def test_empty_results_offer_nothing():
     assert select.candidates_for("search_interactions", {"items": []}, {}) == []
     assert select.candidates_for("get_current_time", {"now": "x"}, {}) == []
+
+
+# Conversation intelligence (AK05) ----------------------------------------------
+
+
+def test_a_cited_excerpt_shows_the_matching_line_and_plays_from_its_start():
+    data = SAMPLES["semantic_search_interactions"]
+    offered = select.candidates_for("semantic_search_interactions", data, {})
+    # Summaries aren't quotes: one excerpt, plus the list of conversations.
+    assert [c.kind for c in offered] == ["excerpt_1", "list"]
+
+    piece = offered[0].build(data, {}, "", "call-3")
+
+    assert piece.component == "TranscriptExcerpt"
+    assert piece.props["citation"] == 1
+    # Plays from the line that matched, not from the excerpt's first line.
+    assert piece.props["startSeconds"] == 47.5
+    assert piece.props["lines"] == [
+        {"speaker": "Agent", "text": "How can I help?"},
+        {"speaker": "Customer", "text": "I was charged twice for December."},
+    ]
+    assert piece.props["highlight"] == 1
+
+
+def test_an_excerpt_keeps_eight_lines_around_the_match():
+    text = "\n".join(f"Agent: line {i}" for i in range(20)) + "\nCustomer: refund"
+    lines, highlight = select.excerpt_lines(f"Customer: x\n{text}", "refund please")
+
+    assert len(lines) == select.EXCERPT_LINES
+    assert highlight is not None and lines[highlight]["text"] == "refund"
+
+
+def test_the_found_conversations_are_listed_once_each():
+    data = SAMPLES["semantic_search_interactions"]
+    candidate = select.find("semantic_search_interactions", data, {}, "list")
+    assert candidate is not None
+
+    piece = candidate.build(data, {}, candidate.title, "call-3")
+
+    assert [item["interactionId"] for item in piece.props["items"]] == [
+        INTERACTION["id"]
+    ]
+
+
+def test_metrics_by_channel_chart_each_metric_and_compare_in_a_row():
+    data = SAMPLES["metrics_query"]
+    kinds = [c.kind for c in select.candidates_for("metrics_query", data, {})]
+    assert kinds == ["figures", "escalated_rate_chart", "conversations_chart", "table"]
+
+    row = select.find("metrics_query", data, {}, "figures")
+    assert row is not None
+    items = row.build(data, {}, "", "call-4").props["items"]
+    assert items[0] == {
+        "label": "Escalated",
+        "value": "18.4%",
+        "delta": "+6.4 pts",
+        "trend": "up",
+        "good": False,
+    }
+
+
+def test_metrics_by_day_are_a_line_chart():
+    data = SAMPLES["metrics_query"] | {"group_by": "day"}
+    chart = select.find("metrics_query", data, {}, "escalated_rate_chart")
+    assert chart is not None
+
+    assert chart.build(data, {}, "", "call-4").props["kind"] == "line"
+
+
+def test_one_metric_without_a_comparison_is_a_sentence():
+    data = {
+        "metrics": ["escalated_rate"],
+        "current": {"escalated_rate": 18.4},
+        "from": WINDOW["from"],
+        "to": WINDOW["to"],
+    }
+
+    assert select.candidates_for("metrics_query", data, {}) == []
+
+
+def test_every_tool_label_reads_in_the_past_tense_in_how_i_got_this():
+    from apps.assistant.tools import registry
+
+    for item in registry.all_tools():
+        assert provenance.past_label(item.label) != item.label, item.name
 
 
 def test_series_labels_are_days_or_hours():

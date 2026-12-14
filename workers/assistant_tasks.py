@@ -1,0 +1,12 @@
+"""Ask Kora housekeeping. The work is in ``apps.assistant.index``."""
+
+from asgiref.sync import async_to_sync
+
+from apps.common.tasks import shared_task
+
+
+@shared_task
+def index_recent_conversations(limit: int = 50) -> dict:
+    from apps.assistant.index.sweep import index_recent
+
+    return async_to_sync(index_recent)(limit)

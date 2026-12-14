@@ -11,6 +11,7 @@ app = Celery(
     "kora_cx",
     include=[
         "workers.ai_tasks",
+        "workers.assistant_tasks",
         "workers.billing_tasks",
         "workers.cache_tasks",
         "workers.campaign_tasks",

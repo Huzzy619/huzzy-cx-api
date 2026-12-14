@@ -34,6 +34,8 @@ def _in_range(
     voice_agent_id=None,
     version_id=None,
     handled_by_membership_id=None,
+    channel=None,
+    queue_id=None,
 ):
     qs = Interaction.objects.filter(organisation_id=organisation_id).filter(
         Q(started_at__gte=frm, started_at__lt=to)
@@ -57,6 +59,10 @@ def _in_range(
         if version_id:
             sessions = sessions.filter(voice_agent_version_id=version_id)
         qs = qs.filter(id__in=sessions.values("interaction_id"))
+    if channel:
+        qs = qs.filter(channel=channel)
+    if queue_id:
+        qs = qs.filter(queue_id=queue_id)
     if handled_by_membership_id:
         # One person's own figures (Ask Kora, ASK-SEC-01): the conversations
         # they took, the same rule as the interactions list's "mine" view.
@@ -92,6 +98,8 @@ async def _rows(qs):
         row
         async for row in qs.only(
             "id",
+            "channel",
+            "queue_id",
             "status",
             "started_at",
             "answered_at",
@@ -111,9 +119,23 @@ async def _rows(qs):
     return rows, escalated
 
 
-@cached_metric
-async def summary(organisation_id, frm, to, **flags) -> dict:
-    rows, escalated = await _rows(_in_range(organisation_id, frm, to, **flags))
+async def _scores(ids) -> dict:
+    """Final quality scores by interaction (INS-59)."""
+
+    scores: dict = {}
+    async for interaction_id, score in QualityEvaluation.objects.filter(
+        interaction_id__in=ids,
+        status=QualityEvaluation.Status.FINAL,
+        total_score__isnull=False,
+    ).values_list("interaction_id", "total_score"):
+        scores.setdefault(interaction_id, []).append(score)
+    return scores
+
+
+def figures(rows, escalated, scores) -> dict:
+    """The headline figures for these rows. ``summary`` and every grouped
+    figure use this one function, so a group adds up the way Reports does."""
+
     finished = [row for row in rows if row.status in FINISHED]
     esc_finished = [row for row in finished if row.id in escalated]
     ai_resolved = [
@@ -136,14 +158,7 @@ async def summary(organisation_id, frm, to, **flags) -> dict:
         for r in finished
         if r.ended_at and r.answered_at and r.ended_at >= r.answered_at
     ]
-    graded = [
-        score
-        async for score in QualityEvaluation.objects.filter(
-            interaction_id__in=[row.id for row in rows],
-            status=QualityEvaluation.Status.FINAL,
-            total_score__isnull=False,
-        ).values_list("total_score", flat=True)
-    ]
+    graded = [score for row in rows for score in scores.get(row.id, [])]
     return {
         "conversations": len(rows),  # INS-50
         "finished": len(finished),
@@ -160,6 +175,12 @@ async def summary(organisation_id, frm, to, **flags) -> dict:
         # INS-58: needs per-interaction usage attribution (FLEET-22); not yet.
         "credits_used": None,
     }
+
+
+@cached_metric
+async def summary(organisation_id, frm, to, **flags) -> dict:
+    rows, escalated = await _rows(_in_range(organisation_id, frm, to, **flags))
+    return figures(rows, escalated, await _scores([row.id for row in rows]))
 
 
 def delta(current: dict, previous: dict) -> dict:

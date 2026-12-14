@@ -5,16 +5,18 @@ figures (conversations they took) through ``interactions:read``. Voice-agent
 breakdowns also need ``voice_agents:read``.
 """
 
+from enum import StrEnum
 from uuid import UUID
 
 from pydantic import Field
 
+from apps.assistant.tools.freshness import freshness
 from apps.assistant.tools.periods import PeriodArgs, describe, resolve
 from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import ToolContext
 from apps.common.exceptions import PermissionDeniedError
 from apps.common.permissions import Permission
-from apps.interactions.analytics import metrics
+from apps.interactions.analytics import breakdown, metrics
 
 ANALYTICS_VIEWS = "apps.interactions.views.analytics"
 RATES_NOTE = "Rates are percentages (0-100); None means nothing finished."
@@ -202,3 +204,120 @@ async def analytics_tool_errors(ctx: ToolContext, args: VoiceAgentArgs) -> dict:
         ctx.organisation_id, frm, to, voice_agent_id=args.voice_agent_id
     )
     return describe(frm, to) | {"items": items}
+
+
+class Metric(StrEnum):
+    """The metrics Kora can compute, by the Reports definitions (INS-50-59)."""
+
+    CONVERSATIONS = "conversations"
+    AI_RESOLVED_RATE = "ai_resolved_rate"
+    ESCALATED_RATE = "escalated_rate"
+    ABANDONED_RATE = "abandoned_rate"
+    HUMAN_RESOLVED_RATE = "human_resolved_rate"
+    AVG_HANDLE_SECONDS = "avg_handle_seconds"
+    QUALITY_SCORE = "quality_score"
+
+
+# What people ask about that the platform doesn't compute (ASK-CI-22).
+NOT_COMPUTED = (
+    "CSAT, NPS, occupancy and credits per conversation are not computed; "
+    "say so instead of estimating them. Sentiment is AI-judged from the "
+    "conversation, not reported by customers."
+)
+MAX_GROUPS = 20
+
+
+class MetricsQueryArgs(PeriodArgs):
+    metrics: list[Metric] = Field(
+        default_factory=lambda: [Metric.CONVERSATIONS, Metric.ESCALATED_RATE],
+        min_length=1,
+        max_length=4,
+        description="Up to four metrics.",
+    )
+    compare_previous: bool = Field(
+        False, description="Also the previous range of the same length."
+    )
+    group_by: breakdown.GroupBy | None = Field(
+        None,
+        description=(
+            "Split by one dimension. sentiment is AI-judged; hour is the hour "
+            "of day across the range."
+        ),
+    )
+    channel: str | None = Field(None, description="Only this channel, e.g. voice.")
+    queue_id: UUID | None = Field(None, description="Only this queue.")
+    voice_agent_id: UUID | None = Field(None, description="Only this AI agent.")
+
+
+def _pick(figures: dict, wanted: list[Metric]) -> dict:
+    return {metric.value: figures.get(metric.value) for metric in wanted}
+
+
+@assistant_tool(
+    name="metrics_query",
+    domain="analytics",
+    label="Working out the figures",
+    description=(
+        "Any headline metric for a date range, optionally compared with the "
+        "previous range and split by channel, outcome, queue, AI agent, agent "
+        "version, escalation reason, issue category, intent, sentiment, hour "
+        "or day, and filtered by channel, queue or AI agent. Same definitions "
+        "as Reports. Use it to confirm and break down a change. "
+        + RATES_NOTE
+        + " "
+        + NOT_COMPUTED
+    ),
+    permission=Permission.ANALYTICS_READ,
+    own_permission=Permission.INTERACTIONS_READ,
+    args_model=MetricsQueryArgs,
+    examples=(
+        "Why did escalations jump on Tuesday?",
+        "Escalation rate by queue last month",
+        "Which issue categories grew this week compared with last week?",
+        "What are customers complaining about most?",
+        "How does handle time vary by hour of day?",
+        "What share of conversations had negative sentiment?",
+        "AI resolution by channel this month",
+    ),
+    mirrors=f"{ANALYTICS_VIEWS}.get_summary",
+)
+async def metrics_query(ctx: ToolContext, args: MetricsQueryArgs) -> dict:
+    frm, to = resolve(args, ctx.timezone)
+    flags = _flags(ctx) | {
+        key: value
+        for key, value in (
+            ("channel", args.channel),
+            ("queue_id", args.queue_id),
+            ("voice_agent_id", args.voice_agent_id),
+        )
+        if value
+    }
+    current = await metrics.summary(ctx.organisation_id, frm, to, **flags)
+    body: dict = describe(frm, to) | {
+        "metrics": [metric.value for metric in args.metrics],
+        "current": _pick(current, args.metrics),
+    }
+    if args.compare_previous:
+        span = to - frm
+        previous = await metrics.summary(ctx.organisation_id, frm - span, frm, **flags)
+        body["previous"] = _pick(previous, args.metrics)
+        body["delta"] = _pick(metrics.delta(current, previous), args.metrics)
+    if args.group_by:
+        groups = await breakdown.grouped(
+            ctx.organisation_id,
+            frm,
+            to,
+            group_by=args.group_by.value,
+            timezone=ctx.timezone,
+            **flags,
+        )
+        body["group_by"] = args.group_by.value
+        body["groups"] = [
+            {"key": group["key"], "label": group["label"]}
+            | {"conversations": group["conversations"]}
+            | _pick(group, args.metrics)
+            for group in groups[:MAX_GROUPS]
+        ]
+        body["group_count"] = len(groups)
+    body["freshness"] = await freshness(ctx.organisation_id, frm, to, **flags)
+    return body

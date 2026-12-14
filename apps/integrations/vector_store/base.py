@@ -35,3 +35,37 @@ class VectorStore(Protocol):
         limit: int,
         source_ids: list[str] | None = None,
     ) -> list[VectorHit]: ...
+
+
+@dataclass(frozen=True)
+class ChunkFilter:
+    """What a conversation search may return. ``organisation_id`` is required
+    and always applied; the rest narrow it further."""
+
+    organisation_id: str
+    kinds: tuple[str, ...]
+    started_from: int  # epoch seconds, inclusive
+    started_to: int  # epoch seconds, exclusive
+    include_simulation: bool = False
+    channel: str | None = None
+    # Agents: only conversations this membership handled (ASK-SEC-01).
+    handled_by: str | None = None
+
+
+class ChunkIndex(Protocol):
+    """Vectors of conversation chunks (ASK-CI-30). Each row has ``id`` (the
+    chunk id), ``organisation_id``, ``interaction_id``, ``kind``, ``channel``,
+    ``started_at`` (epoch seconds), ``is_simulation``, ``handled_by`` (a list
+    of membership ids) and ``embedding``."""
+
+    def upsert(self, rows: list[dict]) -> None: ...
+
+    def delete_interaction(
+        self, *, organisation_id: str, interaction_id: str, kinds: tuple[str, ...]
+    ) -> None: ...
+
+    def search(
+        self, *, vector: list[float], where: ChunkFilter, limit: int
+    ) -> list[str]:
+        """Chunk ids, best match first."""
+        ...

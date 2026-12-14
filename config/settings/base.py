@@ -322,6 +322,7 @@ CELERY_TASK_DEFAULT_QUEUE = "default"
 CELERY_TASK_ROUTES = {
     "workers.interaction_tasks.*": {"queue": "voice-events"},
     "workers.ai_tasks.*": {"queue": "ai-enrichment"},
+    "workers.assistant_tasks.*": {"queue": "ai-enrichment"},
     "workers.outbox_tasks.*": {"queue": "outbox"},
     "workers.campaign_tasks.*": {"queue": "voice-events"},
     "workers.retention_tasks.*": {"queue": "default"},
@@ -452,6 +453,10 @@ MILVUS_TOKEN = env.str("MILVUS_TOKEN", default="")
 MILVUS_KNOWLEDGE_COLLECTION = env.str(
     "MILVUS_KNOWLEDGE_COLLECTION", default="kora_knowledge"
 )
+# Ask Kora conversation search (ASK-CI-30).
+MILVUS_INTERACTION_COLLECTION = env.str(
+    "MILVUS_INTERACTION_COLLECTION", default="kora_interaction_chunks"
+)
 EMBEDDING_BASE_URL = env.str("EMBEDDING_BASE_URL", default="")
 EMBEDDING_API_KEY = env.str("EMBEDDING_API_KEY", default="")
 EMBEDDING_MODEL = env.str("EMBEDDING_MODEL", default="text-embedding-3-small")
@@ -529,6 +534,11 @@ ASSISTANT_DEMO_TOOLS = env.bool("ASSISTANT_DEMO_TOOLS", default=DEBUG)
 OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)
 
 CELERY_BEAT_SCHEDULE = {
+    # Ask Kora conversation search: index what finished in the last minute.
+    "assistant-index-conversations": {
+        "task": "workers.assistant_tasks.index_recent_conversations",
+        "schedule": 60.0,
+    },
     "audit-cache-ttls": {
         "task": "workers.cache_tasks.audit_cache_ttls",
         "schedule": 3600.0,

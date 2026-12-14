@@ -9,17 +9,22 @@ number has no candidate of its own beyond the summary row; charts are offered
 for twelve categories or fewer, tables otherwise.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from apps.assistant.genui.surfaces import Piece
+from apps.assistant.index.chunker import best_line
 
 # More categories than this read better as a table than as bars.
 MAX_BARS = 12
 TABLE_ROWS = 50
 LIST_ITEMS = 5
+# Excerpts offered from one search, and lines shown in each.
+EXCERPTS = 3
+EXCERPT_LINES = 8
 
 Builder = Callable[[dict[str, Any], dict[str, Any], str, str], Piece]
 
@@ -229,6 +234,7 @@ def _table(columns: list[tuple[str, str, str]], link=None, rows=None):
 
 def _interaction_props(item: dict[str, Any]) -> dict[str, Any]:
     return {
+        "summary": item.get("summary"),
         "interactionId": item["id"],
         "customer": item.get("customer"),
         "channel": item.get("channel") or "unknown",
@@ -387,6 +393,253 @@ AGENT_TABLE = _table(
     link=("voice_agent", "agent_id"),
     rows=_agent_rows,
 )
+
+
+# Conversation intelligence (AK05) ---------------------------------------------
+
+# How each metrics_query figure reads: label, format, and which way is better.
+METRICS: dict[str, tuple[str, Callable[[Any], str], str]] = {
+    "conversations": ("Conversations", lambda v: "—" if v is None else f"{v:,}", "up"),
+    "ai_resolved_rate": ("AI resolved", percent, "up"),
+    "escalated_rate": ("Escalated", percent, "down"),
+    "abandoned_rate": ("Abandoned", percent, "down"),
+    "human_resolved_rate": ("Resolved by people", percent, "up"),
+    "avg_handle_seconds": ("Avg handle time", duration, "down"),
+    "quality_score": (
+        "Quality score",
+        lambda v: "—" if v is None else f"{v:.0f}",
+        "up",
+    ),
+}
+UNITS = {"avg_handle_seconds": "seconds", "conversations": "conversations"}
+TIME_GROUPS = {"hour", "day"}
+
+
+def _change(key: str, delta: float | None) -> str | None:
+    if delta is None:
+        return None
+    if key.endswith("_rate"):
+        return points(delta)
+    if key == "avg_handle_seconds":
+        return f"{delta:+.0f}s"
+    return f"{delta:+,.0f}"
+
+
+def _figures_row(data, args, title, source) -> Piece:
+    current, delta = data["current"], data.get("delta") or {}
+    items = []
+    for key in data["metrics"][:4]:
+        label, fmt, better_when = METRICS[key]
+        item = {
+            "label": label,
+            "value": fmt(current.get(key)),
+            "delta": _change(key, delta.get(key)),
+            "trend": trend(delta.get(key)),
+            "good": good(delta.get(key), better_when),
+        }
+        items.append({k: v for k, v in item.items() if v is not None})
+    return Piece("StatRow", {"items": items, "source": source})
+
+
+def _group_chart(key: str):
+    def build(data, args, title, source) -> Piece:
+        groups = data["groups"]
+        label = METRICS[key][0]
+        return Piece(
+            "Chart",
+            {
+                "title": title,
+                "kind": "line" if data["group_by"] in TIME_GROUPS else "bar",
+                "unit": "%" if key.endswith("_rate") else UNITS.get(key),
+                "series": [
+                    _series(
+                        label,
+                        [str(group["label"]) for group in groups],
+                        [group.get(key) for group in groups],
+                    )
+                ],
+                "source": source,
+            },
+        )
+
+    return build
+
+
+def _group_table(data, args, title, source) -> Piece:
+    keys = [key for key in data["metrics"] if key != "conversations"]
+    columns = [("label", data["group_by"].replace("_", " ").capitalize(), "")]
+    columns += [("conversations", "Conversations", "end")]
+    columns += [(key, METRICS[key][0], "end") for key in keys]
+
+    def row(group):
+        return {"label": group["label"], "conversations": group["conversations"]} | {
+            key: METRICS[key][1](group.get(key)) for key in keys
+        }
+
+    return _table(columns, rows=row)({"items": data["groups"]}, args, title, source)
+
+
+def _metrics_query(data, args) -> list[Candidate]:
+    candidates = []
+    if data.get("delta") is not None or len(data["metrics"]) > 1:
+        candidates.append(
+            Candidate(
+                "figures",
+                "row of the figures"
+                + (" with their changes" if data.get("delta") else ""),
+                "",
+                _figures_row,
+            )
+        )
+    groups = data.get("groups") or []
+    if groups:
+        by = data["group_by"].replace("_", " ")
+        timed = data["group_by"] in TIME_GROUPS
+        shape = "line" if timed else "bar"
+        if timed or len(groups) <= MAX_BARS:
+            for key in data["metrics"][:2]:
+                label = METRICS[key][0]
+                candidates.append(
+                    Candidate(
+                        f"{key}_chart",
+                        f"{shape} chart of {label.lower()} by {by}",
+                        f"{label} by {by}",
+                        _group_chart(key),
+                    )
+                )
+        candidates.append(
+            Candidate(
+                "table", f"table of the figures by {by}", f"By {by}", _group_table
+            )
+        )
+    return candidates
+
+
+FENCE = re.compile(r"^<customer_content>\n|\n</customer_content>$")
+SPEAKER_LINE = re.compile(r"^(Customer|Agent): (.*)$")
+
+
+def excerpt_lines(text: str, query: str) -> tuple[list[dict[str, str]], int | None]:
+    """At most EXCERPT_LINES lines around the line that best matches the
+    query, and that line's index among them."""
+
+    lines = []
+    for line in FENCE.sub("", text).splitlines():
+        match = SPEAKER_LINE.match(line)
+        if match:
+            lines.append({"speaker": match.group(1), "text": match.group(2)})
+        elif line.strip():
+            lines.append({"text": line.strip()})
+    if not lines:
+        return [], None
+    # The same line the search tool timed as t_match.
+    best = best_line([line["text"] for line in lines], query)
+    start = max(0, min((best or 0) - 2, len(lines) - EXCERPT_LINES))
+    shown = lines[start : start + EXCERPT_LINES]
+    return shown, None if best is None else best - start
+
+
+def _excerpt(item: dict[str, Any]):
+    def build(data, args, title, source) -> Piece:
+        lines, highlight = excerpt_lines(item["text"], data.get("query") or "")
+        props = {
+            "interactionId": item["interaction_id"],
+            "customer": item.get("customer"),
+            "channel": item.get("channel") or "unknown",
+            "startedAt": str(item.get("started_at") or "") or None,
+            "lines": lines,
+            "highlight": highlight,
+            # From the line that matched when it is timed, else the excerpt's start.
+            "startSeconds": item.get("t_match") or item.get("t_start"),
+            "citation": item["n"],
+            "source": source,
+        }
+        return Piece(
+            "TranscriptExcerpt", {k: v for k, v in props.items() if v is not None}
+        )
+
+    return build
+
+
+def _matched_conversations(data, args, title, source) -> Piece:
+    """Each matched conversation once, in the order it was found."""
+
+    seen: dict[str, dict[str, Any]] = {}
+    for item in data["items"]:
+        seen.setdefault(item["interaction_id"], item | {"id": item["interaction_id"]})
+    return _interaction_list({"items": list(seen.values())}, {}, title, source)
+
+
+def _semantic_search(data, args) -> list[Candidate]:
+    candidates = [
+        Candidate(
+            f"excerpt_{item['n']}",
+            f"excerpt [{item['n']}] of what was said"
+            + (f" with {item['customer']}" if item.get("customer") else ""),
+            "",
+            _excerpt(item),
+        )
+        for item in data["items"]
+        if item["kind"] in {"transcript", "messages"}
+    ][:EXCERPTS]
+    candidates.append(
+        Candidate(
+            "list",
+            "list of the conversations found",
+            "Conversations found",
+            _matched_conversations,
+        )
+    )
+    return candidates
+
+
+def _when(item):
+    return {"when": str(item["at"])[:16].replace("T", " "), "what": item["title"]}
+
+
+def _changes(data, args) -> list[Candidate]:
+    return [
+        Candidate(
+            "table",
+            "table of what changed, oldest first",
+            "What changed",
+            _table([("when", "When", ""), ("what", "What", "")], rows=_when),
+        )
+    ]
+
+
+def _customer_rows(item):
+    return {
+        "id": item["id"],
+        "name": item.get("name") or "Unnamed",
+        "reference": item.get("reference") or "—",
+    }
+
+
+def _customers(data, args) -> list[Candidate]:
+    return [
+        Candidate(
+            "table",
+            "table of the customers found",
+            "Customers",
+            _table(
+                [("name", "Customer", ""), ("reference", "Reference", "")],
+                link=("customer", "id"),
+                rows=_customer_rows,
+            ),
+        )
+    ]
+
+
+def _history(data, args) -> list[Candidate]:
+    return [
+        Candidate(
+            "list",
+            "list of the customer's latest conversations with their summaries",
+            "Conversation history",
+            _interaction_list,
+        )
+    ]
 
 
 # Candidates per tool ----------------------------------------------------------
@@ -644,6 +897,11 @@ CANDIDATES: dict[str, Callable[[dict[str, Any], dict[str, Any]], list[Candidate]
     "list_queues": _queues,
     "resolve_queue": _queues,
     "queue_config": _single("card", "card of the queue's set-up", _queue_card),
+    "metrics_query": _metrics_query,
+    "semantic_search_interactions": _semantic_search,
+    "change_events": _changes,
+    "find_customer": _customers,
+    "get_customer_history": _history,
 }
 
 

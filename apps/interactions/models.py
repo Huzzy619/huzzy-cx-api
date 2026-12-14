@@ -135,6 +135,8 @@ class Interaction(BaseModel):
         choices=AIEnrichmentStatus.choices,
         default=AIEnrichmentStatus.NOT_APPLICABLE,
     )
+    # When Ask Kora last indexed this conversation for search (ASK-CI-31).
+    indexed_at = models.DateTimeField(null=True, blank=True)
 
     started_at = models.DateTimeField(null=True, blank=True)
     answered_at = models.DateTimeField(null=True, blank=True)
@@ -561,6 +563,7 @@ class CallRecording(BaseModel):
 
 class CallTranscript(BaseModel):
     if TYPE_CHECKING:
+        organisation_id: UUID
         interaction_id: UUID
 
     class Status(models.TextChoices):

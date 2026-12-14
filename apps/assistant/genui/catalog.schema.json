@@ -1,6 +1,6 @@
 {
   "catalogId": "https://kora.cx/a2ui/assistant/v1",
-  "sourceHash": "29571f6f24a68f15b10cab779975b89dd488bcbe7a856cee664094ed079fa9e9",
+  "sourceHash": "f3e486504f54d7c91f1be5cbc50a17b96001c5991ef823afa70f069009fe2650",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "protocolVersion": "1.0",
   "title": "Ask Kora",
@@ -1176,6 +1176,196 @@
         "items"
       ]
     },
+    "TranscriptExcerpt": {
+      "type": "object",
+      "description": "A few lines of what was said, cited as [n]; plays from that moment.",
+      "properties": {
+        "component": {
+          "const": "TranscriptExcerpt"
+        },
+        "interactionId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "customer": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "startedAt": {
+          "description": "ISO date and time.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "lines": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "speaker": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      },
+                      "text": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/DataBinding"
+                          },
+                          {
+                            "$ref": "common_types.json#/$defs/FunctionCall"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/DataBinding"
+                  },
+                  {
+                    "$ref": "common_types.json#/$defs/FunctionCall"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 8
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "highlight": {
+          "description": "Index of the line that matched.",
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "startSeconds": {
+          "description": "Seconds into the call where the excerpt starts, for play from here.",
+          "anyOf": [
+            {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "citation": {
+          "description": "The [n] the answer cites it as.",
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        },
+        "source": {
+          "description": "Tool call id of the data.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ]
+        }
+      },
+      "required": [
+        "component",
+        "interactionId",
+        "channel",
+        "lines"
+      ]
+    },
     "AgentCard": {
       "type": "object",
       "description": "One person with team and status.",
@@ -2336,6 +2526,9 @@
         },
         {
           "$ref": "#/components/InteractionList"
+        },
+        {
+          "$ref": "#/components/TranscriptExcerpt"
         },
         {
           "$ref": "#/components/AgentCard"

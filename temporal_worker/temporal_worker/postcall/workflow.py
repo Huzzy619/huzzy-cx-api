@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
 
 with workflow.unsafe.imports_passed_through():
     from temporal_worker.common.payloads import PostCallPayload
@@ -14,6 +15,7 @@ with workflow.unsafe.imports_passed_through():
         extract_deep,
         finalize_postcall,
         grade_qa,
+        index_interaction,
         push_summary_ready,
     )
 
@@ -58,6 +60,15 @@ class PostCallEnrichmentWorkflow:
         )
         self.stage = "final"
         result = await self._run(finalize_postcall, payload, retry_policy=_ONCE)
+        # Added in AK05: histories recorded before it replay without it.
+        if workflow.patched("ask-kora-index"):
+            self.stage = "index"
+            try:
+                await self._run(index_interaction, payload)
+            except ActivityError:
+                # Search is not worth failing the call's enrichment over;
+                # the sweep indexes it on its next run.
+                workflow.logger.warning("indexing failed; the sweep will retry")
         self.stage = "completed"
         return result
 

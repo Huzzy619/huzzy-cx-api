@@ -39,6 +39,7 @@ from temporal_worker.postcall.activities import (
     extract_deep,
     finalize_postcall,
     grade_qa,
+    index_interaction,
     push_summary_ready,
 )
 from temporal_worker.postcall.workflow import PostCallEnrichmentWorkflow
@@ -63,6 +64,7 @@ async def main() -> None:
             extract_deep,
             grade_qa,
             finalize_postcall,
+            index_interaction,
         ],
     )
     jobs = Worker(

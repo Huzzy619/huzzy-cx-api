@@ -17,6 +17,7 @@ from apps.agents.views.interventions import router as interventions_router
 from apps.agents.views.presence import router as agents_router
 from apps.agents.views.workspace import router as workspace_router
 from apps.assistant.views.assistance import router as assistant_router
+from apps.assistant.views.internal import router as internal_assistant_router
 from apps.assistant.views.threads import router as assistant_threads_router
 from apps.audit.views.events import router as audit_router
 from apps.billing.views.catalog import router as billing_catalog_router
@@ -178,6 +179,7 @@ _org(
     tags=["internal-interactions"],
 )
 _org("/internal/postcall", internal_postcall_router, tags=["postcall"])
+_org("/internal/assistant", internal_assistant_router, tags=["assistant-internal"])
 _org("/internal/temporal", internal_temporal_router, tags=["temporal-bridge"])
 _org("/notifications", notifications_router, tags=["notifications"])
 _org(

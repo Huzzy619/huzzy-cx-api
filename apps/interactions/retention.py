@@ -13,11 +13,19 @@ from django.utils import timezone
 from apps.interactions.models import CallRecording, CallTranscript
 
 _delete_object: Callable[[str], None] | None = None
+# Called with (organisation_id, interaction_id) after a transcript is purged,
+# so copies kept elsewhere (Ask Kora's search chunks) go with it.
+_transcript_purged: list[Callable[..., None]] = []
 
 
 def set_object_deleter(deleter: Callable[[str], None] | None) -> None:
     global _delete_object
     _delete_object = deleter
+
+
+def on_transcript_purged(callback: Callable[..., None]) -> None:
+    if callback not in _transcript_purged:
+        _transcript_purged.append(callback)
 
 
 def _destroy(storage_key: str) -> None:
@@ -67,5 +75,10 @@ def purge_expired_transcripts(*, limit: int = 500) -> int:
         transcript.save(
             update_fields=["status", "purged_at", "storage_key", "updated_at"]
         )
+        for callback in _transcript_purged:
+            callback(
+                organisation_id=transcript.organisation_id,
+                interaction_id=transcript.interaction_id,
+            )
         purged += 1
     return purged

@@ -11,6 +11,7 @@ from temporal_worker.postcall.activities import (
     extract_deep,
     finalize_postcall,
     grade_qa,
+    index_interaction,
     push_summary_ready,
 )
 from temporal_worker.postcall.workflow import PostCallEnrichmentWorkflow
@@ -31,9 +32,28 @@ def test_stage2_failure_does_not_repeat_stage1(monkeypatch):
     assert counts["/internal/postcall/redact"] == 1
     assert counts["/internal/postcall/qa"] == 2
     assert counts["/internal/postcall/finalize"] == 1
+    # Ask Kora search indexes the call once it is enriched.
+    assert counts["/internal/assistant/index"] == 1
 
 
-async def _run() -> None:
+def test_indexing_failure_does_not_fail_the_enrichment(monkeypatch):
+    calls: list[str] = []
+
+    async def _post(path: str, body: dict) -> dict:
+        calls.append(path)
+        if path.endswith("/index"):
+            raise RuntimeError("vector store down")
+        return {"ok": True}
+
+    monkeypatch.setattr("temporal_worker.postcall.activities.activity_post", _post)
+    result = asyncio.run(_run())
+    assert result == {"ok": True}
+    assert calls.index("/internal/postcall/finalize") < calls.index(
+        "/internal/assistant/index"
+    )
+
+
+async def _run() -> dict:
     async with (
         await WorkflowEnvironment.start_time_skipping() as env,
         Worker(
@@ -47,10 +67,11 @@ async def _run() -> None:
                 extract_deep,
                 grade_qa,
                 finalize_postcall,
+                index_interaction,
             ],
         ),
     ):
-        await env.client.execute_workflow(
+        return await env.client.execute_workflow(
             PostCallEnrichmentWorkflow.run,
             args=["interaction-1", "corr-1", "org-1"],
             id="postcall:interaction-1",

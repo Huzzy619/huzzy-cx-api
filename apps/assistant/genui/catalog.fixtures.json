@@ -250,6 +250,32 @@
       "source": "call-search"
     }
   },
+  "transcriptExcerpt": {
+    "component": "TranscriptExcerpt",
+    "props": {
+      "interactionId": "00000000-0000-4000-8000-000000000001",
+      "customer": "Ada Obi",
+      "channel": "voice",
+      "startedAt": "2026-12-14T09:12:00Z",
+      "lines": [
+        {
+          "speaker": "Agent",
+          "text": "Thanks for calling, how can I help?"
+        },
+        {
+          "speaker": "Customer",
+          "text": "I've been charged twice for my December plan."
+        },
+        {
+          "speaker": "Agent",
+          "text": "I can see both payments. I'll refund the second one now."
+        }
+      ],
+      "highlight": 1,
+      "startSeconds": 42,
+      "citation": 1
+    }
+  },
   "agentCard": {
     "component": "AgentCard",
     "props": {

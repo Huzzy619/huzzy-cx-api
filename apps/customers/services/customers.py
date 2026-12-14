@@ -5,6 +5,7 @@ from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError
+from django.db.models import QuerySet
 from django.http import Http404
 
 from apps.audit.models import arecord_audit_event
@@ -57,7 +58,7 @@ class ListCustomersService(BaseService):
         self.organisation_id = organisation_id
         self.q = q
 
-    async def process(self, *args: Any, **kwargs: Any) -> list[Customer]:
+    async def process(self, *args: Any, **kwargs: Any) -> QuerySet[Customer]:
         return await customer_repository.for_organisation(self.organisation_id, self.q)
 
 

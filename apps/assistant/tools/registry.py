@@ -13,7 +13,15 @@ from typing import Any
 from apps.assistant.tools.spec import Scope, ToolSpec
 from apps.common.security import SecurityContext
 
-DOMAINS = ("core", "analytics", "interactions", "workforce", "routing")
+DOMAINS = (
+    "core",
+    "analytics",
+    "interactions",
+    "customers",
+    "changes",
+    "workforce",
+    "routing",
+)
 
 _tools: dict[str, ToolSpec] = {}
 
