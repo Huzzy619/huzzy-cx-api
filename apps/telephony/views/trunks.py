@@ -3,10 +3,10 @@
 from uuid import UUID
 
 from ninja import Router
-from ninja.errors import HttpError
 from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
@@ -25,12 +25,12 @@ from apps.telephony.schemas import (
     WhatsAppConnectRequest,
 )
 from apps.telephony.services import provision, whatsapp
+from apps.telephony.services.config import (
+    TelephonyConfigService,
+    WhatsAppStatusService,
+)
 
 router = Router(tags=["telephony"], auth=UniversalAuthBearer())
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
 
 
 @router.get("/trunks", response=list[SipTrunkRead])
@@ -61,7 +61,7 @@ async def post_trunk(request, payload: SipTrunkCreate):
             outbound_auth_password=payload.outbound_auth_password,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, trunk
 
 
@@ -79,7 +79,7 @@ async def connect_twilio(request, payload: TwilioConnectRequest):
             e164_numbers=payload.e164_numbers,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, trunk
 
 
@@ -93,38 +93,24 @@ async def list_twilio_numbers(request, payload: TwilioNumbersRequest):
             auth_token=payload.auth_token,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return numbers
 
 
 @router.get("/config", response=dict)
 @require_permission(Permission.ROUTING_READ)
 async def telephony_config(request):
-    from apps.organisations.models import Organisation
-    from apps.telephony.services.capabilities import telephony_capabilities
-
-    org = await Organisation.objects.filter(pk=request.auth.organisation_id).afirst()
-    caps = telephony_capabilities(organisation=org)
-    return {
-        "sip_uri": caps["sip_uri"],
-        "sip_pstn": caps["sip_pstn"],
-        "whatsapp_voice": caps["whatsapp_voice"],
-        "whatsapp_voice_platform": caps["whatsapp_voice_platform"],
-        "whatsapp_connector_available": caps["whatsapp_voice"],
-        "cloud_worker_required": caps["cloud_worker_required"],
-    }
+    return await TelephonyConfigService(
+        organisation_id=request.auth.organisation_id
+    ).process()
 
 
 @router.get("/whatsapp/status", response=WhatsAppConnectorStatus)
 @require_permission(Permission.ROUTING_READ)
 async def whatsapp_status(request):
-    from apps.organisations.models import Organisation
-    from apps.telephony.services.capabilities import whatsapp_voice_settings_for
-
-    org = await Organisation.objects.filter(pk=request.auth.organisation_id).afirst()
-    if org is None:
-        return {"available": False}
-    return {"available": whatsapp_voice_settings_for(org)["enabled"]}
+    return await WhatsAppStatusService(
+        organisation_id=request.auth.organisation_id
+    ).process()
 
 
 @router.get("/whatsapp/connections", response=list[WhatsAppConnectionRead])
@@ -152,7 +138,7 @@ async def connect_whatsapp(request, payload: WhatsAppConnectRequest):
             voice_agent_name=payload.voice_agent_name,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, connection
 
 
@@ -165,7 +151,7 @@ async def disable_trunk(request, trunk_id: UUID):
             trunk_id=trunk_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return trunk
 
 
@@ -189,7 +175,7 @@ async def post_did(request, trunk_id: UUID, payload: DidBind):
                 workflow_definition_id=payload.workflow_definition_id,
             )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, did
 
 
@@ -211,7 +197,7 @@ async def patch_did(request, did_id: UUID, payload: DidOrchestrationPatch):
             clear_workflow=payload.clear_workflow,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return {
         "id": did.id,
         "e164": did.e164,
