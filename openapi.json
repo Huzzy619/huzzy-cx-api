@@ -485,6 +485,11 @@
             "title": "Awaiting Me",
             "type": "boolean"
           },
+          "change": {
+            "default": "",
+            "title": "Change",
+            "type": "string"
+          },
           "channel": {
             "default": "",
             "title": "Channel",
@@ -566,6 +571,11 @@
             "title": "Interaction Id",
             "type": "string"
           },
+          "origin": {
+            "default": "desk",
+            "title": "Origin",
+            "type": "string"
+          },
           "policy_version": {
             "anyOf": [
               {
@@ -618,6 +628,11 @@
             "default": false,
             "title": "Awaiting Me",
             "type": "boolean"
+          },
+          "change": {
+            "default": "",
+            "title": "Change",
+            "type": "string"
           },
           "code": {
             "title": "Code",
@@ -675,6 +690,11 @@
           },
           "interaction_id": {
             "title": "Interaction Id",
+            "type": "string"
+          },
+          "origin": {
+            "default": "desk",
+            "title": "Origin",
             "type": "string"
           },
           "required_roles": {
@@ -9705,6 +9725,16 @@
       },
       "PlanOut": {
         "properties": {
+          "can_retry": {
+            "default": false,
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "can_undo": {
+            "default": false,
+            "title": "Can Undo",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -9736,6 +9766,16 @@
             "title": "Id",
             "type": "string"
           },
+          "needs_step_up": {
+            "default": false,
+            "title": "Needs Step Up",
+            "type": "boolean"
+          },
+          "origin": {
+            "default": "chat",
+            "title": "Origin",
+            "type": "string"
+          },
           "rationale": {
             "title": "Rationale",
             "type": "string"
@@ -9747,6 +9787,18 @@
           "source_call_id": {
             "title": "Source Call Id",
             "type": "string"
+          },
+          "source_plan_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Plan Id"
           },
           "status": {
             "title": "Status",
@@ -9864,9 +9916,31 @@
             "title": "Index",
             "type": "integer"
           },
+          "irreversible": {
+            "default": false,
+            "title": "Irreversible",
+            "type": "boolean"
+          },
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "revert_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revert At"
+          },
+          "reverted": {
+            "default": false,
+            "title": "Reverted",
+            "type": "boolean"
           },
           "risk": {
             "title": "Risk",
@@ -9879,6 +9953,19 @@
           "tool": {
             "title": "Tool",
             "type": "string"
+          },
+          "undoable": {
+            "default": false,
+            "title": "Undoable",
+            "type": "boolean"
+          },
+          "waiting_for": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Waiting For",
+            "type": "array"
           }
         },
         "required": [
@@ -9933,6 +10020,36 @@
           "revision"
         ],
         "title": "PlanStepPatch",
+        "type": "object"
+      },
+      "PlanStepUpIn": {
+        "description": "The web's proof: the user's password. The phone sends its step-up\ntoken in the step-up header instead.",
+        "properties": {
+          "password": {
+            "default": "",
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "title": "PlanStepUpIn",
+        "type": "object"
+      },
+      "PlanStepUpOut": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "expires_in"
+        ],
+        "title": "PlanStepUpOut",
         "type": "object"
       },
       "PlanWorkIn": {
@@ -18136,6 +18253,55 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/plans/{plan_id}/approve": {
+      "post": {
+        "description": "Approve an undo or retry plan. Plans proposed in a conversation are\napproved there.",
+        "operationId": "apps_assistant_views_plans_approve_plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRevisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Approve Plan",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/cancel": {
       "post": {
         "description": "Stop a plan: steps that haven't started are cancelled.",
@@ -18224,6 +18390,94 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/plans/{plan_id}/retry": {
+      "post": {
+        "description": "Draft a plan that runs this plan's failed steps again.",
+        "operationId": "apps_assistant_views_plans_retry_plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Retry Plan",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/plans/{plan_id}/step-up": {
+      "post": {
+        "description": "Confirm it's you before approving a plan with a high-risk step: your\npassword on the web, the step-up token from the phone app.",
+        "operationId": "apps_assistant_views_plans_plan_step_up",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanStepUpIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanStepUpOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Plan Step Up",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/steps/{index}": {
       "patch": {
         "description": "Change a step's editable fields, or include or leave it out. The step\nis previewed again and the plan's revision goes up.",
@@ -18282,6 +18536,45 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/plans/{plan_id}/undo": {
+      "post": {
+        "description": "Draft a plan that reverses this plan's changes, for you to approve.",
+        "operationId": "apps_assistant_views_plans_undo_plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Undo Plan",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/assistant/settings": {
       "get": {
         "operationId": "apps_assistant_views_plans_get_settings",
@@ -18309,7 +18602,7 @@
         ]
       },
       "patch": {
-        "description": "Turn Ask Kora's changes on or off, and pick the roles that may use them.",
+        "description": "Turn Ask Kora's changes on or off, and pick the roles that may use them.\nOwners and admins only.",
         "operationId": "apps_assistant_views_plans_update_settings",
         "parameters": [],
         "requestBody": {

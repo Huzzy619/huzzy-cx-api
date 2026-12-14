@@ -23,14 +23,19 @@ async def action_summary(row: ActionRequest, viewer: Viewer) -> dict:
 
 
 def _summary(row: ActionRequest, viewer: Viewer, decided_by: set[str], names) -> dict:
-    customer = row.interaction.customer if row.interaction_id else None
+    interaction = row.interaction
+    customer = interaction.customer if interaction is not None else None
     return {
         "id": str(row.id),
         "code": row.definition.code if row.definition_id else "",
         "status": row.status,
         "amount": str(row.amount),
         "currency": row.currency,
-        "interaction_id": str(row.interaction_id),
+        "interaction_id": str(row.interaction_id) if row.interaction_id else "",
+        # "Requested via Ask Kora" in the approvals lists (AK08).
+        "origin": row.origin,
+        # An Ask Kora plan step: the change, in plain words.
+        "change": str((row.payload or {}).get("description") or ""),
         "created_at": row.created_at,
         "expires_at": expires_at(row),
         "initiated_by": row.initiated_by,
@@ -50,15 +55,22 @@ async def action_detail(row: ActionRequest, viewer: Viewer) -> dict:
         [row.initiator_user_id, *(item.approver_id for item in decisions)]
     )
     decided_by = {str(item.approver_id) for item in decisions}
-    summary = await interaction_summary_repository.latest_texts(row.interaction_id)
-    reason = (row.payload or {}).get("reason")
+    summary = (
+        await interaction_summary_repository.latest_texts(row.interaction_id)
+        if row.interaction_id
+        else None
+    )
+    # Ask Kora steps carry the plan's "why" as their reason.
+    reason = (row.payload or {}).get("reason") or (row.payload or {}).get("rationale")
     return {
         **_summary(row, viewer, decided_by, names),
         "policy_version": (row.policy_snapshot or {}).get("policy_version"),
-        "customer_verified": bool(row.interaction.customer_verified),
+        "customer_verified": bool(
+            row.interaction is not None and row.interaction.customer_verified
+        ),
         "request_reason": reason if isinstance(reason, str) else "",
         "conversation_summary": (summary[0] or summary[1]) if summary else "",
-        "channel": row.interaction.channel,
+        "channel": row.interaction.channel if row.interaction is not None else "",
         "decisions": [_decision(item, names) for item in decisions],
     }
 

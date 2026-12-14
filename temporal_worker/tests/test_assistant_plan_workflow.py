@@ -55,3 +55,44 @@ async def _run() -> dict:
             id="assistant-plan:plan-1",
             task_queue="kora.assistant",
         )
+
+
+def test_waits_for_approval_and_holds_back_steps_that_need_it(monkeypatch):
+    """Step 0 waits for an approver; step 1 needs it, step 2 doesn't. Step 2
+    runs at once; step 1 runs only after step 0 is approved and done."""
+
+    calls: list[str] = []
+    checks = {"count": 0}
+
+    async def _post(path: str, body: dict, **_kwargs) -> dict:
+        if path.endswith("/outline"):
+            return {
+                "status": "running",
+                "steps": [
+                    {"index": 0, "depends_on": []},
+                    {"index": 1, "depends_on": [0]},
+                    {"index": 2, "depends_on": []},
+                ],
+            }
+        if path.endswith("/run-step"):
+            index = body["index"]
+            calls.append(f"step:{index}")
+            if index == 0:
+                checks["count"] += 1
+                if checks["count"] < 3:
+                    return {"status": "awaiting_approval"}
+            return {"status": "succeeded"}
+        calls.append("finish")
+        return {"status": "succeeded"}
+
+    monkeypatch.setattr("temporal_worker.assistant.activities.activity_post", _post)
+    result = asyncio.run(_run())
+    assert result == {"status": "succeeded"}
+    assert calls == [
+        "step:0",
+        "step:2",
+        "step:0",
+        "step:0",
+        "step:1",
+        "finish",
+    ]

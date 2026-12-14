@@ -28,3 +28,12 @@ def deliver_due_reminders() -> int:
     from apps.assistant.services.reminders import deliver_due_reminders as deliver
 
     return async_to_sync(deliver)()
+
+
+@shared_task
+def revert_due_steps() -> int:
+    """Changes made "until" a time, reverted when it comes (AK08)."""
+
+    from apps.assistant.plans.reverts import revert_due_steps as revert
+
+    return async_to_sync(revert)()

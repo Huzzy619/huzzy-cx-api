@@ -66,9 +66,14 @@ class ActionRequest(BaseModel):
         USER = "user", "User"
         AI_AGENT = "ai_agent", "AI agent"
 
+    class Origin(models.TextChoices):
+        DESK = "desk", "Desk"
+        WORKFLOW = "workflow", "Workflow"
+        ASK_KORA = "ask_kora", "Ask Kora"
+
     if TYPE_CHECKING:
         organisation_id: UUID
-        interaction_id: UUID
+        interaction_id: UUID | None
         definition_id: UUID
         initiator_user_id: UUID | None
         decisions: RelatedManager[ApprovalDecision]
@@ -79,10 +84,13 @@ class ActionRequest(BaseModel):
         on_delete=models.CASCADE,
         related_name="action_requests",
     )
+    # Empty for an Ask Kora plan step that isn't about one conversation.
     interaction = models.ForeignKey(
         "interactions.Interaction",
         on_delete=models.PROTECT,
         related_name="action_requests",
+        null=True,
+        blank=True,
     )
     definition = models.ForeignKey(
         HighRiskActionDefinition,
@@ -112,6 +120,17 @@ class ActionRequest(BaseModel):
     policy_snapshot = models.JSONField(default=dict, blank=True)
     correlation_id = models.UUIDField()
     workflow_run_id = models.UUIDField(null=True, blank=True)
+    origin = models.CharField(
+        max_length=12, choices=Origin.choices, default=Origin.DESK
+    )
+    # The Ask Kora plan step waiting on this approval (AK08, ASK-PLAN-23).
+    plan_step = models.ForeignKey(
+        "assistant.PlanStep",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approval_requests",
+    )
 
     class Meta(BaseModel.Meta):
         indexes = [

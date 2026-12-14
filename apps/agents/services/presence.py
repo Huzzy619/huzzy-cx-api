@@ -144,3 +144,42 @@ class HeartbeatPresenceService(_PrincipalService):
             await self.record(agent)
         await touch_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
         return await self.read(agent)
+
+
+class OverridePresenceService(BaseService):
+    """A supervisor sets another agent's presence (``presence:override``;
+    Ask Kora's ``set_agent_presence``). Returns the status before and after."""
+
+    def __init__(self, *, organisation_id, agent_id, status: str):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+        self.status = status
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict:
+        from apps.agents.broadcast import broadcast_agent_event
+
+        agent = await agent_profile_repository.afilter_first(
+            organisation_id=self.organisation_id, id=self.agent_id
+        )
+        if agent is None:
+            raise HttpError(404, "Agent not found.")
+        requested = PresenceStatus(self.status)
+        before = await get_presence(
+            organisation_id=agent.organisation_id, agent_id=agent.id
+        )
+        effective = effective_status(requested=requested, agent_enabled=agent.is_active)
+        await set_presence(
+            organisation_id=agent.organisation_id, agent_id=agent.id, status=effective
+        )
+        await broadcast_agent_event(
+            organisation_id=agent.organisation_id,
+            agent_id=agent.id,
+            event_type="agent.presence_updated",
+            payload={
+                "status": effective.value,
+                "active_interactions": await get_active_interactions(
+                    organisation_id=agent.organisation_id, agent_id=agent.id
+                ),
+            },
+        )
+        return {"before": before.value, "after": effective.value}

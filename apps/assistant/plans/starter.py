@@ -22,7 +22,7 @@ def plan_workflow_id(plan_id) -> str:
 
 
 async def start_plan(*, plan_id, organisation_id) -> str:
-    mode = str(getattr(settings, "ASSISTANT_PLAN_EXECUTOR", "temporal") or "temporal")
+    mode = _mode()
     if mode == "inline":
         from apps.assistant.plans.execution import execute_plan_inline
 
@@ -54,3 +54,31 @@ async def _start(plan_id: str, organisation_id: str) -> str:
         logger.info("plan workflow exists id=%s", workflow_id)
         return "exists"
     return "started"
+
+
+NUDGE_SIGNAL = "step_decided"
+
+
+def _mode() -> str:
+    return str(getattr(settings, "ASSISTANT_PLAN_EXECUTOR", "temporal") or "temporal")
+
+
+async def nudge_plan(*, plan_id, organisation_id) -> None:
+    """An approver decided one of the plan's steps: look at the plan again now
+    rather than at the workflow's next check. Never fails the decision."""
+
+    mode = _mode()
+    try:
+        if mode == "inline":
+            from apps.assistant.plans.execution import execute_plan_inline
+
+            await execute_plan_inline(plan_id)
+        elif mode == "temporal":
+            from apps.common.temporal import connect_temporal
+
+            await release_db_connection()
+            client = await connect_temporal()
+            handle = client.get_workflow_handle(plan_workflow_id(plan_id))
+            await handle.signal(NUDGE_SIGNAL)
+    except Exception:  # noqa: BLE001 - the workflow checks again by itself
+        logger.warning("plan nudge failed plan=%s", plan_id, exc_info=True)

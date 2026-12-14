@@ -8,7 +8,7 @@ for them while they aren't at a desk (ASK-MOB-BE-02).
 
 import logging
 from datetime import datetime
-from typing import Any
+from typing import Any, get_args
 
 from django.utils import timezone
 from pydantic import BaseModel
@@ -39,7 +39,7 @@ def editable_fields(step: PlanStep) -> list[dict[str, Any]]:
         if info is None:
             continue
         kind = "text"
-        if info.annotation is datetime:
+        if info.annotation is datetime or datetime in get_args(info.annotation):
             kind = "datetime"
         elif any(getattr(rule, "max_length", 0) > LONG_TEXT for rule in info.metadata):
             kind = "longtext"
@@ -54,7 +54,19 @@ def editable_fields(step: PlanStep) -> list[dict[str, Any]]:
     return fields
 
 
-def step_view(step: PlanStep) -> dict[str, Any]:
+def can_undo(step: PlanStep) -> bool:
+    """A done change that Undo can still reverse (ASK-PLAN-40)."""
+
+    return bool(
+        step.status == PlanStep.Status.SUCCEEDED
+        and step.inverse
+        and step.reverted_at is None
+        and step.undo_until
+        and step.undo_until > timezone.now()
+    )
+
+
+def step_view(step: PlanStep, waiting_for: list[str] | None = None) -> dict[str, Any]:
     from apps.assistant.tools import registry
 
     spec = registry.get(step.tool_name)
@@ -72,6 +84,12 @@ def step_view(step: PlanStep) -> dict[str, Any]:
         "error_text": step.error_text,
         "depends_on": list(step.depends_on or []),
         "editable": editable_fields(step),
+        # AK08: who a high-risk step waits for, and what can be undone.
+        "waiting_for": waiting_for or [],
+        "undoable": can_undo(step),
+        "irreversible": step.status == PlanStep.Status.SUCCEEDED and not step.inverse,
+        "revert_at": step.revert_at.isoformat() if step.revert_at else None,
+        "reverted": step.reverted_at is not None,
     }
 
 
@@ -80,7 +98,18 @@ def is_expired(plan: AssistantPlan) -> bool:
     return waiting and plan.expires_at <= timezone.now()
 
 
-def plan_view(plan: AssistantPlan, steps: list[PlanStep]) -> dict[str, Any]:
+RETRYABLE = {PlanStep.Status.FAILED, PlanStep.Status.SKIPPED}
+
+
+def plan_view(
+    plan: AssistantPlan,
+    steps: list[PlanStep],
+    waiting_for: dict[int, list[str]] | None = None,
+) -> dict[str, Any]:
+    from apps.assistant.plans.state import PLAN_SETTLED
+
+    settled = plan.status in PLAN_SETTLED
+    waiting_for = waiting_for or {}
     return {
         "id": str(plan.id),
         "thread_id": str(plan.thread_id),
@@ -94,14 +123,29 @@ def plan_view(plan: AssistantPlan, steps: list[PlanStep]) -> dict[str, Any]:
         "expires_at": plan.expires_at.isoformat(),
         "expired": is_expired(plan),
         "finished_at": plan.finished_at.isoformat() if plan.finished_at else None,
-        "steps": [step_view(step) for step in steps],
+        "origin": plan.origin,
+        "source_plan_id": str(plan.source_plan_id) if plan.source_plan_id else None,
+        "needs_step_up": plan.needs_step_up,
+        # Partial failure: retry what failed, undo what was done (ASK-PLAN-UX-30).
+        "can_retry": settled
+        and plan.status != AssistantPlan.Status.REJECTED
+        and any(s.included and s.status in RETRYABLE for s in steps),
+        "can_undo": settled and any(can_undo(s) for s in steps),
+        "steps": [step_view(step, waiting_for.get(step.index)) for step in steps],
     }
 
 
 async def load_view(plan_id) -> dict[str, Any]:
+    from apps.assistant.plans.approvals import approver_roles
+
     plan = await AssistantPlan.objects.aget(pk=plan_id)
     steps = [step async for step in PlanStep.objects.filter(plan=plan)]
-    return plan_view(plan, steps)
+    waiting_for = {
+        step.index: await approver_roles(step)
+        for step in steps
+        if step.status == PlanStep.Status.AWAITING_APPROVAL
+    }
+    return plan_view(plan, steps, waiting_for)
 
 
 async def publish_plan(plan_id) -> dict[str, Any]:

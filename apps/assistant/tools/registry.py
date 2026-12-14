@@ -29,6 +29,10 @@ DOMAINS = (
     "routing",
     "live",
     "actions",
+    # AK08 write tools.
+    "interactions_write",
+    "routing_write",
+    "campaigns_write",
 )
 
 _tools: dict[str, ToolSpec] = {}

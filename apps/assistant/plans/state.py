@@ -20,8 +20,9 @@ PLAN_MOVES: dict[str, set[str]] = {
     },
     # AK08: plans wait here for S11 approvers, and settled plans can be undone.
     Plan.AWAITING_APPROVAL: {Plan.RUNNING, Plan.FAILED, Plan.CANCELLED},
-    Plan.SUCCEEDED: set(),
-    Plan.PARTIALLY_SUCCEEDED: set(),
+    # An undo plan reversed every change this plan made.
+    Plan.SUCCEEDED: {Plan.UNDONE},
+    Plan.PARTIALLY_SUCCEEDED: {Plan.UNDONE},
     Plan.FAILED: set(),
     Plan.REJECTED: set(),
     Plan.CANCELLED: set(),
@@ -31,7 +32,15 @@ PLAN_MOVES: dict[str, set[str]] = {
 STEP_MOVES: dict[str, set[str]] = {
     Step.DRAFT: {Step.PENDING, Step.BLOCKED, Step.SKIPPED, Step.CANCELLED},
     Step.BLOCKED: {Step.DRAFT, Step.SKIPPED, Step.CANCELLED},
-    Step.PENDING: {Step.RUNNING, Step.SKIPPED, Step.CANCELLED, Step.FAILED},
+    Step.PENDING: {
+        Step.RUNNING,
+        Step.SKIPPED,
+        Step.CANCELLED,
+        Step.FAILED,
+        Step.AWAITING_APPROVAL,
+    },
+    # AK08: a high-risk step waits for someone else's approval.
+    Step.AWAITING_APPROVAL: {Step.RUNNING, Step.FAILED, Step.CANCELLED},
     # Running again after a crash: the step's key makes the second run harmless.
     Step.RUNNING: {
         Step.RUNNING,
@@ -56,6 +65,8 @@ PLAN_SETTLED = {
     Plan.UNDONE,
 }
 STEP_SETTLED = {Step.SUCCEEDED, Step.FAILED, Step.SKIPPED, Step.CANCELLED}
+# Steps the workflow hasn't finished with.
+STEP_OPEN = {Step.PENDING, Step.AWAITING_APPROVAL, Step.RUNNING, Step.UNKNOWN}
 
 
 class InvalidMove(Exception):

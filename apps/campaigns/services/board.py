@@ -436,6 +436,18 @@ class ListCallbacksService(BaseService):
         )
 
 
+async def _requesting_user(actor):
+    """The User who asked for the callback. Views pass the caller's security
+    context, which holds only the user's id."""
+
+    from apps.identity.models import User
+
+    if actor is None or isinstance(actor, User):
+        return actor
+    user_id = getattr(actor, "user_id", None)
+    return await User.objects.filter(pk=user_id).afirst() if user_id else None
+
+
 class CreateCallbackService(BaseService):
     def __init__(self, *, organisation_id, payload, actor):
         self.organisation_id = organisation_id
@@ -495,7 +507,7 @@ class CreateCallbackService(BaseService):
             callback_reason=payload.callback_reason,
             preferred_at=payload.preferred_at,
             expires_at=payload.expires_at,
-            requested_by=self.actor,
+            requested_by=await _requesting_user(self.actor),
             actor=self.actor,
         )
 

@@ -29,15 +29,23 @@ _NOT_FILTERS = {
 }
 # Status-line verbs ("Checking the figures") in the past tense.
 _PAST = {
+    "Adding": "Added",
+    "Booking": "Booked",
+    "Cancelling": "Cancelled",
+    "Changing": "Changed",
     "Checking": "Checked",
     "Comparing": "Compared",
     "Finding": "Found",
     "Looking": "Looked",
     "Messaging": "Messaged",
     "Opening": "Opened",
+    "Pausing": "Paused",
     "Reading": "Read",
+    "Resuming": "Resumed",
     "Searching": "Searched",
     "Setting": "Set",
+    "Taking": "Took",
+    "Transferring": "Transferred",
     "Working": "Worked",
 }
 

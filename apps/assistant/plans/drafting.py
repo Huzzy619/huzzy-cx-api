@@ -113,8 +113,14 @@ def _save_plan(
     source_call_id: str,
     rationale: str,
     steps: list[dict[str, Any]],
+    origin: str = AssistantPlan.Origin.CHAT,
+    source_plan_id=None,
 ) -> AssistantPlan:
     plan = AssistantPlan.objects.create(
+        origin=origin,
+        source_plan_id=source_plan_id,
+        # Someone else must approve a step: the user confirms it's them first.
+        needs_step_up=any(step["risk"] == PlanStep.Risk.HIGH for step in steps),
         organisation_id=organisation_id,
         thread_id=thread_id,
         created_by_id=user_id,
@@ -137,10 +143,38 @@ def _save_plan(
             risk=step["risk"],
             status=step["status"],
             blocked_reason=step["blocked_reason"],
+            included=step.get("included", True),
         )
         for index, step in enumerate(steps)
     )
     return plan
+
+
+async def draft_steps(
+    principal: SecurityContext, timezone_name: str, calls: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Each call ({id, name, args}) as a step's fields, previewed as the user.
+    A tool the organisation sends for approval is high-risk (ASK-PLAN-23)."""
+
+    from apps.assistant.plans.approvals import high_risk_tools
+
+    high = await high_risk_tools(principal.organisation_id)
+    steps = []
+    for call in calls:
+        spec = registry.get(call["name"])
+        if spec is None:
+            continue
+        fields = await preview_step(spec, principal, timezone_name, call["args"] or {})
+        risk = spec.write.risk if spec.write else "low"
+        steps.append(
+            {
+                **fields,
+                "tool_name": spec.name,
+                "tool_call_id": call["id"],
+                "risk": PlanStep.Risk.HIGH if spec.name in high else str(risk),
+            }
+        )
+    return steps
 
 
 async def draft_plan(
@@ -161,21 +195,7 @@ async def draft_plan(
         return existing
     if len(calls) > MAX_STEPS:
         raise PlanTooLarge(f"A plan can have at most {MAX_STEPS} steps.")
-    steps = []
-    for call in calls:
-        spec = registry.get(call["name"])
-        if spec is None:
-            continue
-        fields = await preview_step(spec, principal, timezone_name, call["args"] or {})
-        risk = spec.write.risk if spec.write else "low"
-        steps.append(
-            {
-                **fields,
-                "tool_name": spec.name,
-                "tool_call_id": call["id"],
-                "risk": str(risk),
-            }
-        )
+    steps = await draft_steps(principal, timezone_name, calls)
     try:
         return await _save_plan(
             organisation_id=principal.organisation_id,

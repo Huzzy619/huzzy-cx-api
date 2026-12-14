@@ -325,6 +325,7 @@ CELERY_TASK_ROUTES = {
     # Live summaries are for someone watching now: not behind enrichment work.
     "workers.assistant_tasks.refresh_live_summaries": {"queue": "voice-events"},
     "workers.assistant_tasks.deliver_due_reminders": {"queue": "voice-events"},
+    "workers.assistant_tasks.revert_due_steps": {"queue": "voice-events"},
     "workers.assistant_tasks.*": {"queue": "ai-enrichment"},
     "workers.outbox_tasks.*": {"queue": "outbox"},
     "workers.campaign_tasks.*": {"queue": "voice-events"},
@@ -549,6 +550,10 @@ CELERY_BEAT_SCHEDULE = {
     # Reminders Ask Kora set for users (AK07).
     "assistant-reminders": {
         "task": "workers.assistant_tasks.deliver_due_reminders",
+        "schedule": 30.0,
+    },
+    "assistant-reverts": {
+        "task": "workers.assistant_tasks.revert_due_steps",
         "schedule": 30.0,
     },
     "audit-cache-ttls": {

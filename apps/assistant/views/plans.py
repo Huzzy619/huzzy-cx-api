@@ -5,6 +5,7 @@ from uuid import UUID
 
 from ninja import Router
 
+from apps.actions.utils import decision_client
 from apps.assistant.schemas import (
     AssistantSettingsOut,
     AssistantSettingsPatch,
@@ -12,13 +13,19 @@ from apps.assistant.schemas import (
     PlanPage,
     PlanRevisionIn,
     PlanStepPatch,
+    PlanStepUpIn,
+    PlanStepUpOut,
 )
 from apps.assistant.services.plans import (
+    ApprovePlanService,
     CancelPlanService,
     EditPlanStepService,
     GetPlanService,
     ListPlansService,
+    PlanStepUpService,
     RefreshPlanService,
+    RetryPlanService,
+    UndoPlanService,
 )
 from apps.assistant.services.writes import (
     GetAssistantSettingsService,
@@ -78,6 +85,44 @@ async def cancel_plan(request, plan_id: UUID):
     """Stop a plan: steps that haven't started are cancelled."""
 
     return await CancelPlanService(principal=request.auth, plan_id=plan_id).process()
+
+
+@router.post("/plans/{plan_id}/approve", response=PlanOut)
+@require_permission(Permission.ASSISTANT_USE)
+async def approve_plan(request, plan_id: UUID, payload: PlanRevisionIn):
+    """Approve an undo or retry plan. Plans proposed in a conversation are
+    approved there."""
+
+    return await ApprovePlanService(
+        principal=request.auth, plan_id=plan_id, revision=payload.revision
+    ).process()
+
+
+@router.post("/plans/{plan_id}/undo", response=PlanOut)
+@require_permission(Permission.ASSISTANT_USE)
+async def undo_plan(request, plan_id: UUID):
+    """Draft a plan that reverses this plan's changes, for you to approve."""
+
+    return await UndoPlanService(principal=request.auth, plan_id=plan_id).process()
+
+
+@router.post("/plans/{plan_id}/retry", response=PlanOut)
+@require_permission(Permission.ASSISTANT_USE)
+async def retry_plan(request, plan_id: UUID):
+    """Draft a plan that runs this plan's failed steps again."""
+
+    return await RetryPlanService(principal=request.auth, plan_id=plan_id).process()
+
+
+@router.post("/plans/{plan_id}/step-up", response=PlanStepUpOut)
+@require_permission(Permission.ASSISTANT_USE)
+async def plan_step_up(request, plan_id: UUID, payload: PlanStepUpIn):
+    """Confirm it's you before approving a plan with a high-risk step: your
+    password on the web, the step-up token from the phone app."""
+
+    return await PlanStepUpService(
+        client=decision_client(request), plan_id=plan_id, password=payload.password
+    ).process()
 
 
 @router.get("/settings", response=AssistantSettingsOut)

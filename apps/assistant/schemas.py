@@ -113,6 +113,13 @@ class PlanStepOut(Schema):
     error_text: str
     depends_on: list[int]
     editable: list[PlanFieldOut]
+    # Roles a high-risk step waits for (AK08).
+    waiting_for: list[str] = []
+    undoable: bool = False
+    irreversible: bool = False
+    # "Until 15:00": when the change reverts by itself.
+    revert_at: datetime | None = None
+    reverted: bool = False
 
 
 class PlanOut(Schema):
@@ -127,6 +134,13 @@ class PlanOut(Schema):
     expires_at: datetime
     expired: bool
     finished_at: datetime | None
+    # chat, undo or retry; undo and retry plans name the plan they follow.
+    origin: str = "chat"
+    source_plan_id: UUID | None = None
+    # The user confirms it's them before approving (ASK-PLAN-24).
+    needs_step_up: bool = False
+    can_retry: bool = False
+    can_undo: bool = False
     steps: list[PlanStepOut]
 
 
@@ -144,6 +158,18 @@ class PlanStepPatch(Schema):
 
 class PlanRevisionIn(Schema):
     revision: int
+
+
+class PlanStepUpIn(Schema):
+    """The web's proof: the user's password. The phone sends its step-up
+    token in the step-up header instead."""
+
+    password: str = ""
+
+
+class PlanStepUpOut(Schema):
+    method: str
+    expires_in: int
 
 
 class AssistantSettingsOut(Schema):

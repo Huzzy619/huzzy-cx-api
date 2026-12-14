@@ -12,6 +12,7 @@ from uuid import UUID
 from django.db.models import F
 from django.utils import timezone
 
+from apps.actions.models import ActionRequest
 from apps.assistant.models import AssistantPlan, PlanStep
 from apps.assistant.plans import events, state
 from apps.assistant.plans.drafting import PLAN_TTL, args_hash, preview_step
@@ -93,7 +94,9 @@ def _audit(plan: AssistantPlan, principal: SecurityContext, action: str, **extra
 
 
 @atomic_core
-def _approve(plan_id, principal: SecurityContext, revision: int) -> bool:
+def _approve(
+    plan_id, principal: SecurityContext, revision: int, step_up_method: str = ""
+) -> bool:
     """True when this call approved it; False when it already was (a graph
     node that resumes approves again)."""
 
@@ -140,15 +143,48 @@ def _approve(plan_id, principal: SecurityContext, revision: int) -> bool:
         event_type=APPROVED_EVENT,
         payload={"plan_id": str(plan.id), "steps": len(included)},
     )
-    _audit(plan, principal, "assistant.plan.approved", steps=len(included))
+    _audit(
+        plan,
+        principal,
+        "assistant.plan.approved",
+        steps=len(included),
+        step_up=step_up_method,
+    )
     return True
 
 
 async def approve(plan_id, principal: SecurityContext, revision: int) -> dict[str, Any]:
+    from apps.assistant.plans import step_up
+
     if not await writes_allowed(principal):
         raise PermissionDeniedError("Ask Kora can't make changes for you here.")
-    await _approve(plan_id, principal, revision)
+    plan = await AssistantPlan.objects.filter(
+        pk=plan_id, created_by_id=principal.user_id
+    ).afirst()
+    method = ""
+    if plan is not None and plan.needs_step_up and plan.status == Plan.AWAITING_USER:
+        method = await step_up.require(plan_id, principal.user_id)
+    if await _approve(plan_id, principal, revision, method):
+        await step_up.spend(plan_id, principal.user_id)
     return await events.publish_plan(plan_id)
+
+
+async def approve_follow_up(
+    plan_id, principal: SecurityContext, revision: int
+) -> dict[str, Any]:
+    """Approve an undo or retry plan from its card. A plan proposed in a
+    conversation is approved there, where the conversation waits for it."""
+
+    plan = await AssistantPlan.objects.filter(
+        pk=plan_id,
+        organisation_id=principal.organisation_id,
+        created_by_id=principal.user_id,
+    ).afirst()
+    if plan is None:
+        raise NotFoundError("Plan not found.")
+    if plan.origin == AssistantPlan.Origin.CHAT:
+        raise PlanConflict("Approve this plan in its conversation.")
+    return await approve(plan_id, principal, revision)
 
 
 # Reject -------------------------------------------------------------------------
@@ -302,9 +338,14 @@ def _cancel(plan_id, principal: SecurityContext) -> bool:
         return True
     if plan.status != Plan.RUNNING:
         raise PlanConflict("This plan has finished.")
-    PlanStep.objects.filter(plan=plan, status=Step.PENDING).update(
-        status=Step.CANCELLED, finished_at=timezone.now()
+    waiting = PlanStep.objects.filter(
+        plan=plan, status__in=[Step.PENDING, Step.AWAITING_APPROVAL]
     )
+    # Approvers stop seeing steps that won't run.
+    ActionRequest.objects.filter(
+        plan_step__in=waiting, status=ActionRequest.Status.PENDING_APPROVAL
+    ).update(status=ActionRequest.Status.REJECTED)
+    waiting.update(status=Step.CANCELLED, finished_at=timezone.now())
     _audit(plan, principal, "assistant.plan.stopped")
     steps = list(PlanStep.objects.filter(plan=plan))
     if any(step.status in {Step.RUNNING, Step.UNKNOWN} for step in steps):

@@ -167,6 +167,9 @@ def _hra_mode() -> str:
 
 
 async def _after(request, *, decision: str, quorum: bool, user_id, role: str) -> None:
+    if request.origin == ActionRequest.Origin.ASK_KORA:
+        await _after_plan_step(request, decision=decision, quorum=quorum)
+        return
     if _hra_mode() == "celery":
         if decision == ApprovalDecision.Decision.REJECTED:
             return
@@ -220,6 +223,26 @@ async def _after(request, *, decision: str, quorum: bool, user_id, role: str) ->
     ) as exc:  # Temporal raises RuntimeError on connect failure
         logger.exception("approval workflow unreachable request=%s", request.id)
         raise _workflow_unreachable() from exc
+
+
+async def _after_plan_step(request, *, decision: str, quorum: bool) -> None:
+    """An Ask Kora plan step: the plan runs the step itself (AK08)."""
+
+    from apps.assistant.plans.starter import nudge_plan
+
+    if decision == ApprovalDecision.Decision.APPROVED:
+        if not quorum:
+            return
+        await ActionRequest.objects.filter(
+            pk=request.id, status=ActionRequest.Status.PENDING_APPROVAL
+        ).aupdate(status=ActionRequest.Status.APPROVED)
+    plan_id = (
+        await ActionRequest.objects.filter(pk=request.id)
+        .values_list("plan_step__plan_id", flat=True)
+        .afirst()
+    )
+    if plan_id is not None:
+        await nudge_plan(plan_id=plan_id, organisation_id=request.organisation_id)
 
 
 def _workflow_unreachable() -> ServiceUnavailableError:

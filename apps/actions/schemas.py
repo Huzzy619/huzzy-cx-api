@@ -63,6 +63,10 @@ class ApprovalSummaryOut(Schema):
     required_roles: list[str] = []
     # Whether the caller can decide this request now.
     awaiting_me: bool = False
+    # desk, workflow or ask_kora (a step of someone's Ask Kora plan).
+    origin: str = "desk"
+    # For an Ask Kora plan step: the change, in plain words.
+    change: str = ""
 
 
 class ApprovalDetailOut(ApprovalSummaryOut):

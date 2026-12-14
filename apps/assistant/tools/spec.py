@@ -8,6 +8,7 @@ the user's own rows (interactions they handled, their own team), it declares
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -111,6 +112,12 @@ class WriteContract:
     # The arguments the user may change on the plan card.
     editable_fields: tuple[str, ...] = ()
     risk: Risk = Risk.LOW
+    # The step that reverses a done change, as {"tool", "args"}, from the
+    # arguments and the result (which records what was there before). None,
+    # or returning None: the change can't be undone (ASK-PLAN-40).
+    inverse: Callable[[Any, dict[str, Any]], dict[str, Any] | None] | None = None
+    # How long after the change Undo is offered.
+    undo_window: timedelta = timedelta(hours=24)
 
 
 class NoArgs(BaseModel):

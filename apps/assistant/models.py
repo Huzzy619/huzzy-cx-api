@@ -254,6 +254,7 @@ class AssistantPlan(BaseModel):
         thread_id: UUID
         created_by_id: UUID
         approved_by_id: UUID | None
+        source_plan_id: UUID | None
 
     organisation = models.ForeignKey(
         "organisations.Organisation",
@@ -289,6 +290,25 @@ class AssistantPlan(BaseModel):
     workflow_id = models.CharField(max_length=200, blank=True, default="")
     finished_at = models.DateTimeField(null=True, blank=True)
 
+    class Origin(models.TextChoices):
+        CHAT = "chat", "Proposed in a conversation"
+        UNDO = "undo", "Undo of another plan"
+        RETRY = "retry", "Retry of another plan's failed steps"
+
+    # Undo and retry plans are drafted from a settled plan, not by the model;
+    # they are approved on their card, not through the conversation's pause.
+    origin = models.CharField(max_length=8, choices=Origin.choices, default=Origin.CHAT)
+    source_plan = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="follow_ups",
+    )
+    # A step needs someone else's approval or the plan touches billing: the
+    # user confirms it's them before approving (ASK-PLAN-24).
+    needs_step_up = models.BooleanField(default=False)
+
     class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
@@ -317,6 +337,7 @@ class PlanStep(BaseModel):
         SKIPPED = "skipped", "Skipped"
         CANCELLED = "cancelled", "Stopped"
         UNKNOWN = "unknown", "Not sure yet"
+        AWAITING_APPROVAL = "awaiting_approval", "Waiting for approval"
 
     class Risk(models.TextChoices):
         LOW = "low", "Low"
@@ -341,7 +362,7 @@ class PlanStep(BaseModel):
     depends_on = models.JSONField(default=list, blank=True)
     included = models.BooleanField(default=True)
     status = models.CharField(
-        max_length=12, choices=Status.choices, default=Status.DRAFT
+        max_length=20, choices=Status.choices, default=Status.DRAFT
     )
     blocked_reason = models.TextField(blank=True, default="")
     idempotency_key = models.CharField(max_length=200, blank=True, default="")
@@ -351,6 +372,13 @@ class PlanStep(BaseModel):
     error_text = models.TextField(blank=True, default="")
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+    # The step that reverses this one ({tool, args, description}), from the
+    # tool's inverse; offered by Undo until ``undo_until`` (ASK-PLAN-40).
+    inverse = models.JSONField(null=True, blank=True)
+    undo_until = models.DateTimeField(null=True, blank=True)
+    # "Until 15:00": the inverse runs by itself at this time.
+    revert_at = models.DateTimeField(null=True, blank=True)
+    reverted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta(BaseModel.Meta):
         ordering = ["plan", "index"]
@@ -389,3 +417,24 @@ class AssistantReminder(BaseModel):
                 name="assistant_reminder_due_idx",
             ),
         ]
+
+
+class AssistantEffect(BaseModel):
+    """What a plan step changed, by its idempotency key (AK08).
+
+    For tools whose change has no key of its own (a transfer, a callback,
+    a queue setting), the step records the outcome here after making the
+    change. ``observe`` reads it, so a step that runs again finds it done.
+    """
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_effects",
+    )
+    idempotency_key = models.CharField(max_length=200, unique=True)
+    tool_name = models.CharField(max_length=80)
+    result = models.JSONField(default=dict, blank=True)

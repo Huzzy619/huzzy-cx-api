@@ -108,13 +108,17 @@ async def notify_pending(*, request_id, organisation_id) -> int:
 def _words(row: ActionRequest, summary: dict) -> tuple[str, str]:
     """Shown only to approvers who opted in to lock-screen details."""
 
-    action = (summary["code"] or "action").replace("_", " ")
-    title = f"Approve {action} of {_money(row.amount, row.currency)}?"
     who = (
         "Kora AI"
         if row.initiated_by == ActionRequest.Initiator.AI_AGENT
         else summary["initiator_name"] or "An agent"
     )
+    if row.origin == ActionRequest.Origin.ASK_KORA:
+        # A step of someone's Ask Kora plan: no money, just the change.
+        change = (row.payload or {}).get("description") or "a change"
+        return f"Approve: {change}?", f"Requested by {who} via Ask Kora."
+    action = (summary["code"] or "action").replace("_", " ")
+    title = f"Approve {action} of {_money(row.amount, row.currency)}?"
     return title, f"Requested by {who}. Review it in Kora."
 
 

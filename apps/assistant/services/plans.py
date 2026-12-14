@@ -7,8 +7,9 @@ they don't end the conversation's pause.
 
 from typing import Any
 
+from apps.actions.utils import DecisionClient
 from apps.assistant.models import AssistantPlan, PlanStep
-from apps.assistant.plans import decisions
+from apps.assistant.plans import decisions, followups, step_up
 from apps.assistant.plans.events import plan_view
 from apps.common.base_service import BaseService
 from apps.common.exceptions import NotFoundError
@@ -123,3 +124,65 @@ class CancelPlanService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return await decisions.cancel(self.plan_id, self.principal)
+
+
+class ApprovePlanService(BaseService):
+    """Approve an undo or retry plan on its card (AK08)."""
+
+    def __init__(self, *, principal: SecurityContext, plan_id, revision: int):
+        self.principal = principal
+        self.plan_id = plan_id
+        self.revision = revision
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return await decisions.approve_follow_up(
+            self.plan_id, self.principal, self.revision
+        )
+
+
+class UndoPlanService(BaseService):
+    def __init__(self, *, principal: SecurityContext, plan_id):
+        self.principal = principal
+        self.plan_id = plan_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return await followups.undo_plan(
+            self.plan_id,
+            self.principal,
+            timezone_name=await _timezone(self.principal),
+        )
+
+
+class RetryPlanService(BaseService):
+    def __init__(self, *, principal: SecurityContext, plan_id):
+        self.principal = principal
+        self.plan_id = plan_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return await followups.retry_plan(
+            self.plan_id,
+            self.principal,
+            timezone_name=await _timezone(self.principal),
+        )
+
+
+class PlanStepUpService(BaseService):
+    """The user confirms it's them before approving a high-risk plan."""
+
+    def __init__(self, *, client: DecisionClient, plan_id, password: str):
+        self.client = client
+        self.plan_id = plan_id
+        self.password = password
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        exists = await AssistantPlan.objects.filter(
+            pk=self.plan_id,
+            organisation_id=self.client.organisation_id,
+            created_by_id=self.client.user_id,
+        ).aexists()
+        if not exists:
+            raise NotFoundError("Plan not found.")
+        method = await step_up.confirm(
+            self.plan_id, self.client, password=self.password
+        )
+        return {"method": method, "expires_in": step_up.PROOF_SECONDS}

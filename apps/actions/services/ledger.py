@@ -50,7 +50,8 @@ def _locked_request(*, request_id, organisation_id) -> ActionRequest:
 async def validate_request(*, request_id, organisation_id) -> dict:
     request = await load_request(request_id=request_id, organisation_id=organisation_id)
     definition = request.definition
-    verified = request.interaction.customer_verified
+    # Ask Kora plan steps have no conversation, so no customer to verify.
+    verified = request.interaction is None or request.interaction.customer_verified
     if definition.requires_verified_customer and not verified:
         await reject_request(
             request_id=request.id,
