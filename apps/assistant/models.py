@@ -72,6 +72,9 @@ class AssistantMessage(BaseModel):
     # (ASK-UX-30). Both as they were when the answer was given.
     a2ui = models.JSONField(null=True, blank=True)
     provenance = models.JSONField(null=True, blank=True)
+    # Assistant answers: how to build those surfaces again, one entry per
+    # piece ({tool, args, kind, title}), for "Save to Reports" (AK09).
+    recipe = models.JSONField(null=True, blank=True)
 
     class Rating(models.TextChoices):
         HELPFUL = "up", "Helpful"
@@ -438,3 +441,58 @@ class AssistantEffect(BaseModel):
     idempotency_key = models.CharField(max_length=200, unique=True)
     tool_name = models.CharField(max_length=80)
     result = models.JSONField(default=dict, blank=True)
+
+
+class SavedAnswer(BaseModel):
+    """An answer saved to Reports (AK09, ASK-UX-25).
+
+    It keeps the lookups behind the answer's surfaces, not their data.
+    Opening it runs them again as the viewer, so the numbers are fresh and
+    the viewer only sees what they may see. Relative periods ("last 7
+    days") stay relative.
+    """
+
+    class Visibility(models.TextChoices):
+        PRIVATE = "private", "Only me"
+        ORGANISATION = "organisation", "My organisation"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        created_by_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_saved_answers",
+    )
+    created_by = models.ForeignKey(
+        "identity.User",
+        on_delete=models.CASCADE,
+        related_name="assistant_saved_answers",
+    )
+    title = models.CharField(max_length=200)
+    question = models.TextField(blank=True)
+    # [{tool, args, kind, title}], from the answer's recipe.
+    recipe = models.JSONField(default=list)
+    visibility = models.CharField(
+        max_length=20, choices=Visibility.choices, default=Visibility.PRIVATE
+    )
+    # Every permission the recipe's tools need: a viewer without them all
+    # can't open it.
+    required_permissions = models.JSONField(default=list, blank=True)
+    source_message = models.ForeignKey(
+        AssistantMessage,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="saved_answers",
+    )
+    last_opened_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        indexes = [
+            models.Index(
+                fields=["organisation", "-created_at"],
+                name="assistant_saved_org_idx",
+            ),
+        ]

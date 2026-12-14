@@ -118,6 +118,10 @@ class WriteContract:
     inverse: Callable[[Any, dict[str, Any]], dict[str, Any] | None] | None = None
     # How long after the change Undo is offered.
     undo_window: timedelta = timedelta(hours=24)
+    # Roles that must approve every run of this tool, whether or not the
+    # organisation has set it up (e.g. a top-up goes to finance). Empty: only
+    # when the organisation sends the tool for approval (ASK-PLAN-23).
+    approval_roles: tuple[str, ...] = ()
 
 
 class NoArgs(BaseModel):

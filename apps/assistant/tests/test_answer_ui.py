@@ -287,6 +287,169 @@ SAMPLES = {
         ],
         "as_of": "2026-12-14T09:16:30+00:00",
     },
+    # AK09.
+    "list_campaigns": {
+        "items": [
+            {
+                "id": "c-1",
+                "name": "Renewals",
+                "status": "running",
+                "purpose": "service",
+                "scheduled_start": None,
+                "created_at": "2026-12-01T09:00:00+00:00",
+            }
+        ]
+    },
+    "campaign_stats": {
+        "id": "c-1",
+        "name": "Renewals",
+        "status": "running",
+        "totals": {
+            "dialed": 120,
+            "connected": 80,
+            "completed": 70,
+            "failed": 10,
+            "abandoned": 5,
+            "opted_out": 2,
+        },
+        "connect_rate": 66.7,
+        "items": [
+            {
+                "day": "2026-12-13",
+                "dialed": 60,
+                "connected": 40,
+                "completed": 35,
+                "failed": 5,
+                "abandoned": 2,
+                "opted_out": 1,
+            },
+            {
+                "day": "2026-12-12",
+                "dialed": 60,
+                "connected": 40,
+                "completed": 35,
+                "failed": 5,
+                "abandoned": 3,
+                "opted_out": 1,
+            },
+        ],
+    },
+    "list_voice_agents": {
+        "items": [
+            {
+                "id": "v-1",
+                "name": "Support",
+                "status": "active",
+                "active_version_id": "x",
+            }
+        ]
+    },
+    "voice_agent_versions": {
+        "agent": "Support",
+        "items": [
+            {
+                "id": "x",
+                "version": 3,
+                "status": "published",
+                "live": True,
+                "published_at": "2026-12-10T09:00:00+00:00",
+                "published_by": "Ada Obi",
+                "tests_passed": 9,
+                "tests_total": 10,
+            }
+        ],
+    },
+    "suite_results": {
+        "agent": "Support",
+        "items": [
+            {
+                "id": "r-1",
+                "version": 3,
+                "status": "completed",
+                "passed": 9,
+                "failed": 1,
+                "critical_failed": 0,
+                "total": 10,
+                "at": "2026-12-10T09:00:00+00:00",
+            }
+        ],
+    },
+    "wallet_balance": {
+        "balance": 5200,
+        "low_balance": False,
+        "low_balance_threshold": 1000,
+        "period_start": "2026-12-01T00:00:00+00:00",
+        "usage": [],
+    },
+    "credit_forecast": {
+        "balance": 5200,
+        "burn_per_day": 130.0,
+        "days_left": 40,
+        "run_out_date": "2027-01-23",
+        "method": "Average credits used per day over the last 14 days.",
+    },
+    "usage_breakdown": WINDOW
+    | {
+        "items": [{"reason": "cloud_sim_settle", "label": "Cloud sim", "credits": 90}],
+        "wallet_credits": 90,
+        "ask_kora_by_day": [
+            {"day": "2026-12-13", "credits": 4},
+            {"day": "2026-12-14", "credits": 6},
+        ],
+        "ask_kora_credits": 10,
+    },
+    "invoices": {
+        "available": True,
+        "items": [
+            {
+                "id": "i-1",
+                "number": "INV-001",
+                "issued_on": "2026-12-01",
+                "amount_cents": 1500000,
+                "currency": "NGN",
+                "payment_status": "succeeded",
+                "file_url": "",
+            }
+        ],
+    },
+    "pending_approvals": {
+        "items": [
+            {
+                "id": "a-1",
+                "what": "Refund",
+                "amount": "5000",
+                "currency": "NGN",
+                "requested_by": "Tunde Bello",
+                "via_ask_kora": False,
+                "awaiting_me": True,
+                "roles": ["admin"],
+                "expires_at": "2026-12-15T09:00:00+00:00",
+            }
+        ]
+    },
+    "audit_search": WINDOW
+    | {
+        "items": [
+            {
+                "at": "2026-12-13T09:00:00+00:00",
+                "who": "Ada Obi",
+                "action": "voice_agent.published",
+                "record": "voice_agent",
+                "record_id": "v-1",
+            }
+        ]
+    },
+    "my_notifications": {
+        "items": [
+            {
+                "id": "n-1",
+                "title": "Queue SLA breached",
+                "body": "",
+                "read": False,
+                "at": "2026-12-14T08:00:00+00:00",
+            }
+        ]
+    },
 }
 
 

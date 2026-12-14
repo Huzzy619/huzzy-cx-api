@@ -3,9 +3,15 @@ and feedback on answers. Logic: ``services/assistance.py``."""
 
 from ninja import Router
 
-from apps.assistant.schemas import FeedbackIn, FeedbackOut, SuggestionsOut
+from apps.assistant.schemas import (
+    AskKoraUsageOut,
+    FeedbackIn,
+    FeedbackOut,
+    SuggestionsOut,
+)
 from apps.assistant.services.assistance import (
     AnswerFeedbackService,
+    AskKoraUsageService,
     SuggestionsService,
 )
 from apps.assistant.utils import thread_owner
@@ -41,3 +47,13 @@ async def answer_feedback(request, message_id: str, payload: FeedbackIn):
         "rating": message.rating,
         "reason": message.feedback_reason,
     }
+
+
+@router.get("/usage", response=AskKoraUsageOut)
+@require_permission(Permission.BILLING_READ)
+async def ask_kora_usage(request, days: int = 14):
+    """Ask Kora credits per day, for the billing page."""
+
+    return await AskKoraUsageService(
+        organisation_id=request.auth.organisation_id, days=days
+    ).process()

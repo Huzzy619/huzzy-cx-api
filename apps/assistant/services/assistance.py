@@ -65,3 +65,22 @@ class AnswerFeedbackService(BaseService):
             ]
         )
         return message
+
+
+class AskKoraUsageService(BaseService):
+    """Ask Kora credits per day, for the billing page (AK09)."""
+
+    def __init__(self, *, organisation_id, days: int):
+        self.organisation_id = organisation_id
+        self.days = max(1, min(days, 90))
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        from apps.assistant.services import metering
+        from apps.organisations.repositories.organisation import (
+            organisation_repository,
+        )
+
+        organisation = await organisation_repository.aget(id=self.organisation_id)
+        return await metering.credits_by_day(
+            self.organisation_id, days=self.days, zone=organisation.timezone or "UTC"
+        )

@@ -1,10 +1,17 @@
 """Database access for Ask Kora threads, messages and runs."""
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
-from django.db.models import F, QuerySet, Sum
+from django.db.models import F, Q, QuerySet, Sum
+from django.db.models.functions import TruncDate
 
-from apps.assistant.models import AssistantMessage, AssistantRun, AssistantThread
+from apps.assistant.models import (
+    AssistantMessage,
+    AssistantRun,
+    AssistantThread,
+    SavedAnswer,
+)
 from apps.common.base_repository import BaseRepository
 
 
@@ -50,11 +57,32 @@ class AssistantMessageRepository(BaseRepository[AssistantMessage]):
                 rows,
                 update_conflicts=True,
                 unique_fields=["thread", "message_id"],
-                update_fields=["text", "context", "a2ui", "provenance", "updated_at"],
+                update_fields=[
+                    "text",
+                    "context",
+                    "a2ui",
+                    "provenance",
+                    "recipe",
+                    "updated_at",
+                ],
             )
 
     def for_thread(self, thread):
         return self.filter(thread=thread)
+
+    async def question_before(self, answer: AssistantMessage) -> str:
+        """The text of the user's message that the answer replied to."""
+
+        question = await (
+            self.model.objects.filter(
+                thread_id=answer.thread_id,
+                role=AssistantMessage.Role.USER,
+                created_at__lte=answer.created_at,
+            )
+            .order_by("-created_at")
+            .afirst()
+        )
+        return question.text if question else ""
 
     async def answer_of(
         self, *, organisation_id, user_id, message_id: str
@@ -78,7 +106,52 @@ class AssistantRunRepository(BaseRepository[AssistantRun]):
         ).aaggregate(total=Sum("credits"))
         return totals["total"] or 0
 
+    async def credits_by_day(
+        self, *, organisation_id, since: datetime, zone: str
+    ) -> list[dict]:
+        """Ask Kora credits for each day since ``since``, in ``zone``."""
+
+        rows = (
+            self.filter(organisation_id=organisation_id, created_at__gte=since)
+            .annotate(day=TruncDate("created_at", tzinfo=ZoneInfo(zone)))
+            .values("day")
+            .annotate(credits=Sum("credits"))
+            .order_by("day")
+        )
+        return [
+            {"day": row["day"], "credits": row["credits"] or 0} async for row in rows
+        ]
+
 
 assistant_thread_repository = AssistantThreadRepository()
 assistant_message_repository = AssistantMessageRepository()
 assistant_run_repository = AssistantRunRepository()
+
+
+class SavedAnswerRepository(BaseRepository[SavedAnswer]):
+    model = SavedAnswer
+
+    async def visible_to(self, *, organisation_id, user_id) -> list[SavedAnswer]:
+        """The user's own saved answers and those shared with the
+        organisation, newest first."""
+
+        rows = (
+            self.model.objects.filter(organisation_id=organisation_id)
+            .filter(
+                Q(created_by_id=user_id)
+                | Q(visibility=SavedAnswer.Visibility.ORGANISATION)
+            )
+            .select_related("created_by")
+            .order_by("-created_at")
+        )
+        return [row async for row in rows[:200]]
+
+    async def one(self, *, organisation_id, saved_id) -> SavedAnswer | None:
+        return await (
+            self.model.objects.filter(organisation_id=organisation_id, id=saved_id)
+            .select_related("created_by")
+            .afirst()
+        )
+
+
+saved_answer_repository = SavedAnswerRepository()

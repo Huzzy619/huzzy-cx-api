@@ -7,7 +7,8 @@ next runs are degraded, never refused (ASK-QA-42).
 """
 
 import math
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.utils import timezone
@@ -66,3 +67,23 @@ async def record_run_usage(run: AssistantRun) -> None:
         aggregate_id=run.id,
         ref=str(run.id),
     )
+
+
+async def credits_by_day(organisation_id, *, days: int, zone: str) -> dict:
+    """Ask Kora credits per day for the last ``days`` days, every day listed
+    (zero when nothing ran), for billing (AK09)."""
+
+    tz = ZoneInfo(zone or "UTC")
+    today = timezone.now().astimezone(tz).date()
+    first = today - timedelta(days=days - 1)
+    rows = await assistant_run_repository.credits_by_day(
+        organisation_id=organisation_id,
+        since=datetime.combine(first, time.min, tzinfo=tz),
+        zone=zone or "UTC",
+    )
+    spent = {row["day"]: row["credits"] for row in rows}
+    series = [
+        {"day": day.isoformat(), "credits": spent.get(day, 0)}
+        for day in (first + timedelta(days=n) for n in range(days))
+    ]
+    return {"days": series, "total": sum(item["credits"] for item in series)}

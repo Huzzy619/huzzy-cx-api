@@ -336,11 +336,30 @@ def build_shown(
     what to tell the model. Anything unusable leaves the answer as text
     (ASK-UI-03)."""
 
+    operations, content, _recipe = build_shown_with_recipe(
+        raw_args, lookups, candidates
+    )
+    return operations, content
+
+
+def build_shown_with_recipe(
+    raw_args: Any,
+    lookups: dict[str, dict[str, Any]],
+    candidates: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]] | None, str, list[dict[str, Any]]]:
+    """``build_shown``, plus how to build each piece again: the lookup's tool
+    and arguments, the surface kind and its title (AK09, saved answers)."""
+
     request = sanitize.read_show(raw_args, set(candidates))
     if request is None:
-        return None, "Nothing was shown: no usable candidate ids. Answer in text."
+        return (
+            None,
+            "Nothing was shown: no usable candidate ids. Answer in text.",
+            [],
+        )
     pieces: list[surfaces.Piece] = []
     shown: list[str] = []
+    recipe: list[dict[str, Any]] = []
     for candidate_id, title in request.parts:
         entry = candidates[candidate_id]
         lookup = lookups.get(entry["call"])
@@ -359,8 +378,20 @@ def build_shown(
             continue
         pieces.append(piece)
         shown.append(entry["about"])
+        recipe.append(
+            {
+                "tool": lookup["tool"],
+                "args": lookup["args"],
+                "kind": entry["kind"],
+                "title": title,
+            }
+        )
     if not pieces:
-        return None, "Nothing was shown: those lookups are gone. Answer in text."
+        return (
+            None,
+            "Nothing was shown: those lookups are gone. Answer in text.",
+            [],
+        )
     if request.note:
         tone, text = request.note
         pieces.append(surfaces.Piece("Callout", {"tone": tone, "text": text}))
@@ -368,10 +399,18 @@ def build_shown(
         operations = surfaces.surface(pieces)
     except CatalogError:
         logger.warning("Ask Kora surface failed the catalog check", exc_info=True)
-        return None, "Nothing was shown: the surface couldn't be built. Answer in text."
-    return operations, (
-        f"Shown to the user: {'; '.join(shown)}. Now answer in one to three "
-        "sentences about what matters; don't repeat every number."
+        return (
+            None,
+            "Nothing was shown: the surface couldn't be built. Answer in text.",
+            [],
+        )
+    return (
+        operations,
+        (
+            f"Shown to the user: {'; '.join(shown)}. Now answer in one to three "
+            "sentences about what matters; don't repeat every number."
+        ),
+        recipe,
     )
 
 
@@ -731,13 +770,16 @@ def build_graph(
                 results.append(ran[call["id"]])
                 continue
             if call["name"] == sanitize.SHOW_TOOL:
-                operations, content = build_shown(call["args"], lookups, candidates)
+                operations, content, recipe = build_shown_with_recipe(
+                    call["args"], lookups, candidates
+                )
                 if operations:
                     await emit_surface(operations, config)
                     shown.append(
                         {
                             "after_tool_call": call["id"],
                             "message": surface_activity(operations),
+                            "recipe": recipe,
                         }
                     )
                 if run is not None:

@@ -61,6 +61,8 @@ def request_approval(plan: AssistantPlan, step: PlanStep) -> ActionRequest | Non
         is_active=True,
     ).first()
     if definition is None:
+        definition = _default_definition(plan.organisation_id, step.tool_name)
+    if definition is None:
         return None
     amount = Decimal("0")
     request = ActionRequest.objects.create(
@@ -98,6 +100,33 @@ def request_approval(plan: AssistantPlan, step: PlanStep) -> ActionRequest | Non
         correlation_id=plan.id,
     )
     return request
+
+
+def _default_definition(
+    organisation_id, tool_name: str
+) -> HighRiskActionDefinition | None:
+    """The approval rule for a tool that always needs approval (its write
+    contract names ``approval_roles``), made the first time it is needed.
+    An organisation can't turn it off by deactivating it: it is made again
+    only when missing, and a deactivated one still counts."""
+
+    from apps.assistant.tools import registry
+
+    spec = registry.get(tool_name)
+    roles = list(spec.write.approval_roles) if spec and spec.write else []
+    if not roles:
+        return None
+    definition, _created = HighRiskActionDefinition.objects.get_or_create(
+        organisation_id=organisation_id,
+        code=definition_code(tool_name),
+        defaults={
+            "tiers": [{"max_amount": None, "roles": roles}],
+            "maximum_amount": Decimal("0"),
+            "requires_verified_customer": False,
+            "approval_sla_hours": 24,
+        },
+    )
+    return definition
 
 
 async def approval_for(step: PlanStep) -> ActionRequest | None:

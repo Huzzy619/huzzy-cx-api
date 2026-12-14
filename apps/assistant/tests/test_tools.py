@@ -62,12 +62,23 @@ def test_the_persona_matrix_is_what_the_registry_produces(tool):
     assert produced == PERSONA_MATRIX[tool]
 
 
-def test_finance_gets_only_the_tools_that_need_no_permission():
+def test_finance_gets_billing_audit_and_the_tools_that_need_no_permission():
     assert set(registry.permitted(principal("finance"))) == {
         "get_current_time",
         "list_my_access",
         # A reminder for yourself; the plan still needs the writes setting.
         "create_reminder",
+        # AK09: their own inbox, product help, billing and the audit log.
+        "my_notifications",
+        "search_help",
+        "wallet_balance",
+        "usage_breakdown",
+        "credit_forecast",
+        "invoices",
+        "request_top_up",
+        "audit_search",
+        # Finance approves top-ups.
+        "pending_approvals",
     }
 
 
@@ -180,6 +191,12 @@ def test_numbers_in_skips_dates_times_and_ids():
         "550e8400-e29b-41d4-a716-446655440000."
     )
     assert grounding.numbers_in(text) == ["1284", "87.5"]
+
+
+def test_numbers_in_skips_written_dates():
+    text = "It runs out on January 13, 2027 (13 Jan 2027, or Dec 5) at 130 a day."
+
+    assert grounding.numbers_in(text) == ["130"]
 
 
 def test_figures_from_tool_results_are_grounded_with_rounding_and_counts():

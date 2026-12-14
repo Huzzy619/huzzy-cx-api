@@ -171,7 +171,12 @@ async def draft_steps(
                 **fields,
                 "tool_name": spec.name,
                 "tool_call_id": call["id"],
-                "risk": PlanStep.Risk.HIGH if spec.name in high else str(risk),
+                "risk": (
+                    PlanStep.Risk.HIGH
+                    if spec.name in high
+                    or (spec.write is not None and spec.write.approval_roles)
+                    else str(risk)
+                ),
             }
         )
     return steps

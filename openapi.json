@@ -723,6 +723,46 @@
         "title": "ApprovalSummaryOut",
         "type": "object"
       },
+      "AskKoraDayOut": {
+        "properties": {
+          "credits": {
+            "title": "Credits",
+            "type": "integer"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "credits"
+        ],
+        "title": "AskKoraDayOut",
+        "type": "object"
+      },
+      "AskKoraUsageOut": {
+        "description": "Ask Kora credits for each of the last ``days`` days (AK09).",
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AskKoraDayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "total"
+        ],
+        "title": "AskKoraUsageOut",
+        "type": "object"
+      },
       "Assertions": {
         "properties": {
           "banned_phrases": {
@@ -11686,6 +11726,209 @@
         "title": "SampleOutput",
         "type": "object"
       },
+      "SavedAnswerIn": {
+        "description": "Save an answer to Reports (AK09).",
+        "properties": {
+          "message_id": {
+            "maxLength": 128,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "private",
+            "enum": [
+              "private",
+              "organisation"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "title": "SavedAnswerIn",
+        "type": "object"
+      },
+      "SavedAnswerList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SavedAnswerOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SavedAnswerList",
+        "type": "object"
+      },
+      "SavedAnswerOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "question",
+          "visibility",
+          "created_by",
+          "mine",
+          "pieces",
+          "created_at"
+        ],
+        "title": "SavedAnswerOut",
+        "type": "object"
+      },
+      "SavedAnswerRunOut": {
+        "description": "A saved answer run again just now: its surface, as A2UI operations,\nbuilt from fresh data as the viewer. ``skipped`` pieces couldn't be\nbuilt (the lookup failed, or now has nothing that fits).",
+        "properties": {
+          "a2ui": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A2Ui"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "ran_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ran At"
+          },
+          "skipped": {
+            "default": 0,
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "question",
+          "visibility",
+          "created_by",
+          "mine",
+          "pieces",
+          "created_at"
+        ],
+        "title": "SavedAnswerRunOut",
+        "type": "object"
+      },
       "ScenarioGroupCreateInput": {
         "properties": {
           "name": {
@@ -18575,6 +18818,138 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/saved-answers": {
+      "get": {
+        "description": "Saved answers you can open: yours and those shared with everyone.",
+        "operationId": "apps_assistant_views_saved_answers_list_saved_answers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedAnswerList"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Saved Answers",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "post": {
+        "description": "Save one of your answers that showed a table, chart or card.",
+        "operationId": "apps_assistant_views_saved_answers_save_answer",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedAnswerOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Save Answer",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/saved-answers/{saved_id}": {
+      "delete": {
+        "operationId": "apps_assistant_views_saved_answers_delete_saved_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "saved_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Saved Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete Saved Answer",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "get": {
+        "description": "Run the saved answer again with fresh data, as you.",
+        "operationId": "apps_assistant_views_saved_answers_open_saved_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "saved_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Saved Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedAnswerRunOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Open Saved Answer",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/assistant/settings": {
       "get": {
         "operationId": "apps_assistant_views_plans_get_settings",
@@ -18918,6 +19293,45 @@
           }
         ],
         "summary": "Stop Thread Run",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/usage": {
+      "get": {
+        "description": "Ask Kora credits per day, for the billing page.",
+        "operationId": "apps_assistant_views_assistance_ask_kora_usage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 14,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskKoraUsageOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Ask Kora Usage",
         "tags": [
           "assistant"
         ]

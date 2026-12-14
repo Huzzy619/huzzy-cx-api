@@ -1,0 +1,141 @@
+"""Voice agent tools (AK09): the organisation's AI agents, their versions and
+test-suite results. How a version performs on live calls is
+``analytics_by_version``."""
+
+from uuid import UUID
+
+from django.http import Http404
+from pydantic import BaseModel, Field
+
+from apps.assistant.tools.registry import assistant_tool
+from apps.assistant.tools.spec import NoArgs, ToolContext
+from apps.common.exceptions import NotFoundError
+from apps.common.permissions import Permission
+from apps.voice_agents.services import studio
+from apps.voice_agents.services.control import (
+    GetVoiceAgentService,
+    ListVoiceAgentsService,
+)
+from apps.voice_agents.services.studio_operations import ListSuiteRunsService
+
+STUDIO = "apps.voice_agents.views.studio"
+VOICE_AGENTS = {"permission": Permission.VOICE_AGENTS_READ}
+
+
+async def voice_agent(ctx: ToolContext, agent_id: UUID):
+    try:
+        return await GetVoiceAgentService(
+            organisation_id=ctx.organisation_id, agent_id=agent_id
+        ).process()
+    except Http404:
+        raise NotFoundError("AI agent not found.") from None
+
+
+@assistant_tool(
+    name="list_voice_agents",
+    domain="voice_agents",
+    label="Looking up AI agents",
+    description="The organisation's AI agents, their state and live version.",
+    **VOICE_AGENTS,
+    examples=(
+        "Which AI agents do we have?",
+        "Which version of the support agent is live?",
+        "List our voice agents",
+    ),
+    mirrors="apps.voice_agents.views.agents.list_agents",
+)
+async def list_voice_agents(ctx: ToolContext, args: NoArgs) -> dict:
+    agents = await ListVoiceAgentsService(organisation_id=ctx.organisation_id).process()
+    return {
+        "items": [
+            {
+                "id": str(agent.id),
+                "name": agent.name,
+                "status": agent.status,
+                "active_version_id": (
+                    str(agent.active_version_id) if agent.active_version_id else None
+                ),
+            }
+            for agent in agents
+        ]
+    }
+
+
+class AgentArgs(BaseModel):
+    voice_agent_id: UUID = Field(description="An id from list_voice_agents.")
+
+
+@assistant_tool(
+    name="voice_agent_versions",
+    domain="voice_agents",
+    label="Looking up versions",
+    description=(
+        "An AI agent's versions: number, state, whether it is live, who "
+        "published it and when, and its latest test-suite result."
+    ),
+    **VOICE_AGENTS,
+    args_model=AgentArgs,
+    examples=(
+        "What versions does the support agent have?",
+        "When was the sales agent last published?",
+        "Is there a draft of the billing agent?",
+    ),
+    mirrors=f"{STUDIO}.list_versions",
+)
+async def voice_agent_versions(ctx: ToolContext, args: AgentArgs) -> dict:
+    agent = await voice_agent(ctx, args.voice_agent_id)
+    versions = await studio.list_versions(voice_agent=agent)
+    return {
+        "agent": agent.name,
+        "items": [
+            {
+                "id": str(version["id"]),
+                "version": version["version"],
+                "status": version["status"],
+                "live": version["is_live"],
+                "published_at": version["published_at"],
+                "published_by": version["published_by"],
+                "tests_passed": (version["suite"] or {}).get("passed"),
+                "tests_total": (version["suite"] or {}).get("total"),
+            }
+            for version in versions[:30]
+        ],
+    }
+
+
+@assistant_tool(
+    name="suite_results",
+    domain="voice_agents",
+    label="Checking test results",
+    description=(
+        "An AI agent's recent test-suite runs: version, how many scenarios "
+        "passed and failed, and critical failures."
+    ),
+    **VOICE_AGENTS,
+    args_model=AgentArgs,
+    examples=(
+        "Did the support agent pass its tests?",
+        "How did the last test run go?",
+        "Which version failed critical scenarios?",
+    ),
+    mirrors=f"{STUDIO}.list_suite_runs",
+)
+async def suite_results(ctx: ToolContext, args: AgentArgs) -> dict:
+    agent = await voice_agent(ctx, args.voice_agent_id)
+    runs = await ListSuiteRunsService(voice_agent=agent, limit=10).process()
+    return {
+        "agent": agent.name,
+        "items": [
+            {
+                "id": run["id"],
+                "version": run["version"],
+                "status": run["status"],
+                "passed": run["passed"],
+                "failed": run["failed"],
+                "critical_failed": run["critical_failed"],
+                "total": run["total"],
+                "at": run["created_at"],
+            }
+            for run in runs
+        ],
+    }

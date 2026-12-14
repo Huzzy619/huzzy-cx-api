@@ -33,6 +33,14 @@ DOMAINS = (
     "interactions_write",
     "routing_write",
     "campaigns_write",
+    # AK09: breadth.
+    "campaigns",
+    "voice_agents",
+    "billing",
+    "inbox",
+    "help",
+    "studio_write",
+    "billing_write",
 )
 
 _tools: dict[str, ToolSpec] = {}

@@ -15,6 +15,33 @@ class AuditEventRepository(BaseRepository[AuditEvent]):
         rows = [row async for row in qs[offset : offset + size]]
         return count, rows
 
+    async def search(
+        self,
+        organisation_id,
+        *,
+        since,
+        until,
+        action: str = "",
+        resource_type: str = "",
+        actor_id: str = "",
+        limit: int = 50,
+    ) -> list[AuditEvent]:
+        """The organisation's events in a time range, newest first, filtered
+        by action (contains), resource type and actor when given."""
+
+        qs = self.filter(
+            organisation_id=organisation_id,
+            occurred_at__gte=since,
+            occurred_at__lt=until,
+        )
+        if action:
+            qs = qs.filter(action__icontains=action)
+        if resource_type:
+            qs = qs.filter(resource_type=resource_type)
+        if actor_id:
+            qs = qs.filter(actor_id=actor_id)
+        return [row async for row in qs.order_by("-occurred_at", "-id")[:limit]]
+
 
 class SecurityAuditEventRepository(BaseRepository[SecurityAuditEvent]):
     model = SecurityAuditEvent

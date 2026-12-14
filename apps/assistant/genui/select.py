@@ -1053,6 +1053,242 @@ def _activity(data, args) -> list[Candidate]:
     ]
 
 
+# AK09: campaigns, voice agents, billing, inbox and audit ----------------
+
+
+def _day_label(value: Any) -> str:
+    """An ISO date or time as '14 Dec 2026' (or '—')."""
+
+    if not value:
+        return "—"
+    text = str(value)
+    try:
+        from datetime import datetime as _dt
+
+        return f"{_dt.fromisoformat(text.replace('Z', '+00:00')):%d %b %Y}"
+    except ValueError:
+        return text[:10]
+
+
+def _label(value: Any) -> str:
+    return str(value or "").replace("_", " ").capitalize() or "—"
+
+
+def _plain_table(
+    about: str,
+    title: str,
+    columns: list[tuple[str, str, str]],
+    rows=None,
+    link=None,
+):
+    def candidates(data, args) -> list[Candidate]:
+        return [Candidate("table", about, title, _table(columns, link=link, rows=rows))]
+
+    return candidates
+
+
+def _campaign_rows(item):
+    return item | {
+        "status": _label(item["status"]),
+        "purpose": _label(item["purpose"]),
+        "created_at": _day_label(item.get("created_at")),
+    }
+
+
+def _campaign_stats(data, args) -> list[Candidate]:
+    def row(data, args, title, source) -> Piece:
+        totals = data["totals"]
+        rate = data.get("connect_rate")
+        return Piece(
+            "StatRow",
+            {
+                "items": [
+                    {"label": "Dialled", "value": f"{totals['dialed']:,}"},
+                    {"label": "Connected", "value": f"{totals['connected']:,}"},
+                    {"label": "Connect rate", "value": percent(rate)},
+                    {"label": "Opted out", "value": f"{totals['opted_out']:,}"},
+                ],
+                "source": source,
+            },
+        )
+
+    def chart(data, args, title, source) -> Piece:
+        days = list(reversed(data["items"]))
+        labels = [_day_label(day["day"]) for day in days]
+        return Piece(
+            "Chart",
+            {
+                "title": title,
+                "kind": "bar",
+                "series": [
+                    _series("Dialled", labels, [d["dialed"] for d in days]),
+                    _series("Connected", labels, [d["connected"] for d in days]),
+                ],
+                "source": source,
+            },
+        )
+
+    found = [Candidate("stat_row", "row of the campaign's totals", "", row)]
+    if len(data.get("items") or []) > 1:
+        found.append(
+            Candidate(
+                "chart",
+                "bar chart of calls dialled and connected each day",
+                f"{data['name']}: calls per day",
+                chart,
+            )
+        )
+    return found
+
+
+def _studio_version_rows(item):
+    passed, total = item.get("tests_passed"), item.get("tests_total")
+    return {
+        "version": f"v{item['version']}",
+        "status": "Live" if item["live"] else _label(item["status"]),
+        "published_at": _day_label(item.get("published_at")),
+        "published_by": item.get("published_by") or "—",
+        "tests": f"{passed}/{total}" if total else "—",
+    }
+
+
+def _suite_rows(item):
+    return {
+        "version": f"v{item['version']}",
+        "status": _label(item["status"]),
+        "passed": f"{item['passed']}/{item['total']}",
+        "critical_failed": item["critical_failed"],
+        "at": _day_label(item.get("at")),
+    }
+
+
+def _wallet_card(data, args, title, source) -> Piece:
+    return Piece(
+        "BillingSummary", {"balance": f"{data['balance']:,} credits", "source": source}
+    )
+
+
+def _forecast(data, args) -> list[Candidate]:
+    def card(data, args, title, source) -> Piece:
+        props: dict[str, Any] = {
+            "balance": f"{data['balance']:,} credits",
+            "burnPerDay": f"{data['burn_per_day']:,} credits",
+            "source": source,
+        }
+        if data.get("run_out_date"):
+            props["runOutDate"] = data["run_out_date"]
+        return Piece("BillingSummary", props)
+
+    return [
+        Candidate(
+            "card",
+            "card of the balance, daily spend and run-out date",
+            "",
+            card,
+        )
+    ]
+
+
+def _usage(data, args) -> list[Candidate]:
+    def chart(data, args, title, source) -> Piece:
+        days = data["ask_kora_by_day"]
+        return Piece(
+            "Chart",
+            {
+                "title": title,
+                "kind": "bar",
+                "unit": "credits",
+                "series": [
+                    _series(
+                        "Ask Kora",
+                        [_day_label(day["day"]) for day in days],
+                        [day["credits"] for day in days],
+                    )
+                ],
+                "source": source,
+            },
+        )
+
+    found = []
+    if data.get("items"):
+        found.append(
+            Candidate(
+                "table",
+                "table of credits used by what used them",
+                "Credits used",
+                _table(
+                    [("label", "Used for", ""), ("credits", "Credits", "end")],
+                ),
+            )
+        )
+    if any(day["credits"] for day in data.get("ask_kora_by_day") or []):
+        found.append(
+            Candidate(
+                "chart",
+                "bar chart of Ask Kora credits each day",
+                "Ask Kora credits",
+                chart,
+            )
+        )
+    return found
+
+
+def _invoices(data, args) -> list[Candidate]:
+    if not data.get("items"):
+        return []
+
+    def rows(item):
+        return {
+            "number": item["number"],
+            "issued_on": _day_label(item.get("issued_on")),
+            "amount": f"{item['amount_cents'] / 100:,.2f} {item['currency']}",
+            "payment_status": _label(item["payment_status"]),
+        }
+
+    return [
+        Candidate(
+            "table",
+            "table of recent invoices",
+            "Invoices",
+            _table(
+                [
+                    ("number", "Invoice", ""),
+                    ("issued_on", "Issued", ""),
+                    ("amount", "Amount", "end"),
+                    ("payment_status", "Status", ""),
+                ],
+                rows=rows,
+            ),
+        )
+    ]
+
+
+def _approval_rows(item):
+    return {
+        "what": item["what"],
+        "requested_by": item.get("requested_by") or "—",
+        "awaiting_me": "Yes" if item["awaiting_me"] else "No",
+        "expires_at": _day_label(item.get("expires_at")),
+    }
+
+
+def _audit_rows(item):
+    return {
+        "at": _day_label(item.get("at")),
+        "who": item["who"],
+        "action": item["action"],
+        "record": _label(item["record"]),
+    }
+
+
+def _notification_rows(item):
+    return {
+        "title": item["title"],
+        "read": "Read" if item["read"] else "New",
+        "at": _day_label(item.get("at")),
+    }
+
+
 CANDIDATES: dict[str, Callable[[dict[str, Any], dict[str, Any]], list[Candidate]]] = {
     "analytics_summary": _summary,
     "analytics_series": _series_candidates,
@@ -1078,6 +1314,82 @@ CANDIDATES: dict[str, Callable[[dict[str, Any], dict[str, Any]], list[Candidate]
     "floor_snapshot": _floor,
     "queue_status": _single("card", "live card of the queue now", _queue_now),
     "agent_presence": _presence,
+    "list_campaigns": _plain_table(
+        "table of the campaigns",
+        "Campaigns",
+        [
+            ("name", "Campaign", ""),
+            ("status", "Status", ""),
+            ("purpose", "Purpose", ""),
+            ("created_at", "Created", ""),
+        ],
+        rows=_campaign_rows,
+        link=("campaign", "id"),
+    ),
+    "campaign_stats": _campaign_stats,
+    "list_voice_agents": _plain_table(
+        "table of the AI agents",
+        "AI agents",
+        [("name", "AI agent", ""), ("status", "Status", "")],
+        rows=lambda item: item | {"status": _label(item["status"])},
+        link=("voice_agent", "id"),
+    ),
+    "voice_agent_versions": _plain_table(
+        "table of the agent's versions",
+        "Versions",
+        [
+            ("version", "Version", ""),
+            ("status", "Status", ""),
+            ("published_at", "Published", ""),
+            ("published_by", "By", ""),
+            ("tests", "Tests passed", "end"),
+        ],
+        rows=_studio_version_rows,
+    ),
+    "suite_results": _plain_table(
+        "table of recent test runs",
+        "Test runs",
+        [
+            ("version", "Version", ""),
+            ("status", "Status", ""),
+            ("passed", "Passed", "end"),
+            ("critical_failed", "Critical failures", "end"),
+            ("at", "Run", ""),
+        ],
+        rows=_suite_rows,
+    ),
+    "wallet_balance": _single("card", "card of the credit balance", _wallet_card),
+    "credit_forecast": _forecast,
+    "usage_breakdown": _usage,
+    "invoices": _invoices,
+    "pending_approvals": _plain_table(
+        "table of requests waiting for approval",
+        "Waiting for approval",
+        [
+            ("what", "Request", ""),
+            ("requested_by", "Requested by", ""),
+            ("awaiting_me", "Waiting for me", ""),
+            ("expires_at", "Expires", ""),
+        ],
+        rows=_approval_rows,
+    ),
+    "audit_search": _plain_table(
+        "table of audit log entries",
+        "Audit log",
+        [
+            ("at", "When", ""),
+            ("who", "Who", ""),
+            ("action", "Action", ""),
+            ("record", "Record", ""),
+        ],
+        rows=_audit_rows,
+    ),
+    "my_notifications": _plain_table(
+        "table of your notifications",
+        "Notifications",
+        [("title", "Notification", ""), ("read", "Status", ""), ("at", "When", "")],
+        rows=_notification_rows,
+    ),
 }
 
 

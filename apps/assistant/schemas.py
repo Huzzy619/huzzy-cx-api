@@ -188,3 +188,51 @@ class PlanWorkIn(Schema):
     organisation_id: UUID
     plan_id: UUID
     index: int | None = None
+
+
+class SavedAnswerIn(Schema):
+    """Save an answer to Reports (AK09)."""
+
+    message_id: str = Field(max_length=128)
+    title: str = Field("", max_length=200)
+    visibility: Literal["private", "organisation"] = "private"
+
+
+class SavedAnswerOut(Schema):
+    id: UUID
+    title: str
+    question: str
+    visibility: str
+    created_by: str
+    # The signed-in user saved it, so may remove it.
+    mine: bool
+    # How many tables, charts and cards it shows.
+    pieces: int
+    created_at: datetime
+    last_opened_at: datetime | None = None
+
+
+class SavedAnswerList(Schema):
+    items: list[SavedAnswerOut]
+
+
+class SavedAnswerRunOut(SavedAnswerOut):
+    """A saved answer run again just now: its surface, as A2UI operations,
+    built from fresh data as the viewer. ``skipped`` pieces couldn't be
+    built (the lookup failed, or now has nothing that fits)."""
+
+    a2ui: list[dict[str, Any]] | None = None
+    skipped: int = 0
+    ran_at: datetime | None = None
+
+
+class AskKoraDayOut(Schema):
+    day: str
+    credits: int
+
+
+class AskKoraUsageOut(Schema):
+    """Ask Kora credits for each of the last ``days`` days (AK09)."""
+
+    days: list[AskKoraDayOut]
+    total: int

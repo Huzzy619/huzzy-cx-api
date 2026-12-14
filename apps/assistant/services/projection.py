@@ -71,14 +71,19 @@ def answer_extras(values: dict[str, Any]) -> dict[str, dict[str, Any]]:
     answer: what the user saw with it (ASK-UI-07, ASK-UX-30)."""
 
     surfaces_after: dict[str, list[Any]] = {}
+    recipes_after: dict[str, list[Any]] = {}
     for surface in values.get("surfaces") or []:
         operations = surface["message"]["content"]["operations"]
         surfaces_after.setdefault(surface["after_tool_call"], []).append(operations)
+        recipes_after.setdefault(surface["after_tool_call"], []).extend(
+            surface.get("recipe") or []
+        )
     provenance = values.get("provenance") or {}
 
     extras: dict[str, dict[str, Any]] = {}
     question: str | None = None
     shown: list[Any] = []
+    recipe: list[Any] = []
     answer: str | None = None
 
     def close() -> None:
@@ -86,14 +91,16 @@ def answer_extras(values: dict[str, Any]) -> dict[str, dict[str, Any]]:
             extras[answer] = {
                 "a2ui": shown or None,
                 "provenance": provenance.get(question or "") or None,
+                "recipe": recipe or None,
             }
 
     for message in values.get("messages") or []:
         if isinstance(message, HumanMessage):
             close()
-            question, shown, answer = message.id, [], None
+            question, shown, recipe, answer = message.id, [], [], None
         elif isinstance(message, ToolMessage):
             shown += surfaces_after.get(message.tool_call_id, [])
+            recipe += recipes_after.get(message.tool_call_id, [])
         elif isinstance(message, AIMessage) and _text(message) and message.id:
             answer = message.id
     close()
@@ -132,6 +139,7 @@ async def project_thread(
                     context=context if role == AssistantMessage.Role.USER else None,
                     a2ui=extra.get("a2ui"),
                     provenance=extra.get("provenance"),
+                    recipe=extra.get("recipe"),
                 )
             )
     await assistant_message_repository.upsert_texts(rows)
