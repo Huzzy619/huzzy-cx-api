@@ -1,10 +1,10 @@
 """Internal APIs for DigitalAgentWorkflow Activities."""
 
 from ninja import Router
-from ninja.errors import HttpError
 
 from apps.ai_core.decisions import decide_content_guardrails, decide_digital_route
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.org_path import require_body_matches_path
 from apps.interactions.permissions import TemporalWorkerAuth
 from apps.messaging.schemas import (
@@ -16,10 +16,6 @@ from apps.messaging.schemas import (
 from apps.messaging.services import agent as agent_svc
 
 router = Router(tags=["messaging-internal"], auth=TemporalWorkerAuth())
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
 
 
 @router.post("/decide-guardrails", response={200: dict})
@@ -64,7 +60,7 @@ async def reply(request, payload: DigitalReplyInput):
             template_name=payload.template_name,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return result
 
 
@@ -79,7 +75,7 @@ async def escalate(request, payload: DigitalEscalateInput):
             reason=payload.reason,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return result
 
 
@@ -93,5 +89,5 @@ async def trace(request, payload: DigitalTraceInput):
             trace=payload.trace,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return result
