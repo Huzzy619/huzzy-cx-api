@@ -8,5 +8,8 @@ class OrganisationRepository(BaseRepository[Organisation]):
     def slug_taken(self, slug: str) -> bool:
         return self.exists(slug=slug)
 
+    def by_svix_app_uid(self, app_uid: str) -> Organisation | None:
+        return self.filter_first(svix_app_uid=app_uid)
+
 
 organisation_repository = OrganisationRepository()

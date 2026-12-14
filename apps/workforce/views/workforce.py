@@ -3,10 +3,10 @@
 from uuid import UUID
 
 from ninja import Router
-from ninja.errors import HttpError
 from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
@@ -27,10 +27,6 @@ from apps.workforce.services.workforce import (
 router = Router(tags=["workforce"], auth=UniversalAuthBearer())
 
 
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
-
-
 @router.get("/teams", response=list[TeamRead])
 @paginate(PageEnvelope)
 @require_permission(Permission.WORKFORCE_READ)
@@ -48,7 +44,7 @@ async def post_team(request, payload: TeamCreate):
             description=payload.description,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, team
 
 
@@ -70,7 +66,7 @@ async def post_agent(request, payload: AgentProfileCreate):
             max_concurrent_voice=payload.max_concurrent_voice,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, profile
 
 

@@ -5,11 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from apps.actions.models import ActionRequest, ApprovalDecision
+from apps.actions.models import ActionRequest
+from apps.common.client import client_for
 from apps.common.permissions import Permission
 from apps.common.security import SecurityContext
-from apps.identity.models import User
-from apps.interactions.models import InteractionSummary
+
+STEP_UP_HEADER = "X-Kora-Step-Up"
 
 
 def require_list_permission(auth: SecurityContext) -> None:
@@ -56,80 +57,22 @@ def awaiting(row: ActionRequest, viewer: Viewer, decided_by: set[str]) -> bool:
     )
 
 
-async def _names(user_ids) -> dict[str, str]:
-    ids = {uid for uid in user_ids if uid}
-    if not ids:
-        return {}
-    return {
-        str(pk): name
-        async for pk, name in User.objects.filter(pk__in=ids).values_list(
-            "id", "full_name"
-        )
-    }
+@dataclass(frozen=True)
+class DecisionClient:
+    """What the view knows about the caller's app and step-up token."""
+
+    is_mobile: bool
+    step_up_token: str | None
+    user_id: str | None
+    organisation_id: str
+    device_session_id: str | None
 
 
-async def action_summary(row: ActionRequest, viewer: Viewer) -> dict:
-    decided_by = {
-        str(uid) async for uid in row.decisions.values_list("approver_id", flat=True)
-    }
-    names = await _names([row.initiator_user_id])
-    return _summary(row, viewer, decided_by, names)
-
-
-def _summary(row: ActionRequest, viewer: Viewer, decided_by: set[str], names) -> dict:
-    customer = row.interaction.customer if row.interaction_id else None
-    return {
-        "id": str(row.id),
-        "code": row.definition.code if row.definition_id else "",
-        "status": row.status,
-        "amount": str(row.amount),
-        "currency": row.currency,
-        "interaction_id": str(row.interaction_id),
-        "created_at": row.created_at,
-        "expires_at": expires_at(row),
-        "initiated_by": row.initiated_by,
-        "initiator_user_id": (
-            str(row.initiator_user_id) if row.initiator_user_id else None
-        ),
-        "initiator_name": names.get(str(row.initiator_user_id), ""),
-        "customer_name": customer.display_name if customer else "",
-        "required_roles": required_roles(row),
-        "awaiting_me": awaiting(row, viewer, decided_by),
-    }
-
-
-async def action_detail(row: ActionRequest, viewer: Viewer) -> dict:
-    decisions = [item async for item in row.decisions.order_by("decided_at")]
-    names = await _names(
-        [row.initiator_user_id, *(item.approver_id for item in decisions)]
+def decision_client(request) -> DecisionClient:
+    return DecisionClient(
+        is_mobile=client_for(request).is_mobile,
+        step_up_token=request.headers.get(STEP_UP_HEADER),
+        user_id=request.auth.user_id,
+        organisation_id=request.auth.organisation_id,
+        device_session_id=request.auth.device_session_id,
     )
-    decided_by = {str(item.approver_id) for item in decisions}
-    summary = await (
-        InteractionSummary.objects.filter(interaction_id=row.interaction_id)
-        .order_by("-version")
-        .values_list("executive_summary", "summary")
-        .afirst()
-    )
-    reason = (row.payload or {}).get("reason")
-    return {
-        **_summary(row, viewer, decided_by, names),
-        "policy_version": (row.policy_snapshot or {}).get("policy_version"),
-        "customer_verified": bool(row.interaction.customer_verified),
-        "request_reason": reason if isinstance(reason, str) else "",
-        "conversation_summary": (summary[0] or summary[1]) if summary else "",
-        "channel": row.interaction.channel,
-        "decisions": [_decision(item, names) for item in decisions],
-    }
-
-
-def _decision(item: ApprovalDecision, names: dict[str, str]) -> dict:
-    return {
-        "approver_id": str(item.approver_id),
-        "approver_name": names.get(str(item.approver_id), ""),
-        "role": item.role,
-        "decision": item.decision,
-        "decided_at": item.decided_at,
-        "reason": item.reason,
-        "channel": item.channel,
-        "step_up_method": item.step_up_method,
-    }

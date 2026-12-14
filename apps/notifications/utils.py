@@ -5,14 +5,14 @@ from typing import Any
 
 from ninja.errors import HttpError
 
-from apps.notifications.models import NotificationInboxItem, NotificationPreference
+from apps.common.client import client_for
+from apps.notifications.models import NotificationPreference
 
 
-def owned_inbox(request: Any):
-    return NotificationInboxItem.objects.filter(
-        organisation_id=request.auth.organisation_id,
-        user_id=request.auth.user_id,
-    )
+def device_session(request: Any) -> str:
+    if not client_for(request).is_mobile or not request.auth.device_session_id:
+        raise HttpError(400, "Push registration is for the Kora mobile app.")
+    return request.auth.device_session_id
 
 
 def parse_quiet_clock(value: str | None) -> time | None:

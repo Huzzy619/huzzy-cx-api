@@ -3,15 +3,14 @@
 from uuid import UUID
 
 from ninja import Router
-from ninja.errors import HttpError
 from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
 from apps.messaging.cache import messaging_channels_cache
-from apps.messaging.models import Message
 from apps.messaging.schemas import (
     GenericConnectRequest,
     MessageRead,
@@ -22,12 +21,9 @@ from apps.messaging.schemas import (
     MetaConnectRequest,
 )
 from apps.messaging.services import connect
+from apps.messaging.services.messages import ListInteractionMessagesService
 
 router = Router(tags=["messaging"], auth=UniversalAuthBearer())
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
 
 
 @router.get("/channels", response=list[MessagingChannelRead])
@@ -55,7 +51,7 @@ async def connect_meta(request, payload: MetaConnectRequest):
             display_address=payload.display_address,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, row
 
 
@@ -76,7 +72,7 @@ async def connect_generic(request, payload: GenericConnectRequest):
             inbound_path_map=payload.inbound_path_map or {},
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, row
 
 
@@ -89,7 +85,7 @@ async def disable_channel(request, channel_id: UUID):
             channel_id=channel_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return row
 
 
@@ -109,7 +105,7 @@ async def patch_channel_orchestration(
             clear_workflow=payload.clear_workflow,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return connect._payload(row)
 
 
@@ -125,7 +121,7 @@ async def list_templates(request, channel_id: UUID):
             channel_id=channel_id,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post(
@@ -143,7 +139,7 @@ async def create_template(request, channel_id: UUID, payload: MessageTemplateCre
             components=payload.components,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, row
 
 
@@ -154,20 +150,7 @@ async def create_template(request, channel_id: UUID, payload: MessageTemplateCre
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_messages(request, interaction_id: UUID):
-
-    rows = Message.objects.filter(
+    return await ListInteractionMessagesService(
         organisation_id=request.auth.organisation_id,
         interaction_id=interaction_id,
-    ).order_by("created_at")
-    return [
-        {
-            "id": r.id,
-            "interaction_id": r.interaction_id,
-            "direction": r.direction,
-            "body": r.body,
-            "status": r.status,
-            "provider_message_id": r.provider_message_id,
-            "created_at": r.created_at.isoformat() if r.created_at else None,
-        }
-        async for r in rows
-    ]
+    ).process()

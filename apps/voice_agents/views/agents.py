@@ -9,6 +9,7 @@ from ninja.errors import HttpError
 from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
@@ -55,10 +56,6 @@ from apps.voice_agents.services.control import (
 router = Router(tags=["voice-agents"], auth=UniversalAuthBearer())
 
 
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
-
-
 @router.get("/provider-catalog", response=ProviderCatalogOutput)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_provider_catalog(request):
@@ -87,7 +84,7 @@ async def create_agent(request, payload: VoiceAgentCreateInput):
             organisation_id=request.auth.organisation_id, payload=payload
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, agent
 
 
@@ -116,7 +113,7 @@ async def create_version(
             payload=payload,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, version
 
 
@@ -169,7 +166,7 @@ async def publish_version(
             status=409,
         )
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
 
 
 @router.post(
@@ -192,7 +189,7 @@ async def start_session(
             actor=request.auth,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return StartSimulationSessionOutput(
         token=result.token,
         room_name=result.room_name,
@@ -221,7 +218,7 @@ async def end_session(
             payload=payload,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return EndSimulationSessionOutput(**result)
 
 
@@ -235,7 +232,7 @@ async def test_chat(request, agent_id: UUID, payload: ChatTestInput):
             payload=payload,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return ChatTestOutput(**result)
 
 
@@ -249,7 +246,7 @@ async def publish_checklist(request, agent_id: UUID, payload: PublishChecklistIn
             payload=payload,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return PublishChecklistOutput(**result)
 
 
@@ -263,7 +260,7 @@ async def refine_prompt(request, agent_id: UUID, payload: RefinePromptInput):
             payload=payload,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return RefinePromptOutput(**result)
 
 
@@ -294,7 +291,7 @@ async def create_scenario(request, agent_id: UUID, payload: ScenarioGroupCreateI
             payload=payload,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, ScenarioGroupRead(
         id=row.id,
         name=row.name,
@@ -313,7 +310,7 @@ async def derive_scenario(request, agent_id: UUID, payload: DeriveScenarioInput)
             payload=payload,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, ScenarioGroupRead(
         id=row.id,
         name=row.name,
@@ -330,5 +327,5 @@ async def export_scenarios(request, agent_id: UUID):
             organisation_id=request.auth.organisation_id, agent_id=agent_id
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return ScenariosExportOutput(**result)

@@ -9,13 +9,16 @@ from django.utils import timezone
 from ninja.errors import HttpError
 
 from apps.common.base_service import BaseService
+from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.permissions import Permission
 from apps.integrations.models import ToolInvocation
-from apps.interactions.models import Interaction, InteractionSummary
+from apps.interactions.models import Interaction, InteractionEvent, InteractionSummary
 from apps.interactions.repositories import (
     call_recording_repository,
     call_transcript_repository,
     interaction_assignment_repository,
+    interaction_event_repository,
     interaction_repository,
     interaction_summary_repository,
 )
@@ -188,6 +191,70 @@ class TransferInteractionService(BaseService):
             destination_queue_id=self.queue_id,
             actor=self.actor,
         )
+
+
+class RequestTransferService(BaseService):
+    """Transfer to a queue and record the mode and handover note (INT-21).
+
+    Errors from the transfer itself become plain HTTP errors, as the desk
+    expects; a missing interaction keeps its own error.
+    """
+
+    def __init__(
+        self,
+        *,
+        organisation_id,
+        interaction_id: UUID,
+        queue_id,
+        mode: str,
+        handover_note: str,
+        actor,
+    ):
+        self.organisation_id = organisation_id
+        self.interaction_id = interaction_id
+        self.queue_id = queue_id
+        self.mode = mode
+        self.handover_note = handover_note
+        self.actor = actor
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict:
+        note = self.handover_note.strip()
+        if self.mode == "warm" and not note:
+            raise HttpError(
+                422, "A warm transfer needs a handover note for the next person."
+            )
+        interaction = await GetInteractionService(
+            self.organisation_id, self.interaction_id
+        ).process()
+        try:
+            result = await TransferInteractionService(
+                interaction=interaction,
+                queue_id=self.queue_id,
+                actor=self.actor,
+            ).process()
+        except KoraError as exc:
+            raise kora_http(exc) from exc
+        # The note and mode are part of the record, never dropped in the client.
+        await interaction_event_repository.acreate(
+            organisation_id=interaction.organisation_id,
+            interaction=interaction,
+            source=InteractionEvent.Source.AGENT,
+            source_scope="transfer",
+            source_event_id=str(result.transfer_request_id),
+            event_type="transfer.requested",
+            occurred_at=timezone.now(),
+            payload={
+                "mode": self.mode,
+                "handover_note": note,
+                "destination_queue_id": str(self.queue_id),
+                "requested_by": str(self.actor.user_id or ""),
+            },
+        )
+        return {
+            "status": "accepted",
+            "interaction_id": str(interaction.id),
+            "transfer_request_id": str(result.transfer_request_id),
+        }
 
 
 async def _agent(*, organisation_id, user_id):

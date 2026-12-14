@@ -22,8 +22,9 @@ from datetime import timedelta
 from django.utils import timezone
 
 from apps.actions.models import ActionRequest, ApprovalDecision
+from apps.actions.services.approval_rows import action_summary
 from apps.actions.services.ledger import load_request
-from apps.actions.utils import Viewer, action_summary, required_roles
+from apps.actions.utils import Viewer, required_roles
 from apps.common.permissions import Permission, permissions_for_role
 from apps.common.ws.publish import apublish
 

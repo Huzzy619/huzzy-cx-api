@@ -1,9 +1,11 @@
 """Integration API schemas. Secrets are accepted on write and never read back."""
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from ninja import Schema
+from pydantic import Field
 
 
 class OpenApiSourceCreate(Schema):
@@ -155,3 +157,33 @@ class KnowledgeDocumentRead(Schema):
     @staticmethod
     def resolve_created_at(obj) -> str:
         return obj.created_at.isoformat()
+
+
+# --- Support cases ------------------------------------------------------------
+
+SupportCaseStatus = Literal["open", "pending", "resolved", "closed"]
+
+
+class CaseCreate(Schema):
+    subject: str = Field(min_length=1, max_length=255)
+    customer_id: UUID | None = None
+    reference: str = Field(default="", max_length=64)
+    external_reference: str = Field(default="", max_length=255)
+
+
+class CaseUpdate(Schema):
+    subject: str | None = Field(default=None, min_length=1, max_length=255)
+    status: SupportCaseStatus | None = None
+    external_reference: str | None = Field(default=None, max_length=255)
+
+
+class CaseOut(Schema):
+    id: UUID
+    reference: str
+    subject: str
+    status: str
+    customer_id: UUID | None
+    external_reference: str
+    created_via: str
+    created_at: datetime
+    updated_at: datetime

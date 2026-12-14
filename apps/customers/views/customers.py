@@ -4,11 +4,11 @@ from uuid import UUID
 
 from django.http import HttpResponse
 from ninja import Router
-from ninja.errors import HttpError
 from ninja.pagination import paginate
 
 from apps.common.client import client_for
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
@@ -26,10 +26,6 @@ from apps.customers.services.customers import (
 )
 
 router = Router(tags=["customers"], auth=UniversalAuthBearer())
-
-
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
 
 
 @router.get("", response=list[CustomerRead])
@@ -52,7 +48,7 @@ async def post_customer(request, payload: CustomerCreate):
             phone=payload.phone,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, customer
 
 

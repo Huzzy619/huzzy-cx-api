@@ -23,12 +23,8 @@ from apps.identity.services.membership import (
     ResendInvitationService,
     SuspendMemberService,
 )
-from apps.identity.utils import (
-    apply_organisation_update,
-    desk_presence,
-    membership_out,
-    organisation_body,
-)
+from apps.identity.services.team import UpdateOrganisationService, desk_presence
+from apps.identity.utils import membership_out, organisation_body
 from apps.identity.views.auth import auth_bearer
 
 router = Router(tags=["Identity & Access Management"], auth=auth_bearer)
@@ -56,9 +52,9 @@ async def current_organisation(request):
 )
 @require_permission(Permission.ORGANISATIONS_MANAGE)
 async def update_organisation(request, payload: OrganisationUpdate):
-    organisation = await apply_organisation_update(
-        request.auth.organisation_id, payload
-    )
+    organisation = await UpdateOrganisationService(
+        organisation_id=request.auth.organisation_id, payload=payload
+    ).process()
     return organisation_body(organisation)
 
 

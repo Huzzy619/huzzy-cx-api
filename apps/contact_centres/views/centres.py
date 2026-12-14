@@ -3,10 +3,10 @@
 from uuid import UUID
 
 from ninja import Router
-from ninja.errors import HttpError
 from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
+from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
@@ -37,10 +37,6 @@ from apps.contact_centres.services.centres import (
 router = Router(tags=["contact-centres"], auth=UniversalAuthBearer())
 
 
-def _http(exc: KoraError) -> HttpError:
-    return HttpError(exc.http_status, exc.message)
-
-
 @router.get("", response=list[ContactCentreRead])
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
@@ -61,7 +57,7 @@ async def post_contact_centre(request, payload: ContactCentreCreate):
             timezone=payload.timezone,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, centre
 
 
@@ -100,7 +96,7 @@ async def post_queue(request, centre_id: UUID, payload: QueueCreate):
             max_wait_seconds=payload.max_wait_seconds,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, queue
 
 
@@ -130,5 +126,5 @@ async def post_channel(request, centre_id: UUID, payload: ChannelConnectionCreat
             credential_reference=payload.credential_reference,
         ).process()
     except KoraError as exc:
-        raise _http(exc) from exc
+        raise kora_http(exc) from exc
     return 201, connection
