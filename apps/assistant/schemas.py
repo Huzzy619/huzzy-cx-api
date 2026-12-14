@@ -1,7 +1,7 @@
 """Request and response shapes for the Ask Kora threads API."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from ninja import Schema
@@ -39,7 +39,29 @@ class ThreadHistoryOut(Schema):
 
     messages: list[dict[str, Any]]
     interrupt: Any | None = None
+    # The page each user message was sent from, by message id.
+    contexts: dict[str, str] = {}
 
 
 class StopOut(Schema):
     stopping: bool
+
+
+class SuggestionsOut(Schema):
+    page: str
+    starters: list[str]
+    follow_ups: list[str]
+
+
+class FeedbackIn(Schema):
+    rating: Literal["up", "down"]
+    reason: Literal["wrong_numbers", "not_what_i_asked", "too_slow", "other"] | None = (
+        None
+    )
+    comment: str = Field(default="", max_length=1000)
+
+
+class FeedbackOut(Schema):
+    message_id: str
+    rating: str
+    reason: str

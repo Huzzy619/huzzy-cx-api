@@ -1,5 +1,5 @@
 """Ask Kora threads of the signed-in user: list, create, rename, pin,
-archive, load history and stop a run. Logic: ``services/threads.py``;
+archive, delete, load history and stop a run. Logic: ``services/threads.py``;
 domain errors map to HTTP through the API's ``KoraError`` handler."""
 
 from uuid import UUID
@@ -16,6 +16,7 @@ from apps.assistant.schemas import (
 )
 from apps.assistant.services.threads import (
     CreateThreadService,
+    DeleteThreadService,
     ListThreadsService,
     StopThreadRunService,
     ThreadHistoryService,
@@ -57,6 +58,15 @@ async def update_thread(request, thread_id: UUID, payload: ThreadPatch):
         pinned=payload.pinned,
         archived=payload.archived,
     ).process()
+
+
+@router.delete("/{thread_id}", response={204: None})
+@require_permission(Permission.ASSISTANT_USE)
+async def delete_thread(request, thread_id: UUID):
+    """Delete the conversation's content. It leaves the list for good."""
+
+    await DeleteThreadService(**thread_owner(request), thread_id=thread_id).process()
+    return 204, None
 
 
 @router.get("/{thread_id}/messages", response=ThreadHistoryOut)

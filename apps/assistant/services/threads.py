@@ -9,7 +9,10 @@ from uuid import UUID
 from django.utils import timezone
 
 from apps.assistant.models import AssistantThread
-from apps.assistant.repositories.assistant import assistant_thread_repository
+from apps.assistant.repositories.assistant import (
+    assistant_message_repository,
+    assistant_thread_repository,
+)
 from apps.assistant.services import limits
 from apps.common.base_service import BaseService
 from apps.common.exceptions import NotFoundError
@@ -116,6 +119,7 @@ class ThreadHistoryService(BaseService):
         # startup (apps/common/tests/test_startup_imports.py).
         from apps.assistant.agent import get_agent
         from apps.assistant.services.history import (
+            context_labels,
             pending_interrupt,
             thread_messages,
         )
@@ -127,6 +131,7 @@ class ThreadHistoryService(BaseService):
         return {
             "messages": thread_messages(state.values or {}),
             "interrupt": pending_interrupt(state),
+            "contexts": context_labels(state.values or {}),
         }
 
 
@@ -144,3 +149,36 @@ class StopThreadRunService(BaseService):
         )
         await limits.request_stop(str(thread.id))
         return {"stopping": True}
+
+
+class DeleteThreadService(BaseService):
+    """Delete a conversation's content: its checkpoint and message text.
+
+    The thread row stays, archived and untitled, because its runs hold the
+    usage the organisation's daily credit cap counts; deleting them would
+    reset the cap.
+    """
+
+    def __init__(self, *, organisation_id, user_id, thread_id: UUID):
+        self.owner = {"organisation_id": organisation_id, "user_id": user_id}
+        self.thread_id = thread_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> None:
+        thread = await owned_thread(
+            **self.owner, thread_id=self.thread_id, archived_too=True
+        )
+        from langgraph.checkpoint.base import BaseCheckpointSaver
+
+        from apps.assistant.agent import get_agent
+
+        agent = await get_agent()
+        checkpointer = agent.graph.checkpointer
+        if isinstance(checkpointer, BaseCheckpointSaver):
+            await checkpointer.adelete_thread(str(thread.id))
+        await assistant_message_repository.for_thread(thread).adelete()
+        thread.title = ""
+        thread.pinned = False
+        thread.archived_at = timezone.now()
+        await thread.asave(
+            update_fields=["title", "pinned", "archived_at", "updated_at"]
+        )

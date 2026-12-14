@@ -40,3 +40,13 @@ def pending_interrupt(state: Any) -> Any:
         for item in getattr(task, "interrupts", ()) or ():
             return item.value
     return None
+
+
+def context_labels(values: dict[str, Any]) -> dict[str, str]:
+    """The page each user message was sent from, by message id, for the
+    "Now looking at" lines (ASK-UX-11)."""
+
+    return {
+        message_id: entry.get("label", "")
+        for message_id, entry in (values.get("contexts") or {}).items()
+    }

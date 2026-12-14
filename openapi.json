@@ -5191,6 +5191,69 @@
         "title": "FactorUpdateInput",
         "type": "object"
       },
+      "FeedbackIn": {
+        "properties": {
+          "comment": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Comment",
+            "type": "string"
+          },
+          "rating": {
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "wrong_numbers",
+                  "not_what_i_asked",
+                  "too_slow",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "rating"
+        ],
+        "title": "FeedbackIn",
+        "type": "object"
+      },
+      "FeedbackOut": {
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "rating": {
+            "title": "Rating",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "rating",
+          "reason"
+        ],
+        "title": "FeedbackOut",
+        "type": "object"
+      },
       "FleetOut": {
         "description": "What the AI agents did in the period, with the change on the period before.",
         "properties": {
@@ -12426,6 +12489,35 @@
         "title": "SubmitIn",
         "type": "object"
       },
+      "SuggestionsOut": {
+        "properties": {
+          "follow_ups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Follow Ups",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "starters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Starters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "page",
+          "starters",
+          "follow_ups"
+        ],
+        "title": "SuggestionsOut",
+        "type": "object"
+      },
       "SuiteRunIn": {
         "properties": {
           "mode": {
@@ -12761,6 +12853,14 @@
       "ThreadHistoryOut": {
         "description": "The thread as AG-UI messages (camelCase JSON) for ``agent.setMessages``,\nand the interrupt it waits on, if any (a plan to approve).",
         "properties": {
+          "contexts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Contexts",
+            "type": "object"
+          },
           "interrupt": {
             "anyOf": [
               {},
@@ -17414,6 +17514,99 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/messages/{message_id}/feedback": {
+      "post": {
+        "description": "Rate one of your own answers: helpful or not, with an optional reason.",
+        "operationId": "apps_assistant_views_assistance_answer_feedback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Answer Feedback",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/suggestions": {
+      "get": {
+        "description": "Up to three first questions and three follow-ups for a page key from\n``assistant-pages.json``, limited to what this user can ask.",
+        "operationId": "apps_assistant_views_assistance_suggestions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Suggestions",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/assistant/threads": {
       "get": {
         "description": "Pinned first, then the most recent conversation.",
@@ -17499,6 +17692,36 @@
       }
     },
     "/api/v1/{organisation_id}/assistant/threads/{thread_id}": {
+      "delete": {
+        "description": "Delete the conversation's content. It leaves the list for good.",
+        "operationId": "apps_assistant_views_threads_delete_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete Thread",
+        "tags": [
+          "assistant"
+        ]
+      },
       "patch": {
         "operationId": "apps_assistant_views_threads_update_thread",
         "parameters": [

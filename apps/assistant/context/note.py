@@ -1,0 +1,132 @@
+"""The page context as the model reads it (ASK-CTX-20–23).
+
+The client's envelope is resolved into a short note of facts, the page's
+filters and date range as defaults for tool arguments, and the most useful
+tools. A record the user can't see is dropped from the note and replaced by
+a line telling Kora to say so.
+"""
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from apps.assistant.context import pages, resolvers
+from apps.assistant.context.envelope import PageContext
+from apps.assistant.tools.redaction import fence, redact_result
+from apps.common.security import SecurityContext
+
+NO_CONTEXT = "No page context"
+
+
+@dataclass
+class ResolvedContext:
+    # Words for the "Now looking at" line.
+    label: str
+    # The text inside <page_context> in the prompt; "" with no context.
+    note: str
+    # Ids and keys kept on the user's message (ASK-CTX-41).
+    stored: dict[str, Any] = field(default_factory=dict)
+    denied: list[str] = field(default_factory=list)
+
+
+def _describe_page(context: PageContext) -> tuple[str, str]:
+    found = pages.page(context.page)
+    title = found.title if found else "an unknown page"
+    return title, f"Page: {title} ({context.route or 'no route'}) on {context.surface}."
+
+
+def _defaults(context: PageContext) -> list[str]:
+    lines = []
+    if context.filters:
+        shown = "; ".join(f"{k} = {', '.join(v)}" for k, v in context.filters.items())
+        lines.append(f"Page filters: {shown}.")
+    if context.date_range and (context.date_range.start or context.date_range.end):
+        span = (
+            f"{context.date_range.start or 'the start'} to "
+            f"{context.date_range.end or 'today'}"
+        )
+        compare = (
+            f", compared with the {context.date_range.compare} period"
+            if context.date_range.compare == "previous"
+            else ""
+        )
+        lines.append(f"Date range on the page: {span}{compare}.")
+    if lines:
+        lines.append(
+            "Use the page's filters and date range as defaults for tool "
+            "arguments in this turn, unless the user says otherwise."
+        )
+    if context.chart:
+        chart = context.chart
+        lines.append(
+            f"The user picked chart {chart.key}"
+            + (f", series {chart.series}" if chart.series else "")
+            + (f", at {chart.bucket}" if chart.bucket else "")
+            + "."
+        )
+    if context.visible:
+        shown = "; ".join(f"{k}: {v}" for k, v in context.visible.items())
+        lines.append(f"On screen: {shown}.")
+    if context.selection and context.selection.text:
+        lines.append("The user highlighted this text: " + fence(context.selection.text))
+    return lines
+
+
+async def resolve(
+    context: PageContext | None, principal: SecurityContext, zone: str
+) -> ResolvedContext:
+    if context is None:
+        return ResolvedContext(label=NO_CONTEXT, note="")
+    title, page_line = _describe_page(context)
+    lines = [page_line]
+    label = title
+    tools: list[str] = []
+    denied: list[str] = []
+    records = [context.entity, *context.related] if context.entity else context.related
+    for index, record in enumerate(records):
+        if record is None:
+            continue
+        try:
+            facts = await resolvers.resolve(principal, record.type, record.id, zone)
+        except resolvers.Denied:
+            denied.append(record.type)
+            continue
+        if facts is None:
+            lines.append(
+                f"The page shows a {record.type}; Ask Kora can't read those yet."
+            )
+            continue
+        lines += redact_result(facts.lines).value
+        tools += [tool for tool in facts.tools if tool not in tools]
+        if index == 0:
+            label = f"{title} · {facts.label}"
+    if denied:
+        lines.append(
+            f"The page shows a {denied[0]} this user can't access through Ask "
+            "Kora. If they ask about it, say \"I can't access that page's "
+            "data.\" Don't guess what it contains."
+        )
+    lines += _defaults(context)
+    permitted = registry_names(principal)
+    useful = [tool for tool in tools if tool in permitted]
+    if useful:
+        lines.append(f"Most useful tools here: {', '.join(useful)}.")
+    stored = context.stored()
+    if denied:
+        stored["denied"] = denied
+    return ResolvedContext(
+        label=label, note="\n".join(lines), stored=stored, denied=denied
+    )
+
+
+def registry_names(principal: SecurityContext) -> set[str]:
+    from apps.assistant.tools import registry
+
+    return set(registry.permitted(principal))
+
+
+def changed_line(previous: str | None, current: str) -> str:
+    """The note that the page changed since the user's last message, or ""."""
+
+    if previous is None or previous == current:
+        return ""
+    return f"Since their last message the user moved to: {current}."

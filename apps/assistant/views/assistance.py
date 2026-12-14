@@ -1,0 +1,43 @@
+"""Ask Kora helpers around a conversation: suggested questions for a page
+and feedback on answers. Logic: ``services/assistance.py``."""
+
+from ninja import Router
+
+from apps.assistant.schemas import FeedbackIn, FeedbackOut, SuggestionsOut
+from apps.assistant.services.assistance import (
+    AnswerFeedbackService,
+    SuggestionsService,
+)
+from apps.assistant.utils import thread_owner
+from apps.common.permissions import Permission
+from apps.common.security import UniversalAuthBearer, require_permission
+
+router = Router(tags=["assistant"], auth=UniversalAuthBearer())
+
+
+@router.get("/suggestions", response=SuggestionsOut)
+@require_permission(Permission.ASSISTANT_USE)
+async def suggestions(request, page: str | None = None):
+    """Up to three first questions and three follow-ups for a page key from
+    ``assistant-pages.json``, limited to what this user can ask."""
+
+    return await SuggestionsService(principal=request.auth, page=page).process()
+
+
+@router.post("/messages/{message_id}/feedback", response=FeedbackOut)
+@require_permission(Permission.ASSISTANT_USE)
+async def answer_feedback(request, message_id: str, payload: FeedbackIn):
+    """Rate one of your own answers: helpful or not, with an optional reason."""
+
+    message = await AnswerFeedbackService(
+        **thread_owner(request),
+        message_id=message_id,
+        rating=payload.rating,
+        reason=payload.reason or "",
+        comment=payload.comment,
+    ).process()
+    return {
+        "message_id": message.message_id,
+        "rating": message.rating,
+        "reason": message.feedback_reason,
+    }

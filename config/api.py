@@ -16,6 +16,7 @@ from apps.agents.views.desk_channels import router as desk_channels_router
 from apps.agents.views.interventions import router as interventions_router
 from apps.agents.views.presence import router as agents_router
 from apps.agents.views.workspace import router as workspace_router
+from apps.assistant.views.assistance import router as assistant_router
 from apps.assistant.views.threads import router as assistant_threads_router
 from apps.audit.views.events import router as audit_router
 from apps.billing.views.catalog import router as billing_catalog_router
@@ -213,3 +214,4 @@ _org("/billing", billing_subscriptions_router, tags=["billing"])
 _org("/audit", audit_router, tags=["audit"])
 _org("/mobile", mobile_home_router, tags=["mobile"])
 _org("/assistant/threads", assistant_threads_router, tags=["assistant"])
+_org("/assistant", assistant_router, tags=["assistant"])

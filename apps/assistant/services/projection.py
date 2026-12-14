@@ -70,6 +70,7 @@ async def project_thread(
     on its first answer."""
 
     rows = []
+    contexts = values.get("contexts") or {}
     for message in values.get("messages") or []:
         if isinstance(message, HumanMessage):
             role = AssistantMessage.Role.USER
@@ -79,9 +80,14 @@ async def project_thread(
             continue
         text = _text(message)
         if text and message.id:
+            context = contexts.get(message.id, {}).get("context")
             rows.append(
                 AssistantMessage(
-                    thread=thread, message_id=message.id, role=role, text=text
+                    thread=thread,
+                    message_id=message.id,
+                    role=role,
+                    text=text,
+                    context=context if role == AssistantMessage.Role.USER else None,
                 )
             )
     await assistant_message_repository.upsert_texts(rows)

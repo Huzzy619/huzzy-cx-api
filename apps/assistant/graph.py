@@ -5,7 +5,8 @@
                                                    ├─ frontend tool → compact → end
                                                    └─ answer → check → compact
 
-- **ingest** reads the page context the client published.
+- **ingest** reads the page context the client published and resolves it
+  into facts, re-checking access (``context/``, ASK-CTX-20).
 - **guard** is a stub until the injection and policy checks (AK12).
 - **route** asks the fast model what kind of question this is, so the agent
   binds tools only when the question needs them (ASK-ARCH-20).
@@ -47,6 +48,8 @@ from langgraph.types import interrupt
 from pydantic import BaseModel
 
 from apps.assistant import demo, prompts
+from apps.assistant.context import envelope
+from apps.assistant.context import note as context_note
 from apps.assistant.genui import surfaces
 from apps.assistant.genui.operations import CHAT_TARGET, RENDER_TOOL, render_ui_args
 from apps.assistant.llm import ModelTier
@@ -71,6 +74,11 @@ MAX_TOOL_ROUNDS = 8
 RouteKind = Literal["smalltalk", "howto", "data", "action", "live"]
 NEEDS_TOOLS: set[str] = {"data", "action", "live"}
 
+
+def merge_dicts(old: dict, new: dict) -> dict:
+    return {**(old or {}), **(new or {})}
+
+
 # The AG-UI adapter writes the run's frontend tools to state["copilotkit"]
 # ["actions"] and its context entries to state["ag-ui"]["context"]. The hyphen
 # rules out class syntax.
@@ -81,6 +89,9 @@ AskKoraState = TypedDict(
         "copilotkit": dict[str, Any],
         "ag-ui": dict[str, Any],
         "page_context": str,
+        # The page context each user message was sent with, by message id:
+        # a label for the "Now looking at" line and the ids (ASK-CTX-41).
+        "contexts": Annotated[dict[str, dict[str, Any]], merge_dicts],
         "route": str,
         # The tools offered for the current question, by name.
         "tools": list[str],
@@ -361,8 +372,28 @@ def build_graph(
 
     @noting_failures
     async def ingest(state: AskKoraState):
-        context = page_context(state)
-        return {"page_context": (context or "")[:PAGE_CONTEXT_LIMIT]}
+        raw = page_context(state)
+        run = current_run()
+        if run is None:
+            # No user to check access for (graph tests): pass the text on.
+            return {"page_context": (raw or "")[:PAGE_CONTEXT_LIMIT]}
+        resolved = await context_note.resolve(
+            envelope.parse(raw), run.principal, run.timezone
+        )
+        messages = state.get("messages") or []
+        latest = messages[-1] if messages else None
+        if not isinstance(latest, HumanMessage) or not latest.id:
+            return {"page_context": resolved.note[:PAGE_CONTEXT_LIMIT]}
+        earlier = list((state.get("contexts") or {}).values())
+        previous = earlier[-1]["label"] if earlier else None
+        moved = context_note.changed_line(previous, resolved.label)
+        note = "\n".join(part for part in (resolved.note, moved) if part)
+        return {
+            "page_context": note[:PAGE_CONTEXT_LIMIT],
+            "contexts": {
+                latest.id: {"label": resolved.label, "context": resolved.stored}
+            },
+        }
 
     @noting_failures
     async def guard(state: AskKoraState):

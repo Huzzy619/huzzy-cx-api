@@ -62,6 +62,27 @@ class AssistantMessage(BaseModel):
     message_id = models.CharField(max_length=128)
     role = models.CharField(max_length=20, choices=Role.choices)
     text = models.TextField()
+    # User messages: the page context sent with them, ids and keys only
+    # (ASK-CTX-41).
+    context = models.JSONField(null=True, blank=True)
+
+    class Rating(models.TextChoices):
+        HELPFUL = "up", "Helpful"
+        NOT_HELPFUL = "down", "Not helpful"
+
+    class FeedbackReason(models.TextChoices):
+        WRONG_NUMBERS = "wrong_numbers", "Wrong numbers"
+        NOT_WHAT_I_ASKED = "not_what_i_asked", "Not what I asked"
+        TOO_SLOW = "too_slow", "Too slow"
+        OTHER = "other", "Other"
+
+    # Assistant messages: the user's feedback (ASK-UX-23).
+    rating = models.CharField(max_length=8, choices=Rating.choices, blank=True)
+    feedback_reason = models.CharField(
+        max_length=32, choices=FeedbackReason.choices, blank=True
+    )
+    feedback_comment = models.TextField(blank=True)
+    feedback_at = models.DateTimeField(null=True, blank=True)
 
     class Meta(BaseModel.Meta):
         constraints = [

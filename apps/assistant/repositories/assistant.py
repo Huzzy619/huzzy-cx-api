@@ -50,8 +50,23 @@ class AssistantMessageRepository(BaseRepository[AssistantMessage]):
                 rows,
                 update_conflicts=True,
                 unique_fields=["thread", "message_id"],
-                update_fields=["text", "updated_at"],
+                update_fields=["text", "context", "updated_at"],
             )
+
+    def for_thread(self, thread):
+        return self.filter(thread=thread)
+
+    async def answer_of(
+        self, *, organisation_id, user_id, message_id: str
+    ) -> AssistantMessage | None:
+        """One of the user's own assistant messages, by checkpoint id."""
+
+        return await self.afilter_first(
+            message_id=message_id,
+            role=AssistantMessage.Role.ASSISTANT,
+            thread__organisation_id=organisation_id,
+            thread__user_id=user_id,
+        )
 
 
 class AssistantRunRepository(BaseRepository[AssistantRun]):
