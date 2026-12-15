@@ -503,6 +503,48 @@ async def test_the_graph_pauses_on_a_plan_and_approval_starts_it():
     assert len(model.calls) == 1  # the reply is written by the graph, not a model
 
 
+async def test_a_made_up_id_goes_back_to_the_model_and_no_plan_is_drafted():
+    team = await _team()
+    bad = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "call_bad",
+                "name": "notify_user",
+                "args": {"agent_ids": ["agent_id_placeholder"], "message": "Hi"},
+            }
+        ],
+    )
+    sorry = AIMessage(content="I couldn't find that teammate. Who do you mean?")
+    agent, model = await _run_graph(team, bad, sorry)
+    try:
+        await collect(agent.clone(), run_input("message them", thread_id="t-bad"))
+    finally:
+        set_current_run(None)
+
+    assert not await AssistantPlan.objects.filter(thread=team.thread).aexists()
+    assert len(model.calls) == 2  # the model saw the problem and answered again
+    feedback = model.calls[1][-1]
+    assert "placeholder" in str(feedback.content) or "Never invent" in str(
+        feedback.content
+    )
+
+
+def test_blocked_reasons_are_in_plain_words():
+    from pydantic import BaseModel, ValidationError
+
+    class Args(BaseModel):
+        voice_agent_id: uuid.UUID
+        name: str
+
+    try:
+        Args.model_validate({"voice_agent_id": "voice_agent_id_placeholder"})
+    except ValidationError as error:
+        reason = drafting.bad_args_reason(error)
+    assert "voice agent" in reason
+    assert "UUID" not in reason and "_id" not in reason
+
+
 async def test_without_the_setting_write_tools_are_not_offered():
     team = await _team()
     agent, model = await _run_graph(

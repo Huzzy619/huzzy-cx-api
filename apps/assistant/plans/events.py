@@ -54,6 +54,52 @@ def editable_fields(step: PlanStep) -> list[dict[str, Any]]:
     return fields
 
 
+def shown_value(value: Any) -> str:
+    """One argument as a person reads it."""
+
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, list):
+        return ", ".join(shown_value(item) for item in value)
+    if isinstance(value, dict):
+        return "; ".join(
+            f"{key.replace('_', ' ')}: {shown_value(item)}"
+            for key, item in value.items()
+        )
+    return str(value)
+
+
+def step_details(step: PlanStep) -> list[dict[str, str]]:
+    """Everything the step will set, labelled, for "View plan" (ASK-PLAN-UX-12).
+
+    Ids are left out: the description and preview already name the records.
+    """
+
+    from apps.assistant.tools import registry
+
+    spec = registry.get(step.tool_name)
+    fields = spec.args_model.model_fields if spec else {}
+    details = []
+    for name, value in (step.args or {}).items():
+        if name.endswith(("_id", "_ids")) or value in (None, "", [], {}):
+            continue
+        info = fields.get(name)
+        label = (info.title if info else None) or name.replace("_", " ").capitalize()
+        details.append({"label": label, "value": shown_value(value)})
+    return details
+
+
+def readable_reason(reason: str) -> str:
+    """Plans drafted before plain-word reasons kept the raw validation text."""
+
+    if ": Input should" in reason or "Field required" in reason:
+        return (
+            "Some details of this step aren't valid. "
+            "Ask Kora to fix it, or leave it out."
+        )
+    return reason
+
+
 def can_undo(step: PlanStep) -> bool:
     """A done change that Undo can still reverse (ASK-PLAN-40)."""
 
@@ -80,7 +126,8 @@ def step_view(step: PlanStep, waiting_for: list[str] | None = None) -> dict[str,
         "risk": step.risk,
         "included": step.included,
         "status": step.status,
-        "blocked_reason": step.blocked_reason,
+        "blocked_reason": readable_reason(step.blocked_reason),
+        "details": step_details(step),
         "error_text": step.error_text,
         "depends_on": list(step.depends_on or []),
         "editable": editable_fields(step),

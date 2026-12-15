@@ -10602,6 +10602,24 @@
         "title": "PlanRevisionIn",
         "type": "object"
       },
+      "PlanStepDetailOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "PlanStepDetailOut",
+        "type": "object"
+      },
       "PlanStepOut": {
         "properties": {
           "after": {
@@ -10626,6 +10644,14 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "details": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlanStepDetailOut"
+            },
+            "title": "Details",
+            "type": "array"
           },
           "editable": {
             "items": {

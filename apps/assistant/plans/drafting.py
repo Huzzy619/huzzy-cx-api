@@ -53,10 +53,62 @@ def plan_title(descriptions: list[str]) -> str:
     return title[:200]
 
 
+def field_words(name: str) -> str:
+    """``voice_agent_id`` reads as "voice agent" to a person."""
+
+    words = name.removesuffix("_ids").removesuffix("_id").replace("_", " ").strip()
+    return words or "a detail"
+
+
 def bad_args_reason(error: ArgsError) -> str:
+    """Why the step can't run, in words the user understands: never the raw
+    validation text (ASK-PLAN-UX-14)."""
+
     first = error.errors()[0]
-    field = ".".join(str(part) for part in first.get("loc", ()))
-    return f"{field or 'Details'}: {first.get('msg', 'not valid')}."
+    location = [str(part) for part in first.get("loc", ()) if not str(part).isdigit()]
+    field = field_words(location[-1]) if location else "a detail"
+    kind = str(first.get("type", ""))
+    if kind == "missing":
+        return f"The {field} is missing. Edit this step or ask Kora to fill it in."
+    if kind.startswith("uuid") or location and location[-1].endswith(("_id", "_ids")):
+        return (
+            f"Kora couldn't find that {field}. Ask Kora to pick an existing one, "
+            "or leave this step out."
+        )
+    return f"The {field} isn't valid. Edit this step or ask Kora to fix it."
+
+
+def model_args_error(error: ArgsError) -> str:
+    """The same problem told to the model, so it can fix the call itself."""
+
+    problems = []
+    for item in error.errors()[:5]:
+        field = ".".join(str(part) for part in item.get("loc", ())) or "arguments"
+        problems.append(f"{field}: {item.get('msg', 'not valid')}")
+    return (
+        "Not proposed: the arguments are not valid ("
+        + "; ".join(problems)
+        + "). Never invent ids or use placeholders: look the record up with a "
+        "read tool, or ask the user. If no tool can make what's needed, say so "
+        "and point the user to the right page."
+    )
+
+
+def args_mistakes(calls: list[dict[str, Any]]) -> dict[str, str]:
+    """Calls whose arguments don't fit their tool, by call id, with what to
+    tell the model. These go back to the model to fix before any plan is
+    drafted, so a made-up id never reaches the user's card."""
+
+    mistakes = {}
+    for call in calls:
+        spec = registry.get(call["name"])
+        if spec is None:
+            continue
+        try:
+            spec.args_model.model_validate(call.get("args") or {})
+        except ArgsError as error:
+            mistakes[str(call["id"])] = model_args_error(error)
+    return mistakes
 
 
 async def preview_step(

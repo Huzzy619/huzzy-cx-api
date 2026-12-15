@@ -99,6 +99,11 @@ class PlanFieldOut(Schema):
     value: Any = None
 
 
+class PlanStepDetailOut(Schema):
+    label: str
+    value: str
+
+
 class PlanStepOut(Schema):
     index: int
     tool: str
@@ -110,6 +115,8 @@ class PlanStepOut(Schema):
     included: bool
     status: str
     blocked_reason: str
+    # Everything the step will set, labelled, for "View plan".
+    details: list[PlanStepDetailOut] = []
     error_text: str
     depends_on: list[int]
     editable: list[PlanFieldOut]

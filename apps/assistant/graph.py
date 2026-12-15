@@ -488,6 +488,22 @@ def not_run(calls: list[ToolCall], content: str) -> list[AnyMessage]:
     ]
 
 
+def args_feedback(calls: list[ToolCall], mistakes: dict[str, str]) -> list[AnyMessage]:
+    """A result for every call: what was wrong, or that the change waits for
+    the others to be fixed."""
+
+    waiting = (
+        "Not proposed yet: another change in this message has a problem. "
+        "Call all the changes again once it's fixed."
+    )
+    return [
+        ToolMessage(
+            content=mistakes.get(call["id"] or "", waiting), tool_call_id=call["id"]
+        )
+        for call in calls
+    ]
+
+
 PLAN_REPLIES = {
     "running": "Running it now. Each step ticks on the plan card as it finishes.",
     "rejected": "OK, I won't make those changes.",
@@ -898,6 +914,10 @@ def build_graph(
         writes = write_calls(calls, offered_tools(state, run))
         if run is None or not writes:
             return {"messages": not_run(calls, "Not run: no changes are allowed.")}
+        mistakes = drafting.args_mistakes([dict(call) for call in writes])
+        if mistakes and tool_rounds(state.get("messages", [])) < MAX_TOOL_ROUNDS:
+            # Back to the model to look the record up or ask (after_plan).
+            return {"messages": args_feedback(calls, mistakes)}
         last = (state.get("messages") or [])[-1]
         try:
             plan = await drafting.draft_plan(
@@ -964,6 +984,11 @@ def build_graph(
             return "compact"  # a frontend tool, which the client runs
         return "check"
 
+    def after_plan(state: AskKoraState) -> str:
+        # Tool results with no reply: the model fixes the calls (args_feedback).
+        last = (state.get("messages") or [None])[-1]
+        return "agent" if isinstance(last, ToolMessage) else "compact"
+
     builder = StateGraph(AskKoraState, output_schema=PublicState)
     builder.add_node("ingest", ingest)
     builder.add_node("guard", guard)
@@ -983,7 +1008,7 @@ def build_graph(
         "agent", after_agent, ["tools", "draft_plan", "check", "compact"]
     )
     builder.add_edge("tools", "agent")
-    builder.add_edge("draft_plan", "compact")
+    builder.add_conditional_edges("draft_plan", after_plan, ["agent", "compact"])
     builder.add_edge("check", "compact")
     builder.add_edge("compact", END)
     return builder.compile(checkpointer=checkpointer)
