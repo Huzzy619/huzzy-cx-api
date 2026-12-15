@@ -54,9 +54,24 @@ def editable_fields(step: PlanStep) -> list[dict[str, Any]]:
     return fields
 
 
+def shown_time(text: str) -> str | None:
+    """An ISO date-time as people read it, in its own offset:
+    "Tue 15 Dec 2026, 09:00"."""
+
+    if len(text) < 16 or text[4] != "-" or "T" not in text:
+        return None
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return f"{moment:%a %-d %b %Y, %H:%M}"
+
+
 def shown_value(value: Any) -> str:
     """One argument as a person reads it."""
 
+    if isinstance(value, str):
+        return shown_time(value) or value
     if isinstance(value, bool):
         return "Yes" if value else "No"
     if isinstance(value, list):

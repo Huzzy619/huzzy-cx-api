@@ -44,7 +44,9 @@ def local_now(timezone: str) -> str:
         zone = ZoneInfo(timezone or "UTC")
     except ZoneInfoNotFoundError:
         zone = ZoneInfo("UTC")
-    return datetime.now(zone).isoformat(timespec="minutes")
+    now = datetime.now(zone)
+    # The day in words as well, so "tomorrow" and "next Monday" resolve right.
+    return f"{now:%A %-d %B %Y, %H:%M} ({now.isoformat(timespec='minutes')})"
 
 
 def compose(

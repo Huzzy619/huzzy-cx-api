@@ -15,6 +15,7 @@ from django.conf import settings
 from apps.assistant.checkpoint import conninfo
 from apps.assistant.graph import build_graph
 from apps.assistant.llm import default_model
+from apps.assistant.plans import set_aside
 
 AGENT_NAME = "ask_kora"
 
@@ -82,6 +83,25 @@ class AskKoraAgent(LangGraphAgent):
     def get_state_snapshot(self, state: Any) -> Any:
         snapshot = super().get_state_snapshot(state)
         return {key: value for key, value in snapshot.items() if key != "messages"}
+
+    async def prepare_stream(self, input: Any, agent_state: Any, config: Any) -> Any:
+        """A new question while a plan waits sets the plan aside first
+        (plans/set_aside.py); otherwise the adapter only repeats the pause."""
+
+        command = (input.forwarded_props or {}).get("command") or {}
+        resuming = bool(input.resume) or (
+            isinstance(command, dict) and command.get("resume") is not None
+        )
+        checkpoint = agent_state.values.get("messages", [])
+        config.setdefault("configurable", {})["thread_id"] = input.thread_id
+        if (
+            not resuming
+            and set_aside.waiting_plan_id(agent_state)
+            and set_aside.asks_something_new(input.messages or [], checkpoint)
+            and await set_aside.set_aside_waiting_plan(self.graph, config, agent_state)
+        ):
+            agent_state = await self.graph.aget_state(config)
+        return await super().prepare_stream(input, agent_state, config)
 
 
 def make_agent(graph: Any) -> LangGraphAgent:

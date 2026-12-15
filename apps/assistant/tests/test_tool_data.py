@@ -130,6 +130,27 @@ async def test_an_agent_gets_their_own_figures_and_a_supervisor_the_organisation
     assert everyone["current"]["conversations"] == 3
 
 
+async def test_simulations_are_counted_only_when_asked_for():
+    world = await _organisation()
+    started = timezone.now() - timedelta(hours=1)
+    await factories.InteractionFactory.create(
+        organisation=world.organisation,
+        status=Interaction.Status.COMPLETED,
+        started_at=started,
+        ended_at=started + timedelta(minutes=2),
+        is_simulation=True,
+    )
+    supervisor = principal_for(world.supervisor)
+
+    real = await use(supervisor, "analytics_summary", period="last_7_days")
+    with_tests = await use(
+        supervisor, "analytics_summary", period="last_7_days", include_simulations=True
+    )
+
+    assert real["current"]["conversations"] == 3
+    assert with_tests["current"]["conversations"] == 4
+
+
 async def test_the_supervisor_figure_matches_the_analytics_endpoint():
     from apps.interactions.analytics import metrics
 

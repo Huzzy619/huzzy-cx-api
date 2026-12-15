@@ -242,6 +242,19 @@ async def test_only_editable_fields_change_and_a_stale_revision_is_refused():
         )
 
 
+async def test_leaving_a_step_out_updates_the_title():
+    team = await _team()
+    plan = await _draft(team)
+    assert "and" in plan.title
+
+    view = await decisions.edit_step(
+        plan.id, team.principal, index=0, revision=1, included=False
+    )
+
+    assert view["title"].startswith("Remind you at")
+    assert "Message" not in view["title"]
+
+
 async def test_an_expired_plan_is_refused_until_refreshed():
     team = await _team()
     plan = await _draft(team)
@@ -501,6 +514,25 @@ async def test_the_graph_pauses_on_a_plan_and_approval_starts_it():
     plan = await AssistantPlan.objects.aget(pk=plan.id)
     assert plan.status == Plan.RUNNING
     assert len(model.calls) == 1  # the reply is written by the graph, not a model
+
+
+async def test_a_new_question_sets_the_waiting_plan_aside_and_is_answered():
+    team = await _team()
+    answer = AIMessage(content="PONG")
+    agent, model = await _run_graph(team, _calls_message(team), answer)
+    thread = str(uuid.uuid4())
+    try:
+        await collect(agent.clone(), run_input("cover billing", thread_id=thread))
+        plan = await AssistantPlan.objects.aget(thread=team.thread)
+        second = await collect(agent.clone(), run_input("say PONG", thread_id=thread))
+    finally:
+        set_current_run(None)
+
+    plan = await AssistantPlan.objects.aget(pk=plan.id)
+    assert plan.status == Plan.REJECTED
+    assert not [e for e in second if e.type == "CUSTOM" and e.name == "on_interrupt"]
+    assert len(model.calls) == 2  # the new question reached the model
+    assert await _messages(team) == 0
 
 
 async def test_a_made_up_id_goes_back_to_the_model_and_no_plan_is_drafted():

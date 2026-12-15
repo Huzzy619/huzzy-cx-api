@@ -15,7 +15,12 @@ from django.utils import timezone
 from apps.actions.models import ActionRequest
 from apps.assistant.models import AssistantPlan, PlanStep
 from apps.assistant.plans import events, state
-from apps.assistant.plans.drafting import PLAN_TTL, args_hash, preview_step
+from apps.assistant.plans.drafting import (
+    PLAN_TTL,
+    args_hash,
+    plan_title,
+    preview_step,
+)
 from apps.assistant.services.writes import writes_allowed
 from apps.assistant.tools import registry
 from apps.audit.models import AuditEvent, record_audit_event
@@ -234,8 +239,18 @@ def _save_step(
     if included is not None:
         step.included = included
     step.save()
+    plan.title = current_title(plan)
     plan.revision = F("revision") + 1
-    plan.save(update_fields=["revision", "updated_at"])
+    plan.save(update_fields=["title", "revision", "updated_at"])
+
+
+def current_title(plan: AssistantPlan) -> str:
+    """The title of what will run now, so an edit or a step left out shows
+    in the title, the toast and "My plans" too."""
+
+    steps = PlanStep.objects.filter(plan=plan).order_by("index")
+    included = [step.description for step in steps if step.included]
+    return plan_title(included or [step.description for step in steps])
 
 
 async def edit_step(
@@ -291,9 +306,10 @@ def _save_refresh(
         step.status = fields["status"]
         step.blocked_reason = fields["blocked_reason"]
         step.save()
+    plan.title = current_title(plan)
     plan.expires_at = timezone.now() + PLAN_TTL
     plan.revision = F("revision") + 1
-    plan.save(update_fields=["expires_at", "revision", "updated_at"])
+    plan.save(update_fields=["title", "expires_at", "revision", "updated_at"])
 
 
 async def refresh(

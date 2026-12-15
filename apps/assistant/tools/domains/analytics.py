@@ -22,15 +22,27 @@ ANALYTICS_VIEWS = "apps.interactions.views.analytics"
 RATES_NOTE = "Rates are percentages (0-100); None means nothing finished."
 
 
-def _flags(ctx: ToolContext) -> dict:
+class FigureArgs(PeriodArgs):
+    include_simulations: bool = Field(
+        False,
+        description=(
+            "Also count simulated test calls, like Reports' 'Include "
+            "simulations'. Set it when the user asks for simulations or what "
+            "you remember about them says to include them."
+        ),
+    )
+
+
+def _flags(ctx: ToolContext, args: FigureArgs | None = None) -> dict:
+    flags = {"include_simulation": True} if args and args.include_simulations else {}
     if not ctx.own:
-        return {}
+        return flags
     if not ctx.membership_id:
         raise PermissionDeniedError("Own figures need a membership.")
-    return {"handled_by_membership_id": ctx.membership_id}
+    return flags | {"handled_by_membership_id": ctx.membership_id}
 
 
-class SummaryArgs(PeriodArgs):
+class SummaryArgs(FigureArgs):
     compare_previous: bool = Field(
         True, description="Also return the previous range of the same length."
     )
@@ -61,7 +73,7 @@ class SummaryArgs(PeriodArgs):
 )
 async def analytics_summary(ctx: ToolContext, args: SummaryArgs) -> dict:
     frm, to = resolve(args, ctx.timezone)
-    flags = _flags(ctx)
+    flags = _flags(ctx, args)
     current = await metrics.summary(ctx.organisation_id, frm, to, **flags)
     body: dict = describe(frm, to) | {"current": current}
     if args.compare_previous:
@@ -71,7 +83,7 @@ async def analytics_summary(ctx: ToolContext, args: SummaryArgs) -> dict:
     return body
 
 
-class SeriesArgs(PeriodArgs):
+class SeriesArgs(FigureArgs):
     buckets: int = Field(7, ge=2, le=31, description="How many equal time slices.")
 
 
@@ -95,7 +107,7 @@ class SeriesArgs(PeriodArgs):
 async def analytics_series(ctx: ToolContext, args: SeriesArgs) -> dict:
     frm, to = resolve(args, ctx.timezone)
     data = await metrics.series(
-        ctx.organisation_id, frm, to, buckets=args.buckets, **_flags(ctx)
+        ctx.organisation_id, frm, to, buckets=args.buckets, **_flags(ctx, args)
     )
     return describe(frm, to) | data
 
@@ -110,7 +122,7 @@ async def analytics_series(ctx: ToolContext, args: SeriesArgs) -> dict:
     ),
     permission=Permission.ANALYTICS_READ,
     own_permission=Permission.INTERACTIONS_READ,
-    args_model=PeriodArgs,
+    args_model=FigureArgs,
     examples=(
         "Why are calls being escalated?",
         "What are the top escalation reasons this month?",
@@ -118,10 +130,10 @@ async def analytics_series(ctx: ToolContext, args: SeriesArgs) -> dict:
     ),
     mirrors=f"{ANALYTICS_VIEWS}.get_escalation_reasons",
 )
-async def analytics_escalation_reasons(ctx: ToolContext, args: PeriodArgs) -> dict:
+async def analytics_escalation_reasons(ctx: ToolContext, args: FigureArgs) -> dict:
     frm, to = resolve(args, ctx.timezone)
     items = await metrics.escalation_reasons(
-        ctx.organisation_id, frm, to, **_flags(ctx)
+        ctx.organisation_id, frm, to, **_flags(ctx, args)
     )
     return describe(frm, to) | {"items": items}
 
@@ -227,7 +239,7 @@ NOT_COMPUTED = (
 MAX_GROUPS = 20
 
 
-class MetricsQueryArgs(PeriodArgs):
+class MetricsQueryArgs(FigureArgs):
     metrics: list[Metric] = Field(
         default_factory=lambda: [Metric.CONVERSATIONS, Metric.ESCALATED_RATE],
         min_length=1,
@@ -283,7 +295,7 @@ def _pick(figures: dict, wanted: list[Metric]) -> dict:
 )
 async def metrics_query(ctx: ToolContext, args: MetricsQueryArgs) -> dict:
     frm, to = resolve(args, ctx.timezone)
-    flags = _flags(ctx) | {
+    flags = _flags(ctx, args) | {
         key: value
         for key, value in (
             ("channel", args.channel),
