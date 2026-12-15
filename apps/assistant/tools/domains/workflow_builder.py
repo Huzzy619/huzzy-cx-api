@@ -92,6 +92,31 @@ def outcomes_for(kind: str) -> dict[str, str]:
     return OUTCOMES.get(kind, PLAIN)
 
 
+# The config keys the workflow runtime and the designer read, per kind. Any other
+# key would be saved and silently ignored (a human step with "queue_id" never
+# reaches a queue), so it goes back to the model instead.
+CONFIG_KEYS: dict[str, set[str]] = {
+    "trigger": {"event", "filter"},
+    "agent": {
+        "channel",
+        "agent_version_id",
+        "exit_on",
+        "max_turns",
+        "idle_seconds",
+        "outcome_key",
+    },
+    "question": {"prompt"},
+    "verify": {"method"},
+    "condition": {"expression"},
+    "timer": {"seconds"},
+    "jev": {"prompt"},
+    "action": {"operation", "policy"},
+    "approval": {"action", "amount"},
+    "human": {"queue"},
+    "end": {"outcome"},
+}
+
+
 # Stands in for an agent version until the agent step has run.
 PENDING_VERSION = "pending"
 
@@ -102,7 +127,11 @@ class WorkflowStep(BaseModel):
         description="A short unique name such as verify_caller. Links use it.",
     )
     kind: StepKind
-    label: str = Field(min_length=1, max_length=80, description="Shown on the canvas.")
+    label: str = Field(
+        min_length=1,
+        max_length=40,
+        description="A few words shown on the canvas, such as 'Ada takes the call'.",
+    )
     config: dict[str, str] = Field(default_factory=dict)
     voice_agent_id: UUID | None = Field(
         None,
@@ -224,6 +253,24 @@ def _is_id(value: str) -> bool:
     return True
 
 
+def config_mistakes(step: WorkflowStep) -> list[str]:
+    """Config the runtime would ignore, or a hand-over with no queue."""
+
+    found = []
+    unknown = sorted(set(step.config) - CONFIG_KEYS.get(step.kind, set()))
+    if unknown:
+        allowed = ", ".join(sorted(CONFIG_KEYS.get(step.kind, set()))) or "none"
+        found.append(
+            f'Step "{step.key}" ({step.kind}) has config {", ".join(unknown)}, '
+            f"which a {step.kind} step doesn't use. Use only: {allowed}."
+        )
+    if step.kind == "human" and not _is_id(step.config.get("queue", "")):
+        found.append(
+            f'Human step "{step.key}" needs config.queue: a queue id from list_queues.'
+        )
+    return found
+
+
 def _check(steps: list[WorkflowStep]) -> None:
     """The designer's rules, before anything is proposed."""
 
@@ -237,11 +284,7 @@ def _check(steps: list[WorkflowStep]) -> None:
             step.voice_agent_id or step.config.get("agent_version_id")
         ):
             found.append(f'Agent step "{step.key}" needs a voice_agent_id.')
-        if step.kind == "human" and not _is_id(step.config.get("queue", "")):
-            found.append(
-                f'Human step "{step.key}" needs config.queue: a queue id from '
-                "list_queues."
-            )
+        found += config_mistakes(step)
         if step.kind == "agent" and not step.when_fallback:
             found.append(
                 f'Agent step "{step.key}" needs when_fallback: the step for when '
@@ -390,7 +433,7 @@ register_write_tool(
 
 class StepChange(BaseModel):
     key: str = Field(description="The step to change.")
-    label: str | None = Field(None, max_length=80)
+    label: str | None = Field(None, max_length=40)
     config: dict[str, str] | None = Field(
         None, description="Config values to set; the others stay."
     )
@@ -475,6 +518,9 @@ def changed(
             step.label = change.label
         if change.config is not None:
             step.config = step.config | change.config
+            mistakes = config_mistakes(step)
+            if mistakes:
+                raise StepBlocked(mistakes[0])
         if change.voice_agent_id is not None:
             step.voice_agent_id = change.voice_agent_id
         rewired = WorkflowStep.model_construct(
@@ -493,7 +539,7 @@ def changed(
             if not (link.source == step.key and link.label in moved)
         ] + links_from([rewired])
     for step in args.add_steps:
-        mistakes = outcome_mistakes(step, keys)
+        mistakes = config_mistakes(step) + outcome_mistakes(step, keys)
         if mistakes:
             raise StepBlocked(mistakes[0])
     return steps + args.add_steps, links + links_from(args.add_steps)

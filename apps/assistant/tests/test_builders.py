@@ -220,6 +220,30 @@ async def test_a_workflow_that_breaks_the_designer_rules_goes_back_to_the_model(
     assert "call_agent" not in mistakes
 
 
+async def test_config_the_runtime_would_ignore_goes_back_to_the_model():
+    desk = await _desk()
+    call = _workflow_call(desk)
+    person = call["args"]["steps"][2]
+    person["config"] = {"queue_id": str(desk.queue.id)}
+
+    mistakes = drafting.args_mistakes([_agent_call(desk), call])
+
+    assert "has config queue_id" in mistakes["call_workflow"]
+    assert "Use only: queue" in mistakes["call_workflow"]
+
+
+async def test_a_step_label_is_a_few_words():
+    desk = await _desk()
+    call = _workflow_call(desk)
+    call["args"]["steps"][1]["label"] = (
+        "Ada calls and verifies identity, gives repayment info, offers promise to pay"
+    )
+
+    mistakes = drafting.args_mistakes([_agent_call(desk), call])
+
+    assert "call_workflow" in mistakes
+
+
 async def test_the_workflow_cannot_run_without_the_agent_it_uses():
     desk = await _desk()
     plan = await _draft(desk, [_agent_call(desk), _workflow_call(desk)])
