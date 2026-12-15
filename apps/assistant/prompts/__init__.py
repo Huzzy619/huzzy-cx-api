@@ -57,6 +57,7 @@ def compose(
     page_context: str | None = None,
     tools: str = "none",
     writes: bool = False,
+    building: bool = False,
     access: str = "",
     capped: bool = False,
     degraded: bool = False,
@@ -68,7 +69,8 @@ def compose(
     ``tools`` is "data" when the user's data tools are offered, "none" when
     the question needs data but no tool is offered, and "" when the question
     needs no tools. ``writes`` says changes are offered (a plan, with the
-    time now so reminders land right); ``access`` is
+    time now so reminders land right); ``building`` says Kora may build AI
+    agents and workflows (AK13); ``access`` is
     what the user can and can't see; ``capped`` says the lookups for this
     answer are used up. ``memories`` is what Kora remembers about the user
     that bears on the question (None: no user, so no memory tools).
@@ -93,6 +95,8 @@ def compose(
         if writes:
             parts.append(fragment("writes"))
             parts.append(f"It is now {local_now(timezone)}.")
+        if building:
+            parts.append(fragment("building"))
         if tools == "none" and not access:
             parts.append(fragment("no_tools"))
         if capped:

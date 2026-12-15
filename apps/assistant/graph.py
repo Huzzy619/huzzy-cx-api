@@ -90,6 +90,17 @@ MAX_TOOL_ROUNDS = 8
 
 RouteKind = Literal["smalltalk", "howto", "data", "action", "live"]
 NEEDS_TOOLS: set[str] = {"data", "action", "live"}
+# Lookups a change needs, offered with the change tools: what a new agent or
+# workflow uses, and what an existing one is like before it is changed (AK13).
+BUILDERS = {"agent_builder", "workflow_builder"}
+CHANGE_LOOKUPS = (
+    "list_voice_agents",
+    "get_voice_agent_settings",
+    "list_queues",
+    "list_contact_centres",
+    "list_workflows",
+    "get_workflow",
+)
 
 
 def merge_dicts(old: dict, new: dict) -> dict:
@@ -504,6 +515,64 @@ def args_feedback(calls: list[ToolCall], mistakes: dict[str, str]) -> list[AnyMe
     ]
 
 
+HELD = "Held for the plan as step {number}. Nothing has changed yet."
+HOLD_NOTE = (
+    " If the user asked for other changes too, propose them now, all in one "
+    "message. Otherwise reply in one short line saying what the plan will "
+    "do: the user then approves or rejects it."
+)
+
+
+def held_calls(messages: list[AnyMessage]) -> list[ToolCall]:
+    """The changes held for the plan in this turn, in the order proposed."""
+
+    turn = current_turn(messages)
+    held = {
+        message.tool_call_id
+        for message in turn
+        if isinstance(message, ToolMessage)
+        and str(message.content).startswith("Held for the plan")
+    }
+    return [
+        call
+        for message in turn
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+        if call["id"] in held
+    ]
+
+
+def same_change(one: ToolCall, other: ToolCall) -> bool:
+    return one["name"] == other["name"] and one["args"] == other["args"]
+
+
+def hold_feedback(calls: list[ToolCall], held: list[ToolCall]) -> list[AnyMessage]:
+    """Hold each new change for the plan and say which step it is, so the
+    model can add the others the user asked for (a lookup in between makes
+    it stop after the first)."""
+
+    messages: list[AnyMessage] = []
+    number = len(held)
+    for call in calls:
+        earlier = next(
+            (i for i, done in enumerate(held) if same_change(call, done)), None
+        )
+        if earlier is not None:
+            content = f"Already held as step {earlier + 1}."
+        else:
+            number += 1
+            content = HELD.format(number=number) + HOLD_NOTE
+        messages.append(ToolMessage(content=content, tool_call_id=call["id"]))
+    return messages
+
+
+LOOK_UP_FIRST = (
+    "Not run: this message mixed lookups and changes. Call the lookups on "
+    "their own first; then, in one message, propose every change the user "
+    "asked for, using what you found."
+)
+
+
 PLAN_REPLIES = {
     "running": "Running it now. Each step ticks on the plan card as it finishes.",
     "rejected": "OK, I won't make those changes.",
@@ -587,7 +656,9 @@ def build_graph(
                         "something) or live (what is happening right now). "
                         "A message that asks for figures or records is data, "
                         "even when it also asks you to check what they mean "
-                        "first."
+                        "first. Asking to create, design or build something "
+                        "(an AI agent, a workflow, a campaign) is action, and "
+                        "so is answering your questions while you design it."
                     )
                 ),
                 *messages[-6:],
@@ -693,7 +764,8 @@ def build_graph(
             names += [
                 name
                 for name, item in allowed.items()
-                if item.spec.kind == ToolKind.WRITE and name not in names
+                if (item.spec.kind == ToolKind.WRITE or name in CHANGE_LOOKUPS)
+                and name not in names
             ]
         return {"tools": names}
 
@@ -717,6 +789,7 @@ def build_graph(
             page_context=state.get("page_context") or None,
             tools=tools_mode,
             writes=any(item.spec.kind == ToolKind.WRITE for item in offered.values()),
+            building=any(item.spec.domain in BUILDERS for item in offered.values()),
             access=access,
             capped=capped,
             degraded=degraded,
@@ -910,21 +983,41 @@ def build_graph(
         """
 
         run = current_run()
+        messages = state.get("messages") or []
         calls = last_tool_calls(state)
         writes = write_calls(calls, offered_tools(state, run))
-        if run is None or not writes:
+        held = held_calls(messages)
+        if run is None or not (writes or held):
             return {"messages": not_run(calls, "Not run: no changes are allowed.")}
-        mistakes = drafting.args_mistakes([dict(call) for call in writes])
-        if mistakes and tool_rounds(state.get("messages", [])) < MAX_TOOL_ROUNDS:
+        rounds_left = tool_rounds(messages) < MAX_TOOL_ROUNDS
+        if len(writes) < len(calls) and rounds_left:
+            # Lookups and changes in one message: the changes can't use what
+            # the lookups find. Look up first, then propose every change.
+            told = {str(call["id"]): LOOK_UP_FIRST for call in calls}
+            return {"messages": args_feedback(calls, told)}
+        new = [
+            call for call in writes if not any(same_change(call, done) for done in held)
+        ]
+        mistakes = {
+            call_id: text
+            for call_id, text in drafting.args_mistakes(
+                [dict(call) for call in held + new]
+            ).items()
+            if call_id in {call["id"] for call in new}
+        }
+        if mistakes and rounds_left:
             # Back to the model to look the record up or ask (after_plan).
             return {"messages": args_feedback(calls, mistakes)}
-        last = (state.get("messages") or [])[-1]
+        if new and rounds_left:
+            # Held: the model may add the rest before the user sees the plan.
+            return {"messages": hold_feedback(calls, held)}
+        last = messages[-1]
         try:
             plan = await drafting.draft_plan(
                 principal=run.principal,
                 thread_id=run.thread_id,
                 timezone_name=run.timezone,
-                calls=[dict(call) for call in writes],
+                calls=[dict(call) for call in held + new],
                 rationale=str(last.content or ""),
             )
         except drafting.PlanTooLarge as error:
@@ -975,6 +1068,9 @@ def build_graph(
         calls = last_tool_calls(state)
         names = {call["name"] for call in calls}
         if write_calls(calls, offered_tools(state, current_run())):
+            return "draft_plan"
+        if not calls and held_calls(state.get("messages") or []):
+            # The model has proposed every change: show the plan.
             return "draft_plan"
         frontend = {tool["function"]["name"] for tool in frontend_tools(state)}
         if names - frontend:

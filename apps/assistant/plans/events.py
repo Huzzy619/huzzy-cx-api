@@ -7,6 +7,7 @@ for them while they aren't at a desk (ASK-MOB-BE-02).
 """
 
 import logging
+import re
 from datetime import datetime
 from typing import Any, get_args
 
@@ -14,6 +15,9 @@ from django.utils import timezone
 from pydantic import BaseModel
 
 from apps.assistant.models import AssistantPlan, PlanStep
+from apps.assistant.plans.references import TOKEN
+
+NAME = re.compile(r"[a-z]+(?:_[a-z]+)+")
 
 logger = logging.getLogger(__name__)
 
@@ -71,9 +75,21 @@ def shown_value(value: Any) -> str:
     """One argument as a person reads it."""
 
     if isinstance(value, str):
+        reference = TOKEN.match(value)
+        if reference:
+            return f"from step {reference.group(1)}"
+        if NAME.fullmatch(value):
+            return value.replace("_", " ")  # an option such as request_human_handoff
         return shown_time(value) or value
     if isinstance(value, bool):
         return "Yes" if value else "No"
+    if (
+        isinstance(value, list)
+        and value
+        and all(isinstance(item, dict) for item in value)
+    ):
+        # Workflow steps and links: one per line.
+        return "\n".join(shown_part(item) for item in value)
     if isinstance(value, list):
         return ", ".join(shown_value(item) for item in value)
     if isinstance(value, dict):
@@ -82,6 +98,20 @@ def shown_value(value: Any) -> str:
             for key, item in value.items()
         )
     return str(value)
+
+
+def shown_part(item: dict[str, Any]) -> str:
+    """One workflow step ("Verify the caller (verify)") or link ("verify →
+    agent, when true"), else its fields."""
+
+    if "source" in item and "target" in item:
+        label = item.get("label")
+        return f"{item['source']} → {item['target']}" + (
+            f", when {label}" if label else ""
+        )
+    if "kind" in item and "label" in item:
+        return f"{item['label']} ({item['kind']})"
+    return shown_value(item)
 
 
 def step_details(step: PlanStep) -> list[dict[str, str]]:

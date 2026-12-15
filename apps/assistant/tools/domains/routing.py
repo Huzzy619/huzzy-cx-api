@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import NoArgs, ToolContext
 from apps.common.permissions import Permission
+from apps.contact_centres.services.centres import ListContactCentresService
 from apps.contact_centres.services.queues import (
     GetQueueConfigService,
     ListOrganisationQueuesService,
@@ -108,5 +109,27 @@ async def list_skills(ctx: ToolContext, args: NoArgs) -> dict:
                 "agents": getattr(skill, "agents", None),
             }
             for skill in skills
+        ]
+    }
+
+
+@assistant_tool(
+    name="list_contact_centres",
+    domain="routing",
+    label="Looking up contact centres",
+    description="The organisation's contact centres. A new AI agent belongs to one.",
+    permission=Permission.ROUTING_READ,
+    examples=(
+        "Which contact centres do we have?",
+        "Where should the new agent live?",
+    ),
+    mirrors=f"{CENTRE_VIEWS}.list_contact_centres",
+)
+async def list_contact_centres(ctx: ToolContext, args: NoArgs) -> dict:
+    centres = await ListContactCentresService(ctx.organisation_id).process()
+    return {
+        "items": [
+            {"id": str(centre.id), "name": centre.name, "active": centre.is_active}
+            for centre in centres
         ]
     }

@@ -139,3 +139,47 @@ async def suite_results(ctx: ToolContext, args: AgentArgs) -> dict:
             for run in runs
         ],
     }
+
+
+@assistant_tool(
+    name="get_voice_agent_settings",
+    domain="voice_agents",
+    label="Reading the agent's settings",
+    description=(
+        "An AI agent's current settings, from its draft if it has one, else "
+        "its live version: greeting, instructions, language, tools, handover "
+        "queue and when it hands over. Read this before changing an agent."
+    ),
+    **VOICE_AGENTS,
+    args_model=AgentArgs,
+    examples=(
+        "What does the support agent say when it answers?",
+        "Show me the collections agent's instructions",
+        "Which tools does the sales agent have?",
+    ),
+    mirrors=f"{STUDIO}.get_draft",
+)
+async def get_voice_agent_settings(ctx: ToolContext, args: AgentArgs) -> dict:
+    agent = await voice_agent(ctx, args.voice_agent_id)
+    state = await studio.studio_state(voice_agent=agent)
+    version = state["draft"] or state["live"]
+    config = dict(version.config or {}) if version else {}
+    escalation = config.get("escalation_config") or {}
+    return {
+        "agent": agent.name,
+        "from": "draft" if state["draft"] else "live" if version else "nothing saved",
+        "version": version.version if version else None,
+        "greeting": config.get("greeting"),
+        "instructions": config.get("system_prompt"),
+        "language": config.get("language"),
+        "locale": config.get("locale"),
+        "tools": config.get("tools") or [],
+        "default_queue_id": config.get("default_queue_id"),
+        "max_call_seconds": config.get("max_call_seconds"),
+        "escalate_when": [
+            reason
+            for reason, on in (escalation.get("trigger_conditions") or {}).items()
+            if on
+        ],
+        "handoff_message": escalation.get("handoff_message"),
+    }

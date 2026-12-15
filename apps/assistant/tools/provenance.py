@@ -31,6 +31,7 @@ _NOT_FILTERS = {
 _PAST = {
     "Adding": "Added",
     "Booking": "Booked",
+    "Building": "Built",
     "Cancelling": "Cancelled",
     "Changing": "Changed",
     "Checking": "Checked",
@@ -50,6 +51,7 @@ _PAST = {
     "Setting": "Set",
     "Taking": "Took",
     "Transferring": "Transferred",
+    "Updating": "Updated",
     "Working": "Worked",
 }
 

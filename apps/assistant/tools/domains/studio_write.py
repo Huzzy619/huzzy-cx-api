@@ -23,7 +23,7 @@ from apps.voice_agents.services import studio
 from apps.voice_agents.services.control import GetVoiceAgentService
 
 
-async def _agent(ctx: ToolContext, agent_id: UUID):
+async def agent_for(ctx: ToolContext, agent_id: UUID):
     try:
         return await GetVoiceAgentService(
             organisation_id=ctx.organisation_id, agent_id=agent_id
@@ -32,7 +32,7 @@ async def _agent(ctx: ToolContext, agent_id: UUID):
         raise StepBlocked("That AI agent isn't in your organisation.") from None
 
 
-def _blocked(error: Exception, fallback: str) -> StepBlocked:
+def blocked_by(error: Exception, fallback: str) -> StepBlocked:
     return StepBlocked(getattr(error, "message", "") or str(error) or fallback)
 
 
@@ -73,7 +73,7 @@ async def _voice_line(ctx: ToolContext, agent):
 
 
 async def campaign_preview(ctx: ToolContext, args: CampaignDraftArgs) -> Preview:
-    agent = await _agent(ctx, args.voice_agent_id)
+    agent = await agent_for(ctx, args.voice_agent_id)
     line = await _voice_line(ctx, agent)
     return Preview(
         description=f"Create a draft campaign '{args.name}' with {agent.name}",
@@ -85,7 +85,7 @@ async def campaign_execute(ctx: ToolContext, args: CampaignDraftArgs, key: str):
     from apps.campaigns.schemas import CampaignCreate
     from apps.campaigns.services.board import CreateCampaignService
 
-    agent = await _agent(ctx, args.voice_agent_id)
+    agent = await agent_for(ctx, args.voice_agent_id)
     line = await _voice_line(ctx, agent)
     payload = CampaignCreate(
         contact_centre_id=agent.contact_centre_id,
@@ -100,7 +100,7 @@ async def campaign_execute(ctx: ToolContext, args: CampaignDraftArgs, key: str):
             organisation_id=ctx.organisation_id, payload=payload, actor=ctx.principal
         ).process()
     except (Http404, KoraError) as error:
-        raise _blocked(error, "Couldn't create the campaign.") from None
+        raise blocked_by(error, "Couldn't create the campaign.") from None
     result = {
         "campaign_id": str(campaign.id),
         "name": campaign.name,
@@ -151,7 +151,7 @@ class ScenarioArgs(BaseModel):
 async def scenario_preview(ctx: ToolContext, args: ScenarioArgs) -> Preview:
     from apps.interactions.models import Interaction
 
-    agent = await _agent(ctx, args.voice_agent_id)
+    agent = await agent_for(ctx, args.voice_agent_id)
     found = await Interaction.objects.filter(
         organisation_id=ctx.organisation_id, id=args.interaction_id
     ).aexists()
@@ -177,7 +177,7 @@ async def scenario_execute(ctx: ToolContext, args: ScenarioArgs, key: str):
             ),
         ).process()
     except (Http404, KoraError) as error:
-        raise _blocked(error, "Couldn't make the test scenario.") from None
+        raise blocked_by(error, "Couldn't make the test scenario.") from None
     result = {
         "scenario_group_id": str(group.id),
         "name": group.name,
@@ -243,7 +243,7 @@ async def _base(agent) -> tuple[dict, str | None, int | None]:
 
 
 async def prompt_preview(ctx: ToolContext, args: PromptChangeArgs) -> Preview:
-    agent = await _agent(ctx, args.voice_agent_id)
+    agent = await agent_for(ctx, args.voice_agent_id)
     _config, draft_hash, live = await _base(agent)
     before = f"v{live} live" if live else "Not published yet"
     return Preview(
@@ -262,7 +262,7 @@ async def prompt_preview(ctx: ToolContext, args: PromptChangeArgs) -> Preview:
 async def prompt_execute(ctx: ToolContext, args: PromptChangeArgs, key: str):
     from apps.voice_agents.services.refine import refine_prompt
 
-    agent = await _agent(ctx, args.voice_agent_id)
+    agent = await agent_for(ctx, args.voice_agent_id)
     config, draft_hash, _live = await _base(agent)
     try:
         suggestion = await refine_prompt(
@@ -275,7 +275,7 @@ async def prompt_execute(ctx: ToolContext, args: PromptChangeArgs, key: str):
             base_hash=draft_hash,
         )
     except KoraError as error:
-        raise _blocked(error, "Couldn't draft the change.") from None
+        raise blocked_by(error, "Couldn't draft the change.") from None
     draft = state["draft"]
     result = {
         "voice_agent_id": str(agent.id),

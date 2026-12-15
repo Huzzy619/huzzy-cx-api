@@ -20,7 +20,7 @@ from typing import Any
 from django.utils import timezone
 
 from apps.assistant.models import AssistantPlan, PlanStep
-from apps.assistant.plans import approvals, events, state
+from apps.assistant.plans import approvals, events, references, state
 from apps.assistant.services.writes import writes_allowed
 from apps.assistant.tools import registry
 from apps.assistant.tools.spec import StepBlocked, ToolContext
@@ -177,6 +177,20 @@ async def _needs_waiting(plan: AssistantPlan, step: PlanStep) -> bool:
     return False
 
 
+async def _resolved_args(plan: AssistantPlan, step: PlanStep) -> dict[str, Any]:
+    """The step's arguments with what earlier steps made filled in (AK13)."""
+
+    if not step.depends_on:
+        return step.args
+    results = {
+        index + 1: result or {}
+        async for index, result in PlanStep.objects.filter(
+            plan=plan, index__in=step.depends_on
+        ).values_list("index", "result")
+    }
+    return references.resolve(step.args, results)
+
+
 async def run_step(plan_id, index: int) -> dict[str, Any]:
     """Run one step if it should run. Returns its status."""
 
@@ -230,7 +244,13 @@ async def run_step(plan_id, index: int) -> dict[str, Any]:
         return {"status": step.status}
 
     ctx = ToolContext(principal=principal, scope=scope)
-    args = spec.args_model.model_validate(step.args)
+    try:
+        args = spec.args_model.model_validate(await _resolved_args(plan, step))
+    except references.UnknownReference as missing:
+        if step.status == Step.PENDING:
+            state.move(step, Step.RUNNING)
+        await _finish_step(plan, step, None, (PRECONDITION_FAILED, str(missing)))
+        return {"status": step.status}
     key = step.idempotency_key
 
     if step.status in {Step.RUNNING, Step.UNKNOWN} and step.attempts:

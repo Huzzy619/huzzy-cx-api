@@ -19,6 +19,7 @@ from django.utils import timezone
 from pydantic import ValidationError as ArgsError
 
 from apps.assistant.models import AssistantPlan, PlanStep
+from apps.assistant.plans import references
 from apps.assistant.tools import registry
 from apps.assistant.tools.spec import Preview, StepBlocked, ToolContext, ToolSpec
 from apps.common.db import atomic_core
@@ -88,7 +89,9 @@ def model_args_error(error: ArgsError) -> str:
     return (
         "Not proposed: the arguments are not valid ("
         + "; ".join(problems)
-        + "). Never invent ids or use placeholders: look the record up with a "
+        + "). Fix the arguments yourself and call the tool again now: don't "
+        "ask the user about these rules, only about facts only they know. "
+        "Never invent ids or use placeholders: look the record up with a "
         "read tool, or ask the user. If no tool can make what's needed, say so "
         "and point the user to the right page."
     )
@@ -100,12 +103,21 @@ def args_mistakes(calls: list[dict[str, Any]]) -> dict[str, str]:
     drafted, so a made-up id never reaches the user's card."""
 
     mistakes = {}
-    for call in calls:
+    for number, call in enumerate(calls, start=1):
         spec = registry.get(call["name"])
         if spec is None:
             continue
+        raw = call.get("args") or {}
+        later = [step for step in references.steps_used(raw) if step >= number]
+        if later:
+            mistakes[str(call["id"])] = (
+                f"Not proposed: a step can only use what an earlier step makes, "
+                f"and this is step {number} of the plan. Put step {later[0]} "
+                "first, or use a real id."
+            )
+            continue
         try:
-            spec.args_model.model_validate(call.get("args") or {})
+            spec.args_model.model_validate(references.with_placeholders(raw)[0])
         except ArgsError as error:
             mistakes[str(call["id"])] = model_args_error(error)
     return mistakes
@@ -125,8 +137,9 @@ async def preview_step(
             "status": PlanStep.Status.BLOCKED,
             "blocked_reason": "You don't have access to make this change.",
         }
+    filled, placeholders = references.with_placeholders(raw)
     try:
-        args = spec.args_model.model_validate(raw)
+        args = spec.args_model.model_validate(filled)
     except ArgsError as error:
         return {
             "args": raw,
@@ -135,7 +148,8 @@ async def preview_step(
             "status": PlanStep.Status.BLOCKED,
             "blocked_reason": bad_args_reason(error),
         }
-    stored = args.model_dump(mode="json")
+    # Steps that use an earlier step's result keep the token until they run.
+    stored = references.restore(args.model_dump(mode="json"), placeholders)
     ctx = ToolContext(principal=principal, scope=scope, timezone=timezone_name)
     try:
         preview: Preview = await spec.write.dry_run(ctx, args)
@@ -196,6 +210,7 @@ def _save_plan(
             status=step["status"],
             blocked_reason=step["blocked_reason"],
             included=step.get("included", True),
+            depends_on=step.get("depends_on", []),
         )
         for index, step in enumerate(steps)
     )
@@ -223,6 +238,10 @@ async def draft_steps(
                 **fields,
                 "tool_name": spec.name,
                 "tool_call_id": call["id"],
+                # Step numbers start at 1; indexes at 0.
+                "depends_on": [
+                    number - 1 for number in references.steps_used(call["args"] or {})
+                ],
                 "risk": (
                     PlanStep.Risk.HIGH
                     if spec.name in high

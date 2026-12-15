@@ -513,13 +513,16 @@ async def test_the_graph_pauses_on_a_plan_and_approval_starts_it():
     assert resumed[-1].type == "RUN_FINISHED"
     plan = await AssistantPlan.objects.aget(pk=plan.id)
     assert plan.status == Plan.RUNNING
-    assert len(model.calls) == 1  # the reply is written by the graph, not a model
+    # The change is held, the model is asked for more, and its repeat of the
+    # same change drafts the plan; the reply after approval is the graph's.
+    assert len(model.calls) == 2
 
 
 async def test_a_new_question_sets_the_waiting_plan_aside_and_is_answered():
     team = await _team()
+    summary = AIMessage(content="This plan covers billing.")
     answer = AIMessage(content="PONG")
-    agent, model = await _run_graph(team, _calls_message(team), answer)
+    agent, model = await _run_graph(team, _calls_message(team), summary, answer)
     thread = str(uuid.uuid4())
     try:
         await collect(agent.clone(), run_input("cover billing", thread_id=thread))
@@ -531,7 +534,8 @@ async def test_a_new_question_sets_the_waiting_plan_aside_and_is_answered():
     plan = await AssistantPlan.objects.aget(pk=plan.id)
     assert plan.status == Plan.REJECTED
     assert not [e for e in second if e.type == "CUSTOM" and e.name == "on_interrupt"]
-    assert len(model.calls) == 2  # the new question reached the model
+    assert len(model.calls) == 3  # the new question reached the model
+    assert model.calls[-1][-1].content == "say PONG"
     assert await _messages(team) == 0
 
 
@@ -560,6 +564,53 @@ async def test_a_made_up_id_goes_back_to_the_model_and_no_plan_is_drafted():
     assert "placeholder" in str(feedback.content) or "Never invent" in str(
         feedback.content
     )
+
+
+async def test_changes_proposed_one_after_another_make_one_plan():
+    team = await _team()
+    remind, notify = _calls(team)[1], _calls(team)[0]
+    first = AIMessage(content="", tool_calls=[{**remind, "id": "call_one"}])
+    second = AIMessage(content="", tool_calls=[{**notify, "id": "call_two"}])
+    done = AIMessage(content="This plan reminds you and tells the team.")
+    agent, model = await _run_graph(team, first, second, done)
+    try:
+        await collect(agent.clone(), run_input("do both", thread_id="t-held"))
+    finally:
+        set_current_run(None)
+
+    plan = await AssistantPlan.objects.aget(thread=team.thread)
+    steps = await _steps(plan)
+    assert [step.tool_name for step in steps] == ["create_reminder", "notify_user"]
+    assert "step 1" in str(model.calls[1][-1].content)
+    assert plan.rationale == "This plan reminds you and tells the team."
+
+
+async def test_lookups_and_changes_in_one_message_go_back_to_the_model():
+    team = await _team()
+    mixed = AIMessage(
+        content="",
+        tool_calls=[
+            {"id": "call_look", "name": "list_queues", "args": {}},
+            {
+                "id": "call_change",
+                "name": "create_reminder",
+                "args": {
+                    "text": "Review Billing",
+                    "remind_at": (timezone.now() + timedelta(hours=2)).isoformat(),
+                },
+            },
+        ],
+    )
+    later = AIMessage(content="Let me look that up first.")
+    agent, model = await _run_graph(team, mixed, later)
+    try:
+        await collect(agent.clone(), run_input("remind me", thread_id="t-mixed"))
+    finally:
+        set_current_run(None)
+
+    assert not await AssistantPlan.objects.filter(thread=team.thread).aexists()
+    assert len(model.calls) == 2
+    assert "lookups on their own first" in str(model.calls[1][-1].content)
 
 
 def test_blocked_reasons_are_in_plain_words():

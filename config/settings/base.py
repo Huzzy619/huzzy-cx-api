@@ -532,6 +532,9 @@ ASSISTANT_COMPACT_AFTER_TOKENS = env.int(
 )
 # Where approved Ask Kora plans run: temporal (kora.assistant) or inline.
 ASSISTANT_PLAN_EXECUTOR = env.str("ASSISTANT_PLAN_EXECUTOR", default="temporal")
+# AK13: the pause between pieces when Kora builds an agent or a workflow, so
+# the person watching the page sees it come together.
+ASSISTANT_BUILD_STEP_SECONDS = env.float("ASSISTANT_BUILD_STEP_SECONDS", default=0.7)
 
 # Seconds an escalation offer rings before it returns to the queue (INT-62).
 OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)

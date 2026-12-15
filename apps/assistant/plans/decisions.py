@@ -115,6 +115,14 @@ def _approve(
         raise PlanConflict("Pick at least one step to run.")
     if any(step.status == Step.BLOCKED for step in included):
         raise PlanConflict("Fix or leave out the blocked steps first.")
+    left_out = {step.index for step in steps if not step.included}
+    for step in included:
+        needed = left_out.intersection(step.depends_on or [])
+        if needed:
+            raise PlanConflict(
+                f"Step {step.index + 1} uses what step {min(needed) + 1} makes. "
+                f"Include step {min(needed) + 1}, or leave step {step.index + 1} out."
+            )
     running = AssistantPlan.objects.filter(status=Plan.RUNNING)
     if running.filter(created_by_id=principal.user_id).count() >= MAX_RUNNING_PER_USER:
         raise RateLimitedError("You have 3 plans running. Wait for one to finish.")

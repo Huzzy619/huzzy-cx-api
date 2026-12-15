@@ -41,6 +41,10 @@ DOMAINS = (
     "help",
     "studio_write",
     "billing_write",
+    # AK13: Kora builds AI agents and workflows.
+    "workflows",
+    "agent_builder",
+    "workflow_builder",
 )
 
 _tools: dict[str, ToolSpec] = {}
