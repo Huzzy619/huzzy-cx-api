@@ -45,6 +45,8 @@ DOMAINS = (
     "workflows",
     "agent_builder",
     "workflow_builder",
+    # AK18: breadth.
+    "account",
 )
 
 _tools: dict[str, ToolSpec] = {}

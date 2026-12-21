@@ -34,11 +34,18 @@ class RunContext:
     # The exception that ended the run. The AG-UI adapter turns it into a bare
     # RUN_ERROR, so the run keeps it to report a proper error code.
     failure: BaseException | None = None
+    # Pictures shared with this one message (AK19). In memory for this run
+    # only, and never in a repr, a checkpoint or a stored message.
+    frames: list = field(default_factory=list, repr=False)
+    # Why a picture was left out, in words for the user; "" when none was.
+    frames_note: str = ""
 
 
 # Custom AG-UI events the client shows: banners (degraded, limits, unverified
 # figures) and the tool status line.
 NOTICE_EVENT = "kora.notice"
+# Which question a run answers, and whether it started the turn (AK21).
+TURN_EVENT = "kora.turn"
 
 _current: ContextVar[RunContext | None] = ContextVar("assistant_run", default=None)
 

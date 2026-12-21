@@ -9,10 +9,18 @@ from typing import Any
 
 from apps.actions.utils import DecisionClient
 from apps.assistant.models import AssistantPlan, PlanStep
-from apps.assistant.plans import decisions, followups, step_up
+from apps.assistant.plans import (
+    approvals,
+    decisions,
+    events,
+    followups,
+    spoken,
+    step_up,
+)
 from apps.assistant.plans.events import plan_view
+from apps.assistant.services.writes import writes_allowed
 from apps.common.base_service import BaseService
-from apps.common.exceptions import NotFoundError
+from apps.common.exceptions import NotFoundError, PermissionDeniedError
 from apps.common.security import SecurityContext
 from apps.organisations.repositories.organisation import organisation_repository
 
@@ -186,3 +194,67 @@ class PlanStepUpService(BaseService):
             self.plan_id, self.client, password=self.password
         )
         return {"method": method, "expires_in": step_up.PROOF_SECONDS}
+
+
+class SpokenDecisionService(BaseService):
+    """Read what the user said after a plan was read aloud (AK17).
+
+    Saying yes is remembered for the revision the user heard, and only when
+    every step is low risk. The caller then resumes the conversation as a tap
+    does, so approval, step-up and the workflow are one path (ASK-VOICE-43).
+    """
+
+    def __init__(
+        self,
+        *,
+        principal: SecurityContext,
+        plan_id,
+        utterance: str,
+        revision: int,
+        judge: spoken.Judge | None = None,
+        frame_attached: bool = False,
+    ):
+        self.principal = principal
+        self.plan_id = plan_id
+        self.utterance = utterance
+        self.revision = revision
+        self.judge = judge
+        self.frame_attached = frame_attached
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        plan = await AssistantPlan.objects.filter(
+            pk=self.plan_id,
+            organisation_id=self.principal.organisation_id,
+            created_by_id=self.principal.user_id,
+        ).afirst()
+        if plan is None:
+            raise NotFoundError("Plan not found.")
+        # Same checks as a tap: waiting, not expired, the revision that was read.
+        if plan.status != AssistantPlan.Status.AWAITING_USER:
+            raise decisions.PlanConflict("This plan has already been decided.")
+        if events.is_expired(plan):
+            raise decisions.PlanExpired("This plan expired.")
+        if plan.revision != self.revision:
+            raise decisions.StaleRevision("This plan changed since it was read out.")
+        decision = await spoken.classify(self.utterance, plan.title, self.judge)
+        if decision != "approve":
+            return {"decision": decision, "spoken_allowed": False, "reason": ""}
+        if self.frame_attached:
+            # What is on a shared screen or camera can say anything, and so can a
+            # voice in the room: while sharing, an approval is a tap (ASK-VOICE-44).
+            return {
+                "decision": "approve",
+                "spoken_allowed": False,
+                "reason": spoken.SHARING_REASON,
+            }
+        if not await writes_allowed(self.principal):
+            raise PermissionDeniedError("Ask Kora can't make changes for you here.")
+        steps = [step async for step in PlanStep.objects.filter(plan=plan)]
+        reason = spoken.needs_tap_reason(
+            plan, steps, await approvals.high_risk_tools(plan.organisation_id)
+        )
+        if reason:
+            return {"decision": "approve", "spoken_allowed": False, "reason": reason}
+        plan.spoken_ok_revision = plan.revision
+        await plan.asave(update_fields=["spoken_ok_revision", "updated_at"])
+        return {"decision": "approve", "spoken_allowed": True, "reason": ""}

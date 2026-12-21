@@ -536,6 +536,24 @@ ASSISTANT_PLAN_EXECUTOR = env.str("ASSISTANT_PLAN_EXECUTOR", default="temporal")
 # the person watching the page sees it come together.
 ASSISTANT_BUILD_STEP_SECONDS = env.float("ASSISTANT_BUILD_STEP_SECONDS", default=0.7)
 
+# Voice mode and dictation (AK15, ASK-VOICE-23). Off until the voice worker for
+# Ask Kora runs (compose profile `assistant-voice`).
+ASSISTANT_VOICE_ENABLED = env.bool("ASSISTANT_VOICE_ENABLED", default=False)
+ASSISTANT_VOICE_AGENT_NAME = env.str(
+    "ASSISTANT_VOICE_AGENT_NAME", default="kora-assistant"
+)
+ASSISTANT_VOICE_TOKEN_JOIN_SECONDS = env.int(
+    "ASSISTANT_VOICE_TOKEN_JOIN_SECONDS", default=600
+)
+ASSISTANT_VOICE_TTS_VOICE = env.str("ASSISTANT_VOICE_TTS_VOICE", default="")
+# Credits per minute of voice mode, counted against ASSISTANT_DAILY_CREDIT_CAP
+# with model credits. Dictation costs a quarter of it (speech-to-text only).
+ASSISTANT_CREDITS_PER_VOICE_MINUTE = env.float(
+    "ASSISTANT_CREDITS_PER_VOICE_MINUTE", default=4.0
+)
+# A session is never charged for longer than the worker lets it run.
+ASSISTANT_VOICE_MAX_SECONDS = env.int("ASSISTANT_VOICE_MAX_SECONDS", default=1860)
+
 # Seconds an escalation offer rings before it returns to the queue (INT-62).
 OFFER_TIMEOUT_SECONDS = env.int("OFFER_TIMEOUT_SECONDS", default=45)
 
@@ -797,6 +815,10 @@ TWILIO_SIP_SIGNALLING_CIDRS = env_list(
 # plane are not recorded.
 RECORDINGS_CLOUD_S3_ENDPOINT = env.str("RECORDINGS_CLOUD_S3_ENDPOINT", default="")
 RECORDINGS_BUCKET = env.str("RECORDINGS_BUCKET", default="recordings")
+# Pre-recorded Ask Kora voice clips (AK22). Empty means the recordings bucket.
+ASSISTANT_VOICE_BUCKET = (
+    env.str("ASSISTANT_VOICE_BUCKET", default="") or RECORDINGS_BUCKET
+)
 TELEPHONY_WEBHOOK_IDEMPOTENCY_TTL_SECONDS = env.int(
     "TELEPHONY_WEBHOOK_IDEMPOTENCY_TTL_SECONDS", default=86400
 )

@@ -54,15 +54,17 @@ from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 from pydantic import BaseModel
 
+from apps.ai_core.chat import message_text, structured_model
 from apps.assistant import memory_chat, prompts
 from apps.assistant.context import envelope
 from apps.assistant.context import note as context_note
+from apps.assistant.frames import with_frames
 from apps.assistant.genui import sanitize, select, surfaces
 from apps.assistant.genui.catalog import CatalogError
 from apps.assistant.genui.operations import CHAT_TARGET, RENDER_TOOL, render_ui_args
 from apps.assistant.llm import ModelTier
 from apps.assistant.plans import decisions, drafting, events
-from apps.assistant.run_context import NOTICE_EVENT, RunContext, current_run
+from apps.assistant.run_context import NOTICE_EVENT, TURN_EVENT, RunContext, current_run
 from apps.assistant.services import memory
 from apps.assistant.tools import grounding, registry, retrieval, runner
 from apps.assistant.tools.access import access_note
@@ -128,12 +130,17 @@ AskKoraState = TypedDict(
         "copilotkit": dict[str, Any],
         "ag-ui": dict[str, Any],
         "page_context": str,
+        # "voice" when the question was spoken: the answer is written to be
+        # read aloud.
+        "modality": str,
         # The page context each user message was sent with, by message id:
         # a label for the "Now looking at" line and the ids (ASK-CTX-41).
         "contexts": Annotated[dict[str, dict[str, Any]], merge_dicts],
         "route": str,
-        # The tools offered for the current question, by name.
-        "tools": list[str],
+        # The tools offered for the current question, by name. Not called
+        # "tools": the AG-UI adapter keeps the app's own tools under that
+        # name and takes ours for broken tool definitions.
+        "offered": list[str],
         # Surfaces shown in this thread, each with the tool call whose result
         # it follows, to rebuild history (ASK-AGUI-42).
         "surfaces": Annotated[list[dict[str, Any]], operator.add],
@@ -212,7 +219,7 @@ def offered_tools(state: AskKoraState, run: RunContext | None) -> dict[str, Perm
     if run is None:
         return {}
     allowed = usable_tools(run)
-    return {name: allowed[name] for name in state.get("tools", []) if name in allowed}
+    return {name: allowed[name] for name in state.get("offered", []) if name in allowed}
 
 
 def write_calls(calls: list[ToolCall], offered: dict[str, Permitted]) -> list[ToolCall]:
@@ -246,6 +253,21 @@ def latest_question(messages: list[AnyMessage]) -> str:
     return ""
 
 
+def correction_messages(
+    system: str, history: list[AnyMessage], missing: list[str]
+) -> list[AnyMessage]:
+    """Ask for the answer again. The correction joins the system prompt: not
+    every provider accepts a second system message further down."""
+
+    correction = (
+        "Your last answer had figures that are not in any tool result: "
+        f"{', '.join(missing)}. Rewrite the answer using only figures "
+        "from the tool results. If a figure isn't there, say you don't "
+        "have it."
+    )
+    return [SystemMessage(content=f"{system}\n\n{correction}"), *history]
+
+
 def tool_rounds(messages: list[AnyMessage]) -> int:
     """How many rounds of tool calls the model made for this answer."""
 
@@ -253,6 +275,30 @@ def tool_rounds(messages: list[AnyMessage]) -> int:
         1
         for message in current_turn(messages)
         if isinstance(message, AIMessage) and message.tool_calls
+    )
+
+
+# The tools that work the screen the user is on (AK21). The app enforces their
+# tiers; naming them here only adds the prompt fragment that explains them.
+SCREEN_TOOLS = frozenset({"click", "fill_form", "submit_form"})
+
+
+async def announce_turn(messages: list[AnyMessage], config: RunnableConfig) -> None:
+    """Tell the client which question this run answers, and whether it was
+    started by that question (ASK-ACT-21). The app lets Kora save on the
+    user's behalf only while the question is one the user sent from the app:
+    nothing Kora read on a page, in a transcript or in an image can be one."""
+
+    question = latest_question_id(messages)
+    if question is None:
+        return
+    await adispatch_custom_event(
+        TURN_EVENT,
+        {
+            "question_id": question,
+            "user_started": isinstance(messages[-1], HumanMessage),
+        },
+        config=config,
     )
 
 
@@ -646,7 +692,7 @@ def build_graph(
     async def default_router(messages: list[AnyMessage]) -> str:
         model = model_factory(ModelTier.FAST)
         _record_model(model)
-        decision = await model.with_structured_output(RouteDecision).ainvoke(
+        decision = await structured_model(model, RouteDecision).ainvoke(
             [
                 SystemMessage(
                     content=(
@@ -671,9 +717,9 @@ def build_graph(
         model = model_factory(ModelTier.FAST)
         _record_model(model)
         transcript = "\n".join(
-            f"{message.type}: {message.content}"
+            f"{message.type}: {message_text(message)}"
             for message in messages
-            if message.content
+            if message_text(message)
         )
         reply = await model.ainvoke(
             [
@@ -690,25 +736,29 @@ def build_graph(
             ],
             QUIET,
         )
-        return str(reply.content)
+        return message_text(reply)
 
     route_question = router or default_router
     summarise = summariser or default_summariser
 
     @noting_failures
-    async def ingest(state: AskKoraState):
+    async def ingest(state: AskKoraState, config: RunnableConfig):
         raw = page_context(state)
         run = current_run()
         if run is None:
             # No user to check access for (graph tests): pass the text on.
             return {"page_context": (raw or "")[:PAGE_CONTEXT_LIMIT]}
-        resolved = await context_note.resolve(
-            envelope.parse(raw), run.principal, run.timezone
-        )
+        await announce_turn(state.get("messages") or [], config)
+        parsed = envelope.parse(raw)
+        modality = parsed.modality if parsed else "text"
+        resolved = await context_note.resolve(parsed, run.principal, run.timezone)
         messages = state.get("messages") or []
         latest = messages[-1] if messages else None
         if not isinstance(latest, HumanMessage) or not latest.id:
-            return {"page_context": resolved.note[:PAGE_CONTEXT_LIMIT]}
+            return {
+                "page_context": resolved.note[:PAGE_CONTEXT_LIMIT],
+                "modality": modality,
+            }
         try:
             remembered = await memory.relevant(run.principal, str(latest.content))
         except Exception:
@@ -724,6 +774,7 @@ def build_graph(
             "lookups": {},
             "candidates": {},
             "page_context": note[:PAGE_CONTEXT_LIMIT],
+            "modality": modality,
             "memories": memory.memory_note(remembered),
             "contexts": {
                 latest.id: {"label": resolved.label, "context": resolved.stored}
@@ -753,7 +804,7 @@ def build_graph(
         messages = state.get("messages") or []
         needs_tools = state.get("route", "data") in NEEDS_TOOLS
         if run is None or run.degraded or not needs_tools:
-            return {"tools": []}
+            return {"offered": []}
         allowed = usable_tools(run)
         chosen = await retrieval.select(
             latest_question(messages), [item.spec for item in allowed.values()]
@@ -767,7 +818,7 @@ def build_graph(
                 if (item.spec.kind == ToolKind.WRITE or name in CHANGE_LOOKUPS)
                 and name not in names
             ]
-        return {"tools": names}
+        return {"offered": names}
 
     def system_prompt(
         state: AskKoraState, *, offered: dict[str, Permitted], capped: bool
@@ -795,6 +846,12 @@ def build_graph(
             degraded=degraded,
             summary=state.get("summary", ""),
             memories=state.get("memories", "") if run is not None else None,
+            voice=state.get("modality") == "voice",
+            screen=any(
+                tool["function"]["name"] in SCREEN_TOOLS
+                for tool in frontend_tools(state)
+            ),
+            frames=bool(run and run.frames),
         )
 
     def visible_history(state: AskKoraState) -> list[AnyMessage]:
@@ -826,8 +883,10 @@ def build_graph(
         ]
         if tools:
             model = model.bind_tools(tools)
+        # A shared picture goes into this call only, never into the state.
+        history = with_frames(visible_history(state), run.frames if run else [])
         response = await model.ainvoke(
-            [SystemMessage(content=prompt.text), *visible_history(state)], config
+            [SystemMessage(content=prompt.text), *history], config
         )
         return {"messages": [response]}
 
@@ -936,7 +995,7 @@ def build_graph(
         if not results:
             return {}  # nothing was looked up, so nothing to check against
         known_text = latest_question(messages) + "\n" + state.get("page_context", "")
-        missing = grounding.ungrounded(str(answer.content), results, known_text)
+        missing = grounding.ungrounded(message_text(answer), results, known_text)
         if not missing:
             return {}
         prompt = system_prompt(
@@ -944,21 +1003,13 @@ def build_graph(
         )
         model = model_factory(ModelTier.MAIN)
         _record_model(model)
-        correction = SystemMessage(
-            content=(
-                "Your last answer had figures that are not in any tool result: "
-                f"{', '.join(missing)}. Rewrite the answer using only figures "
-                "from the tool results. If a figure isn't there, say you don't "
-                "have it."
-            )
-        )
         history = visible_history(state)[:-1]
         reply = await model.ainvoke(
-            [SystemMessage(content=prompt.text), *history, correction], QUIET
+            correction_messages(prompt.text, history, missing), QUIET
         )
         # Same id: the client replaces the streamed draft with this answer.
         fixed = AIMessage(content=reply.content, id=answer.id)
-        if grounding.ungrounded(str(fixed.content), results, known_text):
+        if grounding.ungrounded(message_text(fixed), results, known_text):
             run = current_run()
             if run is not None:
                 run.ungrounded = True
@@ -1018,7 +1069,7 @@ def build_graph(
                 thread_id=run.thread_id,
                 timezone_name=run.timezone,
                 calls=[dict(call) for call in held + new],
-                rationale=str(last.content or ""),
+                rationale=message_text(last),
             )
         except drafting.PlanTooLarge as error:
             return {"messages": not_run(calls, f"Not proposed: {error}")}

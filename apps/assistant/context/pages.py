@@ -337,8 +337,11 @@ def suggestions(key: str | None, permitted: set[str]) -> dict[str, Any]:
 def registry_json() -> dict[str, Any]:
     """The registry as the clients read it (``assistant-pages.json``)."""
 
+    from apps.assistant.context.navigation import navigation_json
+
     return {
         "version": 1,
+        **navigation_json(),
         "pages": [
             {
                 key: value

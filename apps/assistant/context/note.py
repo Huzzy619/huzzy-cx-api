@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from apps.assistant.context import pages, resolvers
-from apps.assistant.context.envelope import PageContext
+from apps.assistant.context.envelope import Area, PageContext
 from apps.assistant.tools.redaction import fence, redact_result
 from apps.common.security import SecurityContext
 
@@ -99,6 +99,19 @@ async def resolve(
         tools += [tool for tool in facts.tools if tool not in tools]
         if index == 0:
             label = f"{title} · {facts.label}"
+    if context.area and (context.area.records or context.area.panels):
+        shown = {(r.type, r.id) for r in records if r}
+        area_lines, area_tools, area_denied = await _area_lines(
+            context.area, shown, principal, zone
+        )
+        if area_lines or area_denied:
+            lines.append(
+                "The user drew a box round part of the page. What it covers "
+                "(answer about this, not the rest of the page):"
+            )
+        lines += area_lines
+        tools += [tool for tool in area_tools if tool not in tools]
+        denied += area_denied
     if denied:
         lines.append(
             f"The page shows a {denied[0]} this user can't access through Ask "
@@ -116,6 +129,48 @@ async def resolve(
     return ResolvedContext(
         label=label, note="\n".join(lines), stored=stored, denied=denied
     )
+
+
+async def _area_lines(
+    area: Area,
+    already: set[tuple[str, str]],
+    principal: SecurityContext,
+    zone: str,
+) -> tuple[list[str], list[str], list[str]]:
+    """What the box holds, as facts: the lines, the useful tools, and the
+    kinds of record the user may not see (ASK-VOICE-66)."""
+
+    lines: list[str] = []
+    tools: list[str] = []
+    denied: list[str] = []
+    for record in area.records:
+        if (record.type, record.id) in already:
+            continue
+        already.add((record.type, record.id))
+        try:
+            facts = await resolvers.resolve(principal, record.type, record.id, zone)
+        except resolvers.Denied:
+            denied.append(record.type)
+            continue
+        if facts is None:
+            continue
+        lines += redact_result(facts.lines).value
+        tools += [tool for tool in facts.tools if tool not in tools]
+    for panel in area.panels:
+        detail = ", ".join(
+            part
+            for part in (
+                f"series {panel.series}" if panel.series else "",
+                f"at {panel.bucket}" if panel.bucket else "",
+            )
+            if part
+        )
+        lines.append(
+            f"The box includes the panel {panel.key}"
+            + (f" ({detail})" if detail else "")
+            + "."
+        )
+    return lines, tools, denied
 
 
 def registry_names(principal: SecurityContext) -> set[str]:

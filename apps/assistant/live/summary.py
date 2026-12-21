@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from apps.ai_core.chat import structured_model
 from apps.assistant.live import lines, watchers
 from apps.assistant.tools.redaction import fence
 from apps.common import redis_sync
@@ -94,11 +95,8 @@ async def refresh(
     if not recent or not await asyncio.to_thread(_lock, interaction_id):
         return None
     transcript = "\n".join(f"{line['speaker']}: {line['text']}" for line in recent)
-    result = await (
-        (model_factory or _fast_model)()
-        .with_structured_output(LiveSummary)
-        .ainvoke([("system", PROMPT), ("human", fence(transcript))])
-    )
+    model = structured_model((model_factory or _fast_model)(), LiveSummary)
+    result = await model.ainvoke([("system", PROMPT), ("human", fence(transcript))])
     state = {
         "lines": result.lines[:3],
         "sentiment": result.sentiment,

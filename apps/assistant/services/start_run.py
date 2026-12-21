@@ -6,12 +6,14 @@ one run per thread, then the run record and the detached run itself
 """
 
 import asyncio
+import logging
 import uuid
 from typing import Any
 
 from ag_ui.core import RunAgentInput
 from django.conf import settings
 
+from apps.assistant import frames as shared_frames
 from apps.assistant.exceptions import ThreadBusyError
 from apps.assistant.models import AssistantThread
 from apps.assistant.repositories.assistant import (
@@ -24,6 +26,8 @@ from apps.common.base_service import BaseService
 from apps.common.exceptions import PermissionDeniedError, RateLimitedError
 from apps.common.security import SecurityContext
 from apps.organisations.repositories.organisation import organisation_repository
+
+logger = logging.getLogger(__name__)
 
 # Seconds a client should wait when this process is at its run limit.
 BUSY_RETRY_AFTER = 5
@@ -78,6 +82,7 @@ class StartRunService(BaseService):
 
         try:
             context = await self._run_context(thread)
+            taken = await self._take_frames(context)
             record = await assistant_run_repository.acreate(
                 id=run_id,
                 organisation_id=self.principal.organisation_id,
@@ -92,13 +97,38 @@ class StartRunService(BaseService):
         agent = (await get_agent()).clone()
         return start_run(
             Run(
-                run_input=self.run_input,
+                run_input=taken.run_input,
                 agent=agent,
                 thread=thread,
                 record=record,
                 context=context,
             )
         )
+
+    async def _take_frames(self, context: RunContext) -> shared_frames.Taken:
+        """Lift shared pictures out of the run input (AK19). They stay on the
+        run's context; the graph and the checkpoint only see a marker."""
+
+        from apps.assistant.services.writes import settings_for
+
+        allowed = (await settings_for(self.principal.organisation_id))["allow_sharing"]
+        taken = shared_frames.take_frames(
+            self.run_input,
+            new_message=sends_new_message(self.run_input),
+            allowed=allowed,
+        )
+        context.frames = taken.frames
+        context.frames_note = taken.note
+        if taken.frames:
+            # Count and size only, never the picture (ASK-VOICE, AK19 §10).
+            logger.info(
+                "Ask Kora frames shared",
+                extra={
+                    "assistant_frames": len(taken.frames),
+                    "assistant_frame_bytes": sum(f.size for f in taken.frames),
+                },
+            )
+        return taken
 
     async def _own_thread(self) -> AssistantThread:
         thread = await assistant_thread_repository.get_or_create_by_id(

@@ -32,6 +32,8 @@ from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
 # opens the interaction; it is not the platform's "call.started" -> CREATED map.
 _SIP_KINDS = {"SIP", "PARTICIPANT_KIND_SIP", 3}
 OUTBOUND_ROOM_PREFIX = "out-"
+# Ask Kora voice mode and dictation rooms (apps/assistant/services/voice.py).
+ASSISTANT_ROOM_PREFIX = "assistant-"
 
 
 class LiveKitTelephonyAdapter:
@@ -80,6 +82,10 @@ class LiveKitTelephonyAdapter:
         attributes = participant.get("attributes") or {}
         room_name = str(room.get("name") or "")
         occurred_at = _occurred_at(payload.get("createdAt"))
+
+        # Ask Kora voice rooms are not calls (ASK-VOICE-22).
+        if room_name.startswith(ASSISTANT_ROOM_PREFIX):
+            return []
 
         if event_name in {"participant_joined", "participant_left"}:
             if participant.get("kind") not in _SIP_KINDS:

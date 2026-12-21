@@ -560,6 +560,28 @@ services:
       api:
         condition: service_started
 
+  # Ask Kora voice mode and dictation (AK14, AK15). The same image as the call
+  # worker under its own agent name, so staff use never takes capacity from
+  # customer calls. It runs no model and holds no tenant data.
+  voice-assistant-worker:
+    <<: *voice-worker
+    profiles: ["assistant-voice"]
+    container_name: huzzy-cx-voice-assistant-worker
+    environment:
+      <<: *voice-speech-env
+      KORA_API_BASE_URL: http://api:8000/api/v1
+      VOICE_WORKER_TOKEN: ${VOICE_WORKER_TOKEN:-dev-voice-worker-token}
+      LIVEKIT_URL: ${LIVEKIT_URL_DOCKER:-ws://livekit:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret_dev_key_koracx_32chars_min}
+      VOICE_AGENT_NAME: ${ASSISTANT_VOICE_AGENT_NAME:-kora-assistant}
+      NUM_IDLE_PROCESSES: ${VOICE_NUM_IDLE_PROCESSES:-1}
+    depends_on:
+      livekit:
+        condition: service_healthy
+      api:
+        condition: service_started
+
   # Registers the same agent name against LiveKit Cloud for WhatsApp Connector rooms.
   # Same VOICE_PIPELINE_MODE / provider keys as voice-worker — only LIVEKIT_* differs.
   voice-worker-cloud:

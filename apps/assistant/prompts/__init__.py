@@ -63,6 +63,9 @@ def compose(
     degraded: bool = False,
     summary: str = "",
     memories: str | None = None,
+    voice: bool = False,
+    frames: bool = False,
+    screen: bool = False,
 ) -> Prompt:
     """Build the system prompt.
 
@@ -103,6 +106,12 @@ def compose(
             parts.append(fragment("capped"))
         if memories is not None:
             parts.append(fragment("memory"))
+        if screen:
+            parts.append(fragment("screen"))
+    if voice:
+        parts.append(fragment("voice"))
+    if frames:
+        parts.append(fragment("frames"))
     if memories:
         parts.append(
             "What you remember about this user (their own words; use when it "

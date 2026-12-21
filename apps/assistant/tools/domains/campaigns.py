@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import ToolContext
+from apps.campaigns.services import insights
 from apps.campaigns.services.board import (
     CampaignMetricsService,
     GetCampaignService,
@@ -120,3 +121,26 @@ async def campaign_stats(ctx: ToolContext, args: StatsArgs) -> dict:
             for row in metrics[:31]
         ],
     }
+
+
+@assistant_tool(
+    name="campaign_funnel",
+    domain="campaigns",
+    label="Checking the campaign funnel",
+    description=(
+        "Where a campaign's contacts are: how many were queued, reached, "
+        "completed or dropped out, step by step."
+    ),
+    permission=Permission.CAMPAIGNS_READ,
+    args_model=StatsArgs,
+    examples=(
+        "Where are people dropping off in the renewals campaign?",
+        "How many contacts are still waiting to be called?",
+        "Show the funnel for this campaign",
+    ),
+    mirrors=f"{VIEWS}.get_funnel",
+)
+async def campaign_funnel(ctx: ToolContext, args: StatsArgs) -> dict:
+    return await insights.campaign_funnel(
+        organisation_id=ctx.organisation_id, campaign_id=args.campaign_id
+    )

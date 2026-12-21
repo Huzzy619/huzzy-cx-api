@@ -15,6 +15,8 @@ from apps.assistant.schemas import (
     PlanStepPatch,
     PlanStepUpIn,
     PlanStepUpOut,
+    SpokenDecisionIn,
+    SpokenDecisionOut,
 )
 from apps.assistant.services.plans import (
     ApprovePlanService,
@@ -25,6 +27,7 @@ from apps.assistant.services.plans import (
     PlanStepUpService,
     RefreshPlanService,
     RetryPlanService,
+    SpokenDecisionService,
     UndoPlanService,
 )
 from apps.assistant.services.writes import (
@@ -44,6 +47,21 @@ async def list_plans(request, status: str | None = None, thread_id: UUID | None 
 
     return await ListPlansService(
         principal=request.auth, status=status, thread_id=thread_id
+    ).process()
+
+
+@router.post("/plans/{plan_id}/spoken-decision", response=SpokenDecisionOut)
+@require_permission(Permission.ASSISTANT_USE)
+async def spoken_decision(request, plan_id: UUID, payload: SpokenDecisionIn):
+    """What the user said after a plan was read aloud: approve, reject or
+    other. A yes only counts for low-risk plans; the rest need a tap."""
+
+    return await SpokenDecisionService(
+        principal=request.auth,
+        plan_id=plan_id,
+        utterance=payload.utterance,
+        revision=payload.revision,
+        frame_attached=payload.frame_attached,
     ).process()
 
 
@@ -143,4 +161,8 @@ async def update_settings(request, payload: AssistantSettingsPatch):
         principal=request.auth,
         writes_enabled=payload.writes_enabled,
         write_roles=payload.write_roles,
+        voice_enabled=payload.voice_enabled,
+        force_own_speech=payload.force_own_speech,
+        allow_sharing=payload.allow_sharing,
+        confirm_shared_with_plan=payload.confirm_shared_with_plan,
     ).process()

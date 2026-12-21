@@ -1,0 +1,16 @@
+{
+  "voices": {
+    "jacqueline": "assistant-voices/jacqueline-657549cf84.mp3",
+    "skylar": "assistant-voices/skylar-6182de9ae0.mp3",
+    "daniel": "assistant-voices/daniel-bc2d25087c.mp3",
+    "gemma": "assistant-voices/gemma-039bf779cd.mp3",
+    "archie": "assistant-voices/archie-37276718e0.mp3",
+    "julia": "assistant-voices/julia-4497c8db4e.mp3",
+    "lindiwe": "assistant-voices/lindiwe-41fa21571e.mp3",
+    "arlo": "assistant-voices/arlo-c79fbf2fda.mp3"
+  },
+  "intros": {
+    "welcome": "assistant-voices/intro-welcome-1e92a1ed03.mp3",
+    "choose": "assistant-voices/intro-choose-b8f480aca7.mp3"
+  }
+}

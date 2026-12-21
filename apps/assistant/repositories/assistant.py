@@ -10,6 +10,7 @@ from apps.assistant.models import (
     AssistantMessage,
     AssistantRun,
     AssistantThread,
+    AssistantVoiceSession,
     SavedAnswer,
 )
 from apps.common.base_repository import BaseRepository
@@ -132,9 +133,32 @@ class AssistantRunRepository(BaseRepository[AssistantRun]):
         ]
 
 
+class AssistantVoiceSessionRepository(BaseRepository[AssistantVoiceSession]):
+    model = AssistantVoiceSession
+
+    async def credits_since(self, *, organisation_id, since: datetime) -> int:
+        totals = await self.filter(
+            organisation_id=organisation_id, created_at__gte=since
+        ).aaggregate(total=Sum("credits"))
+        return totals["total"] or 0
+
+    async def open_for_user(
+        self, *, organisation_id, user_id
+    ) -> list[AssistantVoiceSession]:
+        """Sessions the user started and has not ended."""
+
+        return [
+            row
+            async for row in self.filter(
+                organisation_id=organisation_id, user_id=user_id, ended_at__isnull=True
+            )
+        ]
+
+
 assistant_thread_repository = AssistantThreadRepository()
 assistant_message_repository = AssistantMessageRepository()
 assistant_run_repository = AssistantRunRepository()
+assistant_voice_session_repository = AssistantVoiceSessionRepository()
 
 
 class SavedAnswerRepository(BaseRepository[SavedAnswer]):

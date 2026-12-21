@@ -237,6 +237,49 @@ class AssistantSettings(BaseModel):
     writes_enabled = models.BooleanField(default=True)
     # Roles that may have Kora make changes for them.
     write_roles = models.JSONField(default=default_write_roles, blank=True)
+    # Voice mode and dictation (AK15): the organisation can switch voice off,
+    # and can make dictation use our speech service instead of the device's.
+    voice_enabled = models.BooleanField(default=True)
+    force_own_speech = models.BooleanField(default=False)
+    # Show Kora (AK19): the organisation can stop people sharing a screen,
+    # camera or selected area with Ask Kora.
+    allow_sharing = models.BooleanField(default=True)
+    # Operate the screen (AK21): require a plan, not a one-line confirmation,
+    # for changes others will see.
+    confirm_shared_with_plan = models.BooleanField(default=False)
+
+
+class AssistantUserSettings(BaseModel):
+    """One person's voice choices in one organisation (AK22). Never shared:
+    the app reads and writes only the signed-in person's own row."""
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        user_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_user_settings",
+    )
+    user = models.ForeignKey(
+        "identity.User",
+        on_delete=models.CASCADE,
+        related_name="assistant_user_settings",
+    )
+    # A slug from apps.assistant.voices.catalogue; empty means the default.
+    voice_id = models.CharField(max_length=40, blank=True, default="")
+    captions_on = models.BooleanField(default=True)
+    # Null until the person has pressed OK on the first-time welcome.
+    voice_welcome_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organisation", "user"],
+                name="assistant_user_settings_one_per_person",
+            )
+        ]
 
 
 class AssistantPlan(BaseModel):
@@ -312,6 +355,17 @@ class AssistantPlan(BaseModel):
     # A step needs someone else's approval or the plan touches billing: the
     # user confirms it's them before approving (ASK-PLAN-24).
     needs_step_up = models.BooleanField(default=False)
+
+    class ApprovedVia(models.TextChoices):
+        TAP = "tap", "Tapped approve"
+        VOICE = "voice", "Said yes"
+
+    # A clear spoken yes was accepted for this revision (AK17). Editing the
+    # plan raises its revision, which makes the yes void.
+    spoken_ok_revision = models.PositiveIntegerField(null=True, blank=True)
+    approved_via = models.CharField(
+        max_length=8, choices=ApprovedVia.choices, default=ApprovedVia.TAP
+    )
 
     class Meta(BaseModel.Meta):
         constraints = [
@@ -703,4 +757,42 @@ class AssistantMemory(BaseModel):
                 fields=["organisation", "user", "expires_at"],
                 name="assistant_memory_user_idx",
             ),
+        ]
+
+
+class AssistantVoiceSession(BaseModel):
+    """One voice mode or dictation session: a LiveKit room with one person in
+    it (AK15, AK16). The server times it, never the app, and charges credits
+    for the time against the daily cap (ASK-VOICE-80, 81). No audio or text
+    is kept."""
+
+    class Mode(models.TextChoices):
+        ASSISTANT = "assistant", "Voice mode"
+        DICTATION = "dictation", "Dictation"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        user_id: UUID
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="assistant_voice_sessions",
+    )
+    user = models.ForeignKey(
+        "identity.User",
+        on_delete=models.CASCADE,
+        related_name="assistant_voice_sessions",
+    )
+    room = models.CharField(max_length=80, unique=True)
+    mode = models.CharField(max_length=20, choices=Mode.choices)
+    # Set when the session is finished and charged.
+    ended_at = models.DateTimeField(null=True, blank=True)
+    seconds = models.PositiveIntegerField(default=0)
+    credits = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["user", "ended_at"]),
+            models.Index(fields=["organisation", "created_at"]),
         ]

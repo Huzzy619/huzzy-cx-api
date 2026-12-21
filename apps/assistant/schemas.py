@@ -182,11 +182,89 @@ class PlanStepUpOut(Schema):
 class AssistantSettingsOut(Schema):
     writes_enabled: bool
     write_roles: list[str]
+    voice_enabled: bool = True
+    force_own_speech: bool = False
+    allow_sharing: bool = True
+    confirm_shared_with_plan: bool = False
 
 
 class AssistantSettingsPatch(Schema):
     writes_enabled: bool | None = None
     write_roles: list[str] | None = None
+    voice_enabled: bool | None = None
+    force_own_speech: bool | None = None
+    allow_sharing: bool | None = None
+    confirm_shared_with_plan: bool | None = None
+
+
+class VoiceSessionIn(Schema):
+    """Start Ask Kora voice mode or dictation (AK15)."""
+
+    mode: Literal["assistant", "dictation"]
+    thread_id: UUID | None = None
+    language: str | None = Field(None, max_length=16)
+
+
+class VoiceChoiceOut(Schema):
+    """One voice a person can pick (AK22)."""
+
+    id: str
+    name: str
+    character: str
+
+
+class VoiceUserSettingsOut(Schema):
+    """One person's voice choices. The welcome is shown until it is seen."""
+
+    voice_id: str
+    captions_on: bool
+    welcome_seen: bool
+
+
+class VoiceUserSettingsPatch(Schema):
+    voice_id: str | None = Field(None, max_length=40)
+    captions_on: bool | None = None
+    # True once the person has pressed OK on the welcome; False replays it.
+    welcome_seen: bool | None = None
+
+
+class VoiceGreetingIn(Schema):
+    thread_id: UUID | None = None
+
+
+class VoiceGreetingOut(Schema):
+    text: str
+    # True when the thread already had messages and the line refers to them.
+    continues: bool
+
+
+class SpokenDecisionIn(Schema):
+    """What the user said after Kora read a plan out (AK17)."""
+
+    utterance: str = Field(max_length=300)
+    revision: int
+    # A camera or screen frame is attached to this turn (AK19, ASK-VOICE-44).
+    frame_attached: bool = False
+
+
+class SpokenDecisionOut(Schema):
+    decision: Literal["approve", "reject", "other"]
+    # True only when a spoken yes can approve this plan.
+    spoken_allowed: bool
+    # Why a tap is needed, in words Kora can say.
+    reason: str = ""
+
+
+class VoiceSessionEndOut(Schema):
+    seconds: int
+    credits: int
+
+
+class VoiceSessionOut(Schema):
+    url: str
+    token: str
+    room: str
+    expires_at: datetime
 
 
 class PlanWorkIn(Schema):
@@ -382,3 +460,36 @@ class MemoryList(Schema):
 class MemoryPatchIn(Schema):
     text: str | None = Field(default=None, min_length=3, max_length=300)
     renew: bool = False
+
+
+class ScreenDecisionIn(Schema):
+    """What the user said while the app asked "Save these changes?" (AK21)."""
+
+    utterance: str = Field(max_length=300)
+    # What the app asked, in a few words, so the judge knows what "yes" answers.
+    summary: str = Field(default="", max_length=200)
+    # A camera or screen frame is attached to this turn (ASK-VOICE-44).
+    frame_attached: bool = False
+
+
+class ScreenDecisionOut(Schema):
+    decision: Literal["approve", "reject", "other"]
+    # True only when a spoken or typed yes may confirm the save.
+    allowed: bool
+    reason: str = ""
+
+
+class ScreenActionIn(Schema):
+    """One save, handover or undo Kora made on a screen, for the audit log."""
+
+    kind: Literal["click", "form"]
+    # The declared control or form, e.g. "organisation".
+    target: str = Field(min_length=1, max_length=80)
+    tier: Literal["own", "shared", "never"]
+    outcome: Literal["saved", "failed", "undone", "declined", "handed_over"]
+    # The registry page key, e.g. "settings_organisation".
+    page: str = Field(default="", max_length=80)
+
+
+class ScreenActionOut(Schema):
+    recorded: bool

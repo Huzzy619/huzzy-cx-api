@@ -167,6 +167,8 @@ async def _run(run: Run, queue: asyncio.Queue) -> None:
             queue.put_nowait(_error_event(code, message))
         finally:
             watcher.cancel()
+            # A shared picture is for this run only.
+            run.context.frames = []
             try:
                 await _finish(run, usage.usage_metadata, started)
             except Exception:
@@ -178,6 +180,8 @@ def _observe(event: BaseEvent, run: Run, started: float, queue: asyncio.Queue) -
     """Note what the run record needs as events go by."""
 
     record = run.record
+    if event.type == EventType.RUN_STARTED and run.context.frames_note:
+        queue.put_nowait(notice_event("frames", run.context.frames_note))
     if event.type == EventType.RUN_STARTED and run.context.degraded:
         queue.put_nowait(
             notice_event(

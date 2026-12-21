@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from apps.ai_core.chat import structured_model
+
 _MAX_LINES = 400
 _MAX_CHARS = 24_000
 
@@ -69,7 +71,7 @@ def transcript_text(timeline: list[dict]) -> str:
 
 
 async def extract(model, transcript: str) -> DeepExtraction:
-    structured = model.with_structured_output(DeepExtraction)
+    structured = structured_model(model, DeepExtraction)
     result = await structured.ainvoke(
         [
             {"role": "system", "content": INSTRUCTIONS},

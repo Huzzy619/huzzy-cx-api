@@ -77,6 +77,10 @@ def test_finance_gets_billing_audit_and_the_tools_that_need_no_permission():
         "invoices",
         "request_top_up",
         "audit_search",
+        # AK18: the plan, the ledger and the security log, as their pages allow.
+        "subscription_plan",
+        "credit_history",
+        "security_audit",
         # Finance approves top-ups.
         "pending_approvals",
     }
@@ -247,7 +251,7 @@ async def test_an_unsupported_figure_is_regenerated_under_the_same_message_id(
     notices = [e for e in events if e.type == "CUSTOM" and e.name == "kora.notice"]
     assert notices == []
     # The correction told the model which figure was wrong.
-    assert "9999" in model.calls[-1][-1].content
+    assert "9999" in model.calls[-1][0].content
 
 
 async def test_an_answer_still_unsupported_after_one_retry_is_flagged(monkeypatch):

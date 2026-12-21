@@ -22,7 +22,9 @@ from apps.assistant.views.internal import router as internal_assistant_router
 from apps.assistant.views.memories import router as assistant_memories_router
 from apps.assistant.views.plans import router as assistant_plans_router
 from apps.assistant.views.saved_answers import router as assistant_saved_router
+from apps.assistant.views.screen_actions import router as assistant_screen_router
 from apps.assistant.views.threads import router as assistant_threads_router
+from apps.assistant.views.voice import router as assistant_voice_router
 from apps.audit.views.events import router as audit_router
 from apps.billing.views.catalog import router as billing_catalog_router
 from apps.billing.views.credits import router as billing_credits_router
@@ -220,6 +222,8 @@ _org("/billing", billing_subscriptions_router, tags=["billing"])
 _org("/audit", audit_router, tags=["audit"])
 _org("/mobile", mobile_home_router, tags=["mobile"])
 _org("/assistant/threads", assistant_threads_router, tags=["assistant"])
+_org("/assistant/voice", assistant_voice_router, tags=["assistant"])
+_org("/assistant/screen-actions", assistant_screen_router, tags=["assistant"])
 _org("/assistant", assistant_router, tags=["assistant"])
 _org("/assistant", assistant_plans_router, tags=["assistant"])
 _org("/assistant", assistant_saved_router, tags=["assistant"])

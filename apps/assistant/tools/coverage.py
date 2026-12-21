@@ -15,6 +15,7 @@ from typing import Any
 from django.conf import settings
 
 from apps.assistant.tools import registry
+from apps.assistant.tools.exclusions import EXCLUDED, NOT_YET
 from apps.assistant.tools.spec import ToolSpec
 
 # Tags that are not things a person does in the console.
@@ -149,6 +150,36 @@ def candidate_rows(spec_path: Path | None = None) -> list[CandidateRow]:
     return rows
 
 
+PREFIX = "/api/v1/{organisation_id}"
+
+
+def _bare(path: str) -> str:
+    return path.removeprefix(PREFIX)
+
+
+def unclassified(candidates: list[CandidateRow]) -> list[str]:
+    """Read operations with no tool, no exclusion and no place on the
+    backlog (ASK-TOOL-22)."""
+
+    known = EXCLUDED.keys() | NOT_YET.keys()
+    return [
+        row.path
+        for row in candidates
+        if row.tier == "read" and not row.covered_by and _bare(row.path) not in known
+    ]
+
+
+def stale_exclusions(candidates: list[CandidateRow]) -> list[str]:
+    """Entries that name no read operation, or one a tool now covers."""
+
+    open_reads = {
+        _bare(row.path)
+        for row in candidates
+        if row.tier == "read" and not row.covered_by
+    }
+    return sorted((EXCLUDED.keys() | NOT_YET.keys()) - open_reads)
+
+
 def markdown(rows: list[CoverageRow], candidates: list[CandidateRow]) -> str:
     reads = [row for row in candidates if row.tier == "read"]
     covered_reads = {row.path for row in reads if row.covered_by}
@@ -180,10 +211,25 @@ def markdown(rows: list[CoverageRow], candidates: list[CandidateRow]) -> str:
         "",
         "## Read operations not yet covered",
         "",
-        "| Method | Path | Permission |",
-        "| --- | --- | --- |",
+        "| Method | Path | Permission | Next slice |",
+        "| --- | --- | --- | --- |",
     ]
     for row in reads:
         if not row.covered_by:
-            lines.append(f"| {row.method} | `{row.path}` | {row.permission} |")
+            path = _bare(row.path)
+            if path in EXCLUDED:
+                continue
+            lines.append(
+                f"| {row.method} | `{row.path}` | {row.permission} | "
+                f"{NOT_YET.get(path, 'Not classified')} |"
+            )
+    lines += [
+        "",
+        "## Left out on purpose",
+        "",
+        "| Path | Why |",
+        "| --- | --- |",
+    ]
+    for path, reason in EXCLUDED.items():
+        lines.append(f"| `{path}` | {reason} |")
     return "\n".join(lines) + "\n"

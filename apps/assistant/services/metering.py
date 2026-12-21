@@ -14,7 +14,10 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.assistant.models import AssistantRun
-from apps.assistant.repositories.assistant import assistant_run_repository
+from apps.assistant.repositories.assistant import (
+    assistant_run_repository,
+    assistant_voice_session_repository,
+)
 from apps.billing.services.usage import record_usage
 from apps.organisations.repositories.organisation import organisation_repository
 
@@ -35,14 +38,49 @@ def _start_of_today() -> datetime:
 
 
 async def credits_spent_today(organisation_id: str) -> int:
+    since = _start_of_today()
     return await assistant_run_repository.credits_since(
-        organisation_id=organisation_id, since=_start_of_today()
+        organisation_id=organisation_id, since=since
+    ) + await assistant_voice_session_repository.credits_since(
+        organisation_id=organisation_id, since=since
     )
 
 
 async def over_daily_cap(organisation_id: str) -> bool:
     cap = settings.ASSISTANT_DAILY_CREDIT_CAP
     return bool(cap) and await credits_spent_today(organisation_id) >= cap
+
+
+def voice_credits_for(seconds: int, *, dictation: bool = False) -> int:
+    """Credits for ``seconds`` of voice, rounded up; a session that ran at all
+    costs at least one. Dictation is speech-to-text only, a quarter of the rate."""
+
+    if seconds <= 0:
+        return 0
+    rate = settings.ASSISTANT_CREDITS_PER_VOICE_MINUTE / (4 if dictation else 1)
+    return max(1, math.ceil(seconds / 60 * rate))
+
+
+async def record_voice_usage(session) -> None:
+    """The billing usage row for a finished voice session (idempotent on its id)."""
+
+    if not session.credits:
+        return
+    organisation = await organisation_repository.aget(id=session.organisation_id)
+    await record_usage(
+        organisation=organisation,
+        metric_code=METRIC_CODE,
+        properties={
+            "source": "assistant_voice",
+            "user_id": str(session.user_id),
+            "mode": session.mode,
+            "seconds": session.seconds,
+            "credits": session.credits,
+        },
+        idempotency_key=f"{METRIC_CODE}_voice_{session.id}",
+        aggregate_id=session.id,
+        ref=str(session.id),
+    )
 
 
 async def record_run_usage(run: AssistantRun) -> None:

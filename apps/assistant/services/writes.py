@@ -20,8 +20,22 @@ async def settings_for(organisation_id) -> dict[str, Any]:
         organisation_id=organisation_id
     ).afirst()
     if row is None:
-        return {"writes_enabled": True, "write_roles": default_write_roles()}
-    return {"writes_enabled": row.writes_enabled, "write_roles": list(row.write_roles)}
+        return {
+            "writes_enabled": True,
+            "write_roles": default_write_roles(),
+            "voice_enabled": True,
+            "force_own_speech": False,
+            "allow_sharing": True,
+            "confirm_shared_with_plan": False,
+        }
+    return {
+        "writes_enabled": row.writes_enabled,
+        "write_roles": list(row.write_roles),
+        "voice_enabled": row.voice_enabled,
+        "force_own_speech": row.force_own_speech,
+        "allow_sharing": row.allow_sharing,
+        "confirm_shared_with_plan": row.confirm_shared_with_plan,
+    }
 
 
 async def writes_allowed(principal: SecurityContext) -> bool:
@@ -43,12 +57,24 @@ SETTINGS_ROLES = ("owner", "admin")
 
 class UpdateAssistantSettingsService(BaseService):
     def __init__(
-        self, *, principal: SecurityContext, writes_enabled=None, write_roles=None
+        self,
+        *,
+        principal: SecurityContext,
+        writes_enabled=None,
+        write_roles=None,
+        voice_enabled=None,
+        force_own_speech=None,
+        allow_sharing=None,
+        confirm_shared_with_plan=None,
     ):
         self.principal = principal
         self.organisation_id = principal.organisation_id
         self.writes_enabled = writes_enabled
         self.write_roles = write_roles
+        self.voice_enabled = voice_enabled
+        self.force_own_speech = force_own_speech
+        self.allow_sharing = allow_sharing
+        self.confirm_shared_with_plan = confirm_shared_with_plan
 
     async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         if self.principal.role not in SETTINGS_ROLES:
@@ -58,6 +84,14 @@ class UpdateAssistantSettingsService(BaseService):
             current["writes_enabled"] = self.writes_enabled
         if self.write_roles is not None:
             current["write_roles"] = [r for r in ROLES if r in self.write_roles]
+        if self.voice_enabled is not None:
+            current["voice_enabled"] = self.voice_enabled
+        if self.force_own_speech is not None:
+            current["force_own_speech"] = self.force_own_speech
+        if self.allow_sharing is not None:
+            current["allow_sharing"] = self.allow_sharing
+        if self.confirm_shared_with_plan is not None:
+            current["confirm_shared_with_plan"] = self.confirm_shared_with_plan
         await AssistantSettings.objects.aupdate_or_create(
             organisation_id=self.organisation_id, defaults=current
         )

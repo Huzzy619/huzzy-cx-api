@@ -835,6 +835,26 @@
       },
       "AssistantSettingsOut": {
         "properties": {
+          "allow_sharing": {
+            "default": true,
+            "title": "Allow Sharing",
+            "type": "boolean"
+          },
+          "confirm_shared_with_plan": {
+            "default": false,
+            "title": "Confirm Shared With Plan",
+            "type": "boolean"
+          },
+          "force_own_speech": {
+            "default": false,
+            "title": "Force Own Speech",
+            "type": "boolean"
+          },
+          "voice_enabled": {
+            "default": true,
+            "title": "Voice Enabled",
+            "type": "boolean"
+          },
           "write_roles": {
             "items": {
               "type": "string"
@@ -856,6 +876,50 @@
       },
       "AssistantSettingsPatch": {
         "properties": {
+          "allow_sharing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Sharing"
+          },
+          "confirm_shared_with_plan": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Shared With Plan"
+          },
+          "force_own_speech": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Force Own Speech"
+          },
+          "voice_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Enabled"
+          },
           "write_roles": {
             "anyOf": [
               {
@@ -12963,6 +13027,126 @@
         "title": "ScopeRead",
         "type": "object"
       },
+      "ScreenActionIn": {
+        "description": "One save, handover or undo Kora made on a screen, for the audit log.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "click",
+              "form"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "saved",
+              "failed",
+              "undone",
+              "declined",
+              "handed_over"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "page": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Page",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "own",
+              "shared",
+              "never"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "target",
+          "tier",
+          "outcome"
+        ],
+        "title": "ScreenActionIn",
+        "type": "object"
+      },
+      "ScreenActionOut": {
+        "properties": {
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recorded"
+        ],
+        "title": "ScreenActionOut",
+        "type": "object"
+      },
+      "ScreenDecisionIn": {
+        "description": "What the user said while the app asked \"Save these changes?\" (AK21).",
+        "properties": {
+          "frame_attached": {
+            "default": false,
+            "title": "Frame Attached",
+            "type": "boolean"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Summary",
+            "type": "string"
+          },
+          "utterance": {
+            "maxLength": 300,
+            "title": "Utterance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "utterance"
+        ],
+        "title": "ScreenDecisionIn",
+        "type": "object"
+      },
+      "ScreenDecisionOut": {
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject",
+              "other"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "allowed"
+        ],
+        "title": "ScreenDecisionOut",
+        "type": "object"
+      },
       "ScreenPopOut": {
         "properties": {
           "customer_ref": {
@@ -13790,6 +13974,59 @@
           "last_error_class"
         ],
         "title": "SourceRead",
+        "type": "object"
+      },
+      "SpokenDecisionIn": {
+        "description": "What the user said after Kora read a plan out (AK17).",
+        "properties": {
+          "frame_attached": {
+            "default": false,
+            "title": "Frame Attached",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "utterance": {
+            "maxLength": 300,
+            "title": "Utterance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "utterance",
+          "revision"
+        ],
+        "title": "SpokenDecisionIn",
+        "type": "object"
+      },
+      "SpokenDecisionOut": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "reject",
+              "other"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "spoken_allowed": {
+            "title": "Spoken Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "decision",
+          "spoken_allowed"
+        ],
+        "title": "SpokenDecisionOut",
         "type": "object"
       },
       "StartSimulationSessionInput": {
@@ -15454,6 +15691,155 @@
         "title": "VoiceAgentVersionRead",
         "type": "object"
       },
+      "VoiceChoiceOut": {
+        "description": "One voice a person can pick (AK22).",
+        "properties": {
+          "character": {
+            "title": "Character",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "character"
+        ],
+        "title": "VoiceChoiceOut",
+        "type": "object"
+      },
+      "VoiceGreetingIn": {
+        "properties": {
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "title": "VoiceGreetingIn",
+        "type": "object"
+      },
+      "VoiceGreetingOut": {
+        "properties": {
+          "continues": {
+            "title": "Continues",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "continues"
+        ],
+        "title": "VoiceGreetingOut",
+        "type": "object"
+      },
+      "VoiceSessionEndOut": {
+        "properties": {
+          "credits": {
+            "title": "Credits",
+            "type": "integer"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seconds",
+          "credits"
+        ],
+        "title": "VoiceSessionEndOut",
+        "type": "object"
+      },
+      "VoiceSessionIn": {
+        "description": "Start Ask Kora voice mode or dictation (AK15).",
+        "properties": {
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "mode": {
+            "enum": [
+              "assistant",
+              "dictation"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "VoiceSessionIn",
+        "type": "object"
+      },
+      "VoiceSessionOut": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "room": {
+            "title": "Room",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "token",
+          "room",
+          "expires_at"
+        ],
+        "title": "VoiceSessionOut",
+        "type": "object"
+      },
       "VoiceToolRunInput": {
         "additionalProperties": false,
         "properties": {
@@ -15486,6 +15872,70 @@
           "idempotency_key"
         ],
         "title": "VoiceToolRunInput",
+        "type": "object"
+      },
+      "VoiceUserSettingsOut": {
+        "description": "One person's voice choices. The welcome is shown until it is seen.",
+        "properties": {
+          "captions_on": {
+            "title": "Captions On",
+            "type": "boolean"
+          },
+          "voice_id": {
+            "title": "Voice Id",
+            "type": "string"
+          },
+          "welcome_seen": {
+            "title": "Welcome Seen",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "voice_id",
+          "captions_on",
+          "welcome_seen"
+        ],
+        "title": "VoiceUserSettingsOut",
+        "type": "object"
+      },
+      "VoiceUserSettingsPatch": {
+        "properties": {
+          "captions_on": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captions On"
+          },
+          "voice_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Id"
+          },
+          "welcome_seen": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Welcome Seen"
+          }
+        },
+        "title": "VoiceUserSettingsPatch",
         "type": "object"
       },
       "WebhookDeliveryRead": {
@@ -19725,6 +20175,55 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/assistant/plans/{plan_id}/spoken-decision": {
+      "post": {
+        "description": "What the user said after a plan was read aloud: approve, reject or\nother. A yes only counts for low-risk plans; the rest need a tap.",
+        "operationId": "apps_assistant_views_plans_spoken_decision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpokenDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpokenDecisionOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Spoken Decision",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/step-up": {
       "post": {
         "description": "Confirm it's you before approving a plan with a high-risk step: your\npassword on the web, the step-up token from the phone app.",
@@ -19998,6 +20497,82 @@
           }
         ],
         "summary": "Open Saved Answer",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/screen-actions": {
+      "post": {
+        "description": "Audit a save, undo, decline or handover Kora made on a screen.",
+        "operationId": "apps_assistant_views_screen_actions_record_screen_action",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenActionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenActionOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Record Screen Action",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/screen-actions/decision": {
+      "post": {
+        "description": "What the user said to \"Save these changes?\": approve, reject or other.\nFails closed: unsure is other.",
+        "operationId": "apps_assistant_views_screen_actions_screen_decision",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenDecisionOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Screen Decision",
         "tags": [
           "assistant"
         ]
@@ -20395,6 +20970,277 @@
           }
         ],
         "summary": "Ask Kora Usage",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/voice/greeting": {
+      "post": {
+        "description": "What Kora says when voice mode opens.",
+        "operationId": "apps_assistant_views_voice_voice_greeting",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceGreetingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceGreetingOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Voice Greeting",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/voice/intro/{name}": {
+      "get": {
+        "description": "A spoken line of the first-time welcome.",
+        "operationId": "apps_assistant_views_voice_voice_intro",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Voice Intro",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/voice/sessions": {
+      "post": {
+        "description": "A room to talk to Kora in, or to dictate into, and a token to join it.",
+        "operationId": "apps_assistant_views_voice_start_voice_session",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceSessionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSessionOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Start Voice Session",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/voice/sessions/{room}/end": {
+      "post": {
+        "description": "Close your voice session. The server times it, so the app can't\nunder-report, and charges its credits.",
+        "operationId": "apps_assistant_views_voice_end_voice_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room",
+            "required": true,
+            "schema": {
+              "title": "Room",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSessionEndOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "End Voice Session",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/voice/settings": {
+      "get": {
+        "description": "Your own voice, caption and welcome settings.",
+        "operationId": "apps_assistant_views_voice_get_voice_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceUserSettingsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Voice Settings",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "patch": {
+        "operationId": "apps_assistant_views_voice_patch_voice_settings",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceUserSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceUserSettingsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Patch Voice Settings",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/voice/voices": {
+      "get": {
+        "description": "The voices a person can pick for voice mode.",
+        "operationId": "apps_assistant_views_voice_list_voices",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VoiceChoiceOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Voices",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/assistant/voice/voices/{slug}/sample": {
+      "get": {
+        "description": "A short pre-recorded clip of one voice.",
+        "operationId": "apps_assistant_views_voice_voice_sample",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Voice Sample",
         "tags": [
           "assistant"
         ]

@@ -12,6 +12,7 @@ from livekit.agents import AgentServer, JobContext, JobProcess, cli
 from voice_worker.clients.kora_client import shared_ssl_context
 from voice_worker.config.capabilities import ConfigurationError, check_startup, describe
 from voice_worker.config.settings import get_settings
+from voice_worker.jobs.assistant import is_assistant_job, run_assistant_mode
 from voice_worker.jobs.hold import is_hold_job, run_hold_job
 from voice_worker.jobs.job_metadata import parse_job_metadata
 from voice_worker.jobs.runtime import run_voice_job
@@ -76,6 +77,10 @@ async def entrypoint(ctx: JobContext) -> None:
     if is_transcribe_job(metadata):
         # Live transcript for a supervisor (M09): listens only, stores nothing.
         await run_transcribe_job(ctx)
+        return
+    if is_assistant_job(metadata):
+        # Ask Kora voice mode or dictation (AK14, AK15): speech only, no model.
+        await run_assistant_mode(ctx, metadata)
         return
     await run_voice_job(ctx, metadata)
 

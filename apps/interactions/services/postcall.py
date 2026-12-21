@@ -393,7 +393,10 @@ async def extract_deep(*, interaction_id, organisation_id) -> dict:
     await _observe(
         interaction,
         stage="deep",
-        model_name=str(getattr(model, "model_name", "")),
+        # OpenAI models call it ``model_name``, Claude ones ``model``.
+        model_name=str(
+            getattr(model, "model_name", None) or getattr(model, "model", "")
+        ),
         token_total=0,
     )
     return result

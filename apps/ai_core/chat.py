@@ -121,7 +121,8 @@ def build_chat_model(
 ):
     """Build a LangChain chat model; keys come from the provider env vars.
 
-    ``temperature=None`` sends none, for reasoning models that refuse one.
+    ``temperature`` is a preference: it is left out for models that refuse one,
+    so callers don't need to know which model they get.
     """
 
     model_name = resolve_model_name(model)
@@ -134,16 +135,43 @@ def build_chat_model(
         )
 
     model_id = _normalise_model_name(model_name)
+    provider = model_id.partition(":")[0]
     kwargs: dict[str, Any] = {
         "timeout": timeout,
         "max_retries": max_retries,
-        **_connection_kwargs(model_id.partition(":")[0]),
+        **_connection_kwargs(provider),
     }
-    if temperature is not None:
-        kwargs["temperature"] = temperature
     from langchain.chat_models import init_chat_model
 
+    if temperature is not None and _may_take_temperature(model_id):
+        chat = init_chat_model(model_id, temperature=temperature, **kwargs)
+        # LangChain's model profile knows of refusals our catalogue doesn't list.
+        if (getattr(chat, "profile", None) or {}).get("temperature") is not False:
+            return chat
     return init_chat_model(model_id, **kwargs)
+
+
+def _may_take_temperature(model_id: str) -> bool:
+    # Current Claude models reject it, including ones newer than any list.
+    if model_id.startswith("anthropic:"):
+        return False
+    from apps.voice_agents.provider_catalog import takes_temperature
+
+    return takes_temperature(model_id)
+
+
+def structured_model(model: Any, schema: type, **kwargs: Any) -> Any:
+    """``model.with_structured_output(schema)``, by the method its provider takes.
+
+    LangChain's default for Claude forces a tool call, which thinking models
+    refuse, so Claude is given the JSON schema instead.
+    """
+
+    is_claude = getattr(model, "_llm_type", None) == "anthropic-chat"
+    profile = getattr(model, "profile", None) or {}
+    if is_claude and profile.get("structured_output") is not False:
+        kwargs["method"] = "json_schema"
+    return model.with_structured_output(schema, **kwargs)
 
 
 def message_text(response: Any) -> str:

@@ -139,12 +139,18 @@ def _approve(
     state.move(plan, Plan.RUNNING)
     plan.approved_at = timezone.now()
     plan.approved_by_id = UUID(str(principal.user_id))
+    plan.approved_via = (
+        AssistantPlan.ApprovedVia.VOICE
+        if plan.spoken_ok_revision == revision
+        else AssistantPlan.ApprovedVia.TAP
+    )
     plan.workflow_id = f"assistant-plan:{plan.id}"
     plan.save(
         update_fields=[
             "status",
             "approved_at",
             "approved_by",
+            "approved_via",
             "workflow_id",
             "updated_at",
         ]
@@ -154,7 +160,11 @@ def _approve(
         aggregate_type="assistant_plan",
         aggregate_id=plan.id,
         event_type=APPROVED_EVENT,
-        payload={"plan_id": str(plan.id), "steps": len(included)},
+        payload={
+            "plan_id": str(plan.id),
+            "steps": len(included),
+            "approved_via": plan.approved_via,
+        },
     )
     _audit(
         plan,
@@ -162,6 +172,7 @@ def _approve(
         "assistant.plan.approved",
         steps=len(included),
         step_up=step_up_method,
+        approved_via=plan.approved_via,
     )
     return True
 

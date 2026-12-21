@@ -15,6 +15,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
+from apps.ai_core.chat import structured_model
 from apps.assistant.insights.candidate import Candidate
 from apps.assistant.llm import default_model
 from apps.assistant.tools import grounding
@@ -93,8 +94,8 @@ async def explain(
 
     finding = _finding(candidate)
     try:
-        model = (model_factory or default_model)().with_structured_output(
-            CardText, include_raw=True
+        model = structured_model(
+            (model_factory or default_model)(), CardText, include_raw=True
         )
         reply = await model.ainvoke(
             [SystemMessage(content=SYSTEM), HumanMessage(content=finding)]

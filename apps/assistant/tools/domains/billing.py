@@ -5,10 +5,13 @@ Every billing tool needs ``billing:read``; the forecast also needs
 ``billing:manage`` (owner and finance), because it is a spending decision.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+from zoneinfo import ZoneInfo
 
 from django.db.models import Sum
 from django.utils import timezone
+from pydantic import BaseModel, Field
 
 from apps.assistant.services import metering
 from apps.assistant.tools import periods
@@ -16,13 +19,26 @@ from apps.assistant.tools.periods import PeriodArgs
 from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import NoArgs, ToolContext
 from apps.billing.models import CreditLedgerEntry
+from apps.billing.services.credits import ledger_entries_queryset
 from apps.billing.services.invoices import billing_summary, list_invoices
+from apps.billing.services.operations import GetSubscriptionService
 from apps.common.permissions import Permission
 from apps.organisations.repositories.organisation import organisation_repository
 
 VIEWS = "apps.billing.views.credits"
 # Days of spending the forecast averages over.
 FORECAST_DAYS = 14
+
+
+def _local_date(iso: str | None, zone: str) -> str | None:
+    """The date in the user's time zone, so "renews on" matches the page."""
+
+    if not iso:
+        return None
+    moment = datetime.fromisoformat(iso)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(ZoneInfo(zone)).date().isoformat()
 
 
 async def _organisation(ctx: ToolContext):
@@ -163,3 +179,76 @@ async def credit_forecast(ctx: ToolContext, args: NoArgs) -> dict:
 )
 async def invoices(ctx: ToolContext, args: NoArgs) -> dict:
     return await list_invoices(organisation=await _organisation(ctx))
+
+
+@assistant_tool(
+    name="subscription_plan",
+    domain="billing",
+    label="Checking the plan",
+    description=(
+        "The organisation's plan: name, state, when the period ends, seats "
+        "used and allowed, what it includes, and any change waiting."
+    ),
+    permission=Permission.BILLING_READ,
+    examples=(
+        "What plan are we on?",
+        "When does our subscription renew?",
+        "How many seats does our plan include?",
+    ),
+    mirrors="apps.billing.views.subscriptions.get_subscription",
+)
+async def subscription_plan(ctx: ToolContext, args: NoArgs) -> dict:
+    plan = await GetSubscriptionService(organisation_id=ctx.organisation_id).process()
+    return {
+        "plan": plan["plan_name"],
+        "tier": plan["tier"],
+        "interval": plan["interval"],
+        "status": plan["status"],
+        "currency": plan["currency"],
+        "period_ends_at": _local_date(plan["current_period_ends_at"], ctx.timezone),
+        "seats_used": plan["seat_count"],
+        "seats_allowed": plan["max_seats"],
+        "features": plan["features"],
+        "cancels_at_period_end": plan["cancel_at_period_end"],
+        "pending_change": plan.get("pending_change"),
+    }
+
+
+class HistoryArgs(BaseModel):
+    direction: Literal["credit", "debit"] | None = Field(
+        None, description="credit is money in (top-ups), debit is credits used."
+    )
+
+
+@assistant_tool(
+    name="credit_history",
+    domain="billing",
+    label="Reading the credit ledger",
+    description=(
+        "The latest credit movements: top-ups, charges and refunds, each with "
+        "the amount, why, and the balance after."
+    ),
+    permission=Permission.BILLING_READ,
+    args_model=HistoryArgs,
+    examples=(
+        "Show our recent top-ups",
+        "What were the last charges on our balance?",
+        "When did we last add credits?",
+    ),
+    mirrors="apps.billing.views.credits.list_credit_ledger",
+)
+async def credit_history(ctx: ToolContext, args: HistoryArgs) -> dict:
+    rows = ledger_entries_queryset(
+        organisation=await _organisation(ctx), direction=args.direction
+    )
+    return {
+        "items": [
+            {
+                "at": row.created_at,
+                "credits": row.delta,
+                "reason": _reason_label(row.reason),
+                "balance_after": row.balance_after,
+            }
+            async for row in rows[:25]
+        ]
+    }

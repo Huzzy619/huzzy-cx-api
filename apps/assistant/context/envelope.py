@@ -49,11 +49,38 @@ class ChartRef(BaseModel):
     bucket: str | None = Field(None, max_length=40)
 
 
+AREA_RECORDS = 8
+AREA_PANELS = 5
+
+
+class Area(BaseModel):
+    """The box the user drew round part of the page (AK19, ASK-VOICE-66).
+
+    Only what the page marked inside the box: record ids and panel keys. The
+    server re-checks access and looks up the real data.
+    """
+
+    records: list[EntityRef] = Field(default_factory=list)
+    panels: list[ChartRef] = Field(default_factory=list)
+
+    @field_validator("records", mode="before")
+    @classmethod
+    def few_records(cls, value: Any) -> Any:
+        return value[:AREA_RECORDS] if isinstance(value, list) else []
+
+    @field_validator("panels", mode="before")
+    @classmethod
+    def few_panels(cls, value: Any) -> Any:
+        return value[:AREA_PANELS] if isinstance(value, list) else []
+
+
 class PageContext(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
     version: int = 1
     surface: Literal["web", "mobile"] = "web"
+    # How the user is talking: voice turns get short spoken answers (ASK-VOICE-32).
+    modality: Literal["text", "voice"] = "text"
     route: str = Field("", max_length=200)
     page: str | None = Field(None, max_length=40)
     entity: EntityRef | None = None
@@ -62,6 +89,7 @@ class PageContext(BaseModel):
     date_range: DateRange | None = Field(None, alias="dateRange")
     selection: Selection | None = None
     chart: ChartRef | None = None
+    area: Area | None = None
     visible: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("page")
