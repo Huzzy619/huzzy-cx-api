@@ -228,3 +228,5 @@ __marimo__/
 .DS_Store
 
 dump*
+# Local agent worktrees
+.claude/worktrees/
