@@ -58,14 +58,16 @@ class WorkflowArgs(BaseModel):
     label="Reading the workflow",
     description=(
         "A workflow's steps (key, kind, label, config) and the links between "
-        "them, from its draft if one is open, else its live version. Use the "
-        "keys to change it."
+        "them, from its draft if one is open, else its live version. A draft "
+        "also lists its problems, as the page shows them: what is wrong, what "
+        "it means for customers and how to fix it. Use the keys to change it."
     ),
     permission=Permission.WORKFLOWS_READ,
     args_model=WorkflowArgs,
     examples=(
         "What does the support workflow do?",
         "Walk me through the billing call flow",
+        "What's stopping this workflow from being published?",
     ),
     mirrors=f"{VIEWS}.get_definition",
 )
@@ -75,6 +77,13 @@ async def get_workflow(ctx: ToolContext, args: WorkflowArgs) -> dict:
     )
     live = row.active_version if not row.draft_open else None
     document = (live.dag_json if live else row.draft_json) or {}
+    found = (
+        []
+        if live
+        else await publish.check_document(
+            organisation_id=ctx.organisation_id, document=document
+        )
+    )
     return {
         "name": row.name,
         "from": "live version" if live else "draft",
@@ -94,6 +103,17 @@ async def get_workflow(ctx: ToolContext, args: WorkflowArgs) -> dict:
                 "label": edge.get("label") or "",
             }
             for edge in document.get("edges") or []
+        ],
+        "problems": [
+            {
+                "step": item.get("node_id"),
+                "stops_publishing": item["severity"] == "error",
+                "problem": item["title"],
+                "means": item["detail"],
+                "fix": item["fix"],
+            }
+            for item in found
+            if item["severity"] != "info"
         ],
         "link": f"/app/designer/workflows/{row.id}",
     }

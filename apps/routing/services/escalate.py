@@ -34,10 +34,8 @@ AGENT_RESERVED = "AGENT_RESERVED"
 OVERFLOW = "OVERFLOW"
 
 _CALL_ENDED = "Call has ended."
-_NO_AGENT_FALLBACK = (
-    "All our specialists are busy right now. Please try again shortly, "
-    "or leave your number and we will call you back."
-)
+# Only what is certain: the AI agent then adds the business's own follow-up.
+_NO_AGENT_FALLBACK = "All our specialists are busy right now."
 _NO_QUEUE_FALLBACK = (
     "I couldn't find a specialist to pass you to right now. Please try again shortly."
 )

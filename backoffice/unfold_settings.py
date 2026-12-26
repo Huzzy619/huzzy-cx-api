@@ -204,6 +204,10 @@ SIDEBAR_NAVIGATION = [
             _model_item(
                 _("Agent versions"), "history", "voice_agents.voiceagentversion"
             ),
+            _model_item(
+                _("Agent templates"), "auto_stories", "activation.agenttemplate"
+            ),
+            _model_item(_("Agent starts"), "rocket_launch", "activation.agentstart"),
             _model_item(_("Voice sessions"), "graphic_eq", "voice_agents.voicesession"),
             _model_item(
                 _("Voice tool calls"), "build", "voice_agents.voicetoolinvocation"

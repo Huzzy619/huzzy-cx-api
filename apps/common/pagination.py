@@ -1,5 +1,7 @@
 """One page envelope for every list."""
 
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from django.db.models import QuerySet
@@ -27,6 +29,30 @@ def _ordered(queryset):
     if "created_at" in names and "id" in names:
         return queryset.order_by("-created_at", "id")
     return queryset
+
+
+@dataclass(frozen=True)
+class PagedRows:
+    """A list whose rows are only built for the page being shown.
+
+    Return this instead of a finished list when a row needs more than its own
+    columns. ``build`` turns one page of ``queryset`` into the response rows, so
+    the cost does not grow with the length of the list. ``count`` replaces the
+    exact count, for a list where that is slow.
+    """
+
+    queryset: QuerySet
+    build: Callable[[list], Awaitable[list]] | None = None
+    count: Callable[[], Awaitable[int]] | None = None
+
+    async def slice(self, offset: int, limit: int) -> list:
+        rows = [row async for row in _ordered(self.queryset)[offset : offset + limit]]
+        return await self.build(rows) if self.build else rows
+
+    async def total(self) -> int:
+        if self.count:
+            return await self.count()
+        return await self.queryset.acount()
 
 
 class PageEnvelope(PageNumberPagination):
@@ -69,7 +95,10 @@ class PageEnvelope(PageNumberPagination):
         page = pagination.page
         offset = (page - 1) * page_size
         prepared = _ordered(queryset)
-        if isinstance(prepared, QuerySet):
+        if isinstance(prepared, PagedRows):
+            count = await prepared.total()
+            items = await prepared.slice(offset, page_size)
+        elif isinstance(prepared, QuerySet):
             count = await prepared.acount()
             items = [obj async for obj in prepared[offset : offset + page_size]]
         else:

@@ -10,6 +10,8 @@ from apps.common.db import atomic_core
 from apps.common.exceptions import PermissionDeniedError, ValidationError
 from apps.common.outbox import write_outbox_event
 from apps.interactions.models import InteractionEvent
+from apps.interactions.origin import DIRECT_CALL, is_direct_call
+from apps.interactions.services.human_transcript import REPORTED, store_human_report
 from apps.voice_agents.models import (
     VoiceSession,
 )
@@ -41,6 +43,8 @@ async def record_voice_session_event(
         await persist_transcript_from_report(
             interaction=interaction, report=report, usage=usage
         )
+    if created and event_type == REPORTED:
+        await store_human_report(interaction)
     if created and event_type == CALL_TRANSFERRED:
         # A cold transfer is a handoff: a workflow takes its handoff edge.
         from apps.voice_agents.tools import on_handoff
@@ -327,6 +331,8 @@ def _end_human_leg(*, session_id, reason: str):
 
 # How long after a hang-up a starting worker may still ask for its credential.
 _ENDED_GRACE = timedelta(minutes=5)
+# The voice worker stops listening to people after the same four hours.
+LONGEST_PERSON_CALL_SECONDS = 4 * 60 * 60
 
 
 def _just_ended(session: VoiceSession) -> bool:
@@ -363,7 +369,7 @@ async def issue_session_worker_credential(
     )
 
     session = await (
-        VoiceSession.objects.select_related("voice_agent_version")
+        VoiceSession.objects.select_related("voice_agent_version", "interaction")
         .filter(id=session_id)
         .afirst()
     )
@@ -376,9 +382,11 @@ async def issue_session_worker_credential(
         raise ValidationError("Voice session is not live.")
 
     version = session.voice_agent_version
-    if version is None:
+    direct = is_direct_call(session.interaction)
+    if version is None and not direct:
         raise ValidationError("Voice session missing agent version.")
-    agent_id = version.voice_agent_id
+    # A direct call has no AI agent; the token is still bound to its session.
+    agent_id = version.voice_agent_id if version else DIRECT_CALL
     if (
         isinstance(principal, VoiceWorkerPrincipal)
         and principal.organisation_id is not None
@@ -393,7 +401,11 @@ async def issue_session_worker_credential(
 
     # A call may run longer than the default lifetime, and the worker still has
     # to run tools and report the end of it.
-    longest_call = int((version.config or {}).get("max_call_seconds") or 600)
+    config = (version.config if version else None) or {}
+    longest_call = int(config.get("max_call_seconds") or 600)
+    if session.ai_leg_ended_at is not None:
+        # People have the call, and nothing cuts them off at the agent's limit.
+        longest_call = LONGEST_PERSON_CALL_SECONDS
     token, expires_at = issue_voice_worker_token(
         ttl_seconds=max(voice_worker_token_ttl_seconds(), longest_call + 300),
         organisation_id=session.organisation_id,
@@ -405,7 +417,7 @@ async def issue_session_worker_credential(
         "token": token,
         "expires_at": expires_at,
         "organisation_id": session.organisation_id,
-        "voice_agent_id": agent_id,
+        "voice_agent_id": version.voice_agent_id if version else None,
         "session_id": session.id,
         "room_name": room_name or session.room_name,
     }

@@ -1,0 +1,39 @@
+---
+title: "Knowledge"
+description: "Give agents documents they can answer from."
+icon: "book"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+An agent answers from your documents, not from guesses, when it has the **Search knowledge** ability and at least one source.
+
+<Steps>
+  <Step title="Create a source">
+    Open **Settings > Integrations > Knowledge** and select **Create knowledge source**. Use one for each topic, such as "Fees" or "Returns".
+  </Step>
+  <Step title="Add documents">
+    Upload a file, add one from a web address, or paste text. Files can be up to 10 MB.
+  </Step>
+  <Step title="Give it to an agent">
+    On the agent, open **What it can do**. Add **Search knowledge**, then choose the source under **Documents it can search**.
+  </Step>
+  <Step title="Test and publish">
+    Ask it a question that only your document answers.
+  </Step>
+</Steps>
+
+## Files you can use
+
+PDF, Word, PowerPoint, Excel and OpenDocument files, web pages, Markdown, plain text, CSV, EPUB, emails, calendars and images.
+
+## Write documents that work
+
+- Give each document one topic and a clear title.
+- Put the answer near the question. Don't rely on "see above".
+- Remove old versions. An agent can't tell which of two fees is current.
+- Leave out anything callers mustn't hear. An agent may repeat what it finds.
+
+<Warning>Deleting a source removes its documents, and agents stop finding them straight away.</Warning>

@@ -48,17 +48,16 @@ class FindCustomerArgs(BaseModel):
     mirrors=f"{VIEWS}.list_customers",
 )
 async def find_customer(ctx: ToolContext, args: FindCustomerArgs) -> dict:
-    # A lazy queryset (the list endpoint pages it): read it asynchronously.
     found = await ListCustomersService(
         organisation_id=ctx.organisation_id, q=args.query
     ).process()
     items = [
         {
-            "id": str(customer.id),
-            "name": customer.display_name or None,
-            "reference": customer.external_reference or None,
+            "id": str(customer["id"]),
+            "name": customer["display_name"] or None,
+            "reference": customer["external_reference"] or None,
         }
-        async for customer in found[:MAX_CUSTOMERS]
+        for customer in await found.slice(0, MAX_CUSTOMERS)
     ]
     return {"items": items, "showing": len(items)}
 

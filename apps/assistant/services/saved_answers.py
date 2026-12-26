@@ -22,7 +22,6 @@ from apps.assistant.repositories.assistant import (
 )
 from apps.assistant.tools import registry
 from apps.assistant.tools.redaction import redact_result
-from apps.assistant.tools.runner import TOOL_TIMEOUT_SECONDS, jsonable
 from apps.assistant.tools.spec import ToolContext, ToolKind, ToolSpec
 from apps.common.base_service import BaseService
 from apps.common.exceptions import NotFoundError, PermissionDeniedError, ValidationError
@@ -171,6 +170,9 @@ async def rebuild(
     """Run the recipe's lookups as ``principal`` and build its surface. Also
     returns how many pieces couldn't be built (a lookup failed, or now
     returns nothing that fits)."""
+
+    # Imported here: it loads LangChain (apps/common/tests/test_startup_imports.py).
+    from apps.assistant.tools.runner import TOOL_TIMEOUT_SECONDS, jsonable
 
     pieces: list[surfaces.Piece] = []
     skipped = 0

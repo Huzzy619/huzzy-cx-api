@@ -289,9 +289,35 @@ def _celery_summary_enabled() -> bool:
     return mode in {"off", "celery", "dual"}
 
 
+# A transcript of what people said arrives a few seconds after they hang up.
+POSTCALL_WAIT_SECONDS = 5
+
+
+def _awaiting_human_transcript(interaction_id) -> bool:
+    from apps.interactions.models import Interaction
+    from apps.interactions.services.human_transcript import awaiting_human_transcript
+
+    interaction = Interaction.objects.filter(pk=interaction_id).first()
+    return interaction is not None and async_to_sync(awaiting_human_transcript)(
+        interaction
+    )
+
+
+@shared_task(
+    autoretry_for=(Exception,), retry_backoff=True, retry_jitter=True, max_retries=5
+)
+def start_postcall_when_ready(envelope: dict) -> None:
+    _start_postcall(envelope)
+
+
 def _start_postcall(envelope: dict) -> None:
     from apps.interactions.services.temporal_starter import start_postcall_workflow
 
+    if _awaiting_human_transcript(envelope["aggregate_id"]):
+        start_postcall_when_ready.apply_async(
+            args=[envelope], countdown=POSTCALL_WAIT_SECONDS
+        )
+        return
     async_to_sync(start_postcall_workflow)(
         interaction_id=envelope["aggregate_id"],
         organisation_id=envelope.get("organisation_id"),

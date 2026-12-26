@@ -538,6 +538,8 @@ class VoiceAgentScenario(BaseModel):
     persona = models.TextField(blank=True, default="")
     goal = models.TextField(blank=True, default="")
     opening = models.TextField(blank=True, default="")
+    # What a good agent does here. Only the judge reads it, never the caller.
+    expectation = models.TextField(blank=True, default="")
     # Optional scripted caller turns after the opening; used instead of the
     # simulated-caller model while lines remain.
     script = models.JSONField(default=list, blank=True)

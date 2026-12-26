@@ -91,7 +91,8 @@ def test_compose_from_voice_agent_config():
 
 def test_default_template_has_identity_and_goal():
     assert DEFAULT_SYSTEM_PROMPT_TEMPLATE.lower().startswith("you are")
-    assert "# Goal" in DEFAULT_SYSTEM_PROMPT_TEMPLATE
+    for heading in ("# Goal", "# Rules", "# When to hand over"):
+        assert heading in DEFAULT_SYSTEM_PROMPT_TEMPLATE
 
 
 def test_prompt_structure_warnings():

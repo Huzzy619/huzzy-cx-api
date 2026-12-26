@@ -1,0 +1,64 @@
+---
+title: "Authentication"
+description: "How API keys, scopes and workspace IDs work."
+icon: "key"
+---
+
+import KeyWarning from "/snippets/key-warning.mdx";
+
+Send your API key in the `Authorization` header of every request:
+
+```bash
+curl "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/interactions" \
+  -H "Authorization: Bearer $KORA_API_KEY"
+```
+
+<KeyWarning />
+
+## Your workspace ID
+
+Every address contains your workspace ID, straight after `/api/v1/`. Copy it from **Developer > API keys**. The API calls it `organisation_id`.
+
+A key belongs to one workspace and only works with that workspace's ID.
+
+## Scopes
+
+A scope is one thing a key may do. Give each key only the scopes it needs.
+
+| Scope | What it allows |
+| --- | --- |
+| `interactions:read` | Read conversations, timelines, summaries, tool calls, customers and support cases |
+| `interactions:record` | Read transcripts and recordings |
+| `campaigns:read` | Read campaigns, their contacts and results |
+| `campaigns:run` | Start, pause, resume and finish approved campaigns |
+| `callbacks:read` | Read callbacks |
+| `callbacks:create` | Request and cancel callbacks |
+
+Scopes don't include each other. To list conversations **and** read their transcripts, a key needs both `interactions:read` and `interactions:record`.
+
+A request without the right scope returns `403` and names the one that is missing:
+
+```json
+{
+  "code": "permission_denied",
+  "message": "Missing permission: campaigns:read",
+  "context": { "required_permission": "campaigns:read", "role": "api_consumer" }
+}
+```
+
+You can't change a key's scopes. Create a new key instead.
+
+## Replace a key
+
+<Steps>
+  <Step title="Create a new key with the same scopes" />
+  <Step title="Update your server to use it" />
+  <Step title="Check that the old key is idle">
+    **Developer > API keys** shows when each key was last used.
+  </Step>
+  <Step title="Revoke the old key">
+    It stops working straight away and can't be restored.
+  </Step>
+</Steps>
+
+If a key may have leaked, revoke it first and replace it afterwards.

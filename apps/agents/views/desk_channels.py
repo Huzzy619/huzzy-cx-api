@@ -34,7 +34,8 @@ from apps.common.exceptions import KoraError
 from apps.common.http import kora_http
 from apps.common.security import UniversalAuthBearer
 
-router = Router(tags=["desk"], auth=UniversalAuthBearer())
+# Signed-in people only: these routes check who the person is, not a scope.
+router = Router(tags=["desk"], auth=UniversalAuthBearer(allow_api_keys=False))
 
 
 @router.get(

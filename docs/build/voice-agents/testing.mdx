@@ -1,0 +1,49 @@
+---
+title: "Test an agent"
+description: "Try your draft by voice and chat, then keep it working with a test suite."
+icon: "flask"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+The **Try it** panel uses your current draft, so you can test before you publish.
+
+<Tabs>
+  <Tab title="Call">
+    Talk to the draft in your browser. Test calls use no credits.
+
+    In **Call as**, enter a customer's number to run real identity checks. Leave it empty to simulate them. Use the keypad to test key presses.
+  </Tab>
+  <Tab title="Chat">
+    Type as a customer would. This is the quickest way to check a change to the instructions.
+
+    Select **Save as scenario** to turn a chat into a repeatable test.
+  </Tab>
+  <Tab title="Suite">
+    A suite is a list of scenarios. Kora plays the customer in each one and checks how your agent does.
+
+    A new agent starts with five tests, from its template or general ones. Delete any that don't fit, and add your own. An agent that has tests needs a run on its latest draft before you can publish it.
+  </Tab>
+</Tabs>
+
+## Write a scenario
+
+| Field | Example |
+| --- | --- |
+| **Caller persona** | An impatient customer who has lost their card |
+| **Caller goal** | Block the card |
+| **Opening line** | "Hello, I've lost my card" |
+| **Expected outcome** | Resolved, or Handoff |
+| **It must use** | The ability to block a card |
+| **It must not use** | The ability to unblock one |
+| **Phrases the agent must not say** | "I guarantee" |
+| **What the agent should do** | Offer a person instead of guessing. Shown when you turn on the AI judge. |
+| **Critical** | Yes. It must pass before you can publish. |
+
+Run the suite after each important change. If the draft changes after a run, run it again before you publish.
+
+<Note>The first suite run is free. The panel shows the cost of the next one before you start it.</Note>
+
+Handovers during a test appear on the escalation desk marked **Simulation**. In the API, test conversations have `is_simulation: true`.

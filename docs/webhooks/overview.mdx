@@ -1,0 +1,67 @@
+---
+title: "Webhooks"
+sidebarTitle: "Overview"
+description: "Get told as soon as something happens in Kora."
+icon: "webhook"
+---
+
+A webhook is a message Kora sends to your server when something happens, such as a conversation ending. It saves you from checking the API again and again.
+
+## Add an endpoint
+
+You need the **Owner** role. Webhooks are managed in the console, not with an API key.
+
+<Steps>
+  <Step title="Create an address on your server">
+    It must accept `POST` requests over `https` and be reachable from the internet. While you develop, a tunnelling tool can expose your own computer.
+  </Step>
+  <Step title="Add it in the console">
+    Open **Developer > Webhooks** and select **Add endpoint**. Enter the address and choose the events. If you choose none, you get all of them.
+  </Step>
+  <Step title="Copy the signing secret">
+    Select **Manage** on the endpoint, then reveal the **Signing secret**. Use it to [verify signatures](/webhooks/verifying-signatures).
+  </Step>
+  <Step title="Send a test event">
+    On the same panel, choose an event and select **Send test**. The result appears under **Recent deliveries**.
+  </Step>
+</Steps>
+
+## What you receive
+
+```json
+{
+  "id": "4c3b2a19-0807-4f6e-9d5c-4b3a29180706",
+  "type": "interaction.completed",
+  "organisation_id": "3f0c1a52-7d7e-4c0b-9a51-2f6f0d6b8e10",
+  "occurred_at": "2026-12-01T09:18:47+00:00",
+  "data": {
+    "resource_type": "interaction",
+    "resource_id": "8a6f2f0e-52c1-4e0c-8f8e-6c1f7e0b9d21",
+    "channel": "voice"
+  }
+}
+```
+
+Events are small on purpose. Use `resource_id` to read the full record from the API.
+
+## Handle events well
+
+<Steps>
+  <Step title="Verify the signature">
+    Anyone can send a request to your address. Only trust the ones Kora signed.
+  </Step>
+  <Step title="Reply within 30 seconds">
+    Return any `2xx` status. Save the event to a queue and do slow work afterwards.
+  </Step>
+  <Step title="Ignore repeats">
+    See below.
+  </Step>
+</Steps>
+
+### Ignore repeats
+
+The same event can arrive more than once, for example when your reply was lost. Save each event's `id` and skip one you have already handled.
+
+### Don't rely on order
+
+Events can arrive out of order. When order matters, compare `occurred_at` or read the current record from the API.

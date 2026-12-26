@@ -1,9 +1,18 @@
 """Integration tests for post-call AI summary generation."""
 
+from datetime import timedelta
+from unittest.mock import patch
+
 import pytest
+from django.utils import timezone
 
 from apps.ai_core import deterministic_summary
-from apps.interactions.models import Interaction, InteractionEvent, InteractionSummary
+from apps.interactions.models import (
+    CallTranscript,
+    Interaction,
+    InteractionEvent,
+    InteractionSummary,
+)
 from testkit import factories
 from workers.ai_tasks import generate_interaction_summary
 
@@ -95,3 +104,50 @@ def test_deterministic_fallback_shape():
     assert result.structured_outcome["needs_followup"] is True
     assert result.structured_outcome["needs_followup"] is True
     assert result.structured_outcome["needs_followup"] is True
+
+
+@pytest.mark.parametrize(
+    ("ended_ago", "stored", "waits"),
+    [
+        (timedelta(seconds=5), False, True),
+        (timedelta(seconds=5), True, False),
+        (timedelta(minutes=5), False, False),
+    ],
+)
+def test_summary_waits_for_the_voice_transcript(
+    db, organisation, contact_centre, channel_connection, ended_ago, stored, waits
+):
+    interaction = _ended_interaction(
+        db, organisation, contact_centre, channel_connection
+    )
+    interaction.ended_at = timezone.now() - ended_ago
+    interaction.save(update_fields=["ended_at"])
+    factories.VoiceSessionFactory(organisation=organisation, interaction=interaction)
+    if stored:
+        CallTranscript.objects.create(
+            organisation=organisation, interaction=interaction, storage_key=""
+        )
+
+    with patch.object(generate_interaction_summary, "apply_async") as again:
+        generate_interaction_summary(str(interaction.id))
+
+    assert again.called is waits
+    assert (
+        InteractionSummary.objects.filter(interaction=interaction).exists() is not waits
+    )
+
+
+def test_summary_stops_waiting_when_no_transcript_ever_comes(
+    db, organisation, contact_centre, channel_connection
+):
+    interaction = _ended_interaction(
+        db, organisation, contact_centre, channel_connection
+    )
+    interaction.ended_at = timezone.now()
+    interaction.save(update_fields=["ended_at"])
+    factories.VoiceSessionFactory(organisation=organisation, interaction=interaction)
+
+    # Queued tasks run at once in tests, so this goes through every wait.
+    generate_interaction_summary(str(interaction.id))
+
+    assert InteractionSummary.objects.filter(interaction=interaction).exists()

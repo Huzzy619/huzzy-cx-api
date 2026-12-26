@@ -1,0 +1,41 @@
+---
+title: "Connect your own carrier"
+description: "Point any carrier that supports SIP at Kora."
+icon: "tower-cell"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+A SIP trunk is the link between a phone company and an internet phone system. Your carrier can tell you whether they offer one.
+
+<Steps>
+  <Step title="Open Settings > Telephony > SIP trunk" />
+  <Step title="Create the trunk">
+    Enter a name, the contact centre and the first number, such as `+2348012345678`.
+  </Step>
+  <Step title="Say who may call in">
+    Enter your carrier's IP addresses, a SIP username and password, or both. You need at least one, so strangers can't reach your agent.
+  </Step>
+  <Step title="Point your carrier at Kora">
+    Copy **Your SIP address** and give it to your carrier, or enter it in their portal.
+  </Step>
+  <Step title="Choose who answers">
+    Go to the **Numbers** tab and [give the number an agent](/build/telephony/numbers).
+  </Step>
+</Steps>
+
+## What to ask your carrier
+
+- Which IP addresses do your calls come from?
+- Can you send numbers in international format, starting with `+`?
+- Can I also place calls through this trunk? You need this for campaigns and callbacks.
+
+## If calls fail
+
+| What happens | Likely cause |
+| --- | --- |
+| Calls never arrive | The carrier has the wrong SIP address |
+| Calls are refused | The carrier's IP address isn't listed, or the password is wrong |
+| Calls connect without sound | A firewall is blocking the audio |

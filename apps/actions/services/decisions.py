@@ -203,16 +203,33 @@ async def _after(request, *, decision: str, quorum: bool, user_id, role: str) ->
             organisation_id=request.organisation_id,
             payload=payload,
         )
-        if request.workflow_run_id and _workflows_temporal():
-            await temporal_bridge.signal_workflow(
-                workflow_id=f"dagrun:{request.workflow_run_id}",
-                name=name,
-                organisation_id=request.organisation_id,
-                payload=payload,
-            )
     except RPCError as exc:
         if exc.status == RPCStatusCode.NOT_FOUND:
             await _workflow_missing(request, decision=decision, quorum=quorum)
+        else:
+            logger.exception("approval signal failed request=%s", request.id)
+            raise _workflow_unreachable() from exc
+    except (
+        OSError,
+        TimeoutError,
+        RuntimeError,
+    ) as exc:  # Temporal raises RuntimeError on connect failure
+        logger.exception("approval workflow unreachable request=%s", request.id)
+        raise _workflow_unreachable() from exc
+    # A canvas run goes on only when everyone needed has said yes.
+    settled = quorum or decision == ApprovalDecision.Decision.REJECTED
+    if not (settled and request.workflow_run_id and _workflows_temporal()):
+        return
+    try:
+        await temporal_bridge.signal_workflow(
+            workflow_id=f"dagrun:{request.workflow_run_id}",
+            name=name,
+            organisation_id=request.organisation_id,
+            payload=payload,
+        )
+    except RPCError as exc:
+        if exc.status == RPCStatusCode.NOT_FOUND:
+            logger.warning("canvas run already over request=%s", request.id)
             return
         logger.exception("approval signal failed request=%s", request.id)
         raise _workflow_unreachable() from exc

@@ -1,0 +1,50 @@
+---
+title: "Connect your API"
+description: "Let agents look things up and take action in your own systems."
+icon: "plug"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+If your API has an OpenAPI 3 document, Kora can turn its endpoints into tools for your agents.
+
+<Steps>
+  <Step title="Connect">
+    Open **Settings > Integrations > Connect**. Under **Connect OpenAPI**, enter a name, the base URL and the address of your document, or paste the document. Choose how Kora [signs in](/build/integrations/sign-in-details).
+
+    Select **Validate & preview** to see the endpoints Kora found.
+  </Step>
+  <Step title="Test">
+    Under **Sources & tools**, select **Test** to check that Kora can reach your system.
+  </Step>
+  <Step title="Propose tools">
+    Select **Propose**. Kora lists a tool for each endpoint. Agents can't use any of them yet.
+  </Step>
+  <Step title="Accept the ones you want">
+    Review each tool and accept only what agents need.
+  </Step>
+  <Step title="Add them to an agent">
+    Accepted tools appear when you add an [ability](/build/voice-agents/abilities).
+  </Step>
+</Steps>
+
+## Three levels of risk
+
+| Level | Example | What happens |
+| --- | --- | --- |
+| **Read** | Look up an order | Runs straight away |
+| **Write** | Change a delivery date | Runs straight away, after identity checks when required |
+| **High-risk** | Refund money | Asks for [approval](/build/integrations/approvals) first |
+
+<Warning>Write tools change your system immediately, and nobody approves them. If a mistake would be costly, accept the tool as high-risk.</Warning>
+
+## Make your API easy for an agent
+
+- Give each endpoint a clear summary. The agent uses it to decide when to call.
+- Describe each parameter, with an example.
+- Return only the fields the agent needs, quickly. The caller is waiting.
+- Return helpful errors, such as "No order with that number".
+
+Use **Edit wording** to change the name your team sees. If your API changes, select **Rediscover**.

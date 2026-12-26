@@ -79,20 +79,39 @@ def test_bulk_helpers_tell_the_cache(organisation, contact_centre):
     assert contact_centres_cache.get(scope_id=organisation.id) is None
 
 
-async def test_analytics_recompute_after_a_conversation_changes(interaction):
+async def _another(interaction, **fields):
+    return await factories.InteractionFactory.create(
+        organisation_id=interaction.organisation_id,
+        contact_centre_id=interaction.contact_centre_id,
+        channel_connection_id=interaction.channel_connection_id,
+        **fields,
+    )
+
+
+async def test_past_analytics_recompute_after_a_conversation_changes(interaction):
+    org_id = interaction.organisation_id
+    end = timezone.now() - timedelta(days=1)
+    start = end - timedelta(days=1)
+    before = await metrics.summary(org_id, start, end)
+
+    await _another(interaction, started_at=end - timedelta(hours=1))
+    after = await metrics.summary(org_id, start, end)
+    assert after["conversations"] == before["conversations"] + 1
+
+
+async def test_live_analytics_survive_a_conversation_change(interaction):
+    """Clearing them on every change kept a busy workspace recomputing."""
+
     org_id = interaction.organisation_id
     end = timezone.now() + timedelta(minutes=1)
     start = end - timedelta(days=1)
     before = await metrics.summary(org_id, start, end)
-    assert await metrics.summary(org_id, start, end) == before  # cached
 
-    await factories.InteractionFactory.create(
-        organisation_id=org_id,
-        contact_centre_id=interaction.contact_centre_id,
-        channel_connection_id=interaction.channel_connection_id,
-    )
-    after = await metrics.summary(org_id, start, end)
-    assert after["conversations"] == before["conversations"] + 1
+    await _another(interaction)
+    assert await metrics.summary(org_id, start, end) == before
+    # The next minute's figures do include it.
+    later = await metrics.summary(org_id, start, end + timedelta(minutes=1))
+    assert later["conversations"] == before["conversations"] + 1
 
 
 def test_floor_snapshot_is_dropped_on_floor_changes(organisation):

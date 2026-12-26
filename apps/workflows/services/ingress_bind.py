@@ -17,7 +17,8 @@ async def maybe_start_bound_run(
     trigger_event: str,
     extra_state: dict | None = None,
 ):
-    """Return the WorkflowRun when orchestrated; None for simple/unbound."""
+    """The conversation's run when orchestrated, started if none is open;
+    None for simple/unbound."""
 
     binding = await sync_to_async(resolve_workflow_bind)(
         organisation_id=organisation_id,
@@ -36,4 +37,5 @@ async def maybe_start_bound_run(
         definition_id=binding.workflow_definition_id,
         interaction_id=interaction_id,
         state=state,
+        reuse_open=True,
     )

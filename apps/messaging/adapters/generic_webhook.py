@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from apps.common.db import release_db_connection
+from apps.common.exceptions import ValidationError
 from apps.messaging.ports import (
     CanonicalInboundMessage,
     CanonicalOutboundMessage,
@@ -128,7 +129,7 @@ class GenericWebhookMessagingAdapter:
     ) -> OutboundResult:
         url = str(channel_config.get("outbound_url") or "")
         if not url:
-            raise ValueError("outbound_url is required for generic_webhook")
+            raise ValidationError("This channel has no address to send replies to.")
         headers = {
             "Content-Type": "application/json",
             "X-Idempotency-Key": message.idempotency_key or "",

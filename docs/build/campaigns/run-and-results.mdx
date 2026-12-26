@@ -1,0 +1,37 @@
+---
+title: "Run a campaign and read results"
+description: "Start, pause and follow a campaign."
+icon: "chart-simple"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+## Controls
+
+| Action | What happens |
+| --- | --- |
+| **Start** | Calls can begin at once, inside contact hours |
+| **Pause** | No new calls start. Calls in progress may continue. |
+| **Resume** | Calling carries on |
+| **Cancel** | Stops the campaign for good |
+
+You can also [start, pause and resume with the API](/recipes/run-a-campaign). Cancelling is only in the console.
+
+## Results
+
+The **Results** tab updates while calls are made:
+
+- **Dialled**: people called at least once
+- **Reached**: people who answered
+- **Completed**: calls that finished normally
+- **Resolved**: calls whose outcome was "resolved"
+
+Select a contact to see each call and open the conversation.
+
+## When nobody answers
+
+Kora tries again later, up to the campaign's **Maximum attempts**.
+
+An attempt marked **unknown** means the phone network didn't report a result. Kora doesn't call that person again until it knows what happened, so nobody is called twice by mistake.

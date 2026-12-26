@@ -3,6 +3,7 @@
 import asyncio
 import inspect
 import logging
+import time
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -18,6 +19,7 @@ from voice_worker.builders import VoiceAgentContext, VoiceAgentFactory
 from voice_worker.builders.agent import KoraVoiceAgent
 from voice_worker.builders.agent.scope import apply_scope
 from voice_worker.builders.context import CallScope
+from voice_worker.builders.tools.idempotency import idempotency_key
 from voice_worker.builders.utils import max_call_seconds, resolve_ambient_sound
 from voice_worker.call.dtmf import DtmfBuffer
 from voice_worker.call.hangup import enforce_max_duration, hang_up
@@ -40,6 +42,26 @@ from voice_worker.jobs.live_lines import attach_live_lines
 from voice_worker.jobs.observability import attach_session_observability
 
 logger = logging.getLogger(__name__)
+
+# With nobody free, wait before the automatic check tries again: every try sends
+# an escalation email and webhook. The agent can still ask for a person any time.
+HANDOFF_RETRY_SECONDS = 60
+
+
+def _wrong_code_note(tries_left: int | None) -> str:
+    wrong = (
+        "The code the caller typed on the keypad arrived and was checked, but it "
+        "is wrong. Tell them it was wrong"
+    )
+    if tries_left == 0:
+        return (
+            f"{wrong} and that they have no tries left. Do not ask for a code "
+            "again; offer another way to get help."
+        )
+    if tries_left:
+        noun = "try" if tries_left == 1 else "tries"
+        return f"{wrong}, that they have {tries_left} {noun} left, and to try again."
+    return f"{wrong} and ask them to try again."
 
 
 @dataclass(frozen=True)
@@ -68,6 +90,8 @@ class CallRuntimeState:
     outbound_call: dict[str, str] | None = None
     context: VoiceAgentContext | None = None
     handoff_started: bool = False
+    # Earliest time (monotonic) the automatic check may try a handoff again.
+    handoff_retry_at: float = 0.0
 
     @staticmethod
     def _as_str(value: Any) -> str | None:
@@ -159,34 +183,45 @@ class CallRuntimeState:
                 voice_session_id=self.voice_session_id,
                 factor=code,
                 method="dtmf",
-                idempotency_key=f"dtmf:{self.voice_session_id}:{code}",
+                # A new key per entry: typing the same code again is a new try.
+                idempotency_key=idempotency_key("dtmf"),
             )
         except Exception:
             logger.exception("DTMF verification failed")
             result = {"status": "failed"}
-        if result.get("status") == "verified":
+        status = result.get("status")
+        if status == "verified":
             context = self.context
             assert context is not None, "set when the call was prepared"
             context.scope.verified = True
             await apply_scope(context, self.agent)
-            await self.session.generate_reply(
-                instructions="The verification code was accepted. Continue helping.",
-                allow_interruptions=True,
+            outcome = (
+                "The caller's keypad code was accepted and they are verified. Tell "
+                "them so, do not ask for the code again, and continue with what "
+                "they asked for."
             )
-            return
-        if result.get("status") == "not_recognised":
-            # No code was checked: the platform's message says what to offer.
-            await self.session.generate_reply(
-                instructions=str(result.get("message") or ""),
-                allow_interruptions=True,
-            )
-            return
-        await self.session.generate_reply(
-            instructions=(
-                "The verification code was not accepted. Ask them to try again."
-            ),
-            allow_interruptions=True,
-        )
+        elif status == "failed":
+            outcome = _wrong_code_note(result.get("attempts_remaining"))
+        else:
+            # Another code can't help (unknown caller, verification down, out of
+            # attempts): the platform's message says what to offer.
+            outcome = str(result.get("message") or "")
+        await self._tell_agent(outcome)
+
+    async def _tell_agent(self, note: str) -> None:
+        """Give the agent a fact to act on now and remember for the whole call.
+
+        Reply instructions last for one reply, and a caller who talks over that
+        reply cancels it. The note in the agent's context outlives it.
+        """
+
+        await self._remember(note)
+        await self.session.generate_reply(instructions=note, allow_interruptions=True)
+
+    async def _remember(self, note: str) -> None:
+        chat_ctx = self.agent.chat_ctx.copy()
+        chat_ctx.add_message(role="system", content=note)
+        await self.agent.update_chat_ctx(chat_ctx)
 
     async def _triage_transcript(self, transcript: str) -> None:
         if self.handoff_started:
@@ -198,6 +233,9 @@ class CallRuntimeState:
         route = str(result.get("route") or "continue")
         confidence = float(result.get("confidence") or 0)
         if not should_interrupt_for_handoff(route=route, confidence=confidence):
+            return
+        # Two checks can overlap, so look again now that this one has answered.
+        if self.handoff_started or time.monotonic() < self.handoff_retry_at:
             return
         self.handoff_started = True
 
@@ -221,13 +259,26 @@ class CallRuntimeState:
                 self.context.handoff.reserved = True
             return outcome
 
-        await apply_handoff_decision(
-            route=route,
-            confidence=confidence,
-            interrupt=self.session.interrupt,
-            speak=_speak,
-            handoff=_handoff,
-            line=bridge_line(self.agent_config),
+        try:
+            handed_off = await apply_handoff_decision(
+                route=route,
+                confidence=confidence,
+                interrupt=self.session.interrupt,
+                speak=_speak,
+                handoff=_handoff,
+                line=bridge_line(self.agent_config),
+            )
+        except Exception:
+            logger.exception("Automatic handoff failed")
+            handed_off = False
+        if handed_off or (self.context and self.context.handoff.reserved):
+            return
+        self.handoff_started = False
+        self.handoff_retry_at = time.monotonic() + HANDOFF_RETRY_SECONDS
+        await self._remember(
+            "The platform just tried to bring in a colleague and no one is free. "
+            "Keep helping the caller yourself. If they ask for a person, tell them "
+            "no one is free right now and offer a call back."
         )
 
 

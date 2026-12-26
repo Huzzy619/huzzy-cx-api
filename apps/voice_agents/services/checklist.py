@@ -26,7 +26,7 @@ async def evaluate_publish_checklist(
     req(
         "system_prompt",
         bool(str(config.get("system_prompt") or "").strip()),
-        "System prompt",
+        "Instructions",
     )
     pipeline = _section(config, "pipeline")
     llm_sel = _section(pipeline, "llm")

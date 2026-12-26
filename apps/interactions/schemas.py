@@ -11,6 +11,8 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import Field
 
+from apps.interactions.origin import is_direct_call
+
 
 class QueueSummary(Schema):
     id: UUID
@@ -43,7 +45,18 @@ class InteractionRead(Schema):
     is_simulation: bool = False
     # Sample data (ACT-32): shown with a Sample badge, never counted as real.
     is_sample: bool = False
+    # Direct calls only: who in the workspace placed it, and who they called.
+    placed_by: str = ""
+    contact_name: str = ""
     capabilities: InteractionCapabilities = InteractionCapabilities()
+
+    @staticmethod
+    def resolve_placed_by(obj) -> str:
+        return obj.metadata.get("placed_by", "") if is_direct_call(obj) else ""
+
+    @staticmethod
+    def resolve_contact_name(obj) -> str:
+        return obj.metadata.get("name", "") if is_direct_call(obj) else ""
 
     @staticmethod
     def resolve_is_sample(obj) -> bool:
@@ -93,7 +106,7 @@ class RecordingPlaybackRead(Schema):
 
 
 class TranscriptTurn(Schema):
-    role: Literal["assistant", "user"]
+    role: Literal["assistant", "agent", "user"]
     text: str
     # Seconds since the recording (or, without one, the call) started.
     at_seconds: float | None = None

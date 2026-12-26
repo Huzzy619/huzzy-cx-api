@@ -1,0 +1,38 @@
+---
+title: "Abilities"
+description: "Choose what your agent can look up and do."
+icon: "wand-magic-sparkles"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+An agent can only do what is listed under **What it can do**. With nothing there, it can only talk.
+
+## Built-in abilities
+
+| Ability | What it does |
+| --- | --- |
+| **Search knowledge** | Answers from the [documents you have approved](/build/knowledge) |
+| **Verify the caller** | Checks who is calling before sharing anything private |
+| **Look up a case** | Finds a support case by its reference, for verified callers |
+| **Hand over to a person** | Passes the conversation to your team |
+| **End the call** | Says goodbye and hangs up when the caller is done |
+| **Pass to a specialist** | Moves the caller to one of this agent's specialists |
+| **Switch language** | Changes the spoken language during a call |
+
+## Abilities from your own systems
+
+[Connect an API](/build/integrations/openapi) or an [MCP server](/build/integrations/mcp) under **Settings > Integrations**. The tools you accept there appear in the ability list.
+
+## Labels
+
+- **Looks up information**: it only reads.
+- **Makes changes · Verified callers only**: it changes something, so the caller is checked first.
+- **Needs supervisor approval**: it asks [a person](/build/integrations/approvals) before anything happens.
+- **No longer offered by a connected system**: remove or replace it before you publish.
+
+## Specialists
+
+A specialist is a second expert inside the same agent, with its own instructions and documents. Add one under **Specialists** when a topic needs very different handling, such as complaints. Most agents work well without any.

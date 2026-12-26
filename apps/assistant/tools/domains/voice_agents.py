@@ -7,6 +7,7 @@ from uuid import UUID
 from django.http import Http404
 from pydantic import BaseModel, Field
 
+from apps.activation.services import templates
 from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import NoArgs, ToolContext
 from apps.common.exceptions import NotFoundError
@@ -58,6 +59,55 @@ async def list_voice_agents(ctx: ToolContext, args: NoArgs) -> dict:
             }
             for agent in agents
         ]
+    }
+
+
+class TemplatesArgs(BaseModel):
+    key: str | None = Field(
+        None,
+        max_length=40,
+        description="One template's key, to read its greeting and instructions.",
+    )
+
+
+@assistant_tool(
+    name="list_agent_templates",
+    domain="voice_agents",
+    label="Looking through the templates",
+    description=(
+        "Ready-made starting points for an AI agent from the template gallery: "
+        "what each is for, its abilities and what the business still has to "
+        "connect. Give a key to read one template's greeting and instructions. "
+        "create_voice_agent_draft can start from one with template_key."
+    ),
+    **VOICE_AGENTS,
+    args_model=TemplatesArgs,
+    examples=(
+        "What agent templates are there?",
+        "Is there a template for appointment booking?",
+        "Which template suits a courier company?",
+        "What does the card support template do?",
+    ),
+    mirrors="apps.activation.views.list_templates",
+)
+async def list_agent_templates(ctx: ToolContext, args: TemplatesArgs) -> dict:
+    if args.key:
+        template = await templates.get_template(args.key)
+        return template.dict(exclude={"tests", "featured", "mock_tools"})
+    return {
+        "items": [
+            {
+                "key": row.key,
+                "name": row.name,
+                "category": row.category,
+                "for": row.summary,
+                "tools": row.tools,
+                "hands_over": row.escalation,
+                "still_needed": row.connect_later,
+            }
+            for row in await templates.gallery()
+        ],
+        "link": "/app/designer/voice-agents/templates",
     }
 
 

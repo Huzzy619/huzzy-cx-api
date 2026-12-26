@@ -36,6 +36,7 @@ from apps.common.exceptions import InvalidTransitionError
 from apps.common.outbox import write_outbox_event
 from apps.interactions.models import Interaction
 from apps.telephony.services.events import get_or_create_interaction
+from apps.workflows.services.opening_agent import opening_agent_version
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +75,7 @@ def _reserve_attempt(
         attempt_number=attempt_number,
         status=S.REQUESTED,
     )
-    version_id = getattr(campaign, "voice_agent_version_id", None)
+    version_id = _answering_version_id(campaign)
     return _DialPlan(
         attempt_id=attempt.id,
         connection=connection,
@@ -93,6 +94,21 @@ def _reserve_attempt(
             **(metadata or {}),
         },
     )
+
+
+def _answering_version_id(campaign):
+    """The attached workflow's opening agent, else the campaign's own."""
+
+    if campaign is None:
+        return None
+    if campaign.workflow_definition_id:
+        opening = opening_agent_version(
+            organisation_id=campaign.organisation_id,
+            workflow_definition_id=campaign.workflow_definition_id,
+        )
+        if opening is not None:
+            return opening.id
+    return campaign.voice_agent_version_id
 
 
 async def _dial(plan: _DialPlan, *, now) -> bool:

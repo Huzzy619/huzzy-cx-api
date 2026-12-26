@@ -33,11 +33,15 @@ async def apply_handoff_decision(
     threshold: float = 0.7,
     line: str = BRIDGE_LINE,
 ) -> bool:
-    """Interrupt and hand off only for a confident handoff. Otherwise do nothing."""
+    """Hand off on a confident decision, and interrupt only once a person is
+    reserved: with nobody free the agent keeps the call and its sentence."""
 
     if not should_interrupt_for_handoff(
         route=route, confidence=confidence, threshold=threshold
     ):
+        return False
+    outcome = await handoff()
+    if isinstance(outcome, dict) and outcome.get("status") != "AGENT_RESERVED":
         return False
     try:
         result = interrupt()
@@ -45,8 +49,5 @@ async def apply_handoff_decision(
             await result
     except Exception:
         pass
-    outcome = await handoff()
-    if isinstance(outcome, dict) and outcome.get("status") != "AGENT_RESERVED":
-        return False
     await speak(line)
     return True

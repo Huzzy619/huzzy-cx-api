@@ -1,0 +1,29 @@
+---
+title: "Connect an MCP server"
+description: "Give agents tools from a remote MCP server."
+icon: "server"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+The [Model Context Protocol](https://modelcontextprotocol.io) (MCP) is a standard way to offer tools to AI agents. If you run a remote MCP server, Kora can use it.
+
+<Steps>
+  <Step title="Connect">
+    Open **Settings > Integrations > Connect**. Under **Connect MCP**, enter a name and the server's URL, and choose how to [sign in](/build/integrations/sign-in-details).
+  </Step>
+  <Step title="Test, then propose">
+    Under **Sources & tools**, select **Test**, then **Propose** to list the server's tools.
+  </Step>
+  <Step title="Accept tools">
+    Accept only the ones agents need. The [levels of risk](/build/integrations/openapi#three-levels-of-risk) are the same as for an API.
+  </Step>
+</Steps>
+
+The server must be reachable from the internet. When its tools change, select **Rediscover** and review what's new.
+
+## API or MCP?
+
+Use [your API](/build/integrations/openapi) if you already have an OpenAPI document. Choose MCP if you already run a server, or want tools designed specially for agents.

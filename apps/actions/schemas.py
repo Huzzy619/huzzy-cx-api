@@ -48,6 +48,8 @@ class DecisionOut(Schema):
 
 class ApprovalSummaryOut(Schema):
     id: str
+    # The short reference an AI agent reads out to the customer.
+    reference: str = ""
     code: str
     status: str
     amount: str

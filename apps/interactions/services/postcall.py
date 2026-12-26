@@ -24,6 +24,7 @@ from apps.interactions.models import (
     InteractionSummary,
     PostCallPipelineJob,
 )
+from apps.interactions.origin import is_direct_call
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +112,10 @@ def _hash(text: str) -> str:
 
 
 async def _has_human(interaction: Interaction) -> bool:
+    """An AI agent handed the call to a person. A direct call had no AI."""
+
+    if is_direct_call(interaction):
+        return False
     return await InteractionAssignment.objects.filter(
         interaction=interaction, status=InteractionAssignment.Status.ACCEPTED
     ).aexists()
@@ -319,8 +324,11 @@ async def _skip_stage(*, interaction_id, organisation_id, stage, reason) -> dict
 
 
 async def _extraction_enabled(interaction: Interaction) -> bool:
-    """The agent that took the call asked for deep extraction."""
+    """The agent that took the call asked for it. Direct calls always get it."""
     from apps.voice_agents.models import VoiceSession
+
+    if is_direct_call(interaction):
+        return True
 
     config = await (
         VoiceSession.objects.filter(interaction=interaction)

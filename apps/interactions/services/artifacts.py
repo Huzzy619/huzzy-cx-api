@@ -320,7 +320,8 @@ def lines_from_history(history: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
-TRANSCRIPT_ROLES = ("assistant", "user")
+# "agent" is a person from the workspace; "assistant" is the AI agent.
+TRANSCRIPT_ROLES = ("assistant", "agent", "user")
 
 
 def turns_from_payload(payload: dict, *, origin: float | None) -> list[dict]:
@@ -436,9 +437,17 @@ async def persist_transcript_from_report(
     report: dict | None,
     usage: dict | None = None,
 ) -> CallTranscript:
-    """Materialize CallTranscript from a LiveKit SessionReport payload."""
+    """Materialize CallTranscript from a LiveKit SessionReport payload.
 
-    history = history_from_session_report(report)
+    What people said after (or without) the AI agent follows the AI's part.
+    """
+
+    from apps.interactions.services.human_transcript import human_history
+
+    history = [
+        *history_from_session_report(report),
+        *await human_history(interaction),
+    ]
     lines = lines_from_history(history)
     source = "livekit_session_report"
     if not lines:

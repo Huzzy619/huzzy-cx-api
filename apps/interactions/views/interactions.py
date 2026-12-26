@@ -33,10 +33,10 @@ from apps.interactions.services.access import (
     GetInteractionService,
     GetInteractionSummaryService,
     GetRecordingPlaybackService,
-    ListInteractionsService,
     ListInteractionToolsService,
     ListRecordingsService,
     ListTranscriptsService,
+    PageInteractionsService,
     RejectAssignmentService,
     RequestTransferService,
     ReviewSummaryService,
@@ -105,7 +105,7 @@ async def list_interactions(
 ):
     """`view`: all (default), mine (assigned to the caller), escalated, simulations.
     `q` searches the customer's name, reference or exact phone."""
-    return await ListInteractionsService(
+    return await PageInteractionsService(
         request.auth.organisation_id,
         status,
         customer_id,

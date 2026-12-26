@@ -6,8 +6,10 @@ interaction and surfaced to supervisors rather than retrying forever.
 """
 
 import logging
+from datetime import timedelta
 
 from asgiref.sync import async_to_sync
+from django.utils import timezone
 
 from apps.ai_core import LlmUnavailable, PostCallSummarizer, deterministic_summary
 from apps.common.tasks import shared_task
@@ -17,8 +19,33 @@ from apps.interactions.models import (
     InteractionEvent,
     InteractionSummary,
 )
+from apps.interactions.origin import is_direct_call
 
 logger = logging.getLogger(__name__)
+
+# The voice worker stores the transcript when it leaves the room, some seconds
+# after the call completes. Past the grace, summarise with what there is.
+TRANSCRIPT_GRACE = timedelta(minutes=2)
+TRANSCRIPT_RETRY_SECONDS = 10
+TRANSCRIPT_MAX_WAITS = 12
+
+
+def _awaiting_transcript(interaction: Interaction) -> bool:
+    from apps.interactions.models import CallTranscript
+    from apps.interactions.services.human_transcript import awaiting_human_transcript
+    from apps.voice_agents.models import VoiceSession
+
+    if (
+        interaction.ended_at is None
+        or timezone.now() - interaction.ended_at > TRANSCRIPT_GRACE
+    ):
+        return False
+    if async_to_sync(awaiting_human_transcript)(interaction):
+        return True
+    return (
+        VoiceSession.objects.filter(interaction=interaction).exists()
+        and not CallTranscript.objects.filter(interaction=interaction).exists()
+    )
 
 
 def _timeline(interaction: Interaction) -> list[dict]:
@@ -74,7 +101,7 @@ def _duration_seconds(interaction: Interaction) -> int | None:
     acks_late=True,
     reject_on_worker_lost=True,
 )
-def generate_interaction_summary(interaction_id: str) -> str:
+def generate_interaction_summary(interaction_id: str, waits: int = 0) -> str:
     interaction = Interaction.objects.filter(pk=interaction_id).first()
     if interaction is None:
         return "skipped: missing"
@@ -82,10 +109,19 @@ def generate_interaction_summary(interaction_id: str) -> str:
         Interaction.AIEnrichmentStatus.NOT_APPLICABLE
     ):
         return "skipped: not_applicable"
+    if waits < TRANSCRIPT_MAX_WAITS and _awaiting_transcript(interaction):
+        generate_interaction_summary.apply_async(
+            args=[interaction_id, waits + 1], countdown=TRANSCRIPT_RETRY_SECONDS
+        )
+        return "waiting: transcript"
 
-    has_human_handoff = InteractionAssignment.objects.filter(
-        interaction=interaction, status=InteractionAssignment.Status.ACCEPTED
-    ).exists()
+    # A direct call was never handed over: a person placed it.
+    has_human_handoff = (
+        not is_direct_call(interaction)
+        and InteractionAssignment.objects.filter(
+            interaction=interaction, status=InteractionAssignment.Status.ACCEPTED
+        ).exists()
+    )
 
     summarizer = PostCallSummarizer()
     try:

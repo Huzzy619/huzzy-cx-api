@@ -2,7 +2,7 @@
 
 Research docs under `../research/` (especially `mvp.md` and `main_features.md`) supersede this file on product intent. This file defines **code structure**.
 
-Async / transaction detail lives in [`docs/architecture.md`](../docs/architecture.md).
+Async / transaction detail lives in [`../research/api/architecture.md`](../../research/api/architecture.md).
 
 ---
 
@@ -64,7 +64,7 @@ Ninja API composition: `config/api.py` mounts routers from `apps.*.views`.
 - **Don't nest `transaction.atomic()` inside `@atomic_core`.** The decorator is already the transaction. Nested atomics break the single-boundary convention and confuse async checks.
 - **Don't grow god modules.** If a service file owns lifecycle + audience + engine + metrics (or init + verification + simulation + events), split before adding more.
 - **Don't invent a new framework layer** (extra “managers”, “handlers”, parallel DI containers). Stay consistent with `BaseService` / `BaseRepository` / `@atomic_core`.
-- **Don't do network I/O inside `@atomic_core`.** No HTTP, provider SDKs, Celery `.delay`, or cache. Record intent in a core → I/O outside → record outcome in a second core (dialler pattern in `docs/architecture.md`).
+- **Don't do network I/O inside `@atomic_core`.** No HTTP, provider SDKs, Celery `.delay`, or cache. Record intent in a core → I/O outside → record outcome in a second core (dialler pattern in `../research/api/architecture.md`).
 - **Don't drive-by reformat or rename OpenAPI fields** while splitting files. No unrelated black/isort churn in the same PR as a structural move.
 - **Don't bypass repositories** in new code when the app already has them (`voice_agents` control/session path is the model).
 

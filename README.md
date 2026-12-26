@@ -2,7 +2,7 @@
 
 Agentic CX control plane for Kora CX. Specialized AI agents execute customer work by default; humans escalate and oversee. This API owns organisations, identity, interactions, telephony ingress, voice-agent configuration, gated tools, escalation workspace APIs, and **outbound campaigns** (audience list → AI agents dial).
 
-A separate LiveKit agent server (`voice_worker/`) is the real-time voice data plane. See [docs/livekit.md](docs/livekit.md).
+A separate LiveKit agent server (`voice_worker/`) is the real-time voice data plane. See [../research/api/livekit.md](../research/api/livekit.md).
 
 ## Architecture
 
@@ -14,7 +14,7 @@ Modular monolith: Django project in `config/`, bounded contexts under `apps/`.
 views/ → services/ (or usecases/) → repositories/ → models
 ```
 
-Product intent and MVP cut live in research (`../research/main_features.md`, `../research/mvp.md`). Part → app map: [`docs/architecture.md`](docs/architecture.md).
+Product intent and MVP cut live in research (`../research/main_features.md`, `../research/mvp.md`). Part → app map: [`../research/api/architecture.md`](../research/api/architecture.md).
 
 Invariants:
 
@@ -77,7 +77,7 @@ Operators upload an audience; the runner paces contacts; each attempt is an outb
 
 ## Voice layer
 
-**[docs/livekit.md](docs/livekit.md)** describes the LiveKit setup end to end: self-hosted vs Cloud, how models and keys are chosen, agent dispatch, call flows, security and what has not been verified.
+**[../research/api/livekit.md](../research/api/livekit.md)** describes the LiveKit setup end to end: self-hosted vs Cloud, how models and keys are chosen, agent dispatch, call flows, security and what has not been verified.
 
 Control plane: `apps/voice_agents` (config, sessions, ID&V gates, tool allowlists).
 
@@ -193,6 +193,6 @@ deploy/            Deployment assets
 mocks/             Mockoon environment and OpenAPI stub
 testkit/           Shared factories, containers, AuthenticatedTestClient
 conftest.py        Root fixtures + testcontainers plugin
-docs/              Architecture map
+docs/              Developer docs (Mintlify), published at /docs
 voice_worker/      LiveKit agent server (separate deployable)
 ```

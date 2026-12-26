@@ -97,6 +97,7 @@ NEEDS_TOOLS: set[str] = {"data", "action", "live"}
 BUILDERS = {"agent_builder", "workflow_builder"}
 CHANGE_LOOKUPS = (
     "list_voice_agents",
+    "list_agent_templates",
     "get_voice_agent_settings",
     "list_queues",
     "list_contact_centres",

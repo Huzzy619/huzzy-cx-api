@@ -85,7 +85,8 @@ or call the app's `*_changed(organisation_id)` helper after the write.
 | `voice_agents_cache`, `voice_agent_cache` | gen `voice-agents` | 10 min | agent, version |
 | `workflow_definitions_cache`, `workflow_definition_cache` | gen `workflows` | 10 min | definition, version, trigger binding |
 | `campaigns_cache`, `campaign_board_cache` | gen `campaigns` | 5 min / 30 s | campaign, audience, contact, dial attempt |
-| integrations (sources, tools, knowledge sources, agent templates) | gen `integrations` | 10 min (knowledge 60 s) | source, tool, knowledge source, document |
+| `template_gallery_cache` | `global:agent-template-gallery` | 1 h | `AgentTemplate`, `AgentTemplateTest` (saved in the admin) |
+| integrations (sources, tools, knowledge sources, mock tool names) | gen `integrations` | 10 min (knowledge 60 s) | source, tool, knowledge source, document |
 | `analytics_cache` | gen `analytics` | 60 s live, 6 h past ranges | interaction, assignment, quality evaluation |
 | `floor_cache` | `org:<id>:floor` | 3 s | every `floor_changed` |
 

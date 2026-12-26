@@ -18,7 +18,12 @@ TOOL_PROVENANCE = {"succeeded": "verified", "failed": "failed"}
 # the call. Its "route" says what it decided.
 ROUTE_TEXT = {
     "continue": "stayed with the AI agent",
-    "handoff": "handed over to a person",
+    "handoff": "chose a person",
+}
+# What came of a "handoff" decision, once the queue was asked for a person.
+HANDOFF_TEXT = {
+    "AGENT_RESERVED": "handed over to a person",
+    "OVERFLOW": "chose a person, but no one was free",
 }
 KEPT_BY_AI = "continue"
 
@@ -186,6 +191,8 @@ def _step_time(step: dict) -> datetime | None:
 
 def _step_text(step: dict) -> str:
     route = step.get("route")
+    if route == "handoff" and step.get("outcome") in HANDOFF_TEXT:
+        return f"Handover check: {HANDOFF_TEXT[step['outcome']]}"
     if isinstance(route, str) and route:
         return f"Handover check: {ROUTE_TEXT.get(route, route.replace('_', ' '))}"
     for key in ("summary", "handoff_reason", "reason", "exit_reason", "event"):

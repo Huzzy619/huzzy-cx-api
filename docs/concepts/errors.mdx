@@ -1,0 +1,54 @@
+---
+title: "Errors"
+description: "What each error means and what to do about it."
+icon: "triangle-exclamation"
+---
+
+Kora uses standard HTTP status codes. `2xx` means it worked.
+
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| `400` | Not allowed in the current state, such as pausing a campaign that isn't running | Read the message and fix the cause. |
+| `401` | The key is missing, wrong, expired or revoked | Check the `Authorization` header. |
+| `402` | Not enough credits | Top up under **Settings > Billing**. |
+| `403` | The key lacks a scope, or your plan doesn't include the feature | Use a key with the scope the error names. |
+| `404` | Nothing with that ID in your workspace | Check the ID and the workspace ID. |
+| `409` | Conflicts with the record's current state | Read the record again, then decide. |
+| `422` | A value isn't valid | Fix the field named in the error. |
+| `429` | Too many requests | Wait, then retry. See [rate limits](/concepts/rate-limits). |
+| `503` | Kora is busy | Wait for the seconds in `Retry-After`, then retry. |
+| `5xx` | A problem on our side | Retry with growing waits. |
+
+## What an error looks like
+
+An error body has one of two shapes. Handle both.
+
+<CodeGroup>
+```json With a code
+{
+  "code": "permission_denied",
+  "message": "Missing permission: campaigns:read",
+  "context": { "required_permission": "campaigns:read" }
+}
+```
+```json With a detail
+{ "detail": "Only running campaigns can be paused." }
+```
+```json Invalid value (422)
+{
+  "detail": [
+    {
+      "type": "less_than_equal",
+      "loc": ["query"],
+      "msg": "Input should be less than or equal to 100"
+    }
+  ]
+}
+```
+</CodeGroup>
+
+Base your code on the HTTP status, and on `code` when there is one. Messages are for people and can change.
+
+## Getting help
+
+Every response has an `X-Correlation-Id` header. Log it, and include it when you contact support, so we can find that exact request.

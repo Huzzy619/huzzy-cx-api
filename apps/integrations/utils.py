@@ -50,6 +50,8 @@ def tool_read(tool, *, verified: bool | None = None) -> ToolRead:
         hra_code=tool.hra_code or "",
         requires_verified_customer=tool.requires_idv if verified is None else verified,
         classification_locked=tool.classification_locked,
+        display_name=tool.display_name,
+        summary=tool.summary,
     )
 
 

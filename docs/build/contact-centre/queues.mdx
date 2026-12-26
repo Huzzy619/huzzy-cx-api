@@ -1,0 +1,28 @@
+---
+title: "Queues"
+description: "Where conversations wait for a person."
+icon: "layer-group"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+When an AI agent hands a conversation over, it joins a queue. Kora offers it to someone who is available.
+
+## Create a queue
+
+You need the **Owner** role. Open **Floor**, select **Manage queues**, then **New queue**. Enter a name and contact centre, and choose how work is shared:
+
+| Strategy | Who is offered the next conversation |
+| --- | --- |
+| **Round robin** | Each person in turn |
+| **Longest idle** | Whoever has been free the longest |
+
+Then choose the queue on your agent, under [Handing over](/build/voice-agents/handing-over).
+
+## Add people
+
+Invite people with the **Agent** role under [Team and roles](/build/team-and-roles). They get a desk profile when they accept.
+
+<Tip>Start with one or two queues. Add more only when different people handle different work.</Tip>

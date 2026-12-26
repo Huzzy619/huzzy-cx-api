@@ -1,0 +1,18 @@
+---
+title: "Versioning"
+description: "How the API changes over time."
+icon: "code-branch"
+---
+
+The version is in the address: `/api/v1/`.
+
+Within `v1`, we may add things without notice:
+
+- new endpoints and optional parameters
+- new fields in responses and webhook events
+- new values in lists, such as another `status` or `channel`
+- new webhook event types
+
+Write your code to ignore fields it doesn't know, and to cope with values it hasn't seen.
+
+Changes are listed in the [changelog](/changelog).

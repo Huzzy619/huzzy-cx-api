@@ -11,6 +11,9 @@ from apps.telephony.services.media_plane import MediaPlane
 
 logger = logging.getLogger(__name__)
 
+# The voice worker when it only listens and writes down what people say.
+SCRIBE_PREFIX = "scribe-"
+
 
 def mint_room_token(
     *, plane: MediaPlane, room_name: str, identity: str, publish: bool
@@ -38,13 +41,15 @@ def ai_participant_identities(participants: list[dict]) -> list[str]:
     """The assistant is whoever LiveKit says joined as an agent.
 
     Callers are SIP, connector or standard participants, and supervisors and
-    recorders must stay too, so nothing is inferred from names.
+    recorders must stay too. The scribe joins as an agent as well, but it belongs
+    to the people on the call, so it stays when the assistant goes.
     """
 
     return [
         str(row.get("identity", ""))
         for row in participants
         if row.get("kind") == ParticipantInfo.Kind.AGENT
+        and not str(row.get("identity", "")).startswith(SCRIBE_PREFIX)
     ]
 
 

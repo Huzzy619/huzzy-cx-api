@@ -1,0 +1,39 @@
+---
+title: "Retries and failures"
+description: "What happens when your server doesn't answer."
+icon: "arrow-rotate-right"
+---
+
+A delivery fails if your server doesn't reply with a `2xx` status within 30 seconds. A redirect counts as a failure.
+
+Kora then tries again, waiting longer each time:
+
+| Attempt | Wait after the last one |
+| --- | --- |
+| 1 | Sent straight away |
+| 2 | 5 seconds |
+| 3 | 5 minutes |
+| 4 | 30 minutes |
+| 5 | 2 hours |
+| 6 | 5 hours |
+| 7 | 10 hours |
+| 8 | 10 hours |
+
+After the eighth attempt Kora stops trying to send that event.
+
+## When an endpoint keeps failing
+
+If every delivery to an endpoint fails for five days, Kora turns the endpoint off. **Developer > Webhooks** shows a warning when deliveries are failing.
+
+## Recover
+
+<Steps>
+  <Step title="Find the cause">
+    Open the endpoint and look at **Recent deliveries**.
+  </Step>
+  <Step title="Fix your server, then send a test event" />
+  <Step title="Resume the endpoint, if it was turned off" />
+  <Step title="Send the missed events again">
+    Retry the failed deliveries from the same list. If you missed many, read the records from the API instead, for example with the [export](/api-reference/interactions/export-interactions).
+  </Step>
+</Steps>

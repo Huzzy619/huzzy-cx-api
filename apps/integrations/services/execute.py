@@ -255,6 +255,7 @@ async def _submit_high_risk(
     amount = _amount_from_parameters(parameters)
     from apps.actions.models import ActionRequest
     from apps.actions.services.submit import submit_action
+    from apps.actions.utils import spoken_reference
 
     try:
         invocation = await _start_invocation(
@@ -289,13 +290,15 @@ async def _submit_high_risk(
         raise
 
     roles = list((request.policy_snapshot or {}).get("roles") or [])
+    reference = spoken_reference(request.id)
     speech = (
         f"I've submitted a {tool.hra_code} of {request.amount} {request.currency} "
-        f"for approval. Reference {request.id}."
+        f"for approval. Reference {reference}."
     )
     summary = {
         "status": "pending_approval",
         "action_request_id": str(request.id),
+        "reference": reference,
         "code": tool.hra_code,
         "amount": str(request.amount),
         "currency": request.currency,
@@ -607,10 +610,11 @@ def _replay(invocation: ToolInvocation) -> ExecuteResult:
             amount = summary.get("amount", "")
             currency = summary.get("currency", "")
             code = summary.get("code", "action")
-            request_id = summary.get("action_request_id", "")
+            # Requests made before short references have only the ID.
+            reference = summary.get("reference") or summary.get("action_request_id", "")
             speech = (
                 f"I've submitted a {code} of {amount} {currency} "
-                f"for approval. Reference {request_id}."
+                f"for approval. Reference {reference}."
             )
             return ExecuteResult(
                 status="pending_approval",

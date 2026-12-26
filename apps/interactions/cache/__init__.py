@@ -3,11 +3,12 @@
 Every metric in ``analytics/metrics.py`` reads all conversations in its range
 into Python, so a result is kept per organisation, metric, range and filters:
 
-- A range that reaches into the last minute is "live": kept 60 seconds.
-- A range wholly in the past is kept for hours; late changes to its
-  conversations still reach it through the generation below.
-- Any conversation, offer or quality write bumps the organisation's
-  ``analytics`` generation, retiring every cached figure at once.
+- A range that reaches into the last minute is "live": kept 60 seconds, and
+  nothing clears it sooner. In a busy workspace a conversation changes every
+  second, so clearing it on each change meant it was never there to use.
+- A range wholly in the past is kept for hours. Late changes to its
+  conversations still reach it: any conversation, offer or quality write bumps
+  the organisation's ``analytics`` generation, retiring every past figure.
 
 Ranges are keyed to the minute, so dashboards that ask for "the last 30 days
 up to now" share one entry for up to a minute instead of missing every time.
@@ -31,7 +32,27 @@ class AnalyticsCache(BaseCacheRepository[object]):
     generation = "analytics"
 
 
+class LiveAnalyticsCache(BaseCacheRepository[object]):
+    domain = "analytics_live"
+    scope = Scope.ORG
+    ttl = LIVE_TTL
+
+
 analytics_cache = AnalyticsCache()
+live_analytics_cache = LiveAnalyticsCache()
+
+
+# A list this long is counted at most every few seconds; shorter ones are exact.
+COUNT_CACHED_FROM = 5_000
+
+
+class InteractionCountCache(BaseCacheRepository[int]):
+    domain = "interaction_count"
+    scope = Scope.ORG
+    ttl = 15
+
+
+interaction_count_cache = InteractionCountCache()
 
 
 def analytics_changed(organisation_id) -> None:
@@ -52,7 +73,8 @@ def cached_metric(function):
             **{key: str(value) for key, value in options.items()},
         }
         live = to >= timezone.now() - timedelta(minutes=1)
-        return await analytics_cache.aget_or_build(
+        cache = live_analytics_cache if live else analytics_cache
+        return await cache.aget_or_build(
             lambda: function(organisation_id, frm, to, **options),
             ident,
             scope_id=organisation_id,

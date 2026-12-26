@@ -1,0 +1,49 @@
+---
+title: "Kora documentation"
+sidebarTitle: "Introduction"
+description: "Build AI agents that answer your customers, and connect them to your own systems."
+---
+
+Kora runs AI agents that talk to your customers by phone and chat. When a customer needs a person, Kora hands the conversation to your team with everything that has happened so far.
+
+These docs teach you both halves: setting Kora up in the **console**, and connecting your own systems with the **API** and **webhooks**.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Create a key and read your first conversation in five minutes.
+  </Card>
+  <Card title="Build your first agent" icon="headset" href="/build/voice-agents/first-agent">
+    Create an AI voice agent, test it in your browser and publish it.
+  </Card>
+  <Card title="Recipes" icon="book-open" href="/recipes/sync-to-crm">
+    Complete examples, such as sending every call to your CRM.
+  </Card>
+  <Card title="API reference" icon="square-terminal" href="/api-reference/introduction">
+    Every endpoint, with a playground.
+  </Card>
+</CardGroup>
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    C[Customer] -- "calls or messages" --> A[AI agent]
+    A -- "looks things up" --> K[Knowledge and your systems]
+    A -- "needs a person" --> D[Your team's desk]
+    A --> I[Interaction]
+    D --> I
+    I -- "webhooks" --> S[Your server]
+    S -- "API" --> I
+```
+
+## What you can do where
+
+| | Console | API key |
+| --- | --- | --- |
+| Create agents, workflows and knowledge | Yes | Not yet |
+| Connect phone numbers and channels | Yes | Not yet |
+| Read conversations, summaries, transcripts and recordings | Yes | Yes |
+| Create and approve campaigns | Yes | Not yet |
+| Start, pause, resume and finish campaigns | Yes | Yes |
+| Request a callback | No | Yes |
+| Manage webhook endpoints | Yes | Not yet |

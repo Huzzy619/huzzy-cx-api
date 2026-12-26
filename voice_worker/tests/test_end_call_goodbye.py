@@ -1,8 +1,9 @@
-"""Ending the call speaks a short recap and goodbye before hanging up.
+"""Ending the call speaks a short goodbye, not a recap, before hanging up.
 
 LiveKit's own end_call description says "don't generate any other text", and
 with only "say goodbye to the user" as the tool output the model replied with
-nothing, so callers heard silence and then the line dropped.
+nothing, so callers heard silence and then the line dropped. Asking for a recap
+there went too far the other way: callers who had said bye were kept on the line.
 """
 
 from unittest.mock import AsyncMock
@@ -36,9 +37,10 @@ def test_end_call_tells_the_model_to_speak_its_closing():
     description = tool.tools[0].info.description
 
     assert END_CALL_EXTRA_DESCRIPTION in description
-    assert "recap" in END_CALL_EXTRA_DESCRIPTION
+    assert "without a recap" in END_CALL_EXTRA_DESCRIPTION
     assert tool._end_instructions == END_CALL_CLOSING
     assert "goodbye" in END_CALL_CLOSING
+    assert "Do not recap" in END_CALL_CLOSING
 
 
 def test_whatsapp_calls_get_the_same_closing():

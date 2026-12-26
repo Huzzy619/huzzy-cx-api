@@ -1,9 +1,11 @@
 """The customers list reports the real total and pages past 100 (S23, CMP-30/34)."""
 
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
 import pytest
 from django.test import override_settings
+from django.utils import timezone
 
 from apps.identity.models import OrganisationMembership
 from testkit import factories
@@ -84,3 +86,38 @@ async def test_search_finds_customers_by_reference_and_phone(db, organisation):
     # The same number written another way.
     assert await names("+234 803 123 4567") == ["Adaeze Okafor"]
     assert await names("okafor") == ["Adaeze Okafor"]
+
+
+@override_settings(**AUTH_SETTINGS)
+async def test_customer_list_shows_conversations_and_last_contact(
+    db, organisation, contact_centre, channel_connection
+):
+    """The page needs no request per customer for these two columns."""
+
+    known = await factories.CustomerFactory.create(organisation=organisation)
+    new = await factories.CustomerFactory.create(organisation=organisation)
+    now = timezone.now()
+    for hours in (5, 2, 9):
+        await factories.InteractionFactory.create(
+            organisation=organisation,
+            contact_centre=contact_centre,
+            channel_connection=channel_connection,
+            customer=known,
+            started_at=now - timedelta(hours=hours),
+        )
+    user = await factories.UserFactory.create()
+    await factories.MembershipFactory.create(
+        organisation=organisation, user=user, role=OrganisationMembership.Role.OWNER
+    )
+    token = await aissue_hs256_token(
+        subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
+    )
+    client = AuthenticatedTestAsyncClient(token=token)
+
+    body = (await client.get(f"/api/v1/{organisation.id}/customers")).json()
+    rows = {row["id"]: row for row in body["items"]}
+    assert rows[str(known.id)]["conversation_count"] == 3
+    last = datetime.fromisoformat(rows[str(known.id)]["last_contact_at"])
+    assert abs(last - (now - timedelta(hours=2))) < timedelta(seconds=1)
+    assert rows[str(new.id)]["conversation_count"] == 0
+    assert rows[str(new.id)]["last_contact_at"] is None

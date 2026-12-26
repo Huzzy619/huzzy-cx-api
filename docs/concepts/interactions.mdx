@@ -1,0 +1,67 @@
+---
+title: "Interactions"
+description: "The life of a conversation, and when its data is ready."
+icon: "comments"
+---
+
+An interaction is one conversation, on any channel. It is the record you will use most.
+
+## Status
+
+```mermaid
+flowchart LR
+    A[created] --> B[in_progress or active]
+    B --> C[queued]
+    C --> B
+    B --> D[wrap_up or processing]
+    D --> E[completed]
+    A --> F[failed]
+    B --> G[abandoned]
+```
+
+This is the usual path. A conversation can pass through other statuses, such as `ringing`, `on_hold` or `transferring`.
+
+Three statuses are final:
+
+| Status | Meaning |
+| --- | --- |
+| `completed` | The conversation finished normally. |
+| `failed` | It could not go ahead, for example because a call didn't connect. |
+| `abandoned` | The customer left before it finished. |
+
+<Tip>In your code, check for the final statuses and treat everything else as "still going". That way a new status won't break you.</Tip>
+
+## When data is ready
+
+A conversation ends before its write-up is done, so wait for the right signal:
+
+| Data | Ready when |
+| --- | --- |
+| Outcome, start and end times | `interaction.completed` arrives |
+| Summary | `interaction.ai_enrichment_completed` arrives, or `ai_enrichment_status` is `completed` |
+| Transcript | The transcript's `status` is `available` |
+| Recording | The recording's `status` is `available` |
+
+Reading a summary too early isn't an error. You get `version: 0` and `status: "pending"`.
+
+## Outcomes
+
+`disposition_code` says how the conversation ended:
+
+| Code | Meaning |
+| --- | --- |
+| `resolved` | Resolved |
+| `follow_up` | Needs follow-up |
+| `escalated` | Escalated further |
+| `callback` | Callback scheduled |
+| `no_action` | No action needed |
+| `wrong_number` | Wrong number |
+
+It is empty when nobody recorded an outcome. Treat it as text, because other codes can appear.
+
+## Tests and sample data
+
+- `is_simulation: true` marks a test conversation.
+- `is_sample: true` marks example data that Kora added to a new workspace.
+
+Skip both when you count real customers.

@@ -11,8 +11,10 @@ from ninja.errors import HttpError
 from apps.common.base_service import BaseService
 from apps.common.exceptions import KoraError
 from apps.common.http import kora_http
+from apps.common.pagination import PagedRows
 from apps.common.permissions import Permission
 from apps.integrations.models import ToolInvocation
+from apps.interactions.cache import COUNT_CACHED_FROM, interaction_count_cache
 from apps.interactions.models import Interaction, InteractionEvent, InteractionSummary
 from apps.interactions.repositories import (
     call_recording_repository,
@@ -147,6 +149,26 @@ class ListInteractionsService(BaseService):
             started_from=self.started_from,
             started_to=self.started_to,
         )
+
+
+class PageInteractionsService(ListInteractionsService):
+    """The conversations list for a page, with a total that may be 15 seconds
+    old once there are too many to count on every view."""
+
+    async def process(self, *args: Any, **kwargs: Any) -> PagedRows:
+        rows = await super().process()
+        return PagedRows(rows, count=lambda: self._total(rows))
+
+    async def _total(self, rows) -> int:
+        filters = {name: str(value) for name, value in vars(self).items()}
+        scope = {"scope_id": self.organisation_id}
+        known = await interaction_count_cache.aget(filters, **scope)
+        if known is not None:
+            return known
+        total = await rows.acount()
+        if total >= COUNT_CACHED_FROM:
+            await interaction_count_cache.aset(total, filters, **scope)
+        return total
 
 
 class GetInteractionService(BaseService):

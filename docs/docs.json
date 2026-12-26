@@ -1,0 +1,357 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "maple",
+  "name": "Kora",
+  "description": "Build AI agents for your customers and connect them to your systems.",
+  "variables": {
+    "api-url": "https://api.kora.cx"
+  },
+  "colors": {
+    "primary": "#b54318",
+    "light": "#ff9a73",
+    "dark": "#b54318"
+  },
+  "favicon": "/favicon.svg",
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "appearance": {
+    "default": "system"
+  },
+  "contextual": {
+    "options": [
+      "copy",
+      "view",
+      "chatgpt",
+      "claude",
+      "cursor",
+      "vscode",
+      "mcp",
+      "download-spec"
+    ]
+  },
+  "api": {
+    "openapi": "openapi.json",
+    "playground": {
+      "display": "interactive"
+    },
+    "params": {
+      "expanded": "closed"
+    },
+    "examples": {
+      "languages": [
+        "curl",
+        "javascript",
+        "python",
+        "php",
+        "go"
+      ],
+      "defaults": "required",
+      "prefill": true
+    }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "icon": "book-open",
+        "groups": [
+          {
+            "group": "Get started",
+            "pages": [
+              "index",
+              "quickstart",
+              "authentication"
+            ]
+          },
+          {
+            "group": "Concepts",
+            "pages": [
+              "concepts/how-kora-works",
+              "concepts/interactions",
+              "concepts/pagination",
+              "concepts/errors",
+              "concepts/rate-limits",
+              "concepts/retrying-safely",
+              "concepts/versioning"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Build",
+        "icon": "hammer",
+        "groups": [
+          {
+            "group": "Start here",
+            "pages": [
+              "build/overview",
+              "build/team-and-roles"
+            ]
+          },
+          {
+            "group": "Voice agents",
+            "pages": [
+              "build/voice-agents/first-agent",
+              "build/voice-agents/instructions",
+              "build/voice-agents/voice-and-models",
+              "build/voice-agents/abilities",
+              "build/voice-agents/handing-over",
+              "build/voice-agents/testing",
+              "build/voice-agents/publishing"
+            ]
+          },
+          {
+            "group": "Workflows",
+            "pages": [
+              "build/workflows/build-a-workflow",
+              "build/workflows/steps",
+              "build/workflows/publish-and-runs"
+            ]
+          },
+          {
+            "group": "Knowledge",
+            "pages": [
+              "build/knowledge"
+            ]
+          },
+          {
+            "group": "Connect your systems",
+            "pages": [
+              "build/integrations/openapi",
+              "build/integrations/mcp",
+              "build/integrations/sign-in-details",
+              "build/integrations/approvals"
+            ]
+          },
+          {
+            "group": "Phone numbers",
+            "pages": [
+              "build/telephony/numbers",
+              "build/telephony/twilio",
+              "build/telephony/sip-trunk"
+            ]
+          },
+          {
+            "group": "Messaging channels",
+            "pages": [
+              "build/channels/whatsapp",
+              "build/channels/custom-chat"
+            ]
+          },
+          {
+            "group": "Campaigns",
+            "pages": [
+              "build/campaigns/create-a-campaign",
+              "build/campaigns/audience",
+              "build/campaigns/consent-and-opt-outs",
+              "build/campaigns/run-and-results"
+            ]
+          },
+          {
+            "group": "Contact centre",
+            "pages": [
+              "build/contact-centre/queues",
+              "build/contact-centre/escalation-desk",
+              "build/contact-centre/supervise",
+              "build/contact-centre/quality-reviews"
+            ]
+          },
+          {
+            "group": "Ask Kora and billing",
+            "pages": [
+              "build/ask-kora",
+              "build/billing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Recipes",
+        "icon": "utensils",
+        "groups": [
+          {
+            "group": "Recipes",
+            "pages": [
+              "recipes/sync-to-crm",
+              "recipes/export-transcripts-and-recordings",
+              "recipes/run-a-campaign",
+              "recipes/request-a-callback",
+              "recipes/react-to-escalations",
+              "recipes/go-live-checklist"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API reference",
+        "icon": "square-terminal",
+        "openapi": "openapi.json",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api-reference/introduction"
+            ]
+          },
+          {
+            "group": "Interactions",
+            "pages": [
+              "GET /{organisation_id}/interactions",
+              "GET /{organisation_id}/interactions/export",
+              "GET /{organisation_id}/interactions/{interaction_id}",
+              "GET /{organisation_id}/interactions/{interaction_id}/timeline",
+              "GET /{organisation_id}/interactions/{interaction_id}/summary",
+              "GET /{organisation_id}/interactions/{interaction_id}/tools",
+              "GET /{organisation_id}/interactions/{interaction_id}/transcripts",
+              "GET /{organisation_id}/interactions/{interaction_id}/recordings",
+              "GET /{organisation_id}/interactions/{interaction_id}/recordings/{recording_id}/playback"
+            ]
+          },
+          {
+            "group": "Customers",
+            "pages": [
+              "GET /{organisation_id}/customers",
+              "GET /{organisation_id}/customers/{customer_id}"
+            ]
+          },
+          {
+            "group": "Support cases",
+            "pages": [
+              "GET /{organisation_id}/support-cases",
+              "GET /{organisation_id}/support-cases/{case_id}"
+            ]
+          },
+          {
+            "group": "Campaigns",
+            "pages": [
+              "GET /{organisation_id}/campaigns",
+              "GET /{organisation_id}/campaigns/{campaign_id}",
+              "GET /{organisation_id}/campaigns/{campaign_id}/preview",
+              "GET /{organisation_id}/campaigns/{campaign_id}/estimate",
+              "POST /{organisation_id}/campaigns/{campaign_id}/start",
+              "POST /{organisation_id}/campaigns/{campaign_id}/pause",
+              "POST /{organisation_id}/campaigns/{campaign_id}/resume",
+              "POST /{organisation_id}/campaigns/{campaign_id}/complete",
+              "GET /{organisation_id}/campaigns/{campaign_id}/funnel",
+              "GET /{organisation_id}/campaigns/{campaign_id}/metrics",
+              "GET /{organisation_id}/campaigns/{campaign_id}/attempts",
+              "GET /{organisation_id}/campaigns/{campaign_id}/audiences",
+              "GET /{organisation_id}/campaigns/{campaign_id}/contacts",
+              "GET /{organisation_id}/campaigns/{campaign_id}/contacts/{contact_id}"
+            ]
+          },
+          {
+            "group": "Callbacks",
+            "pages": [
+              "GET /{organisation_id}/campaigns/callbacks",
+              "POST /{organisation_id}/campaigns/callbacks",
+              "POST /{organisation_id}/campaigns/callbacks/{callback_id}/cancel"
+            ]
+          },
+          {
+            "group": "Pricing",
+            "pages": [
+              "GET /plans",
+              "GET /rate-card"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Webhooks",
+        "icon": "webhook",
+        "groups": [
+          {
+            "group": "Webhooks",
+            "pages": [
+              "webhooks/overview",
+              "webhooks/verifying-signatures",
+              "webhooks/retries-and-failures"
+            ]
+          },
+          {
+            "group": "Interaction events",
+            "pages": [
+              "webhooks/events/interaction-completed",
+              "webhooks/events/interaction-escalated",
+              "webhooks/events/interaction-ai-enrichment-completed"
+            ]
+          },
+          {
+            "group": "Campaign events",
+            "pages": [
+              "webhooks/events/campaign-created",
+              "webhooks/events/campaign-approved",
+              "webhooks/events/campaign-scheduled",
+              "webhooks/events/campaign-started",
+              "webhooks/events/campaign-paused",
+              "webhooks/events/campaign-resumed",
+              "webhooks/events/campaign-completed",
+              "webhooks/events/campaign-cancelled"
+            ]
+          },
+          {
+            "group": "Callback events",
+            "pages": [
+              "webhooks/events/callback-requested",
+              "webhooks/events/callback-completed",
+              "webhooks/events/callback-failed",
+              "webhooks/events/callback-cancelled"
+            ]
+          },
+          {
+            "group": "Risky action events",
+            "pages": [
+              "webhooks/events/high-risk-action-submitted",
+              "webhooks/events/high-risk-action-pending-approval",
+              "webhooks/events/high-risk-action-succeeded",
+              "webhooks/events/high-risk-action-failed",
+              "webhooks/events/high-risk-action-unknown",
+              "webhooks/events/high-risk-action-rejected"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Changelog",
+        "icon": "clock-rotate-left",
+        "pages": [
+          "changelog"
+        ]
+      }
+    ]
+  },
+  "redirects": [
+    {
+      "source": "/getting-started",
+      "destination": "/quickstart"
+    },
+    {
+      "source": "/api/authentication",
+      "destination": "/authentication"
+    },
+    {
+      "source": "/api/reference",
+      "destination": "/api-reference/introduction"
+    },
+    {
+      "source": "/api/webhooks",
+      "destination": "/webhooks/overview"
+    },
+    {
+      "source": "/voice",
+      "destination": "/build/telephony/numbers"
+    },
+    {
+      "source": "/sdks",
+      "destination": "/api-reference/introduction"
+    }
+  ],
+  "seo": {
+    "metatags": {
+      "og:site_name": "Kora"
+    }
+  }
+}

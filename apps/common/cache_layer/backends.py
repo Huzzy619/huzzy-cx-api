@@ -14,7 +14,6 @@ import fnmatch
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-
 from apps.common.cache import cache as django_cache
 from apps.common.cache_layer import client
 

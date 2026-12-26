@@ -64,6 +64,27 @@ class VoiceAgentVersionRepository(BaseRepository[VoiceAgentVersion]):
             .afirst()
         )
 
+    async def latest_for_agents(self, agents) -> dict:
+        """``latest_for_agent`` for a list, in at most two queries."""
+
+        latest = {agent.id: agent.active_version for agent in agents}
+        # Oldest first, so the newest version of each agent is the one kept.
+        drafts = self.filter(
+            voice_agent__in=agents, status=VoiceAgentVersion.Status.DRAFT
+        ).order_by("version")
+        async for version in drafts:
+            latest[version.voice_agent_id] = version
+        without = [agent for agent in agents if latest[agent.id] is None]
+        if without:
+            newest = (
+                self.filter(voice_agent__in=without)
+                .exclude(status=VoiceAgentVersion.Status.ARCHIVED)
+                .order_by("version")
+            )
+            async for version in newest:
+                latest[version.voice_agent_id] = version
+        return latest
+
 
 class VoiceSessionRepository(BaseRepository[VoiceSession]):
     model = VoiceSession

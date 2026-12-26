@@ -90,8 +90,26 @@ async def _tell_floor(organisation_id, agent_id) -> None:
         logger.warning("Could not publish presence for agent %s", agent_id)
 
 
+async def get_presence_records(*, organisation_id, agent_ids) -> dict:
+    """``{agent id: PresenceRecord}`` for many agents, read from Redis together."""
+
+    status_keys = {id_: _presence_key(organisation_id, id_) for id_ in agent_ids}
+    call_keys = {id_: _active_calls_key(organisation_id, id_) for id_ in agent_ids}
+    found = await cache.aget_many([*status_keys.values(), *call_keys.values()])
+    return {
+        id_: PresenceRecord(
+            status=_as_status(found.get(status_keys[id_])),
+            active_interactions=int(found.get(call_keys[id_]) or 0),
+        )
+        for id_ in agent_ids
+    }
+
+
 async def get_presence(*, organisation_id, agent_id) -> PresenceStatus:
-    raw = await cache.aget(_presence_key(organisation_id, agent_id))
+    return _as_status(await cache.aget(_presence_key(organisation_id, agent_id)))
+
+
+def _as_status(raw) -> PresenceStatus:
     if raw is None:
         return PresenceStatus.OFFLINE
     try:

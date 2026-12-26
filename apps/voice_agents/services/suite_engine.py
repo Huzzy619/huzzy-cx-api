@@ -347,15 +347,26 @@ def score(*, scenario: dict, sim: Simulation) -> list[dict]:
 
 
 async def judge(*, config: dict, scenario: dict, sim: Simulation) -> dict:
-    """Optional LLM verdict on "goal achieved". Shown with AI provenance."""
+    """Optional LLM verdict, shown with AI provenance.
+
+    It grades the scenario's expectation, or else whether the goal was achieved.
+    """
 
     lines = "\n".join(
         f"{row['role']}: {row.get('content') or row.get('name')}"
         for row in sim.transcript
     )
+    expectation = scenario.get("expectation")
+    expected = (
+        f"What the agent should do: {expectation}\n"
+        "Pass only if the agent did this, even if the customer was not satisfied.\n"
+        if expectation
+        else ""
+    )
     prompt = (
         "You grade a support conversation between a customer and an AI agent. "
         f"The customer's goal: {scenario.get('goal') or 'get help'}.\n"
+        f"{expected}"
         f"Conversation:\n{lines}\n\n"
         'Answer only JSON: {"pass": true|false, "reason": "<one sentence>"}.'
     )

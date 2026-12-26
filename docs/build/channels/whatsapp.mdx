@@ -1,0 +1,34 @@
+---
+title: "WhatsApp"
+description: "Answer WhatsApp messages and calls."
+icon: "whatsapp"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+WhatsApp messages and WhatsApp calls are connected separately. For both, you need a WhatsApp Business number with Meta, its **Phone number ID** and an **access token**.
+
+<Tabs>
+  <Tab title="Messages">
+    <Steps>
+      <Step title="Open Settings > Messaging" />
+      <Step title="Fill in Connect WhatsApp (messaging)">
+        Enter the contact centre, a name, the number, the phone number ID and the access token.
+      </Step>
+      <Step title="Set up Meta">
+        In your Meta app's webhook settings, enter the webhook address and verify token that Kora shows. Copy the token straight away.
+      </Step>
+      <Step title="Send a test message" />
+    </Steps>
+    Messaging is on every paid plan.
+  </Tab>
+  <Tab title="Calls">
+    Open **Settings > Telephony > WhatsApp** and enter the same kind of details. WhatsApp calls must be turned on for your workspace. If the page says they aren't, contact Kora support.
+  </Tab>
+</Tabs>
+
+## The 24-hour rule
+
+WhatsApp lets you reply freely for 24 hours after a customer's last message. After that, you must send a template that Meta has approved. The [escalation desk](/build/contact-centre/escalation-desk) shows when this applies and lists your templates.

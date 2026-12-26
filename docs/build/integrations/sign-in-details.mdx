@@ -1,0 +1,24 @@
+---
+title: "Sign-in details"
+description: "How Kora proves who it is to your systems."
+icon: "lock"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Choose one **Auth type** when you connect an API or MCP server:
+
+| Type | Use it when |
+| --- | --- |
+| **None** | The system is public |
+| **API key** | You send a key with each request |
+| **Bearer token** | You send a fixed token in the `Authorization` header |
+| **OAuth2 client credentials** | Your system issues short-lived tokens |
+
+## Stay safe
+
+- Create separate sign-in details for Kora, so you can turn them off alone.
+- Allow only what your agents need. If they only look things up, use read-only access.
+- After changing a password or key, update the source and select **Test**.

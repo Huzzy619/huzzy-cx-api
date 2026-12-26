@@ -16,7 +16,8 @@ from apps.routing import calls, rings
 from apps.routing.services import call_controls
 from apps.routing.services.desk import agent_for_principal
 
-router = Router(tags=["calls"], auth=UniversalAuthBearer())
+# Signed-in people only: these routes check who the person is, not a scope.
+router = Router(tags=["calls"], auth=UniversalAuthBearer(allow_api_keys=False))
 
 
 async def _agent(request):

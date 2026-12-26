@@ -49,6 +49,19 @@ async def triage_voice_turn(
 
 
 @atomic_core
+def record_handoff_outcome(*, session_id, status: str) -> None:
+    """Note on the latest check whether its handoff found a person."""
+
+    locked = VoiceSession.objects.select_for_update().get(pk=session_id)
+    trace = list(locked.decision_trace or [])
+    if not trace or trace[-1].get("route") != "handoff":
+        return
+    trace[-1] = {**trace[-1], "outcome": status}
+    locked.decision_trace = trace
+    locked.save(update_fields=["decision_trace", "updated_at"])
+
+
+@atomic_core
 def _append_trace(*, session_id, trace_entry: dict) -> None:
     locked = VoiceSession.objects.select_for_update().get(pk=session_id)
     trace = list(locked.decision_trace or [])

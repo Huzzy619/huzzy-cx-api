@@ -11,13 +11,22 @@ from apps.voice_agents.models import (
     IdentityVerificationAttempt,
     VoiceSession,
 )
-from apps.voice_agents.providers import get_identity_provider
+from apps.voice_agents.providers import (
+    VERIFICATION_UNAVAILABLE,
+    get_identity_provider,
+)
 
-# The caller's number matched no customer, so no code was checked. These tries
-# are recorded but do not count towards the attempt limit: there is no record a
-# guessed code could unlock.
 CUSTOMER_NOT_FOUND = "customer_not_found"
 NOT_RECOGNISED = "not_recognised"
+UNAVAILABLE = "unavailable"
+
+# Failure reasons where no code was checked, and the status each one reports.
+# These tries are recorded but do not count towards the attempt limit: a guessed
+# code could not have unlocked anything.
+UNCHECKED_STATUSES = {
+    CUSTOMER_NOT_FOUND: NOT_RECOGNISED,
+    VERIFICATION_UNAVAILABLE: UNAVAILABLE,
+}
 
 
 @atomic_core
@@ -157,8 +166,8 @@ def _record_verification(
         IdentityVerificationAttempt.objects.filter(voice_session=locked).count() + 1
     )
 
-    if outcome.reason == CUSTOMER_NOT_FOUND:
-        return _record_unrecognised_caller(locked, method, attempt_number)
+    if outcome.reason in UNCHECKED_STATUSES:
+        return _record_unchecked_try(locked, method, attempt_number, outcome.reason)
 
     if outcome.verified and outcome.customer is not None:
         verified = mark_authentication_verified.sync(
@@ -207,8 +216,8 @@ def _record_verification(
     )
 
 
-def _record_unrecognised_caller(
-    locked: VoiceSession, method: str, attempt_number: int
+def _record_unchecked_try(
+    locked: VoiceSession, method: str, attempt_number: int, reason: str
 ) -> IdentityVerificationResult:
     IdentityVerificationAttempt.objects.create(
         organisation=locked.organisation,
@@ -216,7 +225,7 @@ def _record_unrecognised_caller(
         method=method,
         status=IdentityVerificationAttempt.Status.FAILED,
         attempt_number=attempt_number,
-        failure_reason=CUSTOMER_NOT_FOUND,
+        failure_reason=reason,
     )
     record_audit_event(
         organisation=locked.organisation,
@@ -224,12 +233,12 @@ def _record_unrecognised_caller(
         action="voice_session.identity_verification_failed",
         resource_type="voice_session",
         resource_id=str(locked.id),
-        metadata={"reason": CUSTOMER_NOT_FOUND, "attempt": attempt_number},
+        metadata={"reason": reason, "attempt": attempt_number},
     )
     return IdentityVerificationResult(
-        status=NOT_RECOGNISED,
+        status=UNCHECKED_STATUSES[reason],
         customer=None,
-        reason=CUSTOMER_NOT_FOUND,
+        reason=reason,
         attempts_remaining=_remaining_attempts(locked),
     )
 
@@ -239,7 +248,7 @@ def _counted_attempts(session: VoiceSession) -> int:
 
     return (
         IdentityVerificationAttempt.objects.filter(voice_session=session)
-        .exclude(failure_reason=CUSTOMER_NOT_FOUND)
+        .exclude(failure_reason__in=UNCHECKED_STATUSES)
         .count()
     )
 

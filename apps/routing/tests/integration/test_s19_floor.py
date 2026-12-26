@@ -3,11 +3,15 @@
 from datetime import timedelta
 
 import pytest
+from asgiref.sync import async_to_sync
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.agents.presence import PresenceStatus, set_presence
 from apps.interactions.models import Interaction, InteractionAssignment
+from apps.routing.services.floor import floor_metrics
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
@@ -129,3 +133,55 @@ async def test_agents_cannot_open_the_floor(db, organisation):
         f"/api/v1/{organisation.id}/workspace/floor"
     )
     assert response.status_code == 403
+
+
+async def _busy_floor(queues: int):
+    organisation = await factories.OrganisationFactory.create()
+    centre = await factories.ContactCentreFactory.create(organisation=organisation)
+    channel = await factories.ChannelConnectionFactory.create(
+        organisation=organisation, contact_centre=centre
+    )
+    now = timezone.now()
+    for n in range(queues):
+        queue = await factories.QueueFactory.create(
+            organisation=organisation,
+            contact_centre=centre,
+            name=f"Queue {n}",
+            max_wait_seconds=10 * n,
+        )
+        first = await factories.AgentProfileFactory.create(organisation=organisation)
+        second = await factories.AgentProfileFactory.create(organisation=organisation)
+        interaction = await factories.InteractionFactory.create(
+            organisation=organisation,
+            contact_centre=centre,
+            channel_connection=channel,
+            queue=queue,
+            status=Interaction.Status.IN_PROGRESS,
+        )
+        # Handed over: answered after 15 s by the first, then taken by the second.
+        for agent, age in ((first, 60), (second, 20)):
+            taken = await InteractionAssignment.objects.acreate(
+                interaction=interaction, agent=agent, queue=queue, status="accepted"
+            )
+            created = now - timedelta(seconds=age)
+            await InteractionAssignment.objects.filter(pk=taken.pk).aupdate(
+                created_at=created, assigned_at=created + timedelta(seconds=15)
+            )
+    return organisation, second
+
+
+@pytest.mark.django_db
+def test_the_floor_costs_the_same_for_any_number_of_queues():
+    # Sync test: queries are only captured outside the event loop.
+    counts = []
+    for queues in (2, 6):
+        organisation, last_agent = async_to_sync(_busy_floor)(queues)
+        with CaptureQueriesContext(connection) as queries:
+            floor = async_to_sync(floor_metrics)(organisation_id=organisation.id)
+        counts.append(len(queries))
+        # Each queue has its own target: 0 s and 10 s are missed, 20 s is met.
+        levels = [row["service_level"] for row in floor["queues"]]
+        assert levels == [0, 0, 100, 100, 100, 100][:queues]
+        newest = last_agent.membership.user
+        assert floor["live"][0]["agent_name"] == (newest.full_name or newest.email)
+    assert counts == [5, 5]

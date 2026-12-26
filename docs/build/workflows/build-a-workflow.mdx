@@ -1,0 +1,46 @@
+---
+title: "Build a workflow"
+description: "Add steps around an agent, such as an approval, a wait or a choice."
+icon: "diagram-project"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+You don't need a workflow for an agent to answer calls. Use one when a conversation must follow set steps, such as asking for approval after the AI has finished.
+
+<Steps>
+  <Step title="Create it">
+    Open **Workflows** and select **New workflow**. Name it, then choose a starting point:
+
+    - **Blank**
+    - **Answer with an AI agent**: escalates if the agent gets stuck
+    - **Agent with human fallback**: joins a queue if the agent can't continue
+  </Step>
+  <Step title="Add steps">
+    Pick a step from the list on the left, or press `/` to search. It is added after the selected step.
+  </Step>
+  <Step title="Connect them">
+    Drag from one step to the next. When a step can end in several ways, label each line to say when to take it.
+  </Step>
+  <Step title="Fill in each step">
+    Select a step to see its settings. [Workflow steps](/build/workflows/steps) explains each one.
+  </Step>
+  <Step title="Check it">
+    Problems appear above the canvas as you work. See [Fix problems](#fix-problems).
+  </Step>
+</Steps>
+
+## Fix problems
+
+Each problem says what is wrong, what it would mean for a customer and how to fix it. The same words appear when you select the step.
+
+- **Things to fix before you can publish** stop you publishing.
+- **Things worth checking** don't, but could leave a customer stuck.
+
+Some problems have a button that fixes them, such as **Use General** or **Remove step**. Removing a step joins the steps on either side of it. **Undo** takes any fix back.
+
+Select **Ask Kora** to have a problem explained. Your question is written for you to send. Kora can also offer to fix the draft. Nothing changes until you confirm, and you still publish it yourself.
+
+Drafts save as you edit. Use the **walk-through** to see the path a conversation would take without making a call.

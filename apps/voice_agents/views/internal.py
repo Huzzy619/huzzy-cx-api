@@ -9,6 +9,7 @@ from apps.common.exceptions import IdvRequiredError, KoraError
 from apps.common.http import kora_http
 from apps.voice_agents.permissions import VoiceWorkerAuth
 from apps.voice_agents.schemas import (
+    CallOutcomeInput,
     CredentialInput,
     CredentialOutput,
     DialOutcomeInput,
@@ -105,6 +106,7 @@ async def initialize_session(request, payload: SessionInitializeInput):
             organisation_id=session.organisation_id, names=bound
         ),
     )
+    from apps.voice_agents.services.call_clock import local_now, with_clock
     from apps.voice_agents.services.call_variables import (
         apply_call_variables,
         call_variables_for,
@@ -114,6 +116,11 @@ async def initialize_session(request, payload: SessionInitializeInput):
         payload.provider_call_id, session.organisation_id
     )
     config = apply_call_variables(config, variables)
+    now = await local_now(
+        organisation_id=session.organisation_id,
+        contact_centre_id=session.interaction.contact_centre_id,
+    )
+    config = with_clock(config, now)
     return SessionInitializeOutput(
         interaction_id=session.interaction_id,
         voice_session_id=session.id,
@@ -294,6 +301,20 @@ async def dial_outcome(request, voice_session_id: UUID, payload: DialOutcomeInpu
         sip_status_code=payload.sip_status_code,
     )
     return {"attempt_status": status}
+
+
+@router.post("/sessions/{voice_session_id}/call-outcome", response={202: dict})
+async def call_outcome(request, voice_session_id: UUID, payload: CallOutcomeInput):
+    """What happened on a call that a person placed themselves."""
+
+    session = await LoadVoiceSessionService(
+        voice_session_id=voice_session_id, principal=request.auth
+    ).process()
+
+    from apps.telephony.services.direct_calls import ReportCallOutcomeService
+
+    await ReportCallOutcomeService(session=session, outcome=payload.outcome).process()
+    return 202, {"status": "recorded"}
 
 
 @router.post("/sessions/{voice_session_id}/hangup", response={200: dict})

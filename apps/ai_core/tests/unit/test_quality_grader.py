@@ -125,3 +125,18 @@ async def test_unconfigured_model_is_unavailable():
 async def test_no_turns_fails():
     with pytest.raises(GradingFailed, match="no_conversation_text"):
         await QualityGrader().grade(turns=[], context={})
+
+
+@override_settings(**MODEL)
+async def test_tool_results_are_shown_after_the_turn_they_followed(monkeypatch):
+    seen: list = []
+    _stub(monkeypatch, _answer(), seen)
+    await QualityGrader().grade(
+        turns=TURNS,
+        context={},
+        tool_results=[{"after_turn": 1, "name": "freezeCard", "result": "frozen"}],
+    )
+    lines = str(seen[-1].content).split("\n")
+    at = lines.index("(tool) freezeCard: frozen")
+    assert lines[at - 1].startswith("[1]")
+    assert lines[at + 1].startswith("[2]")

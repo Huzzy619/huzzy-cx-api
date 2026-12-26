@@ -255,7 +255,7 @@ Both voice workers follow the LiveKit agent deployment guide:
 ## Voice release checks
 
 - Both voice Deployments need the speech keys for their `VOICE_PIPELINE_MODE`; a worker
-  that could not serve a call exits at startup (`docs/livekit.md`, section 1).
+  that could not serve a call exits at startup (`../research/api/livekit.md`, section 1).
 - `VOICE_WORKER_TOKEN` must be random and at least 32 characters with production settings.
 - After upgrading, run `python manage.py reprovision_sip_dispatch --dry-run` in an API pod,
   then without `--dry-run`, so existing SIP dispatch rules bring an agent.
@@ -282,6 +282,21 @@ API probes (do not use `/admin/login/`):
 
 - `GET /healthz` — liveness
 - `GET /readyz` — readiness (DB ping)
+
+## Capacity
+
+Each API pod runs two processes, because one Python process uses at most one CPU core. A process with 100 requests already waiting (`MAX_WAITING_REQUESTS`) answers new ones with 503 and `Retry-After`, except health checks, sign-in, provider webhooks and the voice and workflow workers.
+
+Database connections at the most pods the autoscalers allow. Keep the total under `max_connections` (300 in `base/infra/postgres.yaml`; check the limit of a managed service, or put a pooler in front and set `DB_EXTERNAL_POOLER=true`):
+
+| Who | Sum | Connections |
+| --- | --- | --- |
+| API requests | 10 pods × 2 processes × `DB_POOL_MAX_SIZE` 5 | 100 |
+| Ask Kora conversations | 10 pods × 2 processes × 4 | 80 |
+| Celery | 8 pods × 4 | 32 |
+| Temporal, migrations, admin and pods being replaced | allowance | 60 |
+
+Turn off JIT on the database (`jit=off`, already set in `base/infra/postgres.yaml`). On a managed service run `ALTER DATABASE kora SET jit = off;` once. Compiling the report queries took three times as long as running them.
 
 ## Overlays summary
 

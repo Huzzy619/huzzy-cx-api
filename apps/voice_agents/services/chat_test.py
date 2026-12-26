@@ -76,6 +76,7 @@ async def _llm_reply(
 
     from apps.voice_agents.prompting import compose_prompt_from_config
     from apps.voice_agents.services import suite_engine
+    from apps.voice_agents.services.call_clock import local_now, with_clock
     from apps.voice_agents.services.text_tools import agent_turn, load_toolbox
     from apps.voice_agents.tools import compose_subagent
 
@@ -84,6 +85,7 @@ async def _llm_reply(
     if not scripted and not chat_model_configured(model=model):
         return None, [], ""
 
+    config = with_clock(config, await local_now(organisation_id=organisation_id))
     toolbox = await load_toolbox(organisation_id=organisation_id, config=config)
     toolbox.caller_number = caller_number
     # Chat test is text modality even when the agent is voice-capable.

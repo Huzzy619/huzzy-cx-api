@@ -244,10 +244,9 @@ class TextToolbox:
         from apps.organisations.models import Organisation
         from apps.voice_agents.providers import get_identity_provider
         from apps.voice_agents.services.session_verification import (
-            CUSTOMER_NOT_FOUND,
-            NOT_RECOGNISED,
+            UNCHECKED_STATUSES,
         )
-        from apps.voice_agents.tools import CALLER_NOT_RECOGNISED_MESSAGE
+        from apps.voice_agents.tools import UNCHECKED_MESSAGES
 
         organisation = await Organisation.objects.aget(pk=self.organisation_id)
         outcome = await get_identity_provider().verify_caller(
@@ -255,11 +254,9 @@ class TextToolbox:
             phone_number=self.caller_number,
             factor=str(args.get("factor") or ""),
         )
-        if outcome.reason == CUSTOMER_NOT_FOUND:
-            return {
-                "status": NOT_RECOGNISED,
-                "message": CALLER_NOT_RECOGNISED_MESSAGE,
-            }
+        unchecked = UNCHECKED_STATUSES.get(outcome.reason)
+        if unchecked:
+            return {"status": unchecked, "message": UNCHECKED_MESSAGES[unchecked]}
         if not outcome.verified or outcome.customer is None:
             return {
                 "status": "failed",

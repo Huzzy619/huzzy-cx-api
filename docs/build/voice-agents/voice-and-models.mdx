@@ -1,0 +1,39 @@
+---
+title: "Voice and AI models"
+description: "Choose how your agent sounds, listens and thinks."
+icon: "waveform-lines"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+## Voice and conversation
+
+| Setting | What it changes |
+| --- | --- |
+| **How fast it replies** | From relaxed to quick. Quick can cut in while someone is thinking. |
+| **When the caller interrupts** | Whether the agent stops to listen. |
+| **If the caller goes quiet** | How long to wait before checking they are still there. |
+| **Background sound** | A quiet sound behind the agent's voice. |
+| **Let the caller speak first** | The agent waits instead of greeting. |
+| **Reduce background noise** | Helps when callers are in a car, a shop or the street. |
+| **Tell speakers apart** | Useful when more than one person is on the line. Not every listening model can do it. |
+
+Set the language, and an optional local accent, under **Basics**.
+
+## AI models
+
+Under **Advanced**, an agent uses three models:
+
+| Model | Its job |
+| --- | --- |
+| **Thinking (LLM)** | Decides what to say and do |
+| **Listening (speech-to-text)** | Turns the caller's voice into text |
+| **Speaking (text-to-speech)** | Turns replies into a voice |
+
+**Platform default** suits most agents. If you change a model, make a test call and run your test suite again, because replies and timing can differ.
+
+## Protect private details
+
+**Protect sensitive details**, under **Advanced**, tells the agent never to repeat or log card numbers, passwords, PINs or government IDs.

@@ -132,6 +132,26 @@ class KoraClient:
             raise KoraApiError(response.status_code, response.text)
         self._session_headers = {"Authorization": f"Bearer {response.json()['token']}"}
 
+    async def use_session(
+        self, *, voice_session_id: str, organisation_id: str, room_name: str
+    ) -> None:
+        """Act for a session the platform has already opened."""
+
+        await self._use_session_token(
+            voice_session_id=voice_session_id, room_name=room_name
+        )
+        self._organisation_id = organisation_id
+
+    async def report_call_outcome(
+        self, *, voice_session_id: str, outcome: str
+    ) -> dict[str, Any]:
+        """What happened on a call that a person placed."""
+
+        return await self._post(
+            f"/internal/voice/sessions/{voice_session_id}/call-outcome",
+            {"outcome": outcome},
+        )
+
     async def search_knowledge(
         self,
         *,

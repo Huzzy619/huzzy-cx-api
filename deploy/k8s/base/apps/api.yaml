@@ -42,6 +42,9 @@ spec:
             - 0.0.0.0
             - --port
             - "8000"
+            # Each worker uses one CPU core at most and has its own pool.
+            - --workers
+            - "2"
           ports:
             - containerPort: 8000
               name: http
@@ -55,16 +58,19 @@ spec:
               value: "false"
             - name: DB_CONN_MAX_AGE
               value: "0"
-            # Per pod. Keep replicas x this, plus Celery and admin, under
-            # Postgres max_connections.
+            # Per worker. Keep pods x workers x this, plus Celery and admin,
+            # under Postgres max_connections (budget in deploy/k8s/README.md).
             - name: DB_POOL_MAX_SIZE
-              value: "10"
+              value: "5"
+            - name: ASSISTANT_LOAD_AT_START
+              value: "true"
           readinessProbe:
             httpGet:
               path: /readyz
               port: 8000
             initialDelaySeconds: 10
             periodSeconds: 5
+            timeoutSeconds: 3
             failureThreshold: 12
           livenessProbe:
             httpGet:
@@ -72,6 +78,9 @@ spec:
               port: 8000
             initialDelaySeconds: 20
             periodSeconds: 10
+            # A busy process answers late; restarting it would only add load.
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             requests:
               cpu: 200m

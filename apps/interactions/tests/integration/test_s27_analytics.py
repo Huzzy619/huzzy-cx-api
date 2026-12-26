@@ -227,11 +227,15 @@ async def test_quality_score_is_the_mean_of_final_grades_only(
         when=now - timedelta(hours=1),
     )
     client = await _client(organisation)
-    query = "?" + urlencode(
-        {"from": (now - timedelta(days=1)).isoformat(), "to": now.isoformat()}
-    )
-    url = f"/api/v1/{organisation.id}/analytics/summary{query}"
 
+    def summary_url(to):
+        # Live figures are kept for a minute, so each read asks for its own range.
+        query = urlencode(
+            {"from": (now - timedelta(days=1)).isoformat(), "to": to.isoformat()}
+        )
+        return f"/api/v1/{organisation.id}/analytics/summary?{query}"
+
+    url = summary_url(now)
     empty = (await client.get(url)).json()["current"]
     assert empty["quality_score"] is None  # INS-59: no grades -> no number
     assert empty["quality_scored"] == 0
@@ -249,6 +253,7 @@ async def test_quality_score_is_the_mean_of_final_grades_only(
             total_score=score,
             status=status,
         )
+    url = summary_url(now + timedelta(minutes=1))
     m = (await client.get(url)).json()["current"]
     assert m["quality_score"] == 70.0
     assert m["quality_scored"] == 2

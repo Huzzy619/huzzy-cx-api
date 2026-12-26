@@ -1,0 +1,30 @@
+---
+title: "Hand over to a person"
+description: "Decide when a caller reaches your team, and what they hear."
+icon: "people-arrows"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Open **Handing over** on your agent.
+
+| Setting | What it does |
+| --- | --- |
+| **Hand over when asked** | The agent passes the caller on when they ask for a person, or when it can't help. |
+| **Step in automatically** | Kora follows the conversation and brings in a person when one seems to be needed. |
+| **Team that receives the caller** | The [queue](/build/contact-centre/queues) the caller joins. |
+| **What the caller hears first** | For example, "I'm connecting you to a colleague now." |
+| **Phone number to transfer to** | A number to pass the caller to. |
+| **Email these people** | Who gets an email about the handover. |
+
+## What your team sees
+
+The conversation is offered on the [escalation desk](/build/contact-centre/escalation-desk). Before they speak, the person can see why it was handed over, whether the caller was verified and what the AI has already done.
+
+## Tell your own systems
+
+Kora sends [`interaction.escalated`](/webhooks/events/interaction-escalated) for each handover. See [react to escalations](/recipes/react-to-escalations).
+
+<Tip>Test the handover before you go live. With nobody available in the queue, a caller can be left waiting.</Tip>

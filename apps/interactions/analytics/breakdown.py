@@ -14,6 +14,7 @@ from apps.interactions.analytics import metrics
 from apps.interactions.analytics.reasons import LABELS, classify_reason
 from apps.interactions.cache import cached_metric
 from apps.interactions.models import InteractionSummary
+from apps.interactions.origin import DIRECT_CALL, is_direct_call
 
 NONE = "none"  # the group for rows without a value
 
@@ -41,6 +42,8 @@ def _outcome(row, escalated: set) -> str:
         return "escalated"
     if row.status not in metrics.FINISHED:
         return "in_progress"
+    if is_direct_call(row):
+        return DIRECT_CALL
     return metrics.ai_outcome(row, False) or "unresolved"
 
 

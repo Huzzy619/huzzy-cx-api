@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from livekit import rtc
@@ -108,9 +110,18 @@ async def run_transcribe_job(
 
 
 async def transcribe_track(
-    room: Any, engine: stt.STT, track: Any, speaker: Any
+    room: Any,
+    engine: stt.STT,
+    track: Any,
+    speaker: Any,
+    *,
+    on_final: Callable[[str, float], None] | None = None,
 ) -> None:
-    """One speaker: audio in, interim and final text segments out."""
+    """One speaker: audio in, interim and final text segments out.
+
+    ``on_final`` gets each finished sentence and when it began (Unix time),
+    before anyone else sees it.
+    """
 
     audio = rtc.AudioStream(track)
     recogniser = engine.stream()
@@ -118,9 +129,12 @@ async def transcribe_track(
     async def feed() -> None:
         async for event in audio:
             recogniser.push_frame(event.frame)
+        # The microphone is gone: let the recogniser finish its last sentence.
+        recogniser.end_input()
 
     feeder = asyncio.create_task(feed())
     segment_id = uuid.uuid4().hex
+    began_at: float | None = None
     try:
         async for event in recogniser:
             if event.type not in (
@@ -132,16 +146,23 @@ async def transcribe_track(
             if not text:
                 continue
             final = event.type == stt.SpeechEventType.FINAL_TRANSCRIPT
-            await publish_segment(
-                room,
-                speaker,
-                track_sid=track.sid,
-                segment_id=segment_id,
-                text=text,
-                final=final,
-            )
+            began_at = began_at or time.time()
+            if final and on_final is not None:
+                on_final(text, began_at)
+            try:
+                await publish_segment(
+                    room,
+                    speaker,
+                    track_sid=track.sid,
+                    segment_id=segment_id,
+                    text=text,
+                    final=final,
+                )
+            except Exception:  # noqa: BLE001 - the room may already be closed
+                logger.debug("Live line not shown in %s", room.name)
             if final:
                 segment_id = uuid.uuid4().hex
+                began_at = None
     except asyncio.CancelledError:
         pass
     except Exception:  # noqa: BLE001 - one speaker failing never ends the job

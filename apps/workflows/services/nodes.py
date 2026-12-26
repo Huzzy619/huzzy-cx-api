@@ -13,11 +13,16 @@ from apps.common.redaction import redact
 from apps.integrations.services.execute import execute_tool
 from apps.workflows.models import WorkflowRun, WorkflowRunNode
 from apps.workflows.services.expressions import ExprError, evaluate
+from apps.workflows.services.facts import conversation_facts, with_facts
 from apps.workflows.services.runs import load_run
 
 logger = logging.getLogger(__name__)
 
+# "success" is what a repeated call replays.
+_ACTION_WORKED = frozenset({"succeeded", "success", "pending_approval"})
 _MISS = frozenset({"disabled", "jev_miss", "jev_low_confidence"})
+# Steps that start something and then wait for a person or a conversation.
+_WAITING_PHASE = {"agent": "waiting_agent", "approval": "waiting_approval"}
 
 
 async def apply_node(
@@ -43,24 +48,36 @@ async def apply_node(
         return {"ok": True, "output": output or {}, "status": status}
     if phase == "mirror":
         stored = _as_dict(_public(output or {}))
-        await _record(run.pk, node_id, stored, error="", phase="running")
+        await _record(run.pk, node_id, stored, error=_error_of(stored), phase="running")
         return {"ok": True, "output": stored}
     result = await _execute(run, node_id, kind, config, state)
-    detail = result.get("error") or result.get("error_code") or ""
-    error = "" if result.get("ok", True) else str(detail)
+    error = _error_of(result)
     stored = _as_dict(_public(result))
     terminal = kind == "end"
+    waiting = "" if error else _WAITING_PHASE.get(kind, "")
     await _record(
         run.pk,
         node_id,
         stored,
         error=error,
-        phase="succeeded" if terminal else "running",
+        phase="succeeded" if terminal else waiting or "running",
+        waiting=bool(waiting),
         run_status=(
             WorkflowRun.Status.SUCCEEDED if terminal else WorkflowRun.Status.RUNNING
         ),
     )
     return {"ok": True, "output": stored}
+
+
+def _error_of(result: dict) -> str:
+    if result.get("ok", True):
+        return ""
+    return str(
+        result.get("error")
+        or result.get("error_code")
+        or result.get("reason")
+        or "failed"
+    )
 
 
 async def _execute(
@@ -91,8 +108,14 @@ async def _execute(
     if kind == "timer":
         return {"ok": True, "seconds": config.get("seconds") or "0"}
     if kind == "condition":
+        facts = await conversation_facts(
+            organisation_id=run.organisation_id,
+            interaction_id=state.get("interaction_id"),
+        )
         try:
-            value = evaluate(str(config.get("expression") or ""), state)
+            value = evaluate(
+                str(config.get("expression") or ""), with_facts(facts, state)
+            )
         except ExprError as exc:
             return {"ok": False, "error": str(exc), "value": False}
         return {"ok": True, "value": value}
@@ -110,8 +133,9 @@ async def _execute(
 
 
 async def _human(run: WorkflowRun, config: dict, state: dict) -> dict:
-    from apps.interactions.models import Interaction
-    from apps.routing.services.escalate import escalate_interaction
+    from apps.contact_centres.models import Queue
+    from apps.interactions.models import Interaction, InteractionAssignment
+    from apps.routing.services.escalate import OVERFLOW, escalate_interaction
 
     interaction_id = state.get("interaction_id")
     queue_raw = str(config.get("queue") or state.get("queue_id") or "").strip()
@@ -131,6 +155,18 @@ async def _human(run: WorkflowRun, config: dict, state: dict) -> dict:
     ).afirst()
     if interaction is None:
         return {"ok": False, "error_code": "interaction_not_found"}
+    status = InteractionAssignment.Status
+    offer = await interaction.assignments.filter(
+        status__in=[status.OFFERED, status.ACCEPTED]
+    ).afirst()
+    if offer is not None:
+        # The AI agent already found someone during the call.
+        return {
+            "ok": True,
+            "queue": str(offer.queue_id or queue_id),
+            "status": "already_offered",
+            "assignment_id": str(offer.id),
+        }
     try:
         outcome = await escalate_interaction(
             interaction=interaction,
@@ -139,9 +175,18 @@ async def _human(run: WorkflowRun, config: dict, state: dict) -> dict:
         )
     except KoraError as exc:
         return {"ok": False, "error_code": exc.code, "error": exc.message}
+    if getattr(outcome, "status", "") == "rejected":
+        return {"ok": False, "error_code": "handover_rejected"}
+    # A queue that is gone or switched off falls back to the centre's first queue.
+    used = str(getattr(outcome, "queue_id", None) or queue_id)
+    if (
+        outcome.status == OVERFLOW
+        and outcome.overflow_action == Queue.OverflowAction.TERMINATE
+    ):
+        return {"ok": False, "error_code": "nobody_available", "queue": used}
     return {
         "ok": True,
-        "queue": str(queue_id),
+        "queue": used,
         "status": getattr(outcome, "status", "escalated"),
         "assignment_id": str(getattr(outcome, "assignment_id", "") or ""),
     }
@@ -176,6 +221,12 @@ async def _action(run: WorkflowRun, node_id: str, operation: str, state: dict) -
     except KoraError as exc:
         code = exc.context.get("error_code") or exc.code
         return {"ok": False, "error_code": code, "error": exc.message}
+    if result.status not in _ACTION_WORKED:
+        return {
+            "ok": False,
+            "error_code": f"action_{result.status}",
+            "status": result.status,
+        }
     return {
         "ok": True,
         "status": result.status,
@@ -230,7 +281,24 @@ def _finish(run_id, node_id: str, status: str, output: dict) -> None:
     run.snapshot = {"node_id": node_id, "phase": status}
     run.state_json = {**(run.state_json or {}), "outcome": output.get("outcome") or ""}
     run.save(update_fields=["status", "snapshot", "state_json", "updated_at"])
-    _write_node(run, node_id, _as_dict(_public(output)), error="")
+    reached_end = status == WorkflowRun.Status.SUCCEEDED or output.get("outcome")
+    if reached_end:
+        _write_node(run, node_id, _as_dict(_public(output)), error="")
+    elif node_id:
+        _stop_at(run, node_id, str(output.get("error") or ""))
+    # Nothing is still going once the run is over.
+    run.nodes.filter(status=WorkflowRunNode.Status.RUNNING).update(
+        status=WorkflowRunNode.Status.SUCCEEDED, finished_at=timezone.now()
+    )
+
+
+def _stop_at(run, node_id: str, error: str) -> None:
+    """The run ended early here: keep what the step said, or add why."""
+
+    row = run.nodes.filter(node_id=node_id).first()
+    if row is not None and (row.error or not error):
+        return
+    _write_node(run, node_id, row.output_summary if row else {}, error=error)
 
 
 @atomic_core
@@ -241,10 +309,11 @@ def _record(
     *,
     error: str,
     phase: str,
+    waiting: bool = False,
     run_status: str | None = None,
 ) -> None:
     run = WorkflowRun.objects.select_for_update().get(pk=run_id)
-    _write_node(run, node_id, output, error=error)
+    _write_node(run, node_id, output, error=error, waiting=waiting)
     _merge(run, node_id, output, phase=phase, run_status=run_status)
 
 
@@ -269,30 +338,26 @@ def _merge(
     run.save(update_fields=fields)
 
 
-def _write_node(run, node_id: str, output: dict, *, error: str) -> None:
+def _write_node(
+    run, node_id: str, output: dict, *, error: str, waiting: bool = False
+) -> None:
     now = timezone.now()
-    row, created = WorkflowRunNode.objects.get_or_create(
+    status = WorkflowRunNode.Status.SUCCEEDED
+    if error:
+        status = WorkflowRunNode.Status.FAILED
+    elif waiting:
+        status = WorkflowRunNode.Status.RUNNING
+    values = {
+        "status": status,
+        "output_summary": output,
+        "error": error[:2000],
+        "finished_at": None if waiting and not error else now,
+    }
+    WorkflowRunNode.objects.update_or_create(
         run=run,
         node_id=node_id,
-        defaults={
-            "status": WorkflowRunNode.Status.SUCCEEDED,
-            "input_summary": {},
-            "output_summary": output,
-            "error": error[:2000],
-            "started_at": now,
-            "finished_at": now,
-        },
-    )
-    if created:
-        return
-    row.output_summary = output
-    row.error = error[:2000]
-    row.status = (
-        WorkflowRunNode.Status.FAILED if error else WorkflowRunNode.Status.SUCCEEDED
-    )
-    row.finished_at = now
-    row.save(
-        update_fields=["output_summary", "error", "status", "finished_at", "updated_at"]
+        defaults=values,
+        create_defaults={**values, "input_summary": {}, "started_at": now},
     )
 
 

@@ -146,8 +146,11 @@ apply_db_pool(
     DATABASES["default"],
     max_size=env.int("DB_POOL_MAX_SIZE", default=0),
     min_size=env.int("DB_POOL_MIN_SIZE", default=2),
-    timeout=env.float("DB_POOL_TIMEOUT", default=10),
+    timeout=env.float("DB_POOL_TIMEOUT", default=5),
 )
+# Requests one API process may have waiting before it answers 503 to new ones
+# (apps/common/overload.py). 0 turns this off.
+MAX_WAITING_REQUESTS = env.int("MAX_WAITING_REQUESTS", default=100)
 # Managed Postgres: DB_SSLMODE=require (or verify-full with DB_SSLROOTCERT).
 # DB_EXTERNAL_POOLER=true when DATABASE_URL points at PgBouncer in transaction
 # mode (Neon "-pooler" host, Supabase pooler, RDS Proxy).
@@ -373,6 +376,11 @@ PUBLIC_API_BASE_URL = env.str("PUBLIC_API_BASE_URL", default="http://localhost:8
 PUBLIC_WEBHOOK_BASE_URL = env.str(
     "PUBLIC_WEBHOOK_BASE_URL", default="http://localhost:8000"
 )
+# The API address shown in the developer docs (docs/). Always the live one, so it
+# does not follow PUBLIC_API_BASE_URL.
+DEVELOPER_DOCS_API_URL = env.str(
+    "DEVELOPER_DOCS_API_URL", default="https://api.kora.cx"
+)
 
 TELEPHONY_PROVIDER = env.str("TELEPHONY_PROVIDER", default="livekit")
 # Maximum accepted age of a signed webhook, to bound replay.
@@ -499,6 +507,9 @@ AI_GATEWAY_API_KEY = env.str("AI_GATEWAY_API_KEY", default="")
 # off. LangGraph checkpoints live in their own schema of the main database,
 # created by the assistant migrations.
 ASSISTANT_RUNTIME_KEY = env.str("ASSISTANT_RUNTIME_KEY", default="")
+# Load Ask Kora's libraries before the API accepts requests, so the first
+# question does not hold everyone else up. Off in development: it slows reloads.
+ASSISTANT_LOAD_AT_START = env.bool("ASSISTANT_LOAD_AT_START", default=False)
 ASSISTANT_CHECKPOINT_SCHEMA = env.str(
     "ASSISTANT_CHECKPOINT_SCHEMA", default="assistant_lg"
 )

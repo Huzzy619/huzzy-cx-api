@@ -219,8 +219,10 @@ def update_tool(
     hra_code: str | None = None,
     action_tier: str | None = None,
     requires_idv: bool | None = None,
+    display_name: str | None = None,
+    summary: str | None = None,
 ) -> ToolDefinition:
-    """Link a high-risk code, or classify the tool by hand.
+    """Link a high-risk code, reword the tool, or classify it by hand.
 
     A hand-set tier or identity flag locks the classification, so later
     rediscovery keeps it instead of re-guessing from names and paths.
@@ -244,6 +246,12 @@ def update_tool(
     if action_tier is not None or requires_idv is not None:
         tool.classification_locked = True
         fields.append("classification_locked")
+    if display_name is not None:
+        tool.display_name = display_name.strip()
+        fields.append("display_name")
+    if summary is not None:
+        tool.summary = summary.strip()
+        fields.append("summary")
     if (
         tool.action_tier == ToolDefinition.ActionTier.HIGH_RISK
         and tool.status == ToolDefinition.Status.ENABLED

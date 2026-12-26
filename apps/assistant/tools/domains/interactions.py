@@ -249,9 +249,10 @@ async def get_quality_evaluation(ctx: ToolContext, args: InteractionArgs) -> dic
     await visible_interaction(ctx, args.interaction_id)
     # The quality service applies its own rule: non-reviewers see only
     # evaluations of conversations they handled.
-    items = await quality.list_evaluations(
+    evaluations = await quality.list_evaluations(
         principal=ctx.principal, interaction_id=args.interaction_id
     )
+    items = await evaluations.slice(0, 50)
     keep = (
         "rubric_key",
         "total_score",

@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.db.models import Sum
 from django.urls import reverse
 
+from apps.activation.services.starts import new_agents, starts_since, template_usage
 from apps.billing.models import OrgCreditWallet
 from apps.campaigns.models import DialAttempt
 from apps.common.models import ProviderLog
@@ -118,6 +119,7 @@ def build_overview(days: int) -> dict:
             footer="Sum of all org credit wallets",
             href=reverse("backoffice-section-billing"),
         ),
+        *agent_start_kpis(days),
     ]
 
     status_items = breakdown(
@@ -184,6 +186,46 @@ def build_overview(days: int) -> dict:
     ]
 
     return {"kpis": kpis, "panels": panels, "health": build_health()}
+
+
+def agent_start_kpis(days: int) -> list[dict]:
+    """How many agents were made, how, and from which template."""
+
+    starts = starts_since(start_of_window(days))
+    made = new_agents(starts)
+    total = made.count()
+    ways = breakdown(made, "method")
+    templates = template_usage(starts)
+    window = f"last {days} days"
+    return [
+        kpi(
+            "Voice agents created",
+            total,
+            icon="smart_toy",
+            footer=(
+                f"{made.values('organisation_id').distinct().count()} "
+                f"organisations, {window}"
+            ),
+            href=reverse("backoffice-section-voice-ai"),
+        ),
+        kpi(
+            "Most common start",
+            ways[0]["label"] if ways else "—",
+            icon="rocket_launch",
+            footer=", ".join(f"{way['label']} {way['percent']:.0f}%" for way in ways)
+            or f"No new agents, {window}",
+            href=reverse("admin:activation_agentstart_changelist"),
+        ),
+        kpi(
+            "Most used template",
+            templates[0]["name"] if templates else "—",
+            icon="auto_stories",
+            footer=f"Used {templates[0]['uses']} times, {window}"
+            if templates
+            else f"No template used, {window}",
+            href=reverse("admin:activation_agenttemplate_changelist"),
+        ),
+    ]
 
 
 def build_health() -> list[dict]:

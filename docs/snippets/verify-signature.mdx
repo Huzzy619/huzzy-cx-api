@@ -1,0 +1,138 @@
+<CodeGroup>
+
+```javascript Node.js
+import crypto from "node:crypto";
+import express from "express";
+
+const app = express();
+const TOLERANCE_SECONDS = 300;
+
+function isFromKora(headers, rawBody, secret) {
+  const id = headers["webhook-id"];
+  const timestamp = headers["webhook-timestamp"];
+  const signatures = headers["webhook-signature"];
+  if (!id || !timestamp || !signatures) return false;
+  const age = Math.abs(Date.now() / 1000 - Number(timestamp));
+  if (!(age <= TOLERANCE_SECONDS)) return false;
+
+  const key = Buffer.from(secret.replace("whsec_", ""), "base64");
+  const expected = crypto
+    .createHmac("sha256", key)
+    .update(`${id}.${timestamp}.${rawBody}`)
+    .digest("base64");
+
+  // The header can hold several signatures, such as "v1,abc v1,def".
+  return signatures.split(" ").some((entry) => {
+    const [version, signature = ""] = entry.split(",");
+    return (
+      version === "v1" &&
+      signature.length === expected.length &&
+      crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
+    );
+  });
+}
+
+// Read the raw body. JSON that has been parsed and rebuilt will not match.
+app.post("/webhooks/kora", express.raw({ type: "application/json" }), (req, res) => {
+  const body = req.body.toString("utf8");
+  if (!isFromKora(req.headers, body, process.env.KORA_WEBHOOK_SECRET)) {
+    return res.status(400).send("Invalid signature");
+  }
+  const event = JSON.parse(body);
+  // Save the event to a queue here, then reply straight away.
+  res.sendStatus(204);
+});
+
+app.listen(4000);
+```
+
+```python Python
+import base64
+import hashlib
+import hmac
+import json
+import os
+import time
+
+from flask import Flask, abort, request
+
+app = Flask(__name__)
+TOLERANCE_SECONDS = 300
+
+
+def is_from_kora(headers, raw_body: bytes, secret: str) -> bool:
+    message_id = headers.get("webhook-id", "")
+    timestamp = headers.get("webhook-timestamp", "")
+    signatures = headers.get("webhook-signature", "")
+    if not message_id or not timestamp.isdigit():
+        return False
+    if abs(time.time() - int(timestamp)) > TOLERANCE_SECONDS:
+        return False
+
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    signed = f"{message_id}.{timestamp}.".encode() + raw_body
+    expected = base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest())
+
+    # The header can hold several signatures, such as "v1,abc v1,def".
+    for entry in signatures.split(" "):
+        version, _, signature = entry.partition(",")
+        if version == "v1" and hmac.compare_digest(signature.encode(), expected):
+            return True
+    return False
+
+
+@app.post("/webhooks/kora")
+def kora_webhook():
+    # Read the raw body. JSON that has been parsed and rebuilt will not match.
+    raw_body = request.get_data()
+    if not is_from_kora(request.headers, raw_body, os.environ["KORA_WEBHOOK_SECRET"]):
+        abort(400)
+    event = json.loads(raw_body)
+    # Save the event to a queue here, then reply straight away.
+    return "", 204
+```
+
+```php PHP
+<?php
+const TOLERANCE_SECONDS = 300;
+
+function isFromKora(array $headers, string $rawBody, string $secret): bool
+{
+    $id = $headers['webhook-id'] ?? '';
+    $timestamp = $headers['webhook-timestamp'] ?? '';
+    $signatures = $headers['webhook-signature'] ?? '';
+    if ($id === '' || !ctype_digit($timestamp)) {
+        return false;
+    }
+    if (abs(time() - (int) $timestamp) > TOLERANCE_SECONDS) {
+        return false;
+    }
+
+    $key = base64_decode(str_replace('whsec_', '', $secret));
+    $expected = base64_encode(
+        hash_hmac('sha256', "$id.$timestamp.$rawBody", $key, true)
+    );
+
+    // The header can hold several signatures, such as "v1,abc v1,def".
+    foreach (explode(' ', $signatures) as $entry) {
+        [$version, $signature] = array_pad(explode(',', $entry, 2), 2, '');
+        if ($version === 'v1' && hash_equals($expected, $signature)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Read the raw body. JSON that has been parsed and rebuilt will not match.
+$rawBody = file_get_contents('php://input');
+$headers = array_change_key_case(getallheaders());
+if (!isFromKora($headers, $rawBody, getenv('KORA_WEBHOOK_SECRET'))) {
+    http_response_code(400);
+    exit('Invalid signature');
+}
+$event = json_decode($rawBody, true);
+// Save the event to a queue here, then reply straight away.
+http_response_code(204);
+```
+
+</CodeGroup>

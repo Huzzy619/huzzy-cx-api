@@ -80,7 +80,7 @@ async def my_notifications(ctx: ToolContext, args: InboxArgs) -> dict:
     mirrors="apps.actions.views.actions.list_actions",
 )
 async def pending_approvals(ctx: ToolContext, args: NoArgs) -> dict:
-    rows = await ListActionsService(
+    approvals = await ListActionsService(
         organisation_id=ctx.organisation_id,
         status="pending",
         viewer=Viewer.of(ctx.principal),
@@ -98,7 +98,7 @@ async def pending_approvals(ctx: ToolContext, args: NoArgs) -> dict:
                 "roles": row["required_roles"],
                 "expires_at": row["expires_at"],
             }
-            for row in rows[:50]
+            for row in await approvals.slice(0, 50)
         ]
     }
 

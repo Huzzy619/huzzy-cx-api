@@ -5,13 +5,13 @@ from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError
-from django.db.models import QuerySet
 from django.http import Http404
 
 from apps.audit.models import arecord_audit_event
 from apps.common.base_service import BaseService
 from apps.common.db import atomic_core
 from apps.common.exceptions import ValidationError
+from apps.common.pagination import PagedRows
 from apps.common.phone import require_phone
 from apps.customers.models import Customer, CustomerIdentifier
 from apps.customers.repositories import (
@@ -19,6 +19,7 @@ from apps.customers.repositories import (
     customer_repository,
 )
 from apps.identity.services.otp import mask_phone
+from apps.interactions.repositories import interaction_repository
 from apps.organisations.repositories import organisation_repository
 
 
@@ -58,8 +59,28 @@ class ListCustomersService(BaseService):
         self.organisation_id = organisation_id
         self.q = q
 
-    async def process(self, *args: Any, **kwargs: Any) -> QuerySet[Customer]:
-        return await customer_repository.for_organisation(self.organisation_id, self.q)
+    async def process(self, *args: Any, **kwargs: Any) -> PagedRows:
+        customers = await customer_repository.for_organisation(
+            self.organisation_id, self.q
+        )
+        return PagedRows(customers, build=_with_contact)
+
+
+async def _with_contact(customers: list[Customer]) -> list[dict]:
+    contact = await interaction_repository.contact_by_customer(
+        [customer.id for customer in customers]
+    )
+    return [
+        {
+            "id": customer.id,
+            "display_name": customer.display_name,
+            "external_reference": customer.external_reference,
+            "conversation_count": count,
+            "last_contact_at": last,
+        }
+        for customer in customers
+        for count, last in [contact.get(customer.id, (0, None))]
+    ]
 
 
 class GetCustomerService(BaseService):

@@ -86,7 +86,7 @@ def _tokenize(source: str) -> list[tuple]:
             tokens.append(("op", char))
             index += 1
             continue
-        if char in "()":
+        if char in "()[]":
             tokens.append((char, char))
             index += 1
             continue
@@ -175,6 +175,8 @@ class _Parser:
             raise ExprError("Paths must start at state or node.")
         self.pop()
         parts = [token[1]]
+        if token[1] == "node" and self.peek()[0] == "[":
+            parts.append(self.parse_step_id())
         while self.peek()[0] == "dot":
             self.pop()
             name = self.pop()
@@ -184,6 +186,17 @@ class _Parser:
         if len(parts) < 2:
             raise ExprError("Expected a path.")
         return ("path", tuple(parts))
+
+    def parse_step_id(self) -> str:
+        """``node["any-id"]``, for step ids that can't be written as a name."""
+
+        self.pop()
+        name = self.pop()
+        if name[0] != "str" or self.pop()[0] != "]":
+            raise ExprError("Expected a step in quotes.")
+        if self.peek()[0] == "(":
+            raise ExprError("Calls are not allowed.")
+        return name[1]
 
 
 def _eval(node, state: dict):

@@ -87,6 +87,7 @@ async def accept_offer(
         except Exception:  # noqa: BLE001 - the human still joins; say so
             logger.exception("Failed to remove the assistant from %s", room_name)
             assistant_removed = False
+        await _transcribe_from_here(session, accepted.interaction_id)
     return {
         "assignment_id": accepted.id,
         "interaction_id": accepted.interaction_id,
@@ -96,6 +97,18 @@ async def accept_offer(
         "removed_identities": removed,
         "assistant_removed": assistant_removed,
     }
+
+
+async def _transcribe_from_here(session: VoiceSession, interaction_id) -> None:
+    """The assistant's own transcript stops when it leaves the call."""
+
+    from apps.telephony.services.person_call import send_scribe
+
+    interaction = await Interaction.objects.aget(pk=interaction_id)
+    try:
+        await send_scribe(session=session, interaction=interaction)
+    except Exception:  # noqa: BLE001 - the agent is on the call either way
+        logger.exception("Could not transcribe the rest of %s", session.room_name)
 
 
 async def list_offers(*, organisation_id, user_id) -> list[dict]:

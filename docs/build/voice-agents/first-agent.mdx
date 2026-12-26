@@ -1,0 +1,58 @@
+---
+title: "Build your first voice agent"
+description: "Create an AI agent, talk to it in your browser and publish it."
+icon: "headset"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+You need the **Owner** role and a contact centre. If you don't have one yet, add it under **Settings > Contact centres**.
+
+<Steps>
+  <Step title="Create the agent">
+    Open **Voice agents**. Under **Start a new voice agent**, choose how to begin:
+
+    - **Blank**: a short outline to fill in yourself.
+    - **A template**: a ready-made agent for a common job, such as a front desk, card support or appointment booking. Select **Template gallery** to see them all.
+    - **Describe it**: say what you want in your own words, then select **Write it for me**.
+
+    For a template or a description, you see the greeting, instructions and abilities first. Check the name and contact centre, then select **Create agent**.
+  </Step>
+  <Step title="Write the greeting and instructions">
+    Under **Basics**, make the words your own. Say who the agent is, what it should achieve and the rules it follows. See [writing instructions](/build/voice-agents/instructions).
+  </Step>
+  <Step title="Choose what it can do">
+    Under **What it can do**, add only the [abilities](/build/voice-agents/abilities) callers need.
+  </Step>
+  <Step title="Talk to it">
+    In the **Try it** panel, choose **Call** and select **Start test call**. Your browser asks for the microphone. Test calls use no credits.
+  </Step>
+  <Step title="Publish">
+    Select **Publish** and review what will change. The agent is now ready for a [phone number](/build/telephony/numbers).
+  </Step>
+</Steps>
+
+## Describe your agent
+
+A good description says who calls, what the agent should do for them, and what it must leave to a person:
+
+```text
+Answer calls for our dental clinic. Take booking requests with the
+patient's name and preferred day. Pass anything medical to a nurse.
+```
+
+Kora writes a first version from it. Nothing is created until you accept it, so you can go back, reword it and try again.
+
+- **Still needed** lists what the agent can't do yet, such as confirming a booking before your calendar is connected.
+- Abilities from your systems that make changes are never switched on for you. [Add them yourself](/build/voice-agents/abilities) when you are ready.
+- Read the instructions before you publish. Check that every fact is right for your business.
+
+## Before you go live
+
+Changes save to a draft as you type. Customers don't meet them until you publish.
+
+A template is only a starting point. Later changes to it never change your agent.
+
+<Warning>Abilities marked **Mock data** in a template return made-up results. Replace them before real customers call.</Warning>

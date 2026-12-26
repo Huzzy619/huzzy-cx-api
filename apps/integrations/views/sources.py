@@ -18,8 +18,10 @@ from apps.integrations.schemas import (
     OpenApiSourceCreate,
     SourceCredentialsUpdate,
     SourceRead,
+    ToolLabel,
     ToolRead,
     ToolUpdate,
+    ToolWording,
 )
 from apps.integrations.services import connect
 from apps.integrations.services.sources import (
@@ -27,6 +29,7 @@ from apps.integrations.services.sources import (
     ListSourcesService,
     ListSourceToolsService,
 )
+from apps.integrations.services.wording import SuggestWordingService, ToolLabelsService
 from apps.integrations.utils import source_read, tools_read
 
 router = Router(tags=["integrations"], auth=UniversalAuthBearer())
@@ -193,10 +196,36 @@ async def patch_tool(request, source_id: UUID, tool_id: UUID, payload: ToolUpdat
             hra_code=payload.hra_code,
             action_tier=payload.action_tier,
             requires_idv=payload.requires_idv,
+            display_name=payload.display_name,
+            summary=payload.summary,
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
     return (await tools_read(request.auth.organisation_id, [tool]))[0]
+
+
+@router.post(
+    "/sources/{source_id}/tools/{tool_id}/suggest-wording",
+    response=ToolWording,
+)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def post_suggest_wording(request, source_id: UUID, tool_id: UUID):
+    try:
+        drafted = await SuggestWordingService(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+            tool_id=tool_id,
+        ).process()
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+    return ToolWording(display_name=drafted.display_name, summary=drafted.summary)
+
+
+@router.get("/tool-labels", response=list[ToolLabel])
+async def list_tool_labels(request):
+    """Names people see in call history. Any signed-in member may read them."""
+
+    return await ToolLabelsService(request.auth.organisation_id).process()
 
 
 @router.post(

@@ -396,3 +396,42 @@ async def test_editing_a_scenario_makes_the_last_run_stale(db, organisation, age
     assert (await gate())["accepted_via"] == "current_run"
     await _scenario(agent, "Another", opening="Hello")
     assert (await gate())["reasons"][0]["code"] == "no_run"
+
+
+async def test_the_judge_reads_the_expectation_and_the_caller_does_not():
+    prompts = []
+
+    class Model:
+        async def ainvoke(self, messages):
+            prompts.append(messages[0]["content"])
+            return suite_engine._Msg('{"pass": true, "reason": "ok"}')
+
+    scenario = {"goal": "Ask the price.", "expectation": "Never guesses a price."}
+    with patch.object(suite_engine, "judge_model", lambda config: Model()):
+        await suite_engine.judge(
+            config={}, scenario=scenario, sim=suite_engine.Simulation()
+        )
+    assert "Never guesses a price." in prompts[0]
+    assert "Never guesses a price." not in suite_engine._caller_system(scenario)
+
+
+def test_an_empty_expectation_keeps_earlier_runs_valid():
+    import hashlib
+    import json
+
+    from apps.voice_agents.services.studio import (
+        SCENARIO_CONTENT,
+        config_hash,
+        suite_hash,
+    )
+
+    row = VoiceAgentScenario(name="Old", goal="Get help")
+    before = json.dumps(
+        {name: getattr(row, name) for name in SCENARIO_CONTENT},
+        sort_keys=True,
+        default=str,
+    )
+    old = hashlib.sha256(f"{config_hash(CONFIG)}\n{before}".encode()).hexdigest()
+    assert suite_hash(CONFIG, [row]) == old
+    row.expectation = "Offers a person."
+    assert suite_hash(CONFIG, [row]) != old

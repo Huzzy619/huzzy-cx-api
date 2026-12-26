@@ -136,11 +136,28 @@ async def test_verification_required_tool_denied_until_verified(session_with_cus
 )
 async def test_verification_fails_closed_without_provider(session_with_customer):
     session, _ = session_with_customer
-    result = await verify_caller_identity(session=session, factor=DEMO_CODE)
-    assert result.status == IdentityVerificationAttempt.Status.FAILED
-    assert result.reason == "verification_unavailable"
+    # No code was checked, so the tries never lock the caller out.
+    for _ in range(4):
+        result = await verify_caller_identity(session=session, factor=DEMO_CODE)
+        assert result.status == "unavailable"
+        assert result.reason == "verification_unavailable"
+        assert result.attempts_remaining == 3
     await session.arefresh_from_db()
     assert not session.is_verified()
+
+
+@override_settings(IDENTITY_VERIFICATION_DEMO_CODE="")
+async def test_unavailable_tool_result_does_not_blame_the_code(session_with_customer):
+    session, _ = session_with_customer
+    result = await execute_voice_tool(
+        session=session,
+        tool_name="verify_caller_identity",
+        idempotency_key="idem-unavailable",
+        payload={"factor": DEMO_CODE},
+    )
+
+    assert result.output["status"] == "unavailable"
+    assert "Do not ask for the code again" in result.output["message"]
 
 
 @override_settings(**VERIFY_SETTINGS)

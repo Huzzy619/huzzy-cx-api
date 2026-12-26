@@ -30,6 +30,7 @@ from apps.campaigns.schemas import (
     PauseInput,
     ScheduleInput,
     SuppressionInput,
+    SuppressionRead,
     TestCallInput,
 )
 from apps.campaigns.services import (
@@ -132,6 +133,99 @@ async def create_campaign(request, payload: CampaignCreate):
     except KoraError as exc:
         raise kora_http(exc) from exc
     return 201, campaign
+
+
+# Fixed paths come before "/{campaign_id}", which would otherwise match them.
+
+
+@router.post("/opt-outs", response={201: dict})
+@require_permission(Permission.SUPPRESSION_MAINTAIN)
+async def register_opt_out(request, payload: OptOutInput):
+    try:
+        preference = await RegisterOptOutService(
+            organisation_id=request.auth.organisation_id,
+            payload=payload,
+            actor=request.auth,
+        ).process()
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+    return 201, {
+        "phone_number": preference.phone_number,
+        "allow_calls": preference.allow_calls,
+    }
+
+
+@router.get("/suppressions", response=list[SuppressionRead])
+@paginate(PageEnvelope)
+@require_permission(Permission.SUPPRESSION_MAINTAIN)
+async def list_suppressions(request, active: bool = True, limit: int = 200):
+    return await ListSuppressionsService(
+        organisation_id=request.auth.organisation_id, active=active, limit=limit
+    ).process()
+
+
+@router.post("/suppressions", response={201: dict})
+@require_permission(Permission.SUPPRESSION_MAINTAIN)
+async def add_suppression(request, payload: SuppressionInput):
+    try:
+        entry = await AddSuppressionService(
+            organisation_id=request.auth.organisation_id,
+            payload=payload,
+            actor=request.auth,
+        ).process()
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+    return 201, {"id": str(entry.id), "phone_number": entry.phone_number}
+
+
+@router.post("/suppressions/lift", response={200: dict})
+@require_permission(Permission.SUPPRESSION_MAINTAIN)
+async def lift_suppression(request, payload: SuppressionInput):
+    removed = await LiftSuppressionService(
+        organisation_id=request.auth.organisation_id,
+        payload=payload,
+        actor=request.auth,
+    ).process()
+    return {"removed": removed}
+
+
+@router.get("/callbacks", response=list[CallbackRead])
+@paginate(PageEnvelope)
+@require_permission(Permission.CALLBACKS_READ)
+async def list_callbacks(request, status: str | None = None, limit: int = 200):
+    return await ListCallbacksService(
+        organisation_id=request.auth.organisation_id, status=status, limit=limit
+    ).process()
+
+
+@router.post("/callbacks", response={201: CallbackRead})
+@require_permission(Permission.CALLBACKS_CREATE)
+async def create_callback(request, payload: CallbackCreate):
+    try:
+        callback = await CreateCallbackService(
+            organisation_id=request.auth.organisation_id,
+            payload=payload,
+            actor=request.auth,
+        ).process()
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+    return 201, callback
+
+
+@router.post("/callbacks/{callback_id}/cancel", response=CallbackRead)
+@require_permission(Permission.CALLBACKS_CREATE)
+async def cancel_callback(
+    request, callback_id: UUID, payload: CallbackCancel | None = None
+):
+    try:
+        return await CancelCallbackService(
+            organisation_id=request.auth.organisation_id,
+            callback_id=callback_id,
+            reason=(payload.reason if payload else ""),
+            actor=request.auth,
+        ).process()
+    except KoraError as exc:
+        raise kora_http(exc) from exc
 
 
 @router.get("/{campaign_id}", response=CampaignRead)
@@ -366,96 +460,6 @@ async def cancel_campaign(request, campaign_id: UUID):
         return await CancelCampaignService(
             organisation_id=request.auth.organisation_id,
             campaign_id=campaign_id,
-            actor=request.auth,
-        ).process()
-    except KoraError as exc:
-        raise kora_http(exc) from exc
-
-
-@router.post("/opt-outs", response={201: dict})
-@require_permission(Permission.SUPPRESSION_MAINTAIN)
-async def register_opt_out(request, payload: OptOutInput):
-    try:
-        preference = await RegisterOptOutService(
-            organisation_id=request.auth.organisation_id,
-            payload=payload,
-            actor=request.auth,
-        ).process()
-    except KoraError as exc:
-        raise kora_http(exc) from exc
-    return 201, {
-        "phone_number": preference.phone_number,
-        "allow_calls": preference.allow_calls,
-    }
-
-
-@router.get("/suppressions", response=list[dict])
-@paginate(PageEnvelope)
-@require_permission(Permission.SUPPRESSION_MAINTAIN)
-async def list_suppressions(request, active: bool = True, limit: int = 200):
-    return await ListSuppressionsService(
-        organisation_id=request.auth.organisation_id, active=active, limit=limit
-    ).process()
-
-
-@router.post("/suppressions", response={201: dict})
-@require_permission(Permission.SUPPRESSION_MAINTAIN)
-async def add_suppression(request, payload: SuppressionInput):
-    try:
-        entry = await AddSuppressionService(
-            organisation_id=request.auth.organisation_id,
-            payload=payload,
-            actor=request.auth,
-        ).process()
-    except KoraError as exc:
-        raise kora_http(exc) from exc
-    return 201, {"id": str(entry.id), "phone_number": entry.phone_number}
-
-
-@router.post("/suppressions/lift", response={200: dict})
-@require_permission(Permission.SUPPRESSION_MAINTAIN)
-async def lift_suppression(request, payload: SuppressionInput):
-    removed = await LiftSuppressionService(
-        organisation_id=request.auth.organisation_id,
-        payload=payload,
-        actor=request.auth,
-    ).process()
-    return {"removed": removed}
-
-
-@router.get("/callbacks", response=list[CallbackRead])
-@paginate(PageEnvelope)
-@require_permission(Permission.CALLBACKS_READ)
-async def list_callbacks(request, status: str | None = None, limit: int = 200):
-    return await ListCallbacksService(
-        organisation_id=request.auth.organisation_id, status=status, limit=limit
-    ).process()
-
-
-@router.post("/callbacks", response={201: CallbackRead})
-@require_permission(Permission.CALLBACKS_CREATE)
-async def create_callback(request, payload: CallbackCreate):
-    try:
-        callback = await CreateCallbackService(
-            organisation_id=request.auth.organisation_id,
-            payload=payload,
-            actor=request.auth,
-        ).process()
-    except KoraError as exc:
-        raise kora_http(exc) from exc
-    return 201, callback
-
-
-@router.post("/callbacks/{callback_id}/cancel", response=CallbackRead)
-@require_permission(Permission.CALLBACKS_CREATE)
-async def cancel_callback(
-    request, callback_id: UUID, payload: CallbackCancel | None = None
-):
-    try:
-        return await CancelCallbackService(
-            organisation_id=request.auth.organisation_id,
-            callback_id=callback_id,
-            reason=(payload.reason if payload else ""),
             actor=request.auth,
         ).process()
     except KoraError as exc:

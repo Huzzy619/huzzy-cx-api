@@ -1,6 +1,7 @@
 """Activation: the welcome answers, template provenance and sample mode (S33)."""
 
 from django.db import models
+from django.utils import timezone
 
 from apps.common.models import BaseModel
 
@@ -41,6 +42,118 @@ class OnboardingProfile(BaseModel):
     # Activation funnel (S33 §6): sign-up is the organisation's created_at.
     first_test_at = models.DateTimeField(null=True, blank=True)
     first_real_conversation_at = models.DateTimeField(null=True, blank=True)
+
+
+class AgentTemplate(BaseModel):
+    """A starting point in the template gallery, shared by every organisation.
+
+    Agents copy a template when they are made, so changing or removing one
+    never touches an agent.
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+
+    # Stays the same for good: agents remember the template they came from.
+    key = models.SlugField(max_length=40, unique=True, editable=False)
+    name = models.CharField(max_length=80)
+    category = models.CharField(
+        max_length=60, help_text="The heading it sits under in the gallery."
+    )
+    industry = models.CharField(
+        max_length=20,
+        choices=OnboardingProfile.Industry.choices,
+        blank=True,
+        help_text="Recommend it to new organisations in this industry.",
+    )
+    summary = models.CharField(
+        max_length=200, help_text="One line shown under the name."
+    )
+    greeting = models.CharField(max_length=600)
+    system_prompt = models.TextField("instructions", max_length=8000)
+    tools = models.JSONField("abilities", default=list)
+    # Integration tools bound to a mock source, where one is connected.
+    mock_tools = models.JSONField(default=list, blank=True)
+    connect_later = models.JSONField("still needed", default=list, blank=True)
+    escalation = models.CharField(
+        "hands over when",
+        max_length=200,
+        blank=True,
+        help_text="One line shown in the gallery.",
+    )
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.DRAFT
+    )
+    featured = models.BooleanField(
+        default=False, help_text="Show it in the row on the Voice agents page."
+    )
+    position = models.PositiveIntegerField(
+        default=100, help_text="Lower numbers come first."
+    )
+
+    class Meta(BaseModel.Meta):
+        ordering = ("position", "name")
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class AgentTemplateTest(BaseModel):
+    """One starter test an agent made from the template begins with."""
+
+    template = models.ForeignKey(
+        AgentTemplate, on_delete=models.CASCADE, related_name="tests"
+    )
+    instructions = models.CharField("what the caller does", max_length=500)
+    expectations = models.CharField("what the agent should do", max_length=500)
+    position = models.PositiveIntegerField(default=100)
+
+    class Meta(BaseModel.Meta):
+        ordering = ("position", "created_at")
+
+    def __str__(self) -> str:
+        return self.instructions[:60]
+
+
+class AgentStart(BaseModel):
+    """One time someone started an agent, for the usage figures in the admin.
+
+    Kept apart from the agent, so deleting an agent does not change history.
+    """
+
+    class Method(models.TextChoices):
+        BLANK = "blank", "Blank"
+        TEMPLATE = "template", "Template"
+        DESCRIBED = "described", "Described"
+
+    class Via(models.TextChoices):
+        CONSOLE = "console", "New agent in the console"
+        STUDIO = "studio", "Existing agent in the studio"
+        ASK_KORA = "ask_kora", "Ask Kora"
+        API = "api", "API"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.CASCADE,
+        related_name="agent_starts",
+    )
+    voice_agent_id = models.UUIDField()
+    method = models.CharField(max_length=12, choices=Method.choices)
+    via = models.CharField(max_length=12, choices=Via.choices)
+    # Set when the method is "template".
+    template_key = models.CharField(max_length=40, blank=True)
+    started_at = models.DateTimeField(default=timezone.now)
+
+    class Meta(BaseModel.Meta):
+        ordering = ("-started_at",)
+        indexes = [
+            models.Index(fields=["started_at"], name="agent_start_at_idx"),
+            models.Index(fields=["template_key"], name="agent_start_template_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return self.template_key or self.get_method_display()
 
 
 class AgentTemplateBinding(BaseModel):

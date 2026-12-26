@@ -1,0 +1,37 @@
+---
+title: "Escalation desk"
+description: "Where your team takes conversations from the AI."
+icon: "inbox"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+<Steps>
+  <Step title="Go available">
+    Open **Escalation desk** and set your status to **Available**.
+  </Step>
+  <Step title="Accept an offer">
+    Each offer has a short summary by the AI. Select **Accept**, or **Decline** to send it back to the queue.
+  </Step>
+  <Step title="Read before you speak">
+    You see who the customer is, whether they were verified, why they were handed over and what the AI has done.
+  </Step>
+  <Step title="Help the customer">
+    On a call, you can mute, transfer or end it. In a chat, write a reply or send a template.
+  </Step>
+  <Step title="Wrap up">
+    Choose an outcome and add notes.
+  </Step>
+</Steps>
+
+<Warning>If the customer is **not verified**, check who they are before you share account details.</Warning>
+
+## Transfer
+
+Select **Transfer** and choose a queue. A **warm** transfer includes a note, so the customer doesn't have to explain again.
+
+## Use it from code
+
+The outcome you choose is `disposition_code` on the [interaction](/api-reference/interactions/retrieve-an-interaction).

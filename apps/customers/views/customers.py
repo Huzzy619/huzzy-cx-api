@@ -15,6 +15,7 @@ from apps.common.security import UniversalAuthBearer, require_permission
 from apps.customers.schemas import (
     CustomerCreate,
     CustomerDetailRead,
+    CustomerListItem,
     CustomerRead,
     IdentifierRevealOut,
 )
@@ -28,7 +29,7 @@ from apps.customers.services.customers import (
 router = Router(tags=["customers"], auth=UniversalAuthBearer())
 
 
-@router.get("", response=list[CustomerRead])
+@router.get("", response=list[CustomerListItem])
 @paginate(PageEnvelope)
 @require_permission(Permission.INTERACTIONS_READ)
 async def list_customers(request, q: str | None = None):

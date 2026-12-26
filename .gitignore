@@ -10,6 +10,8 @@ __pycache__/
 .Python
 .python_history
 build/
+# The Build section of the developer docs is not build output.
+!docs/build/
 develop-eggs/
 dist/
 downloads/

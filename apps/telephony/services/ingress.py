@@ -33,6 +33,7 @@ from apps.telephony.services.events import (
 )
 from apps.telephony.services.livekit_control import get_livekit_control
 from apps.voice_agents.models import VoiceSession
+from apps.workflows.services.opening_agent import opening_agent_version
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,11 @@ async def _ingest_one(event: CanonicalVoiceEvent) -> IngestOutcome:
     if event.event_type == "call.initiated":
         return await open_sip_call(event)
     if event.event_type == "call.ended":
+        from apps.telephony.services.direct_calls import close_ringing_call
+
+        ringing = await close_ringing_call(event)
+        if ringing is not None:
+            return IngestOutcome(interaction=ringing, outcome=ApplyOutcome.APPLIED)
         outcome = await _end_call(event)
         await _finish_handed_off_call(outcome.interaction.id)
         await _signal_workflow_agent_on_end(event)
@@ -297,8 +303,20 @@ def _record_open_call(event: CanonicalVoiceEvent) -> _OpenedCall:
         to_number=event.to_number or "",
         causation_id=event.provider_event_id,
     )
+    # The run reaches its agent step only after the caller is answered, so the
+    # attached workflow's opening agent has to be picked now.
+    opening = (
+        opening_agent_version(
+            organisation_id=did.organisation_id,
+            workflow_definition_id=did.workflow_definition_id,
+        )
+        if did.workflow_definition_id
+        else None
+    )
+    answering = opening or did.voice_agent_version
     session = _get_or_create_session(
         did=did,
+        voice_agent_version=answering,
         interaction=interaction,
         room_name=event.room_name,
         started_at=occurred_at,
@@ -315,7 +333,7 @@ def _record_open_call(event: CanonicalVoiceEvent) -> _OpenedCall:
             correlation_id=interaction.correlation_id,
         ),
     )
-    version_id = did.voice_agent_version_id or session.voice_agent_version_id
+    version_id = answering.id if answering else session.voice_agent_version_id
     return _OpenedCall(
         outcome=IngestOutcome(
             interaction=interaction,
@@ -376,6 +394,7 @@ def _end_call(event: CanonicalVoiceEvent) -> IngestOutcome:
 def _get_or_create_session(
     *,
     did: InboundDid,
+    voice_agent_version,
     interaction: Interaction,
     room_name: str,
     started_at,
@@ -391,7 +410,7 @@ def _get_or_create_session(
             return VoiceSession.objects.create(
                 organisation=did.organisation,
                 interaction=interaction,
-                voice_agent_version=did.voice_agent_version,
+                voice_agent_version=voice_agent_version,
                 status=VoiceSession.Status.INITIALIZING,
                 engine_provider="livekit",
                 room_name=room_name,

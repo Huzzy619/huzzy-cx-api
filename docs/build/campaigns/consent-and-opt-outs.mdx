@@ -1,0 +1,31 @@
+---
+title: "Consent and opt-outs"
+description: "How Kora keeps you from calling people who didn't agree."
+icon: "hand"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Calling people who haven't agreed can break the law and loses their trust. Kora checks each contact before **every** call, not just when you import the list.
+
+## Before each call
+
+A contact is called only if:
+
+- there is a consent reference, dated in the past
+- the consent matches the campaign's purpose
+- the number hasn't opted out and isn't blocked
+- it's inside contact hours, in the contact's own time zone
+- there are tries left, and no other call to them is in progress
+
+Contacts who fail a check are skipped, and the rest of the campaign carries on.
+
+## Opt-outs
+
+Opted-out and blocked numbers are skipped in every campaign and callback in your workspace. In the API, a skipped contact has a `finished_reason` such as `opted_out` or `suppressed`.
+
+## Your responsibility
+
+Kora records the evidence you give it. It can't check that a person really agreed. Keep the original form or recording, and make sure its reference leads you back to it.

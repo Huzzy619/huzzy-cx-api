@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import uuid
+from collections import Counter, defaultdict
 from typing import Any
 
 from apps.common.cache_layer import notify_changed
@@ -31,16 +32,16 @@ LINE_DIFF_FIELDS = {
 
 FIELD_LABELS = {
     "greeting": "Greeting",
-    "system_prompt": "System prompt",
+    "system_prompt": "Instructions",
     "language": "Language",
     "model": "Model",
     "temperature": "Temperature",
     "voice": "Voice",
     "mode": "Mode",
-    "tools": "Tools",
-    "integration_tools": "Integration tools",
+    "tools": "Kora abilities",
+    "integration_tools": "Connected abilities",
     "knowledge_source_ids": "Knowledge sources",
-    "sub_agents": "Sub-agents",
+    "sub_agents": "Specialists",
     "default_queue_id": "Default queue",
     "max_call_seconds": "Maximum call length",
     "recording_required": "Recording required",
@@ -77,6 +78,14 @@ SCENARIO_CONTENT = (
 )
 
 
+def _scenario_content(row) -> dict:
+    content = {name: getattr(row, name) for name in SCENARIO_CONTENT}
+    # Left out when empty, so runs from before this field existed still count.
+    if row.expectation:
+        content["expectation"] = row.expectation
+    return content
+
+
 def suite_hash(config: dict | None, scenarios) -> str:
     """Identifies a suite run's inputs: the agent config and its scenarios.
 
@@ -84,11 +93,7 @@ def suite_hash(config: dict | None, scenarios) -> str:
     attributes). Order does not matter.
     """
     content = sorted(
-        json.dumps(
-            {name: getattr(row, name) for name in SCENARIO_CONTENT},
-            sort_keys=True,
-            default=str,
-        )
+        json.dumps(_scenario_content(row), sort_keys=True, default=str)
         for row in scenarios
     )
     encoded = "\n".join([config_hash(config), *content]).encode()
@@ -569,26 +574,48 @@ def bound_numbers(agent: VoiceAgent) -> list[dict]:
 
 @atomic_core
 def agents_overview(*, organisation_id) -> list[dict]:
+    from apps.telephony.models import InboundDid
     from apps.voice_agents.models import SuiteRun
 
+    # One query per kind of record, not per agent.
+    agents = list(
+        VoiceAgent.objects.filter(organisation_id=organisation_id)
+        .select_related("active_version")
+        .order_by("name")
+    )
+    drafts = {
+        version.voice_agent_id: version
+        for version in VoiceAgentVersion.objects.filter(
+            voice_agent__in=agents, status=VoiceAgentVersion.Status.DRAFT
+        ).order_by("version")
+    }
+    runs = {
+        run.voice_agent_id: run
+        for run in SuiteRun.objects.filter(voice_agent__in=agents)
+        .exclude(status__in=[SuiteRun.Status.QUEUED, SuiteRun.Status.RUNNING])
+        .order_by("voice_agent_id", "-created_at")
+        .distinct("voice_agent_id")
+    }
+    scenarios = defaultdict(list)
+    for scenario in VoiceAgentScenario.objects.filter(voice_agent__in=agents):
+        scenarios[scenario.voice_agent_id].append(scenario)
+    channels = Counter(
+        InboundDid.objects.filter(
+            organisation_id=organisation_id,
+            voice_agent_version__voice_agent__in=agents,
+        ).values_list("voice_agent_version__voice_agent_id", flat=True)
+    )
+
     out = []
-    for agent in VoiceAgent.objects.filter(organisation_id=organisation_id).order_by(
-        "name"
-    ):
-        state = _state(agent)
-        draft, live = state["draft"], state["live"]
+    for agent in agents:
+        draft, live = drafts.get(agent.id), agent.active_version
         current = draft or live
-        run = (
-            SuiteRun.objects.filter(voice_agent=agent)
-            .exclude(status__in=[SuiteRun.Status.QUEUED, SuiteRun.Status.RUNNING])
-            .order_by("-created_at")
-            .first()
-        )
+        run = runs.get(agent.id)
         suite = "never_run"
         if run is not None:
             suite = "pass" if run.failed == 0 else "fail"
             if current is not None and run.suite_hash != suite_hash(
-                current.config, VoiceAgentScenario.objects.filter(voice_agent=agent)
+                current.config, scenarios[agent.id]
             ):
                 suite += "_stale"
         out.append(
@@ -598,8 +625,10 @@ def agents_overview(*, organisation_id) -> list[dict]:
                 "status": agent.status,
                 "live_version": live.version if live else None,
                 "has_draft": draft is not None,
-                "changes_ahead": state["changes_ahead"] if live and draft else None,
-                "channels": len(bound_numbers(agent)),
+                "changes_ahead": len(diff_configs(live.config, draft.config))
+                if live and draft
+                else None,
+                "channels": channels[agent.id],
                 "suite_status": suite,
                 "last_edited_at": current.updated_at if current else agent.updated_at,
             }

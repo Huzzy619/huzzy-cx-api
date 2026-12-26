@@ -45,7 +45,8 @@ class CredentialOutput(Schema):
     token: str
     expires_at: datetime
     organisation_id: UUID
-    voice_agent_id: UUID
+    # None on a call that a person placed: no AI agent is on it.
+    voice_agent_id: UUID | None
     session_id: UUID
     room_name: str
 
@@ -358,10 +359,14 @@ class PublishChecklistOutput(Schema):
 class RefinePromptInput(Schema):
     current_prompt: str = Field(default="", max_length=8000)
     instruction: str = Field(min_length=1, max_length=2000)
+    # Rewrite only this part, which must appear in ``current_prompt``.
+    passage: str | None = Field(default=None, max_length=8000)
+    enabled_tools: list[str] = Field(default_factory=list, max_length=200)
 
 
 class RefinePromptOutput(Schema):
     system_prompt: str
+    passage: str | None = None
     draft_only: bool = True
     message: str = ""
 
@@ -402,6 +407,12 @@ class DialOutcomeInput(Schema):
     attempt_id: UUID
     status: Literal["answered", "busy", "no_answer", "failed"]
     sip_status_code: int = 0
+
+
+class CallOutcomeInput(Schema):
+    """What happened on a call a person placed. ``ended`` follows ``answered``."""
+
+    outcome: Literal["answered", "busy", "no_answer", "failed", "cancelled", "ended"]
 
 
 class SessionInitializeInput(Schema):
@@ -445,7 +456,7 @@ class VerifyIdentityInput(BaseModel):
 
 
 class VerifyIdentityOutput(Schema):
-    status: Literal["verified", "failed", "locked_out", "not_recognised"]
+    status: Literal["verified", "failed", "locked_out", "not_recognised", "unavailable"]
     attempts_remaining: int
     message: str = ""
 
@@ -606,6 +617,7 @@ class ScenarioIn(Schema):
     persona: str | None = Field(default=None, max_length=2000)
     goal: str | None = Field(default=None, max_length=2000)
     opening: str | None = Field(default=None, max_length=2000)
+    expectation: str | None = Field(default=None, max_length=2000)
     script: list[str] | None = None
     assertions: Assertions | None = None
     critical: bool | None = None
@@ -619,6 +631,7 @@ class ScenarioOut(Schema):
     persona: str
     goal: str
     opening: str
+    expectation: str
     script: list
     assertions: dict
     critical: bool

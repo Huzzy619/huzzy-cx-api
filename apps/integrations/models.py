@@ -170,6 +170,10 @@ class ToolDefinition(BaseModel):
     )
     name = models.CharField(max_length=128)
     description = models.TextField(blank=True)
+    # What people read. The AI reads ``name`` and ``description``; rediscovery
+    # refreshes those and leaves these alone.
+    display_name = models.CharField(max_length=80, blank=True)
+    summary = models.CharField(max_length=200, blank=True)
     input_schema = models.JSONField(default=dict, blank=True)
     output_schema = models.JSONField(default=dict, blank=True)
     http_method = models.CharField(max_length=16, blank=True)

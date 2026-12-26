@@ -4,9 +4,9 @@ import logging
 
 from django.utils import timezone
 
-from apps.activation.catalog import template_for_industry
 from apps.activation.models import OnboardingProfile
 from apps.activation.sample import SAMPLE_Q
+from apps.activation.services.templates import recommended_for
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ async def profile_payload(profile: OnboardingProfile) -> dict:
         "industry": profile.industry,
         "welcomed": profile.welcomed_at is not None,
         "welcome_skipped": profile.welcome_skipped,
-        "recommended_template": template_for_industry(profile.industry),
+        "recommended_template": await recommended_for(profile.industry),
         "checklist_dismissed": profile.checklist_dismissed_at is not None,
         "sample_mode": profile.sample_mode,
         "sample_count": sample_count,

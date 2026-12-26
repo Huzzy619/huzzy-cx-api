@@ -12,7 +12,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from apps.ai_core.chat import structured_model
@@ -91,6 +90,9 @@ async def explain(
     candidate: Candidate, *, model_factory: Callable[[], Any] | None = None
 ) -> Explained:
     """The card's words, whether a model wrote them, and the tokens used."""
+
+    # Imported here: LangChain is slow to load (common/tests/test_startup_imports.py).
+    from langchain_core.messages import HumanMessage, SystemMessage
 
     finding = _finding(candidate)
     try:

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from apps.actions.models import ActionRequest, ApprovalDecision
 from apps.actions.repositories import approval_decision_repository
-from apps.actions.utils import Viewer, awaiting, expires_at, required_roles
+from apps.actions.utils import (
+    Viewer,
+    awaiting,
+    expires_at,
+    required_roles,
+    spoken_reference,
+)
 from apps.identity.repositories import user_repository
 from apps.interactions.repositories.interaction import interaction_summary_repository
 
@@ -22,11 +28,22 @@ async def action_summary(row: ActionRequest, viewer: Viewer) -> dict:
     return _summary(row, viewer, decided_by, names)
 
 
+async def action_summaries(rows: list[ActionRequest], viewer: Viewer) -> list[dict]:
+    """``action_summary`` for a page of rows, in two queries for all of them."""
+
+    decided_by = await approval_decision_repository.approver_ids_by_request(
+        [row.id for row in rows]
+    )
+    names = await _names(row.initiator_user_id for row in rows)
+    return [_summary(row, viewer, decided_by.get(row.id, set()), names) for row in rows]
+
+
 def _summary(row: ActionRequest, viewer: Viewer, decided_by: set[str], names) -> dict:
     interaction = row.interaction
     customer = interaction.customer if interaction is not None else None
     return {
         "id": str(row.id),
+        "reference": spoken_reference(row.id),
         "code": row.definition.code if row.definition_id else "",
         "status": row.status,
         "amount": str(row.amount),

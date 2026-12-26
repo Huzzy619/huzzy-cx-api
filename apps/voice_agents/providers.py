@@ -67,6 +67,10 @@ class EmptyKnowledgeProvider:
         return []
 
 
+# The provider could not check the code at all, so the caller did nothing wrong.
+VERIFICATION_UNAVAILABLE = "verification_unavailable"
+
+
 class UnavailableVerificationProvider:
     """Fails closed until a fintech verification integration is configured.
 
@@ -78,7 +82,7 @@ class UnavailableVerificationProvider:
     async def verify_caller(
         self, *, organisation, phone_number: str, factor: str
     ) -> VerificationOutcome:
-        return VerificationOutcome(verified=False, reason="verification_unavailable")
+        return VerificationOutcome(verified=False, reason=VERIFICATION_UNAVAILABLE)
 
 
 class DemoVerificationProvider:

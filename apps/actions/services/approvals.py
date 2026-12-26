@@ -8,7 +8,7 @@ from ninja.errors import HttpError
 from apps.actions.models import ActionRequest, ApprovalDecision
 from apps.actions.repositories import action_request_repository
 from apps.actions.schemas import DecideIn, SubmitIn
-from apps.actions.services.approval_rows import action_detail, action_summary
+from apps.actions.services.approval_rows import action_detail, action_summaries
 from apps.actions.services.decisions import (
     DecisionAudit,
     approve_action,
@@ -20,6 +20,7 @@ from apps.actions.utils import DecisionClient, Viewer
 from apps.common.base_service import BaseService
 from apps.common.exceptions import KoraError
 from apps.common.http import kora_http
+from apps.common.pagination import PagedRows
 from apps.identity.services.step_up import use_step_up
 
 DECIDED = (
@@ -78,16 +79,18 @@ class ListActionsService(BaseService):
         self.status = status
         self.viewer = viewer
 
-    async def process(self, *args: Any, **kwargs: Any) -> list[dict]:
+    async def process(self, *args: Any, **kwargs: Any) -> PagedRows:
         statuses = None
         if self.status == "pending":
             statuses = (ActionRequest.Status.PENDING_APPROVAL,)
         elif self.status == "decided":
             statuses = DECIDED
-        rows = await action_request_repository.for_organisation(
-            self.organisation_id, statuses=statuses
+        return PagedRows(
+            action_request_repository.for_organisation(
+                self.organisation_id, statuses=statuses
+            ),
+            build=lambda rows: action_summaries(rows, self.viewer),
         )
-        return [await action_summary(row, self.viewer) for row in rows]
 
 
 class GetActionService(BaseService):

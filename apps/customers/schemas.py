@@ -19,6 +19,13 @@ class CustomerRead(Schema):
     external_reference: str
 
 
+class CustomerListItem(CustomerRead):
+    """One row of the customers list: who, how often, and when last in touch."""
+
+    conversation_count: int
+    last_contact_at: datetime | None
+
+
 class CustomerIdentifierOut(Schema):
     """Masked by default (MOB-SEC-43); full value only via the audited reveal."""
 

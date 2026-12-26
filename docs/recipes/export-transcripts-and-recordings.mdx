@@ -1,0 +1,76 @@
+---
+title: "Export transcripts and recordings"
+description: "Save each day's conversations to your own storage."
+icon: "file-export"
+---
+
+This script saves one day's transcripts and audio to a folder.
+
+**You need** a key with both `interactions:read` and `interactions:record`.
+
+```python export_day.py
+import json
+import os
+import sys
+from pathlib import Path
+
+import requests
+
+BASE = f"{{api-url}}/api/v1/{os.environ['KORA_WORKSPACE_ID']}"
+HEADERS = {"Authorization": f"Bearer {os.environ['KORA_API_KEY']}"}
+
+
+def kora(path, **params):
+    response = requests.get(BASE + path, headers=HEADERS, params=params, timeout=60)
+    response.raise_for_status()
+    return response.json()
+
+
+def save_recording(interaction_id, recording_id, path):
+    link = kora(f"/interactions/{interaction_id}/recordings/{recording_id}/playback")
+    # The link carries its own access. Don't send your API key to it.
+    audio = requests.get(link["url"], timeout=120)
+    audio.raise_for_status()
+    path.write_bytes(audio.content)
+
+
+def export_day(day, folder):
+    export = kora(
+        "/interactions/export",
+        date_from=f"{day}T00:00:00Z",
+        date_to=f"{day}T23:59:59Z",
+        is_simulation="false",
+    )
+    folder.mkdir(parents=True, exist_ok=True)
+    for row in export["rows"]:
+        interaction_id = row["id"]
+
+        transcripts = kora(f"/interactions/{interaction_id}/transcripts")["items"]
+        ready = [item for item in transcripts if item["status"] == "available"]
+        (folder / f"{interaction_id}.json").write_text(json.dumps(ready, indent=2))
+
+        recordings = kora(f"/interactions/{interaction_id}/recordings")["items"]
+        for recording in recordings:
+            if recording["status"] == "available":
+                name = f"{interaction_id}-{recording['id']}.ogg"
+                save_recording(interaction_id, recording["id"], folder / name)
+
+    print(f"Saved {export['count']} conversations to {folder}")
+
+
+if __name__ == "__main__":
+    export_day(sys.argv[1], Path("kora-export") / sys.argv[1])
+```
+
+Run it for a day that has finished:
+
+```bash
+python export_day.py 2026-12-01
+```
+
+## Good to know
+
+- An export holds up to 5,000 conversations. If `count` is 5,000, split the day into smaller periods.
+- A playback link works for 15 minutes. Ask for it just before you download.
+- Each recording and transcript has a `retention_due_at` date. Save what you need before then.
+- Transcripts and recordings contain personal data. Protect your copies as carefully as the originals.

@@ -1,0 +1,114 @@
+---
+title: "Custom chat"
+description: "Connect any chat system with two small web requests."
+icon: "message-code"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Use custom chat to connect your own website chat, app or messaging tool. You send customers' messages to Kora, and Kora sends replies to you. It needs the **Business** or **Enterprise** plan.
+
+```mermaid
+sequenceDiagram
+    Customer->>Your server: Message
+    Your server->>Kora: Signed inbound request
+    Kora->>Your server: Reply, sent to your outbound URL
+    Your server->>Customer: Reply
+```
+
+## Connect
+
+Open **Settings > Messaging** and fill in **Connect custom chat**:
+
+| Field | What to enter |
+| --- | --- |
+| **Outbound URL** | The `https` address on your server that receives replies |
+| **Outbound auth token** | A secret Kora sends with each reply, so you know it's us |
+| **Inbound signing secret** | A long random text that you use to sign messages to Kora |
+
+Kora then shows the address to send messages to. It looks like `{{api-url}}/api/v1/webhooks/messaging/{channel_id}`.
+
+<Warning>Always set an inbound signing secret. Without one, Kora accepts messages from anyone who knows the address.</Warning>
+
+## Send a message to Kora
+
+```json
+{
+  "id": "msg-1029",
+  "from": "customer-481",
+  "text": "Where is my order?",
+  "timestamp": "1796116447000"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Your ID for the message. Kora ignores one it has already seen, so it is safe to send again. |
+| `from` | A fixed ID for the customer. It must stay the same between messages. |
+| `text` | The message. |
+| `timestamp` | When it was sent, in milliseconds since 1970. Optional. |
+
+To send several at once, use `{"messages": [...]}`.
+
+Sign the exact body with HMAC-SHA256 and your inbound signing secret. Send the result, in hexadecimal, in the `X-Signature` header:
+
+<CodeGroup>
+```javascript Node.js
+import crypto from "node:crypto";
+
+export async function sendToKora(message) {
+  const body = JSON.stringify(message);
+  const signature = crypto
+    .createHmac("sha256", process.env.KORA_CHAT_SECRET)
+    .update(body)
+    .digest("hex");
+
+  const response = await fetch(process.env.KORA_CHAT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Signature": signature },
+    body,
+  });
+  if (!response.ok) throw new Error(`Kora returned ${response.status}`);
+}
+```
+```python Python
+import hashlib
+import hmac
+import json
+import os
+
+import requests
+
+
+def send_to_kora(message):
+    body = json.dumps(message).encode()
+    secret = os.environ["KORA_CHAT_SECRET"].encode()
+    signature = hmac.new(secret, body, hashlib.sha256).hexdigest()
+    response = requests.post(
+        os.environ["KORA_CHAT_URL"],
+        data=body,
+        headers={"Content-Type": "application/json", "X-Signature": signature},
+        timeout=30,
+    )
+    response.raise_for_status()
+```
+</CodeGroup>
+
+## Receive replies
+
+Kora sends each reply to your outbound URL as a `POST`:
+
+```json
+{
+  "to": "customer-481",
+  "text": "It arrives tomorrow before noon.",
+  "idempotency_key": "a-unique-key-for-this-reply"
+}
+```
+
+- Check the `Authorization: Bearer` header against your outbound auth token.
+- Ignore an `idempotency_key` you have already handled.
+- Reply with a `2xx` status within 30 seconds. If you return `{"id": "..."}`, Kora stores it as the message's ID.
+- A reply can also have `media`, with a `kind`, `url`, `mime_type` and `filename`.

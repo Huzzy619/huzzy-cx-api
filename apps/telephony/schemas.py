@@ -1,5 +1,6 @@
 """Telephony API schemas."""
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -114,3 +115,61 @@ class WhatsAppConnectionRead(Schema):
 
 class WhatsAppConnectorStatus(Schema):
     available: bool
+
+
+class CallPhoneOption(Schema):
+    id: UUID
+    # Masked for customers; the full number stays on the server.
+    label: str
+    # Why this number can't be called; empty when it can.
+    blocked_reason: str = ""
+
+
+class CallFromOption(Schema):
+    id: UUID
+    number: str
+    label: str
+
+
+class DirectCallOptionsOut(Schema):
+    name: str
+    phones: list[CallPhoneOption]
+    from_numbers: list[CallFromOption]
+
+
+class DirectCallStart(Schema):
+    """One of ``customer_id`` and ``contact_id``."""
+
+    # Made by the browser per press of Call, so a repeat opens no second call.
+    request_id: UUID
+    from_number_id: UUID
+    customer_id: UUID | None = None
+    contact_id: UUID | None = None
+    phone_id: UUID | None = None
+
+
+DirectCallStage = Literal[
+    "ringing", "live", "wrap_up", "ended", "busy", "no_answer", "failed", "cancelled"
+]
+
+
+class DirectCallOut(Schema):
+    id: UUID
+    name: str
+    phone_label: str
+    customer_id: UUID | None = None
+    stage: DirectCallStage
+    answered_at: datetime | None = None
+    ended_at: datetime | None = None
+    # Only while the call is ringing or live.
+    media_url: str = ""
+    token: str = ""
+
+
+class ActiveDirectCallOut(Schema):
+    call: DirectCallOut | None = None
+
+
+class DirectCallWrapUp(Schema):
+    code: str = Field(min_length=1, max_length=80)
+    notes: str = Field(default="", max_length=5000)

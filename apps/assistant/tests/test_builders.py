@@ -7,9 +7,11 @@ it; nothing is ever published.
 """
 
 import pytest
+from asgiref.sync import sync_to_async
 
 from apps.assistant.models import AssistantPlan, AssistantThread, PlanStep
 from apps.assistant.plans import decisions, drafting, execution
+from apps.assistant.services import building
 from apps.common.permissions import permissions_for_role
 from apps.common.security import SecurityContext
 from apps.identity.models import OrganisationMembership
@@ -363,3 +365,137 @@ async def test_changing_an_agent_shows_what_changes_and_never_publishes(frames):
     assert agent.active_version_id is None
     assert draft.config["greeting"] == "Good morning, Crestline Bank."
     assert ("voice_agent.draft.updated", {"voice_agent_id": str(agent.id)}) in frames
+
+
+def test_builder_allows_exactly_the_shared_settings():
+    from typing import get_args
+
+    from apps.assistant.tools.domains import workflow_builder
+    from apps.workflows.services import graph
+
+    assert workflow_builder.CONFIG_KEYS is graph.CONFIG_KEYS
+    offered = set(get_args(workflow_builder.StepKind))
+    assert offered == graph.KINDS - graph.UNAVAILABLE_KINDS
+    for gone in ("verify {", "question {", "inbound.message"):
+        assert gone not in workflow_builder.STEP_GUIDE
+
+
+async def test_kora_builds_an_agent_from_a_template(frames):
+    from apps.activation.models import AgentStart, AgentTemplate, AgentTemplateTest
+    from apps.activation.starting_templates import add_starting_templates
+    from apps.assistant.tools.domains.voice_agents import (
+        TemplatesArgs,
+        list_agent_templates,
+    )
+
+    await sync_to_async(add_starting_templates)(AgentTemplate, AgentTemplateTest)
+    listed = await list_agent_templates(None, TemplatesArgs())
+    assert "card_block" in {row["key"] for row in listed["items"]}
+    one = await list_agent_templates(None, TemplatesArgs(key="card_block"))
+    assert one["system_prompt"].startswith("You are the card support")
+
+    desk = await _desk()
+    call = {
+        "id": "call_agent",
+        "name": "create_voice_agent_draft",
+        "args": {
+            "name": "Card desk",
+            "template_key": "card_block",
+            "greeting": "Hello, Crestline cards.",
+            "tools": ["switch_language"],
+        },
+    }
+    plan = await _draft(desk, [call])
+    [step] = await _steps(plan)
+    assert "Card support template" in step.preview["after"]
+    await decisions.approve(plan.id, desk.principal, plan.revision)
+    await execution.execute_plan_inline(plan.id)
+
+    agent = await VoiceAgent.objects.aget(organisation_id=desk.member.organisation_id)
+    draft = await VoiceAgentVersion.objects.aget(voice_agent=agent)
+    assert draft.config["greeting"] == "Hello, Crestline cards."
+    assert draft.config["system_prompt"] == one["system_prompt"]
+    assert {"verify_caller_identity", "switch_language"} <= set(draft.config["tools"])
+    start = await AgentStart.objects.aget(voice_agent_id=agent.id)
+    assert (start.method, start.via, start.template_key) == (
+        "template",
+        "ask_kora",
+        "card_block",
+    )
+
+
+async def test_kora_needs_a_template_or_the_words_to_start(frames):
+    from pydantic import ValidationError
+
+    from apps.assistant.tools.domains.agent_builder import CreateAgentArgs
+
+    with pytest.raises(ValidationError, match="template_key"):
+        CreateAgentArgs(name="Empty")
+
+
+async def test_kora_puts_a_broken_workflow_right_one_step_at_a_time(frames):
+    """The reported case: a queue under the wrong name and a step that does
+    nothing. Fixing either one must not be refused because of the other."""
+
+    desk = await _desk()
+    org_id = desk.member.organisation_id
+    definition = await publish.create_definition(
+        organisation_id=org_id,
+        name="Reminders",
+        channel_scope="voice",
+        draft={
+            "schema_version": 1,
+            "nodes": [
+                building.node(
+                    "start", "trigger", "Start", {"event": "campaign.dial"}, (0, 0)
+                ),
+                building.node("check", "verify", "Check", {"method": "otp"}, (300, 0)),
+                building.node(
+                    "person",
+                    "human",
+                    "Team",
+                    {"queue_id": str(desk.queue.id)},
+                    (600, 0),
+                ),
+                building.node("done", "end", "Done", {"outcome": "resolved"}, (900, 0)),
+            ],
+            "edges": [
+                building.edge("start", "check", ""),
+                building.edge("check", "person", ""),
+                building.edge("person", "done", ""),
+            ],
+        },
+    )
+
+    async def change(call_id, **args):
+        call = {
+            "id": call_id,
+            "name": "update_workflow_draft",
+            "args": {"workflow_id": str(definition.id), **args},
+        }
+        plan = await _draft(desk, [call])
+        (step,) = await _steps(plan)
+        assert step.status == Step.DRAFT, step.blocked_reason
+        await decisions.approve(plan.id, desk.principal, plan.revision)
+        await execution.execute_plan_inline(plan.id)
+        return step.preview["after"]
+
+    after = await change(
+        "call_queue",
+        change_steps=[{"key": "person", "config": {"queue": str(desk.queue.id)}}],
+    )
+    assert "Problems left to fix: 1." in after
+    after = await change(
+        "call_remove",
+        remove_steps=["check"],
+        change_steps=[{"key": "start", "next": "person"}],
+    )
+    assert "Problems left" not in after
+
+    row = await WorkflowDefinition.objects.aget(pk=definition.id)
+    found = await publish.check_document(
+        organisation_id=org_id, document=row.draft_json
+    )
+    assert [item for item in found if item["severity"] == "error"] == []
+    (person,) = [n for n in row.draft_json["nodes"] if n["id"] == "person"]
+    assert person["data"]["config"] == {"queue": str(desk.queue.id)}

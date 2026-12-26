@@ -4,10 +4,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from django.test import override_settings
+from livekit.protocol.models import ParticipantInfo
 
 from apps.agents.presence import PresenceStatus, set_presence
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction
+from apps.routing.bridge import ai_participant_identities
 from apps.routing.services import request_human_handoff
 from apps.routing.services.desk import accept_offer, wrap_up_interaction
 from apps.telephony.ports import CanonicalVoiceEvent
@@ -215,3 +217,29 @@ async def test_failed_job_does_not_complete_the_interaction(organisation, intera
     await end_worker_leg(session=session, reason="failed")
 
     assert await _status(interaction) != Interaction.Status.COMPLETED
+
+
+async def test_what_people_say_after_a_handoff_is_transcribed(
+    organisation, queue, interaction
+):
+    with patch(
+        "apps.telephony.services.person_call.send_scribe",
+        new_callable=AsyncMock,
+        return_value=True,
+    ) as send_scribe:
+        session = await _handed_off_call(organisation, queue, interaction)
+
+    send_scribe.assert_awaited_once()
+    assert send_scribe.await_args.kwargs["session"].pk == session.pk
+    # The phone call is already up; nothing is dialled.
+    assert "dial" not in send_scribe.await_args.kwargs
+
+
+def test_removing_the_assistant_leaves_the_scribe():
+    participants = [
+        {"identity": "agent-AJ_1", "kind": ParticipantInfo.Kind.AGENT},
+        {"identity": "scribe-AJ_2", "kind": ParticipantInfo.Kind.AGENT},
+        {"identity": "sip-caller", "kind": ParticipantInfo.Kind.SIP},
+    ]
+
+    assert ai_participant_identities(participants) == ["agent-AJ_1"]

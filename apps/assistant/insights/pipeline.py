@@ -4,9 +4,11 @@ Detect (rules) → rank → explain (a model, checked) → save. Building the sa
 day twice is a no-op unless forced, so a retried workflow never doubles it.
 """
 
+import asyncio
 import logging
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
+from itertools import batched
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -27,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 # Hard cap on model tokens for one digest (ASK-DI-50).
 TOKEN_CAP = 120_000
+EXPLAINED_AT_ONCE = 4
 USAGE_SOURCE = "assistant_insights"
 
 
@@ -136,14 +139,18 @@ async def _build(digest, config, window, model_factory) -> None:
     tokens = 0
     explained_all = True
     items: list[InsightItem] = []
-    for rank, candidate in enumerate(picked, start=1):
+    # A few at a time: quicker than one by one, and the cap still stops the rest.
+    for group in batched(picked, EXPLAINED_AT_ONCE, strict=False):
         if can_explain and tokens < TOKEN_CAP:
-            written = await narrative.explain(candidate, model_factory=model_factory)
+            texts = await asyncio.gather(
+                *(narrative.explain(c, model_factory=model_factory) for c in group)
+            )
         else:
-            written = narrative.Explained(narrative.plain(candidate), False)
-        tokens += written.tokens
-        explained_all = explained_all and written.explained
-        items.append(_item(rank, candidate, written.text))
+            texts = [narrative.Explained(narrative.plain(c), False) for c in group]
+        for candidate, written in zip(group, texts, strict=True):
+            tokens += written.tokens
+            explained_all = explained_all and written.explained
+            items.append(_item(len(items) + 1, candidate, written.text))
     credits = metering.credits_for(tokens)
     await daily_insight_repository.save_items(
         digest,

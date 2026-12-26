@@ -38,7 +38,7 @@ PUBLIC_SCOPES: tuple[PublicScope, ...] = (
     PublicScope(
         Permission.CAMPAIGNS_RUN,
         "campaigns",
-        "Start, pause, resume and cancel approved campaigns.",
+        "Start, pause, resume and finish approved campaigns.",
     ),
     PublicScope(
         Permission.CALLBACKS_READ, "callbacks", "List and read callback requests."

@@ -384,6 +384,22 @@
         "title": "ActiveCallOut",
         "type": "object"
       },
+      "ActiveDirectCallOut": {
+        "properties": {
+          "call": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectCallOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ActiveDirectCallOut",
+        "type": "object"
+      },
       "AgentProfileCreate": {
         "properties": {
           "max_concurrent_voice": {
@@ -472,6 +488,120 @@
           "max_concurrent_voice"
         ],
         "title": "AgentProfileRead",
+        "type": "object"
+      },
+      "AgentSetup": {
+        "description": "What an agent starts with: its words and what it can do.",
+        "properties": {
+          "greeting": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Greeting",
+            "type": "string"
+          },
+          "integration_tools": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Integration Tools",
+            "type": "array"
+          },
+          "system_prompt": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "System Prompt",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "greeting",
+          "system_prompt"
+        ],
+        "title": "AgentSetup",
+        "type": "object"
+      },
+      "AgentStartInput": {
+        "properties": {
+          "template_key": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Template Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_key"
+        ],
+        "title": "AgentStartInput",
+        "type": "object"
+      },
+      "AgentVersionOut": {
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_name": {
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "live_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Version"
+          },
+          "live_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Version Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "agent_id",
+          "agent_name",
+          "version",
+          "status",
+          "live_version_id",
+          "live_version"
+        ],
+        "title": "AgentVersionOut",
         "type": "object"
       },
       "ApprovalDetailOut": {
@@ -587,6 +717,11 @@
             ],
             "title": "Policy Version"
           },
+          "reference": {
+            "default": "",
+            "title": "Reference",
+            "type": "string"
+          },
           "request_reason": {
             "default": "",
             "title": "Request Reason",
@@ -695,6 +830,11 @@
           "origin": {
             "default": "desk",
             "title": "Origin",
+            "type": "string"
+          },
+          "reference": {
+            "default": "",
+            "title": "Reference",
             "type": "string"
           },
           "required_roles": {
@@ -1760,6 +1900,76 @@
           "blocks_live_channel"
         ],
         "title": "BindingRead",
+        "type": "object"
+      },
+      "CallFromOption": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "label"
+        ],
+        "title": "CallFromOption",
+        "type": "object"
+      },
+      "CallOutcomeInput": {
+        "description": "What happened on a call a person placed. ``ended`` follows ``answered``.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "answered",
+              "busy",
+              "no_answer",
+              "failed",
+              "cancelled",
+              "ended"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "CallOutcomeInput",
+        "type": "object"
+      },
+      "CallPhoneOption": {
+        "properties": {
+          "blocked_reason": {
+            "default": "",
+            "title": "Blocked Reason",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "CallPhoneOption",
         "type": "object"
       },
       "CallStateOut": {
@@ -3408,9 +3618,16 @@
             "type": "string"
           },
           "voice_agent_id": {
-            "format": "uuid",
-            "title": "Voice Agent Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Agent Id"
           }
         },
         "required": [
@@ -3710,6 +3927,49 @@
           "verified"
         ],
         "title": "CustomerIdentifierOut",
+        "type": "object"
+      },
+      "CustomerListItem": {
+        "description": "One row of the customers list: who, how often, and when last in touch.",
+        "properties": {
+          "conversation_count": {
+            "title": "Conversation Count",
+            "type": "integer"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "external_reference": {
+            "title": "External Reference",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_contact_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Contact At"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "external_reference",
+          "conversation_count",
+          "last_contact_at"
+        ],
+        "title": "CustomerListItem",
         "type": "object"
       },
       "CustomerRead": {
@@ -4302,6 +4562,46 @@
           "interaction_id"
         ],
         "title": "DeriveScenarioInput",
+        "type": "object"
+      },
+      "DescribeAgentInput": {
+        "properties": {
+          "description": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "title": "DescribeAgentInput",
+        "type": "object"
+      },
+      "DescribeAgentOutput": {
+        "properties": {
+          "setup": {
+            "$ref": "#/components/schemas/AgentSetup"
+          },
+          "still_needed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Still Needed",
+            "type": "array"
+          },
+          "suggested_name": {
+            "title": "Suggested Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suggested_name",
+          "setup",
+          "still_needed"
+        ],
+        "title": "DescribeAgentOutput",
         "type": "object"
       },
       "DeskAttachmentOut": {
@@ -5091,6 +5391,198 @@
           "trace"
         ],
         "title": "DigitalTraceInput",
+        "type": "object"
+      },
+      "DirectCallOptionsOut": {
+        "properties": {
+          "from_numbers": {
+            "items": {
+              "$ref": "#/components/schemas/CallFromOption"
+            },
+            "title": "From Numbers",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phones": {
+            "items": {
+              "$ref": "#/components/schemas/CallPhoneOption"
+            },
+            "title": "Phones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "phones",
+          "from_numbers"
+        ],
+        "title": "DirectCallOptionsOut",
+        "type": "object"
+      },
+      "DirectCallOut": {
+        "properties": {
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "media_url": {
+            "default": "",
+            "title": "Media Url",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone_label": {
+            "title": "Phone Label",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "ringing",
+              "live",
+              "wrap_up",
+              "ended",
+              "busy",
+              "no_answer",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "token": {
+            "default": "",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "phone_label",
+          "stage"
+        ],
+        "title": "DirectCallOut",
+        "type": "object"
+      },
+      "DirectCallStart": {
+        "description": "One of ``customer_id`` and ``contact_id``.",
+        "properties": {
+          "contact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Id"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "from_number_id": {
+            "format": "uuid",
+            "title": "From Number Id",
+            "type": "string"
+          },
+          "phone_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Id"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "from_number_id"
+        ],
+        "title": "DirectCallStart",
+        "type": "object"
+      },
+      "DirectCallWrapUp": {
+        "properties": {
+          "code": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 5000,
+            "title": "Notes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "DirectCallWrapUp",
         "type": "object"
       },
       "DispatchIn": {
@@ -5935,22 +6427,42 @@
       },
       "FromTemplateInput": {
         "properties": {
+          "contact_centre_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Centre Id"
+          },
           "name": {
             "default": "",
             "maxLength": 120,
             "title": "Name",
             "type": "string"
           },
+          "setup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSetup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "template_key": {
+            "default": "blank",
             "maxLength": 40,
             "minLength": 1,
             "title": "Template Key",
             "type": "string"
           }
         },
-        "required": [
-          "template_key"
-        ],
         "title": "FromTemplateInput",
         "type": "object"
       },
@@ -7015,6 +7527,11 @@
             "title": "Channel",
             "type": "string"
           },
+          "contact_name": {
+            "default": "",
+            "title": "Contact Name",
+            "type": "string"
+          },
           "customer": {
             "anyOf": [
               {
@@ -7060,6 +7577,11 @@
             "default": false,
             "title": "Is Simulation",
             "type": "boolean"
+          },
+          "placed_by": {
+            "default": "",
+            "title": "Placed By",
+            "type": "string"
           },
           "queue": {
             "anyOf": [
@@ -9670,7 +10192,7 @@
         "title": "PagedCreditLedgerEntryRead",
         "type": "object"
       },
-      "PagedCustomerRead": {
+      "PagedCustomerListItem": {
         "properties": {
           "count": {
             "title": "Count",
@@ -9678,7 +10200,7 @@
           },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/CustomerRead"
+              "$ref": "#/components/schemas/CustomerListItem"
             },
             "title": "Items",
             "type": "array"
@@ -9698,7 +10220,7 @@
           "page",
           "page_size"
         ],
-        "title": "PagedCustomerRead",
+        "title": "PagedCustomerListItem",
         "type": "object"
       },
       "PagedDialAttemptRead": {
@@ -10195,6 +10717,37 @@
           "page_size"
         ],
         "title": "PagedSourceRead",
+        "type": "object"
+      },
+      "PagedSuppressionRead": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SuppressionRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "page",
+          "page_size"
+        ],
+        "title": "PagedSuppressionRead",
         "type": "object"
       },
       "PagedTeamRead": {
@@ -12117,11 +12670,31 @@
             "title": "Current Prompt",
             "type": "string"
           },
+          "enabled_tools": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Enabled Tools",
+            "type": "array"
+          },
           "instruction": {
             "maxLength": 2000,
             "minLength": 1,
             "title": "Instruction",
             "type": "string"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passage"
           }
         },
         "required": [
@@ -12141,6 +12714,17 @@
             "default": "",
             "title": "Message",
             "type": "string"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passage"
           },
           "system_prompt": {
             "title": "System Prompt",
@@ -12789,6 +13373,18 @@
             ],
             "title": "Critical"
           },
+          "expectation": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectation"
+          },
           "goal": {
             "anyOf": [
               {
@@ -12893,6 +13489,10 @@
             "title": "Critical",
             "type": "boolean"
           },
+          "expectation": {
+            "title": "Expectation",
+            "type": "string"
+          },
           "goal": {
             "title": "Goal",
             "type": "string"
@@ -12946,6 +13546,7 @@
           "persona",
           "goal",
           "opening",
+          "expectation",
           "script",
           "assertions",
           "critical",
@@ -14433,6 +15034,59 @@
         "title": "SuppressionInput",
         "type": "object"
       },
+      "SuppressionRead": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "phone_number": {
+            "title": "Phone Number",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "phone_number",
+          "reason",
+          "source",
+          "is_active",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "SuppressionRead",
+        "type": "object"
+      },
       "SuspendOut": {
         "properties": {
           "status": {
@@ -14538,6 +15192,10 @@
       },
       "TemplateRead": {
         "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
           "connect_later": {
             "items": {
               "type": "string"
@@ -14548,6 +15206,10 @@
           "escalation": {
             "title": "Escalation",
             "type": "string"
+          },
+          "featured": {
+            "title": "Featured",
+            "type": "boolean"
           },
           "greeting": {
             "title": "Greeting",
@@ -14587,6 +15249,10 @@
             "title": "Summary",
             "type": "string"
           },
+          "system_prompt": {
+            "title": "System Prompt",
+            "type": "string"
+          },
           "tools": {
             "items": {
               "type": "string"
@@ -14598,14 +15264,17 @@
         "required": [
           "key",
           "name",
+          "category",
           "industry",
           "summary",
           "greeting",
+          "system_prompt",
           "tools",
           "mock_tools",
           "mock_tools_unavailable",
           "connect_later",
           "escalation",
+          "featured",
           "starter_suite_size"
         ],
         "title": "TemplateRead",
@@ -14922,6 +15591,24 @@
         "title": "TimelineOut",
         "type": "object"
       },
+      "ToolLabel": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "ToolLabel",
+        "type": "object"
+      },
       "ToolRead": {
         "properties": {
           "action_tier": {
@@ -14935,6 +15622,11 @@
           },
           "description": {
             "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "default": "",
+            "title": "Display Name",
             "type": "string"
           },
           "hra_code": {
@@ -14983,6 +15675,11 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
           }
         },
         "required": [
@@ -15019,6 +15716,18 @@
             ],
             "title": "Action Tier"
           },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
           "hra_code": {
             "anyOf": [
               {
@@ -15040,9 +15749,39 @@
               }
             ],
             "title": "Requires Idv"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
           }
         },
         "title": "ToolUpdate",
+        "type": "object"
+      },
+      "ToolWording": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name",
+          "summary"
+        ],
+        "title": "ToolWording",
         "type": "object"
       },
       "TopIssueOut": {
@@ -15216,6 +15955,7 @@
           "role": {
             "enum": [
               "assistant",
+              "agent",
               "user"
             ],
             "title": "Role",
@@ -22245,7 +22985,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Pageddict"
+                  "$ref": "#/components/schemas/PagedSuppressionRead"
                 }
               }
             },
@@ -24046,7 +24786,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedCustomerRead"
+                  "$ref": "#/components/schemas/PagedCustomerListItem"
                 }
               }
             },
@@ -24734,6 +25474,256 @@
         "summary": "Get Webhook Health",
         "tags": [
           "developers"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/direct-calls": {
+      "post": {
+        "operationId": "apps_telephony_views_direct_calls_start_call",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectCallStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectCallOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Start Call",
+        "tags": [
+          "direct-calls"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/direct-calls/active": {
+      "get": {
+        "operationId": "apps_telephony_views_direct_calls_get_active",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveDirectCallOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Active",
+        "tags": [
+          "direct-calls"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/direct-calls/options": {
+      "get": {
+        "operationId": "apps_telephony_views_direct_calls_get_options",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "contact_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectCallOptionsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Options",
+        "tags": [
+          "direct-calls"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/direct-calls/{call_id}": {
+      "get": {
+        "operationId": "apps_telephony_views_direct_calls_get_call",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectCallOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Call",
+        "tags": [
+          "direct-calls"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/direct-calls/{call_id}/end": {
+      "post": {
+        "operationId": "apps_telephony_views_direct_calls_end_call",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectCallOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "End Call",
+        "tags": [
+          "direct-calls"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/direct-calls/{call_id}/wrap-up": {
+      "post": {
+        "operationId": "apps_telephony_views_direct_calls_wrap_up_call",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectCallWrapUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectCallOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Wrap Up Call",
+        "tags": [
+          "direct-calls"
         ]
       }
     },
@@ -25822,6 +26812,86 @@
           }
         ],
         "summary": "Post Disable",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/integrations/sources/{source_id}/tools/{tool_id}/suggest-wording": {
+      "post": {
+        "operationId": "apps_integrations_views_sources_post_suggest_wording",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolWording"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Post Suggest Wording",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/integrations/tool-labels": {
+      "get": {
+        "description": "Names people see in call history. Any signed-in member may read them.",
+        "operationId": "apps_integrations_views_sources_list_tool_labels",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ToolLabel"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Tool Labels",
         "tags": [
           "integrations"
         ]
@@ -28689,6 +29759,57 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/call-outcome": {
+      "post": {
+        "description": "What happened on a call that a person placed themselves.",
+        "operationId": "apps_voice_agents_views_internal_call_outcome",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "voice_session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Voice Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallOutcomeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Accepted"
+          }
+        },
+        "security": [
+          {
+            "VoiceWorkerAuth": []
+          }
+        ],
+        "summary": "Call Outcome",
+        "tags": [
+          "voice-internal"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/dial-outcome": {
       "post": {
         "description": "The agent reporting whether the number it dialled answered.",
@@ -31287,6 +32408,44 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/voice-agents/describe": {
+      "post": {
+        "description": "Write a starting setup from the person's own words. Saves nothing.",
+        "operationId": "apps_activation_views_describe_agent",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeAgentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescribeAgentOutput"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Describe Agent",
+        "tags": [
+          "voice-agents"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/voice-agents/from-template": {
       "post": {
         "operationId": "apps_activation_views_create_from_template",
@@ -32114,6 +33273,48 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/voice-agents/{agent_id}/starts": {
+      "post": {
+        "description": "Count that an existing agent was filled in again from the studio.",
+        "operationId": "apps_activation_views_record_start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentStartInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Record Start",
+        "tags": [
+          "voice-agents"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/suite-runs": {
       "get": {
         "operationId": "apps_voice_agents_views_studio_list_suite_runs",
@@ -32814,6 +34015,51 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/workflows/agent-versions": {
+      "get": {
+        "operationId": "apps_workflows_views_get_agent_versions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "title": "Ids",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentVersionOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Agent Versions",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/workflows/definitions": {
       "get": {
         "operationId": "apps_workflows_views_get_definitions",
@@ -32937,6 +34183,57 @@
           }
         ],
         "summary": "Get Definition",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/check": {
+      "post": {
+        "description": "Check the drawing sent here; nothing is saved.",
+        "operationId": "apps_workflows_views_post_check",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "definition_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Definition Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Post Check",
         "tags": [
           "workflows"
         ]

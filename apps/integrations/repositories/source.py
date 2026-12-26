@@ -24,6 +24,32 @@ class ToolDefinitionRepository(BaseRepository[ToolDefinition]):
         qs = self.filter(source=source)
         return [tool async for tool in qs.order_by("name")]
 
+    async def in_source(
+        self, *, organisation_id, source_id, tool_id
+    ) -> ToolDefinition | None:
+        return await self.afilter_first(
+            organisation_id=organisation_id, source_id=source_id, id=tool_id
+        )
+
+    async def enabled(self, organisation_id) -> list[ToolDefinition]:
+        """Tools an agent may use, with the system each comes from."""
+
+        qs = self.filter(
+            organisation_id=organisation_id,
+            status=ToolDefinition.Status.ENABLED,
+            related_objects=["source"],
+        )
+        return [tool async for tool in qs.order_by("name")]
+
+    async def labels(self, organisation_id) -> list[dict[str, str]]:
+        qs = self.filter(organisation_id=organisation_id).exclude(display_name="")
+        return [
+            {"name": name, "label": label}
+            async for name, label in qs.order_by("name").values_list(
+                "name", "display_name"
+            )
+        ]
+
 
 integration_source_repository = IntegrationSourceRepository()
 tool_definition_repository = ToolDefinitionRepository()

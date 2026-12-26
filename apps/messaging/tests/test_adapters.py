@@ -1,11 +1,14 @@
 """Unit tests for messaging adapters (no DB)."""
 
 import httpx
+import pytest
 import respx
 
+from apps.common.exceptions import ValidationError
 from apps.messaging.adapters.generic_webhook import GenericWebhookMessagingAdapter
 from apps.messaging.adapters.meta_cloud import MetaCloudMessagingAdapter
 from apps.messaging.ports import CanonicalOutboundMessage
+from apps.messaging.services.outbound import _never_accepted
 
 
 def test_meta_parse_messages_not_calls():
@@ -84,3 +87,13 @@ async def test_meta_fetch_media_downloads_bytes():
     assert mime == "image/png"
     assert mime == "image/png"
     assert mime == "image/png"
+
+
+async def test_generic_send_without_an_address_says_so_and_can_be_retried():
+    with pytest.raises(ValidationError) as refused:
+        await GenericWebhookMessagingAdapter().send_outbound(
+            message=CanonicalOutboundMessage(to="u1", body="hello"),
+            channel_config={},
+            access_token="",
+        )
+    assert _never_accepted(refused.value)

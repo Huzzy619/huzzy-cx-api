@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from ninja import Router
+from ninja import Query, Router
 from ninja.pagination import paginate
 
 from apps.common.exceptions import KoraError
@@ -11,8 +11,10 @@ from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
 from apps.workflows.cache import workflow_definition_cache, workflow_definitions_cache
-from apps.workflows.schemas import DefinitionIn, DraftIn, RunIn
+from apps.workflows.schemas import AgentVersionOut, DefinitionIn, DraftIn, RunIn
+from apps.workflows.services.agent_versions import named_agent_versions
 from apps.workflows.services.publish import (
+    check_unsaved,
     create_definition,
     create_draft_from_version,
     list_definitions,
@@ -31,6 +33,7 @@ router = Router(tags=["workflows"], auth=UniversalAuthBearer())
 
 @router.get("/definitions", response=list[dict])
 @paginate(PageEnvelope)
+@require_permission(Permission.WORKFLOWS_READ)
 async def get_definitions(request):
     org_id = request.auth.organisation_id
 
@@ -42,6 +45,7 @@ async def get_definitions(request):
 
 
 @router.post("/definitions", response={200: dict})
+@require_permission(Permission.WORKFLOWS_EDIT)
 async def post_definition(request, payload: DefinitionIn):
     try:
         row = await create_definition(
@@ -56,6 +60,7 @@ async def post_definition(request, payload: DefinitionIn):
 
 
 @router.get("/definitions/{definition_id}", response={200: dict})
+@require_permission(Permission.WORKFLOWS_READ)
 async def get_definition(request, definition_id: UUID):
     org_id = request.auth.organisation_id
 
@@ -72,6 +77,7 @@ async def get_definition(request, definition_id: UUID):
 
 
 @router.put("/definitions/{definition_id}/draft", response={200: dict})
+@require_permission(Permission.WORKFLOWS_EDIT)
 async def put_draft(request, definition_id: UUID, payload: DraftIn):
     try:
         row = await save_draft(
@@ -89,11 +95,27 @@ async def put_draft(request, definition_id: UUID, payload: DraftIn):
 
 
 @router.post("/definitions/{definition_id}/validate", response={200: dict})
+@require_permission(Permission.WORKFLOWS_EDIT)
 async def post_validate(request, definition_id: UUID):
     try:
         return await validate_draft(
             organisation_id=request.auth.organisation_id,
             definition_id=definition_id,
+        )
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+
+
+@router.post("/definitions/{definition_id}/check", response={200: dict})
+@require_permission(Permission.WORKFLOWS_EDIT)
+async def post_check(request, definition_id: UUID, payload: DraftIn):
+    """Check the drawing sent here; nothing is saved."""
+
+    try:
+        return await check_unsaved(
+            organisation_id=request.auth.organisation_id,
+            definition_id=definition_id,
+            document=payload.dict(),
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
@@ -114,6 +136,7 @@ async def post_publish(request, definition_id: UUID):
 
 @router.get("/definitions/{definition_id}/runs", response=list[dict])
 @paginate(PageEnvelope)
+@require_permission(Permission.WORKFLOWS_READ)
 async def get_definition_runs(request, definition_id: str):
     try:
         rows = await list_runs(
@@ -126,6 +149,7 @@ async def get_definition_runs(request, definition_id: str):
 
 
 @router.post("/definitions/{definition_id}/runs", response={200: dict})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_run(request, definition_id: UUID, payload: RunIn):
     try:
         row = await create_run(
@@ -140,6 +164,7 @@ async def post_run(request, definition_id: UUID, payload: RunIn):
 
 
 @router.get("/runs/{run_id}", response={200: dict})
+@require_permission(Permission.WORKFLOWS_READ)
 async def get_run(request, run_id: UUID):
     try:
         row = await load_run(
@@ -151,7 +176,16 @@ async def get_run(request, run_id: UUID):
     return await run_body(row, detail=True)
 
 
+@router.get("/agent-versions", response=list[AgentVersionOut])
+@require_permission(Permission.WORKFLOWS_READ)
+async def get_agent_versions(request, ids: Query[list[UUID]]):
+    return await named_agent_versions(
+        organisation_id=request.auth.organisation_id, ids=ids
+    )
+
+
 @router.get("/definitions/{definition_id}/versions", response=list[dict])
+@require_permission(Permission.WORKFLOWS_READ)
 async def get_versions(request, definition_id: UUID):
     try:
         rows = await list_versions(
@@ -164,6 +198,7 @@ async def get_versions(request, definition_id: UUID):
 
 
 @router.get("/definitions/{definition_id}/versions/{version}", response={200: dict})
+@require_permission(Permission.WORKFLOWS_READ)
 async def get_version(request, definition_id: UUID, version: int):
     try:
         row = await load_version(
@@ -196,6 +231,7 @@ async def post_draft_from_version(request, definition_id: UUID, from_version: in
 
 
 @router.get("/definitions/{definition_id}/runs/{run_id}/path", response={200: dict})
+@require_permission(Permission.WORKFLOWS_READ)
 async def get_run_path(request, definition_id: UUID, run_id: UUID):
     try:
         return await run_path(

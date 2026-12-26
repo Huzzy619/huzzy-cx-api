@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 148 48" role="img" aria-label="Kora">
+  <rect width="48" height="48" rx="15" fill="#f4764a"/>
+  <path d="M13 12v24m1-12 19-12M20 21l14 15" fill="none" stroke="#17232b" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+  <text x="60" y="34" font-family="Inter, system-ui, sans-serif" font-size="30" font-weight="700" fill="#17232b">Kora</text>
+</svg>

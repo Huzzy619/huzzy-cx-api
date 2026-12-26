@@ -1,0 +1,56 @@
+---
+title: "Run a campaign"
+description: "Start an approved campaign from your own system and follow its results."
+icon: "bullhorn"
+---
+
+import RealCalls from "/snippets/real-calls.mdx";
+
+**You need** a key with `campaigns:read` and `campaigns:run`, and a campaign that someone has [created and approved](/build/campaigns/create-a-campaign) in the console. A key can't approve a campaign, so a person always decides who gets called.
+
+```bash
+export CAMPAIGN="{{api-url}}/api/v1/$KORA_WORKSPACE_ID/campaigns/your-campaign-id"
+export AUTH="Authorization: Bearer $KORA_API_KEY"
+```
+
+<Steps>
+  <Step title="Check it">
+    ```bash
+    curl "$CAMPAIGN/preview" -H "$AUTH"
+    curl "$CAMPAIGN/estimate" -H "$AUTH"
+    ```
+    In the preview, look for a check where `blocking` is `true` and `passed` is `false`. The estimate shows the cost, and whether contacts are inside contact hours now.
+  </Step>
+  <Step title="Start it">
+    <RealCalls />
+    ```bash
+    curl -X POST "$CAMPAIGN/start" -H "$AUTH"
+    ```
+    If it can't start, you get `400` with the reason.
+  </Step>
+  <Step title="Follow the results">
+    ```bash
+    curl "$CAMPAIGN/funnel" -H "$AUTH"
+    ```
+    ```json
+    { "contacts": 500, "dialled": 320, "reached": 214, "resolved": 176 }
+    ```
+    Once a minute is often enough. To know when it ends, listen for [`campaign.completed`](/webhooks/events/campaign-completed).
+  </Step>
+  <Step title="Pause if something goes wrong">
+    ```bash
+    curl -X POST "$CAMPAIGN/pause" -H "$AUTH" \
+      -H "Content-Type: application/json" \
+      -d '{"reason": "Support line is down"}'
+    ```
+    No new calls start. Calls already in progress may continue. Use `/resume` to carry on.
+  </Step>
+  <Step title="Read each call">
+    ```bash
+    curl "$CAMPAIGN/attempts?limit=1000&page_size=100" -H "$AUTH"
+    ```
+    Use an attempt's `interaction_id` to read its summary or transcript.
+  </Step>
+</Steps>
+
+<Note>`/complete` ends a campaign for good, even if some contacts haven't been called.</Note>

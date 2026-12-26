@@ -1,0 +1,31 @@
+---
+title: "Retrying safely"
+description: "Which requests you can send again after a timeout."
+icon: "rotate"
+---
+
+If a request times out, you can't tell whether it worked. What to do depends on the request:
+
+| Request | Safe to send again? |
+| --- | --- |
+| Any `GET` | Yes. It changes nothing. |
+| Finish a campaign, or cancel a callback | Yes. Once done, repeating it changes nothing. |
+| Start, pause or resume a campaign | Yes, but the second one returns `400` if the first worked. Read the campaign to check its `status`. |
+| Request a callback | **No.** Each request creates another callback, and another call. |
+
+## Avoid calling a customer twice
+
+Kora doesn't check whether two callback requests are the same. After a timeout, look for the callback before you send it again:
+
+```bash
+curl "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/campaigns/callbacks?page_size=20" \
+  -H "Authorization: Bearer $KORA_API_KEY"
+```
+
+The newest are first. If one has the same `phone_number` and was created in the last few minutes, your request worked. This needs the `callbacks:read` scope.
+
+On your own form, also turn off the button after the first click.
+
+## Webhooks
+
+Kora can send you the same event more than once. See [ignore repeats](/webhooks/overview#ignore-repeats).

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from apps.actions.models import ActionRequest
 from apps.common.client import client_for
@@ -33,6 +34,15 @@ class Viewer:
     @classmethod
     def of(cls, auth: SecurityContext) -> Viewer:
         return cls(user_id=str(auth.user_id) if auth.user_id else None, role=auth.role)
+
+
+def spoken_reference(request_id) -> str:
+    """Eight digits a caller can write down, worked out from the request's ID.
+
+    It is for people to quote and search by; the ID stays the key.
+    """
+    digits = f"{UUID(str(request_id)).int % 10**8:08d}"
+    return f"{digits[:4]}-{digits[4:]}"
 
 
 def required_roles(row: ActionRequest) -> list[str]:

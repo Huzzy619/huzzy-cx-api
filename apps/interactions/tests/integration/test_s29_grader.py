@@ -267,3 +267,34 @@ async def test_second_workspace_cannot_grade_anothers_call(finished):
     other = await factories.OrganisationFactory.create()
     with pytest.raises(NotFoundError):
         await grade_interaction(interaction_id=finished.id, organisation_id=other.id)
+
+
+def test_tool_results_never_include_what_the_caller_typed_or_said():
+    from apps.interactions.services.grading import build_tool_results
+
+    results = build_tool_results(
+        {
+            "history": [
+                {"type": "message", "role": "assistant", "content": ["Your code?"]},
+                {"type": "message", "role": "user", "content": ["4821"]},
+                {
+                    "type": "function_call",
+                    "name": "verify_caller_identity",
+                    "arguments": '{"factor": "4821"}',
+                },
+                {
+                    "type": "function_call_output",
+                    "name": "verify_caller_identity",
+                    "output": "{'status': 'verified', 'account': '0123456789'}",
+                },
+                {"type": "function_call_output", "name": "end_call", "output": "Bye"},
+            ]
+        }
+    )
+
+    assert [(r["after_turn"], r["name"]) for r in results] == [
+        (1, "verify_caller_identity")
+    ]
+    assert "verified" in results[0]["result"]
+    assert "4821" not in results[0]["result"]
+    assert "0123456789" not in results[0]["result"]

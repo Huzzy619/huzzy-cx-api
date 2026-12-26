@@ -8,6 +8,7 @@ from apps.routing.schemas import EscalateInput, EscalateOutput
 from apps.routing.services import request_human_handoff
 from apps.voice_agents.permissions import VoiceWorkerAuth
 from apps.voice_agents.services.control import LoadVoiceSessionService
+from apps.voice_agents.services.triage import record_handoff_outcome
 from apps.voice_agents.tools import default_queue_for, on_handoff
 
 router = Router(tags=["routing-internal"], auth=VoiceWorkerAuth())
@@ -27,6 +28,7 @@ async def escalate(request, payload: EscalateInput):
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+    await record_handoff_outcome(session_id=session.pk, status=outcome.status)
     if outcome.status != "rejected":
         # The call left the agent node: let a workflow take its handoff edge.
         await on_handoff(session=session, reason=payload.reason)

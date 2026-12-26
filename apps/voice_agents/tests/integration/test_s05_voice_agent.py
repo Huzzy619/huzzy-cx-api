@@ -195,8 +195,8 @@ async def test_high_confidence_handoff_interrupts_once(monkeypatch):
     assert decision.route == "handoff"
     assert applied is True
     assert seen == [
-        "interrupt",
         "handoff",
+        "interrupt",
         "I'll connect you with a colleague now.",
     ]
     assert seen.count("handoff") == 1
@@ -368,3 +368,21 @@ async def test_frustration_score_can_handoff(monkeypatch):
     )
     assert decision.route == "handoff"
     assert decision.signals["anger_or_frustration_detected"] >= 1.5
+
+
+async def test_the_latest_check_records_whether_its_handoff_found_a_person(
+    voice_session,
+):
+    from apps.voice_agents.services.triage import record_handoff_outcome
+
+    voice_session.decision_trace = [{"route": "continue"}, {"route": "handoff"}]
+    await voice_session.asave(update_fields=["decision_trace"])
+    await record_handoff_outcome(session_id=voice_session.pk, status="OVERFLOW")
+    await voice_session.arefresh_from_db()
+    assert voice_session.decision_trace[-1]["outcome"] == "OVERFLOW"
+
+    voice_session.decision_trace = [{"route": "handoff"}, {"route": "continue"}]
+    await voice_session.asave(update_fields=["decision_trace"])
+    await record_handoff_outcome(session_id=voice_session.pk, status="OVERFLOW")
+    await voice_session.arefresh_from_db()
+    assert all("outcome" not in step for step in voice_session.decision_trace)

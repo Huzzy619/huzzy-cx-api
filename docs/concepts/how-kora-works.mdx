@@ -1,0 +1,40 @@
+---
+title: "How Kora fits together"
+sidebarTitle: "How Kora works"
+description: "The main parts of Kora and how they relate."
+icon: "diagram-project"
+---
+
+| Part | What it is |
+| --- | --- |
+| **Workspace** | Your organisation. It holds everything else. The API calls it an organisation. |
+| **Contact centre** | A site or team, with its own time zone, queues, numbers and agents. |
+| **Channel** | A way for customers to reach you, such as a phone number or WhatsApp. |
+| **Voice agent** | An AI agent with a greeting, instructions, a voice and abilities. |
+| **Workflow** | Optional steps around an agent, such as an approval or a wait. |
+| **Knowledge** | Documents an agent may use to answer questions. |
+| **Queue** | Where a conversation waits for a person. |
+| **Interaction** | One conversation, on any channel. |
+| **Campaign** | Outbound calls to a list of contacts. |
+| **Callback** | One outbound call that a customer asked for. |
+
+## A conversation from start to end
+
+<Steps>
+  <Step title="A customer calls or messages a channel">
+    Kora looks at who answers that channel: a voice agent, or a workflow that starts one.
+  </Step>
+  <Step title="The AI agent talks to the customer">
+    It follows your instructions, searches your knowledge and uses the abilities you switched on.
+  </Step>
+  <Step title="A person takes over, if needed">
+    The conversation joins a queue and is offered to someone who is available. They see what the AI has already done.
+  </Step>
+  <Step title="Kora writes it up">
+    You get a summary, transcript and recording, and [webhooks](/webhooks/overview) tell your systems.
+  </Step>
+</Steps>
+
+## Drafts and versions
+
+Agents and workflows are edited as a **draft**. Customers only ever meet the **published** version, so you can change and test a draft safely. A conversation keeps the version it started with, even if you publish a new one during the call.

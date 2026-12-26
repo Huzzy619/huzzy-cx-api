@@ -1,0 +1,28 @@
+---
+title: "Connect Twilio"
+description: "Bring your Twilio numbers into Kora."
+icon: "cloud"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+You need a Twilio account with at least one voice number, plus its **Account SID** and **Auth Token** from the Twilio console.
+
+<Steps>
+  <Step title="Open Settings > Telephony > Twilio" />
+  <Step title="Enter your details">
+    Add the Account SID and Auth Token, and choose the contact centre these numbers belong to.
+  </Step>
+  <Step title="Choose numbers">
+    Select **List numbers**, tick the ones to use, then connect.
+  </Step>
+  <Step title="Choose who answers">
+    Go to the **Numbers** tab and [give each number an agent](/build/telephony/numbers).
+  </Step>
+</Steps>
+
+<Warning>Once connected, calls to these numbers go to Kora. If something else answers them today, start with a number you can spare.</Warning>
+
+Twilio charges you for the numbers and calls. Kora's credits are separate.

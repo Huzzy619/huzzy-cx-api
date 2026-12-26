@@ -37,6 +37,9 @@ jobs:
       - name: OpenAPI schema is committed (mobile client contract)
         run: uv run python manage.py export_openapi --check
 
+      - name: Developer docs match the API
+        run: uv run python manage.py export_public_openapi --check
+
       - name: Test suite
         run: uv run python -m pytest -q
 

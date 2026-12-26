@@ -1,0 +1,29 @@
+{# Unfold's editor with a shorter toolbar: only what the studio can also show. #}
+<template id="trix-toolbar">
+    <div class="flex flex-row flex-wrap mb-3 gap-4 relative w-full">
+            <div data-trix-button-group="block-headings" class="bg-white border border-base-200 flex flex-row rounded-default shadow-xs shrink-0 dark:bg-base-900 dark:border-base-700">
+                <button type="button" data-trix-attribute="heading1" title="Section heading" aria-label="Section heading" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">format_h1</span></button>
+                <button type="button" data-trix-attribute="heading2" title="Smaller heading" aria-label="Smaller heading" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">format_h2</span></button>
+            </div>
+            <div data-trix-button-group="text-tools" class="bg-white border border-base-200 flex flex-row rounded-default shadow-xs shrink-0 dark:bg-base-900 dark:border-base-700">
+                <button type="button" data-trix-attribute="bold" data-trix-key="b" title="Bold" aria-label="Bold" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">format_bold</span></button>
+                <button type="button" data-trix-attribute="italic" data-trix-key="i" title="Italic" aria-label="Italic" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">format_italic</span></button>
+            </div>
+            <div data-trix-button-group="block-tools" class="bg-white border border-base-200 flex flex-row rounded-default shadow-xs shrink-0 dark:bg-base-900 dark:border-base-700">
+                <button type="button" data-trix-attribute="bullet" title="Bullet list" aria-label="Bullet list" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">format_list_bulleted</span></button>
+                <button type="button" data-trix-attribute="number" title="Numbered list" aria-label="Numbered list" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">format_list_numbered</span></button>
+                <button type="button" data-trix-action="increaseNestingLevel" title="Indent" aria-label="Indent" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">format_indent_increase</span></button>
+                <button type="button" data-trix-action="decreaseNestingLevel" title="Outdent" aria-label="Outdent" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">format_indent_decrease</span></button>
+            </div>
+            <div data-trix-button-group="history-tools" class="bg-white border border-base-200 flex flex-row rounded-default shadow-xs shrink-0 dark:bg-base-900 dark:border-base-700">
+                <button type="button" data-trix-action="undo" data-trix-key="z" title="Undo" aria-label="Undo" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">undo</span></button>
+                <button type="button" data-trix-action="redo" data-trix-key="shift+z" title="Redo" aria-label="Redo" tabindex="-1" class="border-r border-base-200 last:border-r-0 cursor-pointer flex items-center h-8 justify-center w-8 hover:text-primary-600 dark:border-base-700"><span class="material-symbols-outlined">redo</span></button>
+            </div>
+    </div>
+</template>
+
+<input type="hidden" name="{{ widget.name }}" id="wysiwyg-{{ widget.name }}"{% if widget.value != None %} value="{{ widget.value }}"{% endif %}>
+
+<div class="max-w-4xl relative">
+    <trix-editor input="wysiwyg-{{ widget.name }}" style="max-height: 36rem; overflow-y: auto" {% include "django/forms/widgets/attrs.html" %}></trix-editor>
+</div>

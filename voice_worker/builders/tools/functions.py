@@ -37,15 +37,19 @@ CALL_TRANSFERRED = "voice.call_transferred"
 # LiveKit's end_call description tells the model not to generate text when it
 # calls the tool, and its default output ("say goodbye to the user") was not
 # enough to undo that: the model replied with nothing and the caller heard the
-# line drop. Both strings below were checked against a replay of a real call.
+# line drop. So both strings ask for speech. They keep it to a goodbye because
+# this tool runs once the caller is done: a recap here holds them on the line.
 END_CALL_EXTRA_DESCRIPTION = (
-    "When this tool returns, speak your closing to the caller: a one-sentence "
-    "recap of what was done, with any reference numbers, then a goodbye."
+    "Recap before this, when you ask whether there is anything else. Once the "
+    "caller says goodbye or that they are done, call this tool straight away, "
+    "without a recap. When it returns, speak a short goodbye."
 )
 END_CALL_CLOSING = (
-    "The call is ending now. Say your closing out loud: one short sentence "
-    "recapping what was done on this call, including any reference numbers, "
-    "then a warm goodbye."
+    "The caller is done and the call is ending now. Say one short, warm goodbye "
+    "out loud, under ten words. Do not recap the call, even if your instructions "
+    "ask for a summary before ending. The only exception is something the caller "
+    "needs and has not heard yet, such as a reference number: say just that "
+    "first, in a few words."
 )
 
 
@@ -205,7 +209,9 @@ class FunctionToolsBuilder:
 
             Call this before any tool that reads account or transaction data.
             The platform decides whether the factor is correct; never assume
-            verification succeeded.
+            verification succeeded. Only call this with a code the caller said.
+            A code typed on the keypad is checked for you: never call this for
+            it, and wait to be told the result.
 
             Args:
                 factor: The verification factor the caller provided, such as
@@ -295,8 +301,10 @@ class FunctionToolsBuilder:
                 fallback = str(result.get("fallback_message") or busy_message)
                 await run_context.session.say(fallback, allow_interruptions=False)
                 return (
-                    "No human agent was available. The caller was informed and "
-                    "offered a follow-up."
+                    "No human agent was available, and the caller has been told "
+                    "that everyone is busy. Now tell them what happens next: what "
+                    "your instructions promise when no one is free, or otherwise "
+                    "that they can ask for a call back or try again later."
                 )
 
             await run_context.session.say(handoff_message, allow_interruptions=False)

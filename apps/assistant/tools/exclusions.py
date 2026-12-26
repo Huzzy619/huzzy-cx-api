@@ -53,6 +53,11 @@ EXCLUDED: dict[str, str] = {
     "/notifications/preferences": PLUMBING,
     "/workspace/calls/active": LIVE_CALL,
     "/workspace/offers": LIVE_CALL,
+    "/direct-calls/active": LIVE_CALL,
+    "/direct-calls/options": LIVE_CALL,
+    "/direct-calls/{call_id}": LIVE_CALL,
+    "/integrations/tool-labels": PLUMBING,
+    "/workflows/agent-versions": PLUMBING,
     "/workspace/interactions/{interaction_id}/screen-pop": LIVE_CALL,
 }
 
@@ -143,9 +148,8 @@ NOT_YET: dict[str, str] = {
         )
     },
     **{
-        path: "Voice agent detail, test suite and templates."
+        path: "Voice agent detail and test suite."
         for path in (
-            "/agent-templates",
             "/suite/agents",
             "/suite/runs/{run_id}",
             "/suite/settings",

@@ -1,0 +1,87 @@
+---
+title: "Offer a callback on your website"
+description: "Let customers leave their number and have Kora call them."
+icon: "phone-arrow-up-right"
+---
+
+import RealCalls from "/snippets/real-calls.mdx";
+
+A customer fills in a form on your site. Your server asks Kora to call them.
+
+<RealCalls />
+
+**You need** a key with `callbacks:create`, and the ID of the voice channel to call from. That channel needs a published voice agent.
+
+<Steps>
+  <Step title="Find the voice channel's ID">
+    Read a campaign or an earlier callback that uses the same number, and copy its `channel_connection_id`:
+
+    ```bash
+    curl "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/campaigns" \
+      -H "Authorization: Bearer $KORA_API_KEY"
+    ```
+    This needs `campaigns:read`. You only do it once.
+  </Step>
+  <Step title="Add a form handler to your server">
+    ```javascript Node.js
+    import express from "express";
+
+    const app = express();
+    app.use(express.json());
+    const { KORA_API_KEY, KORA_WORKSPACE_ID, KORA_CHANNEL_ID } = process.env;
+
+    app.post("/request-callback", async (req, res) => {
+      const { phone, reason, agreed } = req.body;
+      if (!agreed || !/^\+\d{8,15}$/.test(phone ?? "")) {
+        return res.status(400).json({ error: "Enter your number, starting with +." });
+      }
+
+      const response = await fetch(
+        `{{api-url}}/api/v1/${KORA_WORKSPACE_ID}/campaigns/callbacks`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${KORA_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            phone_number: phone,
+            channel_connection_id: KORA_CHANNEL_ID,
+            callback_reason: String(reason ?? "").slice(0, 200),
+            // Don't call if we haven't managed it within four hours.
+            expires_at: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
+          }),
+        },
+      );
+      if (!response.ok) {
+        console.error("Kora", response.status, response.headers.get("x-correlation-id"));
+        return res.status(502).json({ error: "We couldn't book your call." });
+      }
+      const callback = await response.json();
+      res.status(201).json({ id: callback.id });
+    });
+
+    app.listen(4000);
+    ```
+  </Step>
+  <Step title="Protect the form">
+    Anyone could type someone else's number. Limit how often one visitor can submit it, add a bot check, and confirm the number with a code if you can.
+  </Step>
+  <Step title="Find out what happened">
+    Listen for [`callback.completed`](/webhooks/events/callback-completed) and [`callback.failed`](/webhooks/events/callback-failed).
+  </Step>
+</Steps>
+
+## Choose a time
+
+Add `preferred_at` to call later:
+
+```json
+{ "preferred_at": "2026-12-02T10:00:00Z", "expires_at": "2026-12-02T16:00:00Z" }
+```
+
+## Good to know
+
+- If nobody answers, Kora tries up to three times.
+- A number that has opted out isn't called. The callback becomes `cancelled` with the reason `suppressed`.
+- Sending the same request twice books two calls. See [retrying safely](/concepts/retrying-safely).

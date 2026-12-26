@@ -1,5 +1,6 @@
 """S11: separation of duties, one ledger post, and UNKNOWN reconcile."""
 
+import re
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
@@ -360,3 +361,14 @@ async def test_member_lists_and_reads_actions(db, organisation, interaction):
     assert detail.status_code == 200
     assert detail.json()["required_roles"] == ["supervisor"]
     assert detail.json()["code"] == "refund"
+
+
+def test_the_spoken_reference_is_short_and_always_the_same():
+    from uuid import UUID
+
+    from apps.actions.utils import spoken_reference
+
+    request_id = UUID("50be683d-2c1d-4cc9-8594-cbc42d89c5ad")
+    reference = spoken_reference(request_id)
+    assert re.fullmatch(r"\d{4}-\d{4}", reference)
+    assert spoken_reference(str(request_id)) == reference

@@ -1,0 +1,42 @@
+---
+title: "Workflow steps"
+description: "What each step does, and how to choose a path."
+icon: "list-ol"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Every workflow has one **Trigger** and at least one **End**.
+
+| Step | What it does |
+| --- | --- |
+| **Trigger** | Starts the workflow on an inbound call, a campaign call or a finished conversation |
+| **Agent session** | Runs a published agent until the conversation ends, is handed over or reaches a limit |
+| **Branch condition** | Checks something and takes the `true` or `false` path |
+| **Decide next step** | Lets AI choose between continuing, handing over and a fallback |
+| **Wait** | Pauses for a number of seconds |
+| **Run approved action** | Uses a tool you have connected and accepted |
+| **Wait for approval** | Pauses until a person [approves or rejects](/build/integrations/approvals) |
+| **Escalate to queue** | Hands the conversation to people, with its context |
+| **End** | Finishes and records the outcome |
+
+An older workflow may hold a step that doesn't work yet, such as an identity check. Remove it before you publish.
+
+## Choose a path
+
+**Branch condition** compares a saved value with one you enter:
+
+```text
+state.verified == true
+state.amount <= 10000
+```
+
+You can build this with the menus instead of typing it.
+
+Give the **Agent session** step an outcome key to save how it ended, then use that name in a later branch.
+
+<Tip>Connect the `error` path on steps that have one. Without it, a problem in your own system can leave a customer with nowhere to go.</Tip>
+
+<Note>A workflow can't start from a customer's message yet. For messaging, let an agent answer the channel.</Note>

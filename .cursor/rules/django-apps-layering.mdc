@@ -6,7 +6,7 @@ alwaysApply: false
 
 # Django apps layering
 
-Canonical detail: `.cursor/rules.md` §1–2. Async/transactions: `docs/architecture.md`.
+Canonical detail: `.cursor/rules.md` §1–2. Async/transactions: `../research/api/architecture.md`.
 
 ## Flow
 

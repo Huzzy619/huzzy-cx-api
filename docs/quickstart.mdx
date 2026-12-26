@@ -1,0 +1,94 @@
+---
+title: "Quickstart"
+description: "Create an API key and read your first conversation."
+icon: "rocket"
+---
+
+import KeyWarning from "/snippets/key-warning.mdx";
+
+You need a Kora workspace, and the **Owner** role in it.
+
+<Steps>
+  <Step title="Create an API key">
+    In the console, open **Developer > API keys** and select **Create key**. Give it a name, choose the **Live** environment and tick `interactions:read`.
+
+    Copy the secret when it appears. Kora shows it once.
+  </Step>
+  <Step title="Copy your workspace ID">
+    The same page shows your **Workspace ID**. It is part of every API address.
+  </Step>
+  <Step title="Save both on your server">
+    ```bash
+    export KORA_API_KEY="kora_live_..."
+    export KORA_WORKSPACE_ID="your-workspace-id"
+    ```
+    <KeyWarning />
+  </Step>
+  <Step title="List your conversations">
+    <CodeGroup>
+    ```bash cURL
+    curl "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/interactions?page_size=5" \
+      -H "Authorization: Bearer $KORA_API_KEY"
+    ```
+    ```javascript Node.js
+    const { KORA_API_KEY, KORA_WORKSPACE_ID } = process.env;
+
+    const response = await fetch(
+      `{{api-url}}/api/v1/${KORA_WORKSPACE_ID}/interactions?page_size=5`,
+      { headers: { Authorization: `Bearer ${KORA_API_KEY}` } },
+    );
+    if (!response.ok) throw new Error(`Kora returned ${response.status}`);
+
+    const { items, count } = await response.json();
+    console.log(`${count} interactions`, items);
+    ```
+    ```python Python
+    import os
+
+    import requests
+
+    workspace = os.environ["KORA_WORKSPACE_ID"]
+    response = requests.get(
+        f"{{api-url}}/api/v1/{workspace}/interactions",
+        params={"page_size": 5},
+        headers={"Authorization": f"Bearer {os.environ['KORA_API_KEY']}"},
+        timeout=30,
+    )
+    response.raise_for_status()
+    print(response.json())
+    ```
+    </CodeGroup>
+  </Step>
+</Steps>
+
+You get your newest conversations, plus the total in `count`:
+
+```json
+{
+  "items": [
+    {
+      "id": "8a6f2f0e-52c1-4e0c-8f8e-6c1f7e0b9d21",
+      "channel": "voice",
+      "direction": "inbound",
+      "status": "completed",
+      "disposition_code": "resolved"
+    }
+  ],
+  "count": 128,
+  "page": 1,
+  "page_size": 5
+}
+```
+
+<Tip>No conversations yet? [Build an agent](/build/voice-agents/first-agent) and make a test call from your browser. Test calls appear here with `is_simulation: true`.</Tip>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Get told when things happen" icon="webhook" href="/webhooks/overview">
+    Receive an event when a conversation ends or needs a person.
+  </Card>
+  <Card title="Send conversations to your CRM" icon="arrows-rotate" href="/recipes/sync-to-crm">
+    A complete example using webhooks and the API.
+  </Card>
+</CardGroup>

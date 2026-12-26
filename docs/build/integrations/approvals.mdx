@@ -1,0 +1,44 @@
+---
+title: "Approvals"
+description: "Have a person sign off before an agent does something risky."
+icon: "shield-halved"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Some actions shouldn't happen on an AI's word alone, such as refunding money. For these, the agent asks and a person decides.
+
+```mermaid
+flowchart LR
+    A[Agent asks for a refund] --> B[Waits in Approvals]
+    B -- approved --> C[Sent to your system]
+    B -- rejected --> D[Nothing is sent]
+```
+
+## Set it up
+
+<Steps>
+  <Step title="Define the action">
+    An action has a code such as `refund`, a highest amount and the roles that must approve it. There is no screen for this yet, so contact Kora support to set it up.
+  </Step>
+  <Step title="Accept the tool as high-risk">
+    When you [accept the tool](/build/integrations/openapi), choose **Accept high-risk** and enter the action's code.
+  </Step>
+  <Step title="Tell the agent what to say">
+    The call doesn't wait for the decision. In the instructions, have the agent explain that the request will be reviewed.
+  </Step>
+</Steps>
+
+## Decide a request
+
+Open **Approvals**. Each request shows the customer, the amount, whether they were verified and who must sign off. Owners and supervisors can decide. Nobody can approve their own request.
+
+<Warning>Once approved, an action can't be undone from Kora.</Warning>
+
+If the result is **unknown**, your system didn't give a clear answer. Check there first. Kora won't try again by itself.
+
+## Follow along
+
+Kora sends a webhook at each stage, from [`high_risk_action.submitted`](/webhooks/events/high-risk-action-submitted) to the result.

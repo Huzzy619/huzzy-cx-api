@@ -484,3 +484,57 @@ async def test_an_unknown_caller_number_is_reported_as_not_recognised(organisati
     assert result["status"] == "not_recognised"
     assert "Do not ask for the code again" in result["message"]
     assert toolbox.verified is False
+
+
+@override_settings(IDENTITY_VERIFICATION_DEMO_CODE="")
+async def test_verification_being_down_is_not_reported_as_a_wrong_code(organisation):
+    toolbox = TextToolbox(
+        organisation_id=organisation.id,
+        config={**DEFAULT_VOICE_CONFIG, "tools": ["verify_caller_identity"]},
+        caller_number="+2348000000000",
+    )
+
+    result = await toolbox.call("verify_caller_identity", {"factor": "4242"})
+
+    assert result["status"] == "unavailable"
+    assert "Do not ask for the code again" in result["message"]
+    assert toolbox.verified is False
+
+
+async def test_a_refund_request_gives_the_agent_a_short_reference(
+    source, voice_session, interaction
+):
+    from types import SimpleNamespace
+
+    from apps.actions.services.approval_rows import action_summary
+    from apps.actions.services.ledger import load_request
+    from apps.voice_agents.tools import _handle_integration_tool
+
+    await HighRiskActionDefinition.objects.acreate(
+        organisation_id=source.organisation_id,
+        code="refund",
+        maximum_amount=Decimal("100000"),
+        requires_verified_customer=False,
+        allow_ai_initiation=True,
+    )
+    tool = await _tool(source, "requestRefund", "high_risk", hra="refund")
+    tool.input_schema = {"type": "object"}
+    await tool.asave(update_fields=["input_schema"])
+
+    async def ask():
+        return await _handle_integration_tool(
+            session=voice_session,
+            payload={"amount": "75000", "idempotency_key": "refund-1"},
+            tool_name="requestRefund",
+        )
+
+    first, repeated = await ask(), await ask()
+
+    row = await ActionRequest.objects.aget(interaction=interaction)
+    row = await load_request(request_id=row.id, organisation_id=row.organisation_id)
+    viewer = SimpleNamespace(user_id="", role="supervisor")
+    shown = (await action_summary(row, viewer))["reference"]
+    for result in (first, repeated):
+        assert result["result"]["reference"] == shown
+        assert f"Reference {shown}." in result["speech_hint"]
+        assert str(row.id) not in json.dumps(result)

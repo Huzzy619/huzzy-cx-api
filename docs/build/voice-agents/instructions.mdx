@@ -1,0 +1,58 @@
+---
+title: "Write good instructions"
+description: "Tell your agent who it is, what to achieve and which rules to follow."
+icon: "pen"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+The **Greeting** is the first thing callers hear. The **Instructions** tell the agent how to behave. Both are under **Basics**.
+
+## A structure that works
+
+```text
+You are Ada, a phone assistant for Crestline Bank. Be calm and clear.
+
+# Goal
+Keep customers' cards safe and answer their card questions.
+
+# Verification
+- **Before anything private:** use verify_caller_identity.
+- **If it fails:** let them try again, then offer a person.
+
+# Card problems
+- **Lost or stolen card:** ask for the last four digits only, then hand over.
+- **Card not working:** check search_approved_knowledge for the usual causes.
+
+# Rules
+- Never ask for a PIN or password.
+
+# When to hand over
+- Use request_human_handoff when a card is lost, or the caller asks for a person.
+```
+
+## Tips
+
+- **Give each topic its own heading.** Open each bullet with the situation in bold, then say what to do.
+- **Write for the ear.** Ask for short sentences and one question at a time.
+- **Say what to do when things go wrong.** For example, when a card isn't found.
+- **Be specific.** "Offer a callback after two failed searches" works better than "be helpful".
+- **Leave out the basics.** Kora adds guidance on voice, abilities and safety for you.
+
+Type `/` in the editor to mention an ability by name. It shows as a label, such as **Verify the caller**.
+
+## Start again from a template
+
+Open the **…** menu above the instructions and select **Start from…**. Choose **Blank**, a template, or describe what you want.
+
+**Use this** replaces the greeting and instructions, and adds any abilities you don't have yet. It never removes an ability or changes another setting. **Undo** puts everything back until you edit one of them.
+
+## Improve with AI
+
+Select **Improve**, say what should change, and Kora suggests edits. You see each one next to the current text and choose **Keep** or **Discard**. Changes to rules always need their own decision.
+
+## Use a contact's details
+
+On a campaign call, you can use a column from your contact list by writing its name in double curly brackets. For example, a `due_date` column becomes <code>{"{" + "{due_date}" + "}"}</code>. If a contact has no value, the text is left empty, so write sentences that still make sense without it.

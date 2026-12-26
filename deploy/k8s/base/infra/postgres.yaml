@@ -35,6 +35,9 @@ spec:
       containers:
         - name: postgres
           image: postgres:16-alpine
+          # Room for the most pods the autoscalers allow (budget in the README).
+          # JIT off: it spent 330 ms compiling a 100 ms report query, every time.
+          args: ["-c", "max_connections=300", "-c", "jit=off"]
           ports:
             - containerPort: 5432
               name: postgres
@@ -74,7 +77,7 @@ spec:
               cpu: 100m
               memory: 256Mi
             limits:
-              memory: 1Gi
+              memory: 2Gi
   volumeClaimTemplates:
     - metadata:
         name: data

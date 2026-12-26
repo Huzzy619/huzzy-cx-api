@@ -1,6 +1,10 @@
-from django.db.models import Q
+from datetime import datetime
+from uuid import UUID
+
+from django.db.models import Count, Max, Q
 
 from apps.common.base_repository import BaseRepository
+from apps.customers.models import Customer, CustomerIdentifier
 from apps.interactions.models import (
     CallRecording,
     CallTranscript,
@@ -9,6 +13,7 @@ from apps.interactions.models import (
     InteractionEvent,
     InteractionSummary,
 )
+from apps.interactions.origin import DIRECT_CALL
 
 
 class InteractionRepository(BaseRepository[Interaction]):
@@ -43,12 +48,19 @@ class InteractionRepository(BaseRepository[Interaction]):
             qs = qs.filter(created_at__lt=started_to)
         if q and q.strip():
             # Customer name or reference, or the exact phone (mobile search, M05).
+            # Find the customers first: joining them to every conversation and
+            # removing duplicates was the database's largest cost under load.
             term = q.strip()[:100]
+            named = Customer.super_objects.filter(
+                Q(display_name__icontains=term) | Q(external_reference__icontains=term),
+                organisation_id=organisation_id,
+            )
+            known_as = CustomerIdentifier.super_objects.filter(
+                organisation_id=organisation_id, normalized_value=term
+            )
             qs = qs.filter(
-                Q(customer__display_name__icontains=term)
-                | Q(customer__external_reference__icontains=term)
-                | Q(customer__identifiers__normalized_value=term)
-            ).distinct()
+                customer_id__in=named.values("pk").union(known_as.values("customer_id"))
+            )
         # A person took the conversation: an accepted (or since ended) assignment.
         handled = (
             InteractionAssignment.Status.ACCEPTED,
@@ -60,12 +72,30 @@ class InteractionRepository(BaseRepository[Interaction]):
                 assignments__status__in=handled,
             ).distinct()
         elif view == "escalated":
-            qs = qs.filter(assignments__status__in=handled).distinct()
+            # A direct call has a person's assignment too, but nobody escalated it.
+            # Without has_key, rows that lack the key drop out (SQL NULL).
+            direct = Q(metadata__has_key="origin") & Q(metadata__origin=DIRECT_CALL)
+            qs = (
+                qs.filter(assignments__status__in=handled).exclude(direct).distinct()
+            )
         elif view == "simulations":
             qs = qs.filter(is_simulation=True)
         # Return the queryset, not a sliced list: the page envelope counts and pages it.
         # Slicing here capped `count` at 100 and made page 2 unreachable.
         return qs.order_by("-created_at")
+
+    async def contact_by_customer(
+        self, customer_ids
+    ) -> dict[UUID, tuple[int, datetime | None]]:
+        """``{customer id: (conversations, when the latest one started)}``."""
+
+        rows = (
+            self.filter(customer_id__in=customer_ids)
+            .order_by()
+            .values_list("customer_id")
+            .annotate(Count("pk"), Max("started_at"))
+        )
+        return {customer_id: (count, last) async for customer_id, count, last in rows}
 
     async def handled_by(self, *, interaction_id, membership_id) -> bool:
         """Whether this member took the conversation (the "mine" rule)."""

@@ -1,5 +1,5 @@
 """Integration setup reads: sources, their tools, knowledge sources, and the
-agent template catalogue (which marks the mock tools an organisation has).
+names of the mock tools an organisation has.
 
 They share one generation per organisation, so any source, tool or knowledge
 write refreshes them all.
@@ -33,14 +33,15 @@ class KnowledgeSourcesCache(_IntegrationsCache[list[KnowledgeSourceRead]]):
     ttl = 60
 
 
-class AgentTemplatesCache(_IntegrationsCache[list[dict]]):
-    domain = "agent-templates"
+class MockToolsCache(_IntegrationsCache[list[str]]):
+    domain = "mock-tools"
+    schema = list[str]
 
 
 sources_cache = SourcesCache()
 source_tools_cache = SourceToolsCache()
 knowledge_sources_cache = KnowledgeSourcesCache()
-agent_templates_cache = AgentTemplatesCache()
+mock_tools_cache = MockToolsCache()
 
 
 def integrations_changed(organisation_id) -> None:

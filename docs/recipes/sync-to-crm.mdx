@@ -1,0 +1,102 @@
+---
+title: "Send conversations to your CRM"
+description: "Add a note to your CRM each time Kora finishes writing up a conversation."
+icon: "arrows-rotate"
+---
+
+When a conversation's summary is ready, Kora sends an event. Your server reads the conversation and saves a note in your CRM.
+
+```mermaid
+sequenceDiagram
+    Kora->>Your server: interaction.ai_enrichment_completed
+    Your server->>Kora: Get the interaction and its summary
+    Your server->>Your CRM: Save a note
+```
+
+**You need** a key with `interactions:read`, and a webhook endpoint that receives `interaction.ai_enrichment_completed`.
+
+<Steps>
+  <Step title="Receive and verify the event">
+    Use the code in [verify signatures](/webhooks/verifying-signatures). Save the event to a queue, then reply.
+  </Step>
+  <Step title="Read the conversation">
+    Run this for each event in your queue. `saveNote` is your own function.
+
+    <CodeGroup>
+    ```javascript Node.js
+    const { KORA_API_KEY, KORA_WORKSPACE_ID } = process.env;
+    const BASE = `{{api-url}}/api/v1/${KORA_WORKSPACE_ID}`;
+
+    async function kora(path) {
+      const response = await fetch(BASE + path, {
+        headers: { Authorization: `Bearer ${KORA_API_KEY}` },
+      });
+      if (!response.ok) throw new Error(`Kora returned ${response.status} for ${path}`);
+      return response.json();
+    }
+
+    export async function handleEvent(event) {
+      const id = event.data.resource_id;
+      const interaction = await kora(`/interactions/${id}`);
+      if (interaction.is_simulation || !interaction.customer) return;
+
+      const [summary, customer] = await Promise.all([
+        kora(`/interactions/${id}/summary`),
+        kora(`/customers/${interaction.customer.id}`),
+      ]);
+
+      await saveNote({
+        // Kora's ID, so handling the same event twice updates one note.
+        noteId: id,
+        customerReference: customer.external_reference,
+        customerName: customer.display_name,
+        text: summary.executive_summary,
+        outcome: interaction.disposition_code,
+        needsFollowUp: summary.structured_outcome.needs_followup === true,
+      });
+    }
+    ```
+    ```python Python
+    import os
+
+    import requests
+
+    BASE = f"{{api-url}}/api/v1/{os.environ['KORA_WORKSPACE_ID']}"
+    HEADERS = {"Authorization": f"Bearer {os.environ['KORA_API_KEY']}"}
+
+
+    def kora(path):
+        response = requests.get(BASE + path, headers=HEADERS, timeout=30)
+        response.raise_for_status()
+        return response.json()
+
+
+    def handle_event(event):
+        interaction_id = event["data"]["resource_id"]
+        interaction = kora(f"/interactions/{interaction_id}")
+        if interaction["is_simulation"] or not interaction["customer"]:
+            return
+
+        summary = kora(f"/interactions/{interaction_id}/summary")
+        customer = kora(f"/customers/{interaction['customer']['id']}")
+
+        save_note(
+            # Kora's ID, so handling the same event twice updates one note.
+            note_id=interaction_id,
+            customer_reference=customer["external_reference"],
+            customer_name=customer["display_name"],
+            text=summary["executive_summary"],
+            outcome=interaction["disposition_code"],
+            needs_follow_up=summary["structured_outcome"].get("needs_followup") is True,
+        )
+    ```
+    </CodeGroup>
+  </Step>
+  <Step title="Match the customer">
+    `external_reference` is your own ID for the customer, when Kora has one. Otherwise, match on the name or ask someone to check. Phone numbers from the API are masked, so you can't match on them.
+  </Step>
+</Steps>
+
+## Fill in the past
+
+To load older conversations, use the [export](/api-reference/interactions/export-interactions), then read a summary for each `id`. Stay under the [rate limit](/concepts/rate-limits).

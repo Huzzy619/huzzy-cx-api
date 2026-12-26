@@ -1,9 +1,11 @@
 """Canvas interpreter: tool once, approval signals, timer, and Jev fallback."""
 
 import asyncio
+from pathlib import Path
 
+from temporalio.client import WorkflowHistory
 from temporalio.testing import WorkflowEnvironment
-from temporalio.worker import Worker
+from temporalio.worker import Replayer, Worker
 
 from temporal_worker.dag.activities import execute_dag_node
 from temporal_worker.dag.workflow import VisualDagInterpreterWorkflow
@@ -201,3 +203,178 @@ async def _run() -> None:
             {"exit_reason": "end_interaction", "state_patch": {"ok": True}},
         )
         assert (await agent_run.result())["node_id"] == "done"
+
+
+# --- Steps that did not work out ---------------------------------------------
+
+
+def _play(monkeypatch, nodes, edges, outputs, signal=None):
+    """Runs a graph with stubbed steps. Returns the result and every call made."""
+
+    calls: list[tuple] = []
+
+    async def _post(_path: str, body: dict) -> dict:
+        node, phase = body["node"], body["phase"]
+        calls.append((phase, node["id"], body["output"]))
+        outcome = (node["data"].get("config") or {}).get("outcome", "")
+        result = outputs.get(node["id"], {"ok": True, "outcome": outcome})
+        if isinstance(result, Exception) and phase == "execute":
+            raise result
+        return {"ok": True, "output": result if phase == "execute" else {}}
+
+    monkeypatch.setattr("temporal_worker.dag.activities.activity_post", _post)
+
+    async def _go():
+        dag = {"schema_version": 1, "nodes": nodes, "edges": edges}
+        async with (
+            await WorkflowEnvironment.start_time_skipping() as env,
+            Worker(
+                env.client,
+                task_queue="kora.workflows",
+                workflows=[VisualDagInterpreterWorkflow],
+                activities=[execute_dag_node],
+            ),
+        ):
+            handle = await env.client.start_workflow(
+                VisualDagInterpreterWorkflow.run,
+                args=["r", "org", "corr", dag, {}],
+                id="dagrun:r",
+                task_queue="kora.workflows",
+            )
+            if signal:
+                await _until_waiting(handle, "approval")
+                await handle.signal(signal, {})
+            return await handle.result()
+
+    return asyncio.run(_go()), calls
+
+
+START = _node("start", "trigger", event="inbound.voice")
+DONE = _node("done", "end", outcome="done")
+SORRY = _node("sorry", "end", outcome="failed")
+NO_QUEUE = {"ok": False, "error_code": "queue_required"}
+
+
+def test_failed_handover_takes_the_error_line(monkeypatch):
+    result, _ = _play(
+        monkeypatch,
+        [START, _node("desk", "human"), DONE, SORRY],
+        [
+            _edge("1", "start", "desk"),
+            _edge("2", "desk", "done"),
+            _edge("3", "desk", "sorry", "error"),
+        ],
+        {"desk": NO_QUEUE},
+    )
+    assert result["node_id"] == "sorry"
+
+
+def test_failed_handover_without_an_error_line_fails_the_run(monkeypatch):
+    result, calls = _play(
+        monkeypatch,
+        [START, _node("desk", "human"), DONE],
+        [_edge("1", "start", "desk"), _edge("2", "desk", "done")],
+        {"desk": NO_QUEUE},
+    )
+    assert result == {"status": "failed", "node_id": "desk"}
+    assert calls[-1][:2] == ("finalize", "desk")
+
+
+def _gate(*edges):
+    return [START, _node("gate", "approval"), DONE, SORRY], [
+        _edge("1", "start", "gate"),
+        *edges,
+    ]
+
+
+def test_approval_that_was_not_created_does_not_wait(monkeypatch):
+    # Nobody signals: were it to wait, the run would end as "rejected".
+    result, _ = _play(
+        monkeypatch,
+        *_gate(_edge("2", "gate", "done"), _edge("3", "gate", "sorry", "rejected")),
+        {"gate": {"ok": False, "error_code": "interaction_required"}},
+    )
+    assert result == {"status": "failed", "node_id": "gate"}
+
+
+def test_approved_never_follows_the_rejected_line(monkeypatch):
+    result, calls = _play(
+        monkeypatch,
+        *_gate(_edge("2", "gate", "sorry", "rejected")),
+        {},
+        signal="approval.granted",
+    )
+    assert result == {"status": "failed", "node_id": "gate"}
+    assert calls[-1][2] == {"status": "failed", "error": "no_next_step"}
+
+
+def test_declined_never_follows_the_approved_line(monkeypatch):
+    result, calls = _play(
+        monkeypatch,
+        *_gate(_edge("2", "gate", "done")),
+        {},
+        signal="approval.rejected",
+    )
+    assert result == {"status": "rejected", "node_id": "gate"}
+    assert ("mirror", "gate", {"ok": True, "outcome": "", "decision": "rejected"}) in (
+        calls
+    )
+
+
+def test_a_step_that_keeps_raising_closes_the_run(monkeypatch):
+    result, calls = _play(
+        monkeypatch,
+        [START, _node("desk", "human"), DONE],
+        [_edge("1", "start", "desk"), _edge("2", "desk", "done")],
+        {"desk": RuntimeError("down")},
+    )
+    assert result == {"status": "failed", "node_id": "desk"}
+    assert [c[:2] for c in calls].count(("execute", "desk")) == 3
+    assert calls[-1] == (
+        "finalize",
+        "desk",
+        {"status": "failed", "error": "step_unavailable"},
+    )
+
+
+def test_a_run_started_before_the_change_replays():
+    """Recorded before "honest-steps": a failed hand-over, then an approval."""
+
+    history = WorkflowHistory.from_json(
+        "dagrun:old",
+        (Path(__file__).parent / "data/dag_run_before_honest_steps.json").read_text(),
+    )
+    replayer = Replayer(workflows=[VisualDagInterpreterWorkflow])
+    asyncio.run(replayer.replay_workflow(history))
+
+
+def test_failed_action_takes_the_fallback_line_before_the_unnamed_one(monkeypatch):
+    result, _ = _play(
+        monkeypatch,
+        [START, _node("act", "action"), DONE, SORRY],
+        [
+            _edge("1", "start", "act"),
+            _edge("2", "act", "done"),
+            _edge("3", "act", "sorry", "fallback"),
+        ],
+        {"act": {"ok": False, "error_code": "action_failed"}},
+    )
+    assert result["node_id"] == "sorry"
+
+
+def test_agent_that_never_finishes_is_recorded_as_timed_out(monkeypatch):
+    # Nobody signals, so the step gives up after its 24 hours.
+    _, calls = _play(
+        monkeypatch,
+        [START, _node("talk", "agent"), DONE, SORRY],
+        [
+            _edge("1", "start", "talk"),
+            _edge("2", "talk", "done", "end_interaction"),
+            _edge("3", "talk", "sorry", "fallback"),
+        ],
+        {"talk": {"ok": True}},
+    )
+    recorded = [
+        output for phase, node, output in calls if (phase, node) == ("mirror", "talk")
+    ]
+    assert recorded and recorded[0]["timed_out"] is True

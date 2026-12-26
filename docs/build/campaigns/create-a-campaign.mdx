@@ -1,0 +1,40 @@
+---
+title: "Create a campaign"
+description: "Call a list of customers with an AI agent."
+icon: "bullhorn"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+You need the **Owner** role, a published voice agent and a voice channel that can place calls.
+
+<Steps>
+  <Step title="Create it">
+    Open **Campaigns** and select **New campaign**. Choose a name, a purpose, the contact centre, the voice channel and the agent.
+
+    The purpose must match what your contacts agreed to: **Service**, **Operational** or **Collections**.
+  </Step>
+  <Step title="Add people">
+    On the **Audience** tab, [import a CSV or add one contact](/build/campaigns/audience).
+  </Step>
+  <Step title="Set hours and limits">
+    On **Review & schedule**, set the hours you may call and how many calls to place each minute. Hours follow each contact's own time zone.
+  </Step>
+  <Step title="Call yourself">
+    Use **Test call to yourself**. It rings your phone with the campaign's agent and doesn't count in the results.
+  </Step>
+  <Step title="Review and approve">
+    Kora checks consent, time zones, phone numbers, opt-outs and retry limits, and estimates the cost. Then select **Approve**. This doesn't place any calls.
+  </Step>
+  <Step title="Start">
+    Select **Start**, or [start it with the API](/recipes/run-a-campaign).
+  </Step>
+</Steps>
+
+<Note>A schedule sets when calls are allowed. It doesn't start the campaign. Someone still has to select **Start**.</Note>
+
+## Run a workflow for each call
+
+On the **Setup** tab, turn on **Run a workflow for each call** and choose a published [workflow](/build/workflows/build-a-workflow). Its trigger must be a campaign call.

@@ -4,7 +4,11 @@ Routers are versioned under ``/api/v1/`` by ``config.urls``. Each domain app
 exposes its own router so the API surface stays close to the domain it serves.
 """
 
+import logging
+
+from django.db import OperationalError
 from ninja import NinjaAPI
+from psycopg_pool import PoolTimeout
 
 from apps.actions.views.actions import router as actions_router
 from apps.actions.views.definitions import router as action_definitions_router
@@ -35,6 +39,7 @@ from apps.billing.views.webhooks import router as lago_webhooks_router
 from apps.campaigns.views.campaigns import router as campaigns_router
 from apps.common.exceptions import KoraError
 from apps.common.mobile_config import router as mobile_config_router
+from apps.common.overload import busy_response
 from apps.contact_centres.views.centres import router as contact_centres_router
 from apps.customers.views.customers import router as customers_router
 from apps.developer.views.internal import router as internal_svix_router
@@ -61,6 +66,7 @@ from apps.notifications.views.devices import router as push_devices_router
 from apps.notifications.views.inbox import router as notifications_router
 from apps.notifications.views.internal import router as internal_notifications_router
 from apps.routing.views.internal import router as internal_routing_router
+from apps.telephony.views.direct_calls import router as direct_calls_router
 from apps.telephony.views.trunks import router as telephony_trunks_router
 from apps.telephony.views.webhooks import router as telephony_router
 from apps.telephony.views.whatsapp_webhooks import router as whatsapp_webhooks_router
@@ -128,6 +134,9 @@ def _openapi_schema_with_bearer_auth(*args, **kwargs):
 api.get_openapi_schema = _openapi_schema_with_bearer_auth
 
 
+logger = logging.getLogger(__name__)
+
+
 @api.exception_handler(KoraError)
 def _kora_error_handler(request, exc: KoraError):
     response = api.create_response(
@@ -139,6 +148,16 @@ def _kora_error_handler(request, exc: KoraError):
     if retry_after is not None:
         response["Retry-After"] = str(retry_after)
     return response
+
+
+@api.exception_handler(OperationalError)
+def _database_error_handler(request, exc: OperationalError):
+    """Every pooled connection stayed in use: busy, so worth trying again."""
+
+    if isinstance(exc.__cause__, PoolTimeout):
+        logger.warning("No database connection became free", exc_info=exc)
+        return busy_response()
+    raise exc
 
 
 api.add_router("/auth", identity_auth_router, tags=["auth"])
@@ -168,6 +187,7 @@ def _org(prefix: str, router, **kwargs) -> None:
 
 
 _org("/organisations", identity_org_router, tags=["organisations"])
+_org("/direct-calls", direct_calls_router, tags=["direct-calls"])
 _org("/contact-centres", contact_centres_router, tags=["contact-centres"])
 _org("/customers", customers_router, tags=["customers"])
 _org("/workforce", workforce_router, tags=["workforce"])

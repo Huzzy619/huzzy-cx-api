@@ -1,0 +1,46 @@
+---
+title: "Add people to a campaign"
+description: "Import a list of contacts, or add them one at a time."
+icon: "address-book"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+## Import a CSV
+
+<Steps>
+  <Step title="Download the template">On the **Audience** tab, select **Download CSV template**.</Step>
+  <Step title="Add one person per row">Files can be up to 5 MB and 50,000 rows.</Step>
+  <Step title="Upload it">If your headings differ from the template, match them under **Map your columns**.</Step>
+  <Step title="Check the file">Kora sorts every row into valid or rejected. Nothing is imported yet.</Step>
+  <Step title="Confirm consent and import">Only valid rows are added. Select **Download rejected rows** to see why the others weren't.</Step>
+</Steps>
+
+| Column | Required | Example |
+| --- | --- | --- |
+| `phone_number` | Yes | `+2348012345678` |
+| `consent_ref` | Yes | A form or recording ID that proves consent |
+| `name` | No | `Ada Obi` |
+| `consent_at` | No | `2026-01-15`. If empty, Kora uses the time you confirm consent. |
+| `time_zone` | No | `Africa/Lagos`. If empty, Kora uses the default you choose. |
+
+```csv
+phone_number,name,consent_ref,consent_at,time_zone,due_date
++2348012345678,Ada Obi,FORM-1187,2026-01-15,Africa/Lagos,15 January
+```
+
+## Use your own columns
+
+Turn on **Keep other columns as custom fields** to keep columns such as `due_date`. The agent can then [use them on the call](/build/voice-agents/instructions#use-a-contacts-details).
+
+## Why rows are rejected
+
+- The phone number isn't valid.
+- The number is already in the file or the campaign.
+- There is no consent reference.
+- The time zone isn't valid.
+- The person has opted out.
+
+You can also select **Add one contact**. The same checks apply.

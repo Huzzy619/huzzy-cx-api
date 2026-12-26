@@ -1,0 +1,48 @@
+---
+title: "Verify signatures"
+description: "Check that a webhook really came from Kora."
+icon: "shield-check"
+---
+
+import VerifySignature from "/snippets/verify-signature.mdx";
+
+Kora signs every webhook with your endpoint's signing secret, which starts with `whsec_`. Each request has three headers:
+
+| Header | What it holds |
+| --- | --- |
+| `webhook-id` | The message's ID. It stays the same on retries. |
+| `webhook-timestamp` | When this attempt was sent, in seconds since 1970. |
+| `webhook-signature` | One or more signatures, separated by spaces. Each looks like `v1,<signature>`. |
+
+## Complete example
+
+<VerifySignature />
+
+## How it works
+
+<Steps>
+  <Step title="Join the ID, timestamp and raw body">
+    Put a full stop between them: `{id}.{timestamp}.{body}`. Use the body exactly as it arrived.
+  </Step>
+  <Step title="Sign it with your secret">
+    Remove `whsec_` from the secret and decode the rest from base64. Use the result as the key for HMAC-SHA256, then encode the signature as base64.
+  </Step>
+  <Step title="Compare">
+    Accept the request if your result matches any `v1` signature in the header. Use a constant-time comparison, as in the example.
+  </Step>
+  <Step title="Check the time">
+    Reject requests more than five minutes old, so nobody can resend an old one.
+  </Step>
+</Steps>
+
+<Tip>Kora follows the [Standard Webhooks](https://www.standardwebhooks.com) format, so you can use one of its libraries instead of writing this yourself.</Tip>
+
+## Change the secret
+
+On the endpoint's panel, select **Rotate**. For the next 24 hours the old secret keeps working too, so you have time to update your server.
+
+## If it doesn't match
+
+- **The body was changed.** Many frameworks parse JSON before your code runs. Read the raw body.
+- **It's the wrong secret.** Each endpoint has its own.
+- **Your server's clock is wrong.** Then the time check fails.

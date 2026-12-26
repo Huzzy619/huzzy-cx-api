@@ -9,7 +9,7 @@ from django.db import IntegrityError
 from django.utils import timezone
 
 from apps.billing.services.entitlements import require_plan_entitlement
-from apps.common.exceptions import NotFoundError, ValidationError
+from apps.common.exceptions import KoraError, NotFoundError, ValidationError
 from apps.integrations.services.vault import aload_secret
 from apps.interactions.models import Interaction
 from apps.messaging.models import Message, MessagingChannel
@@ -212,6 +212,9 @@ async def _mark_suppressed(message: Message, reason: str) -> None:
 def _never_accepted(exc: Exception) -> bool:
     """Whether a failed send certainly did not reach the provider or was refused."""
 
+    # Ours: refused before anything was sent (the channel has no address).
+    if isinstance(exc, KoraError):
+        return True
     if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout):
         return True
     if isinstance(exc, httpx.HTTPStatusError):

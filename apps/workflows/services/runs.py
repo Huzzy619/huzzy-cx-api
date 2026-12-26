@@ -26,7 +26,11 @@ def create_run(
     state: dict | None = None,
     interaction_id=None,
     correlation_id=None,
+    reuse_open: bool = False,
 ) -> WorkflowRun:
+    """Start a run. ``reuse_open`` returns the one already going for the
+    conversation instead, so a second message doesn't start the workflow again."""
+
     state = dict(state or {})
     definition = (
         WorkflowDefinition.objects.select_for_update()
@@ -53,6 +57,18 @@ def create_run(
             raise NotFoundError("Interaction not found.")
         state["interaction_id"] = str(interaction.id)
         correlation_id = correlation_id or interaction.correlation_id
+        # The lock on the definition keeps two messages from both starting one.
+        going = (
+            reuse_open
+            and WorkflowRun.objects.filter(
+                organisation_id=organisation_id,
+                definition=definition,
+                status__in=[WorkflowRun.Status.PENDING, WorkflowRun.Status.RUNNING],
+                state_json__interaction_id=str(interaction.id),
+            ).first()
+        )
+        if going:
+            return going
     run = WorkflowRun.objects.create(
         organisation_id=organisation_id,
         definition=definition,

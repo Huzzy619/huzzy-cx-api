@@ -14,6 +14,7 @@ from django.utils import timezone
 from ninja.errors import HttpError
 
 from apps.common.db import atomic_core
+from apps.common.pagination import PagedRows
 from apps.common.permissions import Permission
 from apps.integrations.services.telemetry import capture_event
 from apps.interactions.models import InteractionAssignment, QualityEvaluation
@@ -86,7 +87,7 @@ def _base():
 
 async def list_evaluations(
     *, principal, status: str | None = None, interaction_id: UUID | None = None
-) -> list[dict]:
+) -> PagedRows:
     qs = _base().filter(organisation_id=principal.organisation_id)
     if status:
         qs = qs.filter(status=status)
@@ -95,9 +96,17 @@ async def list_evaluations(
     profile = await _profile(principal)
     if not _is_reviewer(principal):
         if profile is None:
-            return []
-        qs = qs.filter(_handled_by(profile)).distinct()
-    rows = [row async for row in qs.order_by("-created_at")]
+            return PagedRows(qs.none())
+        # A subquery, not a join: a review shows once however often its
+        # conversation was handed over, and the count stays cheap.
+        mine = QualityEvaluation.objects.filter(_handled_by(profile)).values("pk")
+        qs = qs.filter(pk__in=mine)
+    return PagedRows(
+        qs.order_by("-created_at"), build=lambda rows: _page(rows, profile)
+    )
+
+
+async def _page(rows: list[QualityEvaluation], profile) -> list[dict]:
     own = set()
     if profile is not None and rows:
         own = {

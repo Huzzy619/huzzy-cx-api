@@ -24,13 +24,11 @@ from apps.common.exceptions import KoraError
 from apps.common.permissions import Permission
 from apps.voice_agents.services import studio
 from apps.workflows.services import publish
-from apps.workflows.services.graph import blocking, issues_for
+from apps.workflows.services.graph import CONFIG_KEYS, blocking, issues_for
 
 StepKind = Literal[
     "trigger",
     "agent",
-    "question",
-    "verify",
     "condition",
     "action",
     "human",
@@ -71,8 +69,8 @@ OUTCOME_FIELDS = (
 STEP_GUIDE = (
     "Each step names the key of the step each outcome goes to. Kinds, their "
     "config (all values are strings) and outcomes: "
-    "trigger {event: inbound.voice | inbound.message | campaign.dial | "
-    "interaction.completed} → next; "
+    "trigger {event: inbound.voice | campaign.dial | interaction.completed} "
+    "→ next; "
     "agent {channel: voice | digital} with voice_agent_id → when_done (the "
     "call ended normally), when_handoff (asked for a person), when_fallback "
     "(required: it couldn't finish); "
@@ -80,9 +78,8 @@ STEP_GUIDE = (
     "when_false; "
     "jev {prompt} → when_done, when_handoff, when_fallback; "
     "approval {action, amount} → next, when_rejected; "
-    "verify {method: otp | account_last4 | dob}, human {queue: a queue id "
-    "from list_queues}, "
-    "timer {seconds}, action {operation}, question {prompt} → next; "
+    "human {queue: a queue id from list_queues}, "
+    "timer {seconds}, action {operation} → next; "
     "end {outcome: resolved | escalated | abandoned | failed} has no outcomes. "
     "Exactly one trigger, at least one end, no loops."
 )
@@ -90,31 +87,6 @@ STEP_GUIDE = (
 
 def outcomes_for(kind: str) -> dict[str, str]:
     return OUTCOMES.get(kind, PLAIN)
-
-
-# The config keys the workflow runtime and the designer read, per kind. Any other
-# key would be saved and silently ignored (a human step with "queue_id" never
-# reaches a queue), so it goes back to the model instead.
-CONFIG_KEYS: dict[str, set[str]] = {
-    "trigger": {"event", "filter"},
-    "agent": {
-        "channel",
-        "agent_version_id",
-        "exit_on",
-        "max_turns",
-        "idle_seconds",
-        "outcome_key",
-    },
-    "question": {"prompt"},
-    "verify": {"method"},
-    "condition": {"expression"},
-    "timer": {"seconds"},
-    "jev": {"prompt"},
-    "action": {"operation", "policy"},
-    "approval": {"action", "amount"},
-    "human": {"queue"},
-    "end": {"outcome"},
-}
 
 
 # Stands in for an agent version until the agent step has run.
@@ -243,6 +215,20 @@ def document_for(
 
 def problems(document: dict) -> list[str]:
     return [item["message"] for item in blocking(issues_for(document))]
+
+
+def new_problems(before: dict, after: dict) -> list[str]:
+    """What a change would break. Problems that were already there don't stop
+    it, so a workflow can be put right one step at a time."""
+
+    known = {
+        (item.get("code"), item.get("node_id")) for item in blocking(issues_for(before))
+    }
+    return [
+        item["message"]
+        for item in blocking(issues_for(after))
+        if (item.get("code"), item.get("node_id")) not in known
+    ]
 
 
 def _is_id(value: str) -> bool:
@@ -517,7 +503,11 @@ def changed(
         if change.label is not None:
             step.label = change.label
         if change.config is not None:
-            step.config = step.config | change.config
+            # An old draft may hold settings nothing reads. They go now, or the
+            # step could never be put right.
+            read = CONFIG_KEYS.get(step.kind, frozenset())
+            saved = {name: value for name, value in step.config.items() if name in read}
+            step.config = saved | change.config
             mistakes = config_mistakes(step)
             if mistakes:
                 raise StepBlocked(mistakes[0])
@@ -579,9 +569,11 @@ async def update_preview(ctx: ToolContext, args: UpdateWorkflowArgs) -> Preview:
     current = _current(definition)
     steps, links = changed(current, args)
     versions = await agent_versions(ctx, steps)
-    found = problems(document_for(steps, links, versions))
+    document = document_for(steps, links, versions)
+    found = new_problems(current, document)
     if found:
         raise StepBlocked(f"After this change: {found[0]}")
+    left = len(problems(document))
     live = definition.active_version_id and not definition.draft_open
     return Preview(
         description=f"Change the workflow '{definition.name}': {_change_words(args)}",
@@ -590,6 +582,7 @@ async def update_preview(ctx: ToolContext, args: UpdateWorkflowArgs) -> Preview:
         after=f"{len(steps)} steps in "
         + ("a new draft" if live else "the draft")
         + ", not published."
+        + (f" Problems left to fix: {left}." if left else "")
         + _agents_note(args.add_steps),
     )
 
@@ -609,7 +602,7 @@ async def update_execute(ctx: ToolContext, args: UpdateWorkflowArgs, key: str):
     versions = await agent_versions(ctx, steps)
     placed = {raw["id"]: raw for raw in current.get("nodes") or []}
     document = document_for(steps, links, versions, placed)
-    found = problems(document)
+    found = new_problems(current, document)
     if found:
         raise StepBlocked(found[0])
     # What stays first, in one save; then each new step on its own.

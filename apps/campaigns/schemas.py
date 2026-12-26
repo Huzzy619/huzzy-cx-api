@@ -185,6 +185,16 @@ class SuppressionInput(Schema):
     expires_at: datetime | None = None
 
 
+class SuppressionRead(Schema):
+    id: UUID
+    phone_number: str
+    reason: str
+    source: str
+    is_active: bool
+    expires_at: datetime | None
+    created_at: datetime
+
+
 class CallbackCreate(Schema):
     phone_number: str | None = Field(default=None, min_length=4, max_length=32)
     interaction_id: UUID | None = None

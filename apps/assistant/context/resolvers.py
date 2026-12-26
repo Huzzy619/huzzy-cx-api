@@ -207,6 +207,24 @@ async def campaign(principal: SecurityContext, record_id: UUID, zone: str) -> Fa
     )
 
 
+async def workflow(principal: SecurityContext, record_id: UUID, zone: str) -> Facts:
+    from apps.assistant.tools.domains.workflows import WorkflowArgs, get_workflow
+
+    row = await get_workflow(
+        tool_context(principal, "get_workflow", zone),
+        WorkflowArgs(workflow_id=record_id),
+    )
+    stopping = sum(item["stops_publishing"] for item in row["problems"])
+    return Facts(
+        f"Workflow {row['name']}",
+        [
+            f"Workflow {record_id}: {row['name']}, shown from its {row['from']}, "
+            f"{len(row['steps'])} steps, {stopping} problems stop it being published."
+        ],
+        ["get_workflow", "update_workflow_draft"],
+    )
+
+
 RESOLVERS: dict[str, Resolver] = {
     "interaction": interaction,
     "customer": customer,
@@ -215,6 +233,7 @@ RESOLVERS: dict[str, Resolver] = {
     "team": team,
     "voice_agent": voice_agent,
     "campaign": campaign,
+    "workflow": workflow,
 }
 
 

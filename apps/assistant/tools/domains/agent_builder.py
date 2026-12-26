@@ -10,8 +10,11 @@ from collections import Counter
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from apps.activation.catalog import DESCRIBED
+from apps.activation.services import templates
+from apps.activation.services.starts import Via, record_start
 from apps.assistant.plans.references import pending_step
 from apps.assistant.services import building
 from apps.assistant.tools import effects
@@ -183,18 +186,38 @@ class CreateAgentArgs(AgentSettings):
             "the one most of the organisation's AI agents work in."
         ),
     )
-    greeting: str = Field(  # type: ignore[assignment]
-        min_length=1,
-        max_length=600,
-        title="Greeting",
-        description="The first thing the agent says on a call.",
+    template_key: str | None = Field(
+        None,
+        max_length=40,
+        description=(
+            "Start from this template, from list_agent_templates. Anything else "
+            "given here replaces the template's; tools are added to its tools."
+        ),
     )
-    instructions: str = Field(  # type: ignore[assignment]
+    instructions: str | None = Field(
+        None,
         min_length=20,
         max_length=8000,
         title="Instructions",
         description=AgentSettings.model_fields["instructions"].description,
     )
+
+    @model_validator(mode="after")
+    def _enough_to_start(self):
+        if not self.template_key and not (self.greeting and self.instructions):
+            raise ValueError(
+                "Give a greeting and instructions, or a template_key to start from."
+            )
+        return self
+
+
+async def _template(key: str | None):
+    if not key:
+        return None
+    try:
+        return await templates.get_template(key)
+    except KoraError as error:
+        raise blocked_by(error, "That template isn't available.") from None
 
 
 async def _centre(ctx: ToolContext, centre_id: UUID | None):
@@ -227,23 +250,53 @@ async def _centre(ctx: ToolContext, centre_id: UUID | None):
 async def create_preview(ctx: ToolContext, args: CreateAgentArgs) -> Preview:
     centre = await _centre(ctx, args.contact_centre_id)
     queue = await _queue_name(ctx, args.default_queue_id)
+    template = await _template(args.template_key)
+    start = f"Starts from the {template.name} template. " if template else ""
     return Preview(
         description=f"Create the AI agent '{args.name}' in {centre.name}",
         before="",
         after=(
-            "Draft in Agent Studio, not published. " + _summary(args, queue)
+            f"Draft in Agent Studio, not published. {start}{_summary(args, queue)}"
         ).strip(),
     )
 
 
-async def create_execute(ctx: ToolContext, args: CreateAgentArgs, key: str):
+async def _new_agent(ctx: ToolContext, args: CreateAgentArgs, centre):
+    """The agent, with the config and draft hash it starts from."""
+
     from apps.voice_agents.services.session_init import create_voice_agent
 
-    centre = await _centre(ctx, args.contact_centre_id)
-    await _queue_name(ctx, args.default_queue_id)
+    if args.template_key:
+        await _template(args.template_key)
+        agent, _version, _binding = await templates.create_agent(
+            organisation_id=ctx.organisation_id,
+            template_key=args.template_key,
+            name=args.name,
+            contact_centre_id=centre.id,
+            via=Via.ASK_KORA,
+        )
+        return agent, *await _draft_base(agent)
     agent = await create_voice_agent(
         organisation=centre.organisation, contact_centre=centre, name=args.name
     )
+    await record_start(
+        organisation_id=ctx.organisation_id,
+        voice_agent_id=agent.id,
+        key=DESCRIBED,
+        via=Via.ASK_KORA,
+    )
+    return agent, {}, None
+
+
+async def create_execute(ctx: ToolContext, args: CreateAgentArgs, key: str):
+    centre = await _centre(ctx, args.contact_centre_id)
+    await _queue_name(ctx, args.default_queue_id)
+    agent, config, draft_hash = await _new_agent(ctx, args, centre)
+    if args.template_key and args.tools:
+        kept = config.get("tools") or []
+        args = args.model_copy(
+            update={"tools": list(dict.fromkeys([*kept, *args.tools]))}
+        )
     link = f"/app/designer/voice-agents/{agent.id}"
     # The first save makes the draft, so the studio has something to show.
     stages = [
@@ -259,8 +312,6 @@ async def create_execute(ctx: ToolContext, args: CreateAgentArgs, key: str):
             }
         ),
     ]
-    config: dict = {}
-    draft_hash = None
     state: dict = {}
     try:
         for number, stage in enumerate(stages):
@@ -298,10 +349,10 @@ register_write_tool(
     label="Building the AI agent",
     description=(
         "Create a new AI agent with its greeting, instructions, tools and "
-        "handover, saved as a draft in Agent Studio. The user watches it "
-        "fill in. Never publishes: someone tests and publishes it there. "
-        "Proposes a plan step. When the user also wants a workflow, propose "
-        "create_workflow_draft in the same message, using "
+        "handover, or from a template, saved as a draft in Agent Studio. "
+        "The user watches it fill in. Never publishes: someone tests and "
+        "publishes it there. Proposes a plan step. When the user also wants a "
+        "workflow, propose create_workflow_draft in the same message, using "
         "'$step:1.voice_agent_id' for this agent."
     ),
     permission=Permission.VOICE_AGENTS_EDIT,

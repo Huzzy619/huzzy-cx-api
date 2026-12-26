@@ -21,6 +21,10 @@ async def _hydrate_agent_read(agent):
     """Attach latest draft/active version fields for VoiceAgentRead."""
 
     version = await voice_agent_version_repository.latest_for_agent(agent)
+    return _with_latest(agent, version)
+
+
+def _with_latest(agent, version):
     agent.latest_version_id = version.id if version is not None else None
     agent.latest_config = dict(version.config or {}) if version is not None else None
     return agent
@@ -45,12 +49,9 @@ class ListVoiceAgentsService(BaseService):
         self.organisation_id = organisation_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        return [
-            await _hydrate_agent_read(agent)
-            for agent in await voice_agent_repository.for_organisation(
-                self.organisation_id
-            )
-        ]
+        agents = await voice_agent_repository.for_organisation(self.organisation_id)
+        latest = await voice_agent_version_repository.latest_for_agents(agents)
+        return [_with_latest(agent, latest[agent.id]) for agent in agents]
 
 
 class CreateVoiceAgentService(BaseService):
@@ -66,13 +67,20 @@ class CreateVoiceAgentService(BaseService):
         )
         if centre is None:
             raise Http404
-        return await _hydrate_agent_read(
-            await sessions.create_voice_agent(
-                organisation=centre.organisation,
-                contact_centre=centre,
-                name=self.payload.name,
-            )
+        from apps.activation.services.starts import Via, record_start
+
+        agent = await sessions.create_voice_agent(
+            organisation=centre.organisation,
+            contact_centre=centre,
+            name=self.payload.name,
         )
+        await record_start(
+            organisation_id=self.organisation_id,
+            voice_agent_id=agent.id,
+            key="blank",
+            via=Via.API,
+        )
+        return await _hydrate_agent_read(agent)
 
 
 class CreateVoiceAgentVersionService(BaseService):
@@ -410,6 +418,8 @@ class RefinePromptService(BaseService):
         return await refine_prompt(
             current_prompt=self.payload.current_prompt,
             instruction=self.payload.instruction,
+            passage=self.payload.passage,
+            enabled_tools=self.payload.enabled_tools,
         )
 
 

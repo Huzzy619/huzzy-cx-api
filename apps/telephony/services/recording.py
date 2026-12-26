@@ -1,11 +1,12 @@
 """Start a recording on the server that holds the room."""
 
+from apps.interactions.origin import is_direct_call
 from apps.telephony.services.media_plane import media_plane
 from apps.voice_agents.models import VoiceSession
 
 
 def recording_enabled(config: dict, *, is_simulation: bool) -> bool:
-    """Calls are not recorded unless the agent says so.
+    """An AI agent's calls are not recorded unless the agent says so.
 
     ``recording_required`` records from the start of the call. A disclosure
     that is read to the caller also turns recording on. ``simulation_recording``
@@ -21,7 +22,10 @@ def recording_enabled(config: dict, *, is_simulation: bool) -> bool:
 
 
 async def start_session_recording(session: VoiceSession) -> dict:
-    """Idempotent. Errors from LiveKit itself are raised to the caller."""
+    """Idempotent. Direct calls are always recorded.
+
+    Errors from LiveKit itself are raised to the caller.
+    """
 
     if session.egress_id:
         return {"egress_id": session.egress_id, "started": False}
@@ -36,7 +40,9 @@ async def start_session_recording(session: VoiceSession) -> dict:
         pk=session.voice_agent_version_id
     ).afirst()
     config = (version.config if version else None) or {}
-    if not recording_enabled(config, is_simulation=interaction.is_simulation):
+    if not is_direct_call(interaction) and not recording_enabled(
+        config, is_simulation=interaction.is_simulation
+    ):
         return _unavailable("recording_not_enabled")
     plane = media_plane(session.media_plane)
     control = plane.control()

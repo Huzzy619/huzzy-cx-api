@@ -62,6 +62,7 @@ async def test_worker_can_initialize_session(db, published_agent, channel_connec
     body = response.json()
     assert body["organisation_id"] == str(published_agent.organisation_id)
     assert body["voice_agent_version_id"] == str(published_agent.active_version_id)
+    assert "# Current date and time" in body["config"]["system_prompt"]
 
 
 @override_settings(VOICE_WORKER_TOKEN=WORKER_TOKEN)

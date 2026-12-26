@@ -1,116 +1,281 @@
 """Create agents from templates and keep mock tools off live channels (ACT-10–12)."""
 
-import logging
-
-from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.db import transaction
 from django.utils import timezone
 
-from apps.activation.catalog import BY_KEY, TEMPLATES, agent_config
-from apps.activation.models import AgentTemplateBinding
+from apps.activation.cache import template_gallery_cache
+from apps.activation.catalog import (
+    BLANK,
+    BLANK_TEMPLATE,
+    DESCRIBED,
+    GENERAL_TESTS,
+    STARTING_ABILITIES,
+    agent_config,
+    starter_scenarios,
+)
+from apps.activation.models import AgentStart, AgentTemplate, AgentTemplateBinding
+from apps.activation.repositories import agent_template_repository
+from apps.activation.schemas import AgentSetup, GalleryTemplate
+from apps.activation.services.starts import record_start, start_of
+from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
-
-logger = logging.getLogger(__name__)
+from apps.contact_centres.repositories import contact_centre_repository
+from apps.integrations.cache import mock_tools_cache
+from apps.integrations.models import ToolDefinition
+from apps.integrations.repositories import tool_definition_repository
+from apps.voice_agents.models import (
+    VoiceAgent,
+    VoiceAgentScenario,
+    VoiceAgentScenarioGroup,
+)
+from apps.voice_agents.repositories import voice_agent_repository
+from apps.voice_agents.services.session_init import create_voice_agent_version
 
 STARTER_SUITE_NAME = "Starter suite"
 
 
-def _mock_base_urls() -> set[str]:
+async def _mock_tools(organisation_id) -> list[str]:
+    """Enabled integration tools whose source is the Mockoon mock bank."""
+
     urls = {"http://mockoon:3001"}
     configured = (getattr(settings, "ENTERPRISE_MOCK_BASE_URL", "") or "").rstrip("/")
     if configured:
         urls.add(configured)
-    return urls
+    tools = await tool_definition_repository.enabled(organisation_id)
+    return [
+        tool.name for tool in tools if (tool.source.base_url or "").rstrip("/") in urls
+    ]
 
 
-def mock_tool_names(organisation_id) -> set[str]:
-    """Enabled integration tools whose source is the Mockoon mock bank."""
+async def mock_tool_names(organisation_id) -> set[str]:
+    names = await mock_tools_cache.aget_or_build(
+        lambda: _mock_tools(organisation_id), scope_id=organisation_id
+    )
+    return set(names)
 
-    from apps.integrations.models import ToolDefinition
 
-    rows = ToolDefinition.objects.filter(
-        organisation_id=organisation_id,
-        status=ToolDefinition.Status.ENABLED,
-    ).select_related("source")
-    mocks = _mock_base_urls()
+def _gallery_row(template: AgentTemplate) -> dict:
     return {
-        row.name
-        for row in rows
-        if row.source_id and (row.source.base_url or "").rstrip("/") in mocks
+        "key": template.key,
+        "name": template.name,
+        "category": template.category,
+        "industry": template.industry,
+        "summary": template.summary,
+        "greeting": template.greeting,
+        "system_prompt": template.system_prompt,
+        "tools": template.tools,
+        "mock_tools": template.mock_tools,
+        "connect_later": template.connect_later,
+        "escalation": template.escalation,
+        "featured": template.featured,
+        "tests": [
+            (test.instructions, test.expectations) for test in template.tests.all()
+        ],
     }
 
 
-def catalogue(organisation_id) -> list[dict]:
-    available = mock_tool_names(organisation_id)
-    out = []
-    for row in TEMPLATES:
-        out.append(
-            {
-                "key": row["key"],
-                "name": row["name"],
-                "industry": row["industry"],
-                "summary": row["summary"],
-                "greeting": row["greeting"],
-                "tools": row["tools"],
-                "mock_tools": [t for t in row["mock_tools"] if t in available],
-                # Listed by the template but not bound: no mock source connected.
-                "mock_tools_unavailable": [
-                    t for t in row["mock_tools"] if t not in available
-                ],
-                "connect_later": row["connect_later"],
-                "escalation": row["escalation"],
-                "starter_suite_size": len(row["starter_suite"]),
-            }
+async def gallery() -> list[GalleryTemplate]:
+    """Every published template, in gallery order. Blank is not one of them."""
+
+    async def build():
+        return [
+            GalleryTemplate(**_gallery_row(row))
+            for row in await agent_template_repository.published()
+        ]
+
+    return await template_gallery_cache.aget_or_build(build)
+
+
+async def recommended_for(industry: str) -> str:
+    if industry:
+        for template in await gallery():
+            if template.industry == industry:
+                return template.key
+    return BLANK
+
+
+async def catalogue(organisation_id) -> list[dict]:
+    """Blank, then the gallery, with the mock tools this organisation has."""
+
+    available = await mock_tool_names(organisation_id)
+    return [
+        {
+            **row.dict(exclude={"tests", "mock_tools"}),
+            "mock_tools": [t for t in row.mock_tools if t in available],
+            # Listed by the template but not bound: no mock source connected.
+            "mock_tools_unavailable": [t for t in row.mock_tools if t not in available],
+            "starter_suite_size": len(row.tests or GENERAL_TESTS),
+        }
+        for row in [GalleryTemplate(**BLANK_TEMPLATE), *await gallery()]
+    ]
+
+
+async def _contact_centre(organisation_id, contact_centre_id):
+    if contact_centre_id is not None:
+        centre = await contact_centre_repository.afilter_first(
+            related_objects=["organisation"],
+            organisation_id=organisation_id,
+            id=contact_centre_id,
         )
-    return out
-
-
-def create_from_template(*, organisation, template_key: str, name: str = ""):
-    from apps.contact_centres.models import ContactCentre
-    from apps.voice_agents.models import VoiceAgent, VoiceAgentScenarioGroup
-    from apps.voice_agents.services.session_init import create_voice_agent_version
-
-    template = BY_KEY.get(template_key)
-    if template is None:
-        raise NotFoundError("Unknown template.")
-    centre = (
-        ContactCentre.objects.filter(organisation=organisation)
+        if centre is None:
+            raise NotFoundError("That contact centre isn't in your organisation.")
+        return centre
+    centre = await (
+        contact_centre_repository.filter(
+            related_objects=["organisation"], organisation_id=organisation_id
+        )
         .order_by("created_at")
-        .first()
+        .afirst()
     )
     if centre is None:
         raise ValidationError("Create a contact centre before adding an agent.")
-    available = mock_tool_names(organisation.id)
-    mocks = [t for t in template["mock_tools"] if t in available]
-    with transaction.atomic():
-        agent = VoiceAgent.objects.create(
-            organisation=organisation,
-            contact_centre=centre,
-            name=(name or template["name"]).strip()[:120],
+    return centre
+
+
+async def get_template(template_key: str) -> GalleryTemplate:
+    if template_key == BLANK:
+        return GalleryTemplate(**BLANK_TEMPLATE)
+    for template in await gallery():
+        if template.key == template_key:
+            return template
+    raise NotFoundError("That template is no longer available. Pick another one.")
+
+
+async def _check_setup(organisation_id, setup: AgentSetup) -> None:
+    """The setup went to the browser and back, so its abilities are checked again."""
+
+    lookups, _ = await connected_abilities(organisation_id)
+    allowed = {tool.name for tool in lookups}
+    if set(setup.tools) - set(STARTING_ABILITIES) or (
+        set(setup.integration_tools) - allowed
+    ):
+        raise ValidationError(
+            "One of these abilities is no longer available. Describe the agent again."
         )
-        version = create_voice_agent_version.sync(
-            voice_agent=agent, config=agent_config(template, mock_tools=mocks)
-        )
-        # STUDIO-30 hook: S31 test suites may adopt this group as the starter suite.
-        suite = VoiceAgentScenarioGroup.objects.create(
+
+
+@atomic_core
+def _create(*, centre, name, template_key, config, mock_tools, tests, via):
+    organisation = centre.organisation
+    agent = VoiceAgent.objects.create(
+        organisation=organisation, contact_centre=centre, name=name
+    )
+    version = create_voice_agent_version.sync(voice_agent=agent, config=config)
+    starter_tests = starter_scenarios(template_key, tests)
+    suite = VoiceAgentScenarioGroup.objects.create(
+        organisation=organisation,
+        voice_agent=agent,
+        name=STARTER_SUITE_NAME,
+        scenarios=starter_tests,
+        is_builtin=False,
+    )
+    # The same tests in the studio's Suite tab, where they run before publishing.
+    VoiceAgentScenario.objects.bulk_create(
+        VoiceAgentScenario(
             organisation=organisation,
             voice_agent=agent,
-            name=STARTER_SUITE_NAME,
-            scenarios=list(template["starter_suite"]),
-            is_builtin=False,
+            group=suite,
+            name=test["instructions"][:120],
+            goal=test["instructions"],
+            expectation=test["agent_expectations"],
+            judge_enabled=True,
+            source=VoiceAgentScenario.Source.TEMPLATE,
         )
-        binding = AgentTemplateBinding.objects.create(
-            organisation=organisation,
-            voice_agent=agent,
-            template_key=template_key,
-            mock_tools=mocks,
-            starter_suite_id=suite.id,
-        )
+        for test in starter_tests
+    )
+    binding = AgentTemplateBinding.objects.create(
+        organisation=organisation,
+        voice_agent=agent,
+        template_key=template_key,
+        mock_tools=mock_tools,
+        starter_suite_id=suite.id,
+    )
+    AgentStart.objects.create(
+        organisation=organisation,
+        voice_agent_id=agent.id,
+        via=via,
+        **start_of(template_key),
+    )
     return agent, version, binding
 
 
-acreate_from_template = sync_to_async(create_from_template, thread_sensitive=True)
+async def create_agent(
+    *,
+    organisation_id,
+    template_key: str = BLANK,
+    name: str = "",
+    contact_centre_id=None,
+    setup: AgentSetup | None = None,
+    via: str = AgentStart.Via.CONSOLE,
+):
+    """An agent from a template, or from ``setup`` when it was described."""
+
+    centre = await _contact_centre(organisation_id, contact_centre_id)
+    mocks: list[str] = []
+    tests: list[tuple[str, str]] = []
+    if setup is not None:
+        await _check_setup(organisation_id, setup)
+        template_key = DESCRIBED
+        default_name = "New voice agent"
+        config = agent_config(**setup.dict())
+    else:
+        template = await get_template(template_key)
+        available = await mock_tool_names(organisation_id)
+        mocks = [tool for tool in template.mock_tools if tool in available]
+        tests = template.tests
+        default_name = template.name
+        config = agent_config(
+            greeting=template.greeting,
+            system_prompt=template.system_prompt,
+            tools=template.tools,
+            integration_tools=mocks,
+        )
+    return await _create(
+        centre=centre,
+        name=(name.strip() or default_name)[:120],
+        template_key=template_key,
+        config=config,
+        mock_tools=mocks,
+        tests=tests,
+        via=via,
+    )
+
+
+async def record_studio_start(*, organisation_id, voice_agent_id, key: str) -> None:
+    """Someone filled in an existing agent from the studio's "Start from…"."""
+
+    if key != DESCRIBED:
+        await get_template(key)
+    agent = await voice_agent_repository.in_organisation(
+        organisation_id=organisation_id, agent_id=voice_agent_id
+    )
+    if agent is None:
+        raise NotFoundError("Voice agent not found.")
+    await record_start(
+        organisation_id=organisation_id,
+        voice_agent_id=agent.id,
+        key=key,
+        via=AgentStart.Via.STUDIO,
+    )
+
+
+async def connected_abilities(organisation_id):
+    """The organisation's own enabled tools: (ones that look up, ones that change).
+
+    Mock-data tools are left out: only a template may bind those.
+    """
+
+    mocks = await mock_tool_names(organisation_id)
+    tools = [
+        tool
+        for tool in await tool_definition_repository.enabled(organisation_id)
+        if tool.name not in mocks
+    ]
+    read = ToolDefinition.ActionTier.READ
+    return (
+        [tool for tool in tools if tool.action_tier == read],
+        [tool for tool in tools if tool.action_tier != read],
+    )
 
 
 async def binding_for(voice_agent_id) -> AgentTemplateBinding | None:

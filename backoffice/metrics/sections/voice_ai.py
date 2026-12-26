@@ -1,6 +1,7 @@
 from django.db.models import Count, Q
 from django.urls import reverse
 
+from apps.activation.services.starts import new_agents, starts_since, template_usage
 from apps.voice_agents.models import (
     CloudSimulationRun,
     IdentityVerificationAttempt,
@@ -125,6 +126,9 @@ def build(days: int) -> dict:
         .order_by("-versions")[:10]
     )
 
+    starts = starts_since(start)
+    start_items = breakdown(new_agents(starts), "method")
+
     panels = [
         {
             "kind": "line",
@@ -143,6 +147,31 @@ def build(days: int) -> dict:
             "title": "Caller authentication",
             "chart": doughnut_chart(auth_items),
             "items": auth_items,
+        },
+        {
+            "kind": "doughnut",
+            "title": "How agents are created",
+            "subtitle": "Blank, from a template or from a description",
+            "chart": doughnut_chart(start_items),
+            "items": start_items,
+        },
+        {
+            "kind": "breakdown",
+            "title": "Where agents are created",
+            "items": breakdown(new_agents(starts), "via"),
+        },
+        {
+            "kind": "table",
+            "title": "Most used templates",
+            "subtitle": "New agents, and existing ones filled in again",
+            "table": table(
+                ["Template", "Uses", "Organisations"],
+                [
+                    [row["name"], row["uses"], row["organisations"]]
+                    for row in template_usage(starts)[:10]
+                ],
+            ),
+            "wide": True,
         },
         {
             "kind": "breakdown",

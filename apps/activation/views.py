@@ -6,9 +6,16 @@ from uuid import UUID
 
 from ninja import Router, Schema
 from ninja.errors import HttpError
-from pydantic import Field
 
-from apps.activation.services import onboarding, sample_data, templates
+from apps.activation.schemas import (
+    AgentStartInput,
+    DescribeAgentInput,
+    DescribeAgentOutput,
+    FromTemplateInput,
+    FromTemplateOutput,
+    TemplateRead,
+)
+from apps.activation.services import describe, onboarding, sample_data, templates
 from apps.common.exceptions import KoraError
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
@@ -43,33 +50,6 @@ class ProfileInput(Schema):
     ) = None
     skipped: bool = False
     checklist_dismissed: bool | None = None
-
-
-class TemplateRead(Schema):
-    key: str
-    name: str
-    industry: str
-    summary: str
-    greeting: str
-    tools: list[str]
-    mock_tools: list[str]
-    mock_tools_unavailable: list[str]
-    connect_later: list[str]
-    escalation: str
-    starter_suite_size: int
-
-
-class FromTemplateInput(Schema):
-    template_key: str = Field(min_length=1, max_length=40)
-    name: str = Field(default="", max_length=120)
-
-
-class FromTemplateOutput(Schema):
-    agent_id: UUID
-    version_id: UUID
-    template_key: str
-    mock_tools: list[str]
-    starter_suite_id: UUID | None = None
 
 
 class BindingRead(Schema):
@@ -108,15 +88,7 @@ async def post_profile(request, payload: ProfileInput):
 @router.get("/agent-templates", response=list[TemplateRead])
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def list_templates(request):
-    from asgiref.sync import sync_to_async
-
-    from apps.integrations.cache import agent_templates_cache
-
-    org_id = request.auth.organisation_id
-    return await agent_templates_cache.aget_or_build(
-        lambda: sync_to_async(templates.catalogue, thread_sensitive=True)(org_id),
-        scope_id=org_id,
-    )
+    return await templates.catalogue(request.auth.organisation_id)
 
 
 @router.post("/sample-data", response={201: SampleOutput})
@@ -139,14 +111,13 @@ async def delete_sample_data(request):
 @agents_router.post("/from-template", response={201: FromTemplateOutput})
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def create_from_template(request, payload: FromTemplateInput):
-    from apps.organisations.models import Organisation
-
-    organisation = await Organisation.objects.aget(pk=request.auth.organisation_id)
     try:
-        agent, version, binding = await templates.acreate_from_template(
-            organisation=organisation,
+        agent, version, binding = await templates.create_agent(
+            organisation_id=request.auth.organisation_id,
             template_key=payload.template_key,
             name=payload.name,
+            contact_centre_id=payload.contact_centre_id,
+            setup=payload.setup,
         )
     except KoraError as exc:
         raise _http(exc) from exc
@@ -157,6 +128,36 @@ async def create_from_template(request, payload: FromTemplateInput):
         "mock_tools": binding.mock_tools,
         "starter_suite_id": binding.starter_suite_id,
     }
+
+
+@agents_router.post("/describe", response=DescribeAgentOutput)
+@require_permission(Permission.VOICE_AGENTS_EDIT)
+async def describe_agent(request, payload: DescribeAgentInput):
+    """Write a starting setup from the person's own words. Saves nothing."""
+
+    try:
+        return await describe.describe_agent(
+            organisation_id=request.auth.organisation_id,
+            description=payload.description,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+
+
+@agents_router.post("/{agent_id}/starts", response={204: None})
+@require_permission(Permission.VOICE_AGENTS_EDIT)
+async def record_start(request, agent_id: UUID, payload: AgentStartInput):
+    """Count that an existing agent was filled in again from the studio."""
+
+    try:
+        await templates.record_studio_start(
+            organisation_id=request.auth.organisation_id,
+            voice_agent_id=agent_id,
+            key=payload.template_key,
+        )
+    except KoraError as exc:
+        raise _http(exc) from exc
+    return 204, None
 
 
 def _binding_read(binding) -> dict:

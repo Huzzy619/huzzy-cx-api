@@ -151,6 +151,7 @@ def scenario_snapshot(row: VoiceAgentScenario) -> dict:
         "persona": row.persona,
         "goal": row.goal,
         "opening": row.opening,
+        "expectation": row.expectation,
         "script": list(row.script or []),
         "assertions": dict(row.assertions or {}),
         "critical": row.critical,
@@ -198,6 +199,7 @@ async def create_scenario(
         persona=str(data.get("persona") or ""),
         goal=str(data.get("goal") or ""),
         opening=str(data.get("opening") or ""),
+        expectation=str(data.get("expectation") or ""),
         script=[str(s) for s in data.get("script") or []],
         assertions=clean_assertions(data.get("assertions")),
         critical=bool(data.get("critical")),
@@ -212,7 +214,7 @@ async def update_scenario(
     *, voice_agent: VoiceAgent, scenario_id, data: dict
 ) -> VoiceAgentScenario:
     row = await get_scenario(voice_agent=voice_agent, scenario_id=scenario_id)
-    for key in ("name", "persona", "goal", "opening"):
+    for key in ("name", "persona", "goal", "opening", "expectation"):
         if data.get(key) is not None:
             setattr(row, key, str(data[key]))
     if not row.name.strip():
@@ -485,6 +487,7 @@ async def execute_scenario(result_id) -> None:
     """Worker body: simulate, score, judge, store, then maybe finalise."""
 
     from apps.voice_agents.services import suite_engine
+    from apps.voice_agents.services.call_clock import local_now, with_clock
     from apps.voice_agents.services.text_tools import load_toolbox
 
     claimed = await _claim(result_id)
@@ -504,6 +507,8 @@ async def execute_scenario(result_id) -> None:
             raise ValidationError(
                 "Audio test runs are not set up for this workspace yet."
             )
+        now = await local_now(organisation_id=run.organisation_id)
+        config = with_clock(config, now)
         toolbox = await load_toolbox(organisation_id=run.organisation_id, config=config)
         sim = await suite_engine.simulate(
             config=config,

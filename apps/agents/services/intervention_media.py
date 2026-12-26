@@ -28,6 +28,7 @@ from livekit.protocol.room import (
 )
 
 from apps.common.db import release_db_connection
+from apps.routing.bridge import SCRIBE_PREFIX
 from apps.telephony.services.media_plane import MediaPlane
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,11 @@ class Participant:
 
     @property
     def is_ai(self) -> bool:
-        return self.kind == ParticipantInfo.Kind.AGENT
+        return self.kind == ParticipantInfo.Kind.AGENT and not self.is_scribe
+
+    @property
+    def is_scribe(self) -> bool:
+        return self.identity.startswith(SCRIBE_PREFIX)
 
 
 def supervisor_identity(user_id) -> str:

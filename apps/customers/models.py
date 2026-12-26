@@ -5,7 +5,9 @@ transaction data stays in the customer's own payment system; Kora CX stores
 only the references and context needed to support the caller.
 """
 
+from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.db import models
+from django.db.models.functions import Upper
 
 from apps.common.models import BaseModel
 from apps.organisations.models import Organisation
@@ -26,6 +28,15 @@ class Customer(BaseModel):
             models.Index(
                 fields=["organisation", "external_reference"],
                 name="customer_external_ref_idx",
+            ),
+            # Searching for part of a name or reference (``__icontains``).
+            GinIndex(
+                OpClass(Upper("display_name"), name="gin_trgm_ops"),
+                name="customer_name_search_idx",
+            ),
+            GinIndex(
+                OpClass(Upper("external_reference"), name="gin_trgm_ops"),
+                name="customer_ref_search_idx",
             ),
         ]
 

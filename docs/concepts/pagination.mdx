@@ -1,0 +1,72 @@
+---
+title: "Pagination"
+description: "Read long lists one page at a time."
+icon: "layer-group"
+---
+
+Most lists return one page at a time. Choose the page with `page` and its size with `page_size`, up to 100.
+
+```json
+{ "items": [], "count": 312, "page": 1, "page_size": 100 }
+```
+
+`count` is the total across all pages. Keep going until you have read that many:
+
+<CodeGroup>
+```javascript Node.js
+async function* allInteractions(filters = {}) {
+  const { KORA_API_KEY, KORA_WORKSPACE_ID } = process.env;
+  for (let page = 1; ; page += 1) {
+    const query = new URLSearchParams({ ...filters, page, page_size: 100 });
+    const response = await fetch(
+      `{{api-url}}/api/v1/${KORA_WORKSPACE_ID}/interactions?${query}`,
+      { headers: { Authorization: `Bearer ${KORA_API_KEY}` } },
+    );
+    if (!response.ok) throw new Error(`Kora returned ${response.status}`);
+    const { items, count } = await response.json();
+    yield* items;
+    if (items.length === 0 || page * 100 >= count) return;
+  }
+}
+
+for await (const interaction of allInteractions({ status: "completed" })) {
+  console.log(interaction.id);
+}
+```
+```python Python
+import os
+
+import requests
+
+
+def all_interactions(**filters):
+    workspace = os.environ["KORA_WORKSPACE_ID"]
+    headers = {"Authorization": f"Bearer {os.environ['KORA_API_KEY']}"}
+    page = 1
+    while True:
+        response = requests.get(
+            f"{{api-url}}/api/v1/{workspace}/interactions",
+            params={**filters, "page": page, "page_size": 100},
+            headers=headers,
+            timeout=30,
+        )
+        response.raise_for_status()
+        body = response.json()
+        yield from body["items"]
+        if not body["items"] or page * 100 >= body["count"]:
+            return
+        page += 1
+
+
+for interaction in all_interactions(status="completed"):
+    print(interaction["id"])
+```
+</CodeGroup>
+
+New conversations are added at the top, so records can move to the next page while you read. Ignore an `id` you have already seen.
+
+## Lists with a limit
+
+Campaign contacts, call attempts and callbacks also take a `limit`: how many records to look through before paging. It is **200** unless you change it, and can be up to 1,000.
+
+<Warning>`count` never goes above `limit`. If `count` equals your `limit`, there may be more records that you aren't seeing. Raise the limit, or filter by `status`.</Warning>

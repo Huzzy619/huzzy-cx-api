@@ -30,3 +30,13 @@ class NodeIn(Schema):
     state: dict = {}
     phase: str = "execute"
     output: dict = {}
+
+
+class AgentVersionOut(Schema):
+    version_id: UUID
+    agent_id: UUID
+    agent_name: str
+    version: int
+    status: str
+    live_version_id: UUID | None
+    live_version: int | None

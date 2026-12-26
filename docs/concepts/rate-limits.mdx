@@ -1,0 +1,41 @@
+---
+title: "Rate limits"
+description: "How many requests a key can make."
+icon: "gauge-high"
+---
+
+Each API key can make **600 requests every 60 seconds**. Keys don't share a limit.
+
+Over the limit, you get `429` with a `Retry-After` header: the number of seconds to wait.
+
+<CodeGroup>
+```javascript Node.js
+async function koraFetch(url, options = {}, attempts = 5) {
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await fetch(url, options);
+    if (response.status !== 429 || attempt === attempts) return response;
+    const seconds = Number(response.headers.get("Retry-After")) || 1;
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  }
+}
+```
+```python Python
+import time
+
+import requests
+
+
+def kora_get(url, attempts=5, **options):
+    for attempt in range(1, attempts + 1):
+        response = requests.get(url, timeout=30, **options)
+        if response.status_code != 429 or attempt == attempts:
+            return response
+        time.sleep(int(response.headers.get("Retry-After", 1)))
+```
+</CodeGroup>
+
+## Use fewer requests
+
+- Use [webhooks](/webhooks/overview) instead of checking again and again.
+- Ask for 100 records per page.
+- For reports, use the [export](/api-reference/interactions/export-interactions). It returns up to 5,000 conversations in one request.

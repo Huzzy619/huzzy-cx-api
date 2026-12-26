@@ -259,6 +259,19 @@ PAGES: dict[str, Page] = {
             follow_ups=GENERAL_FOLLOW_UPS,
         ),
         Page(
+            key="workflow",
+            title="Workflow",
+            web_route="/app/designer/workflows/[id]",
+            entity_types=("workflow",),
+            starters=(
+                S(
+                    "What's stopping this workflow from being published?",
+                    needs="get_workflow",
+                ),
+                S("Walk me through this workflow", needs="get_workflow"),
+            ),
+        ),
+        Page(
             key="billing",
             title="Billing",
             web_route="/app/settings/billing",

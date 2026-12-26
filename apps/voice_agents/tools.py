@@ -305,7 +305,12 @@ async def _handle_integration_tool(
     )
     return {
         "status": result.status,
-        "result": result.structured_result,
+        # The agent reads out ``reference``; the internal ID is not for callers.
+        "result": {
+            key: value
+            for key, value in (result.structured_result or {}).items()
+            if key != "action_request_id"
+        },
         "speech_hint": result.speech_hint,
     }
 
@@ -366,6 +371,19 @@ CALLER_NOT_RECOGNISED_MESSAGE = (
     "offer the branch, the mobile app or a human colleague."
 )
 
+VERIFICATION_UNAVAILABLE_MESSAGE = (
+    "Caller verification is not working right now, so their code could not be "
+    "checked. It was not a wrong code. Do not ask for the code again. Apologise, "
+    "say you can't verify callers at the moment, and offer a human colleague or "
+    "help with general questions."
+)
+
+# What to tell the agent when no code was checked.
+UNCHECKED_MESSAGES = {
+    "not_recognised": CALLER_NOT_RECOGNISED_MESSAGE,
+    "unavailable": VERIFICATION_UNAVAILABLE_MESSAGE,
+}
+
 
 async def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> dict:
     result = await verify_caller_identity(
@@ -377,7 +395,7 @@ async def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> di
         "verified": "Identity verified.",
         "failed": "I couldn't verify those details.",
         "locked_out": ("I can't verify that here. Let me pass you to a colleague."),
-        "not_recognised": CALLER_NOT_RECOGNISED_MESSAGE,
+        **UNCHECKED_MESSAGES,
     }
     return {
         "status": result.status,

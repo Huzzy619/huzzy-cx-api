@@ -1,0 +1,34 @@
+---
+title: "Phone numbers"
+description: "Choose who answers each of your numbers."
+icon: "phone"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Kora doesn't sell phone numbers. You connect ones you already have:
+
+<CardGroup cols={2}>
+  <Card title="Twilio" icon="cloud" href="/build/telephony/twilio">Use numbers from your Twilio account.</Card>
+  <Card title="Your own carrier" icon="tower-cell" href="/build/telephony/sip-trunk">Connect any carrier that supports SIP.</Card>
+</CardGroup>
+
+## Choose who answers
+
+Open **Settings > Telephony > Numbers**. For each number, pick one:
+
+- **A voice agent** answers directly. This suits most numbers.
+- **A workflow** runs your steps, such as an approval. See [workflows](/build/workflows/build-a-workflow).
+
+Only published agents and workflows are listed. A number with nobody assigned isn't answered.
+
+<Check>Call the number from an ordinary phone. The conversation should appear under **Conversations** within a few seconds.</Check>
+
+## If calls don't arrive
+
+1. Check that the number has an agent or workflow.
+2. Check that the agent is published.
+3. Check that your carrier sends calls to Kora's address.
+4. Check that you have credits under **Settings > Billing**.

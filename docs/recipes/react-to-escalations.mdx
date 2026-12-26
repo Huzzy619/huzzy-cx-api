@@ -1,0 +1,61 @@
+---
+title: "React to escalations"
+description: "Alert your team when a customer needs a person and nobody is free."
+icon: "bell"
+---
+
+Kora sends `interaction.escalated` when an AI agent hands a conversation to your team. This example posts to a chat channel when nobody is available.
+
+**You need** a webhook endpoint that receives `interaction.escalated`. `TEAM_CHAT_URL` is the incoming webhook address from your team's chat tool.
+
+First [verify the signature](/webhooks/verifying-signatures), then pass the event to this function:
+
+<CodeGroup>
+```javascript Node.js
+export async function handleEscalation(event) {
+  if (event.type !== "interaction.escalated") return;
+  const { resource_id: id, reason, has_available_agents: someoneIsFree } = event.data;
+  if (someoneIsFree) return;
+
+  await fetch(process.env.TEAM_CHAT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text: `A customer is waiting and nobody is free. Reason: ${reason || "not given"}. Conversation ${id}`,
+    }),
+  });
+}
+```
+```python Python
+import os
+
+import requests
+
+
+def handle_escalation(event):
+    if event["type"] != "interaction.escalated":
+        return
+    data = event["data"]
+    if data.get("has_available_agents"):
+        return
+
+    reason = data.get("reason") or "not given"
+    requests.post(
+        os.environ["TEAM_CHAT_URL"],
+        json={
+            "text": "A customer is waiting and nobody is free. "
+            f"Reason: {reason}. Conversation {data['resource_id']}"
+        },
+        timeout=10,
+    )
+```
+</CodeGroup>
+
+## Add context
+
+With `interactions:read` you can also read:
+
+- the [interaction](/api-reference/interactions/retrieve-an-interaction), for the customer and queue
+- the [timeline](/api-reference/interactions/retrieve-the-timeline), for what the AI has already tried
+
+The summary isn't ready at this point, because the conversation is still going.

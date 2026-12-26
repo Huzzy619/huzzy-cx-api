@@ -57,12 +57,27 @@ class ToolRead(Schema):
     # customer. The model only sees the tool once the caller is verified.
     requires_verified_customer: bool = False
     classification_locked: bool = False
+    # Plain wording for people; blank until someone saves it.
+    display_name: str = ""
+    summary: str = ""
+
+
+class ToolWording(Schema):
+    display_name: str
+    summary: str
+
+
+class ToolLabel(Schema):
+    name: str
+    label: str
 
 
 class ToolUpdate(Schema):
     hra_code: str | None = None
     action_tier: Literal["read", "write", "high_risk"] | None = None
     requires_idv: bool | None = None
+    display_name: str | None = Field(default=None, max_length=80)
+    summary: str | None = Field(default=None, max_length=200)
 
 
 class ExecuteInput(Schema):

@@ -167,6 +167,10 @@ async def test_handover_checks_are_named_timed_and_grouped(
             _route_check("continue", start + timedelta(seconds=20), scope=0.6),
             _route_check("continue", start + timedelta(seconds=40)),
             _route_check("handoff", start + timedelta(seconds=50)),
+            _route_check("handoff", start + timedelta(seconds=60))
+            | {"outcome": "OVERFLOW"},
+            _route_check("handoff", start + timedelta(seconds=70))
+            | {"outcome": "AGENT_RESERVED"},
         ],
     )
     verify = await VoiceToolInvocation.objects.acreate(
@@ -190,6 +194,8 @@ async def test_handover_checks_are_named_timed_and_grouped(
         ("ai", "Handover checks: stayed with the AI agent (2)"),
         ("tool", "verify_caller_identity"),
         ("ai", "Handover check: stayed with the AI agent"),
+        ("ai", "Handover check: chose a person"),
+        ("ai", "Handover check: chose a person, but no one was free"),
         ("ai", "Handover check: handed over to a person"),
         ("ended", "Conversation ended"),
     ]

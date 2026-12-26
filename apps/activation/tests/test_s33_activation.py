@@ -5,10 +5,15 @@ from urllib.parse import urlencode
 import pytest
 from django.test import override_settings
 
-from apps.activation.models import OnboardingProfile
+from apps.activation.models import (
+    AgentTemplate,
+    AgentTemplateTest,
+    OnboardingProfile,
+)
+from apps.activation.starting_templates import add_starting_templates
 from apps.integrations.models import IntegrationSource, ToolDefinition
 from apps.interactions.models import Interaction
-from apps.voice_agents.models import VoiceAgentScenarioGroup
+from apps.voice_agents.models import VoiceAgentScenario, VoiceAgentScenarioGroup
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
@@ -22,6 +27,13 @@ SETTINGS = dict(
     AUTH_JWT_ALGORITHM="HS256",
     ENTERPRISE_MOCK_BASE_URL="http://mockoon:3001",
 )
+
+
+@pytest.fixture(autouse=True)
+def _starting_templates(db):
+    """Tests that flush the database also remove what the migration added."""
+
+    add_starting_templates(AgentTemplate, AgentTemplateTest)
 
 
 async def _client(organisation, role="owner"):
@@ -95,6 +107,7 @@ async def test_every_template_creates_agent_with_five_scenario_suite(
         "appointment_booking",
         "order_status",
         "blank",
+        "front_desk",
     }
     for key in keys:
         response = await client.post(
@@ -106,6 +119,15 @@ async def test_every_template_creates_agent_with_five_scenario_suite(
             pk=response.json()["starter_suite_id"]
         )
         assert len(suite.scenarios) == 5
+        # The Suite tab lists the same five, each with what the agent should do.
+        listed = await client.get(
+            f"/api/v1/{organisation.id}/voice-agents/"
+            f"{response.json()['agent_id']}/suite/scenarios"
+        )
+        assert {(row["goal"], row["expectation"]) for row in listed.json()} == {
+            (row["instructions"], row["agent_expectations"]) for row in suite.scenarios
+        }
+        assert all(row["judge_enabled"] for row in listed.json())
 
 
 @override_settings(**SETTINGS)
@@ -146,6 +168,13 @@ async def test_mock_tool_blocks_publish_until_confirmed(
         await client.post(f"{org}/voice-agents/{agent_id}/mock-tools/confirm")
     ).json()
     assert confirmed["blocks_live_channel"] is False
+    # The starter tests have to run first, unless the owner removes them.
+    untested = await client.post(
+        f"{org}/voice-agents/{agent_id}/publish?version_id={latest['id']}"
+    )
+    assert untested.status_code == 409
+    assert untested.json()["reasons"][0]["code"] == "no_run"
+    await VoiceAgentScenario.objects.filter(voice_agent_id=agent_id).adelete()
     published = await client.post(
         f"{org}/voice-agents/{agent_id}/publish?version_id={latest['id']}"
     )

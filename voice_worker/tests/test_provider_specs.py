@@ -215,4 +215,9 @@ def test_claude_gets_no_sampling_temperature(monkeypatch):
             llm=LlmSelection(provider="anthropic", model="claude-sonnet-5-5")
         ),
     )
-    assert _llm_kwargs(config) == {"model": "claude-sonnet-5-5", "api_key": "an-test"}
+    assert _llm_kwargs(config) == {
+        "model": "claude-sonnet-5-5",
+        "api_key": "an-test",
+        "caching": "ephemeral",
+        "max_tokens": 4096,
+    }

@@ -1,0 +1,38 @@
+---
+title: "Go-live checklist"
+description: "Check these before real customers reach your agent."
+icon: "list-check"
+---
+
+## Your agent
+
+- [ ] The greeting and instructions have been read aloud and sound right.
+- [ ] You have called it yourself and tried to confuse it.
+- [ ] The test suite covers your most common calls, and the critical scenarios pass.
+- [ ] Abilities that return mock data have been replaced.
+- [ ] It says the call is recorded, if you record calls.
+- [ ] It can hand over to a person, and that queue has people in it.
+- [ ] The latest version is published.
+
+## Your phone number
+
+- [ ] The number has a published agent or workflow under **Settings > Telephony > Numbers**.
+- [ ] You have called it from an ordinary phone.
+- [ ] You have enough credits, under **Settings > Billing**.
+
+## Your integration
+
+- [ ] API keys are stored on your server and nowhere else.
+- [ ] Each system has its own key, with only the scopes it needs.
+- [ ] Your code handles `429` and `5xx` by waiting and retrying.
+- [ ] Your code ignores fields and values it doesn't know.
+- [ ] Every webhook's signature is checked.
+- [ ] Receiving the same event twice does no harm.
+- [ ] You log the `X-Correlation-Id` of failed requests.
+
+## Campaigns
+
+- [ ] Every contact has given consent that matches the campaign's purpose.
+- [ ] Contact hours suit your customers' time zones.
+- [ ] You have used **Test call to yourself**.
+- [ ] Someone knows how to pause the campaign.

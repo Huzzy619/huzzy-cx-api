@@ -16,7 +16,9 @@ from apps.workflows.models import (
     WorkflowDefinitionVersion,
     WorkflowTriggerBinding,
 )
+from apps.workflows.services.explain import explain
 from apps.workflows.services.graph import blocking, issues_for
+from apps.workflows.services.references import reference_issues
 
 logger = logging.getLogger(__name__)
 
@@ -159,12 +161,53 @@ async def validate_draft(*, organisation_id, definition_id) -> dict:
         organisation_id=organisation_id,
         definition_id=definition_id,
     )
-    issues = issues_for(definition.draft_json or {})
+    return await _verdict(organisation_id, definition.draft_json or {})
+
+
+async def check_unsaved(*, organisation_id, definition_id, document: dict) -> dict:
+    """Check a drawing the person is still editing, without saving it."""
+
+    await load_definition(organisation_id=organisation_id, definition_id=definition_id)
+    return await _verdict(organisation_id, document)
+
+
+async def _verdict(organisation_id, document: dict) -> dict:
+    issues = await check_document(organisation_id=organisation_id, document=document)
     return {"ok": not blocking(issues), "issues": issues}
 
 
+async def check_document(*, organisation_id, document: dict) -> list[dict]:
+    """What is wrong with the drawing, then with what it points at, explained."""
+
+    found = await reference_issues(organisation_id=organisation_id, document=document)
+    issues = issues_for(document)
+    if found:
+        issues = [item for item in issues if item["severity"] != "info"]
+    return await explain(
+        organisation_id=organisation_id, document=document, issues=issues + found
+    )
+
+
+async def publish_definition(*, organisation_id, definition_id, user_id) -> dict:
+    definition = await load_definition(
+        organisation_id=organisation_id, definition_id=definition_id
+    )
+    document = definition.draft_json or {}
+    return await _publish(
+        organisation_id=organisation_id,
+        definition_id=definition_id,
+        user_id=user_id,
+        checked=document,
+        issues=await check_document(organisation_id=organisation_id, document=document),
+    )
+
+
 @atomic_core
-def publish_definition(*, organisation_id, definition_id, user_id) -> dict:
+def _publish(
+    *, organisation_id, definition_id, user_id, checked: dict, issues: list[dict]
+) -> dict:
+    """Freeze the draft that was just checked."""
+
     definition = (
         WorkflowDefinition.objects.select_for_update()
         .filter(pk=definition_id, organisation_id=organisation_id)
@@ -173,7 +216,10 @@ def publish_definition(*, organisation_id, definition_id, user_id) -> dict:
     if definition is None:
         raise NotFoundError("Workflow not found.")
     document = definition.draft_json or {}
-    issues = issues_for(document)
+    if document != checked:
+        raise InvalidTransitionError(
+            "This workflow changed while it was being published. Try again."
+        )
     errors = blocking(issues)
     if errors:
         logger.info(

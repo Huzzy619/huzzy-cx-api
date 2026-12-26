@@ -39,7 +39,8 @@ from apps.routing.services.desk import (
     wrap_up_interaction,
 )
 
-router = Router(tags=["workspace"], auth=UniversalAuthBearer())
+# Signed-in people only: these routes check who the person is, not a scope.
+router = Router(tags=["workspace"], auth=UniversalAuthBearer(allow_api_keys=False))
 
 
 @router.post("/presence", response={200: dict})

@@ -31,6 +31,7 @@ from apps.interactions.models import (
     InteractionEvent,
     QualityEvaluation,
 )
+from apps.interactions.origin import is_direct_call
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +142,32 @@ def build_turns(
     return turns
 
 
+# Its output is wording for the agent, not a result.
+_NOT_RESULTS = {"end_call"}
+
+
+def build_tool_results(payload: dict) -> list[dict[str, Any]]:
+    """What each tool returned, and the turn it came after (-1 before any).
+
+    Arguments are left out: they can hold a caller's security code.
+    """
+    from apps.interactions.services.postcall import redact_value
+
+    results: list[dict[str, Any]] = []
+    turn = -1
+    for item in payload.get("history") or []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") == "function_call_output":
+            name = str(item.get("name") or "tool")
+            if name not in _NOT_RESULTS:
+                result = redact_value(str(item.get("output") or ""))
+                results.append({"after_turn": turn, "name": name, "result": result})
+        elif _text(item):
+            turn += 1
+    return results
+
+
 def _place_evidence(evidence: list[dict], turns: list[dict]) -> list[dict]:
     by_index = {turn["index"]: turn for turn in turns}
     placed = []
@@ -190,6 +217,10 @@ def _context(interaction: Interaction) -> dict:
         "channel": interaction.channel,
         "direction": interaction.direction,
         "disposition_code": interaction.disposition_code or "",
+        "date": interaction.started_at.date() if interaction.started_at else None,
+        # A code typed on the keypad does not show in the turns.
+        "customer_passed_identity_check": bool(interaction.customer_verified),
+        "handled_by": "a person" if is_direct_call(interaction) else "the AI agent",
     }
 
 
@@ -287,8 +318,9 @@ async def grade_interaction(*, interaction_id, organisation_id) -> dict:
         }
 
     origin = interaction.started_at or interaction.created_at
+    payload = await _transcript_payload(interaction)
     turns = build_turns(
-        payload=await _transcript_payload(interaction),
+        payload=payload,
         events=await _events(interaction),
         origin=origin,
         ended=interaction.ended_at,
@@ -297,7 +329,11 @@ async def grade_interaction(*, interaction_id, organisation_id) -> dict:
     try:
         if not grader.available:
             raise GradingFailed("llm_unconfigured")
-        result = await grader.grade(turns=turns, context=_context(interaction))
+        result = await grader.grade(
+            turns=turns,
+            context=_context(interaction),
+            tool_results=build_tool_results(payload),
+        )
     except (LlmUnavailable, GradingFailed) as exc:
         reason = (
             exc.reason if isinstance(exc, GradingFailed) else f"llm_unavailable: {exc}"

@@ -29,10 +29,11 @@ from apps.common.db import release_db_connection
 logger = logging.getLogger(__name__)
 
 RUBRIC_KEY = "service-v1"
-PROMPT_VERSION = "service-v1.1"
+PROMPT_VERSION = "service-v1.2"
 DIMENSION_MAX = 20
 MAX_TURNS = 200
 MAX_TURN_CHARS = 600
+MAX_TOOL_CHARS = 1200
 
 DIMENSIONS: dict[str, str] = {
     "Accuracy": (
@@ -60,9 +61,12 @@ DIMENSIONS: dict[str, str] = {
 _SYSTEM_PROMPT = (
     "You are a strict contact-centre quality assessor. Grade the conversation "
     "against the rubric below. Each dimension is scored as an integer from 0 "
-    f"to {DIMENSION_MAX}. Base every score only on the numbered turns; never "
-    "invent events. For every dimension give 1 to 3 evidence items, each citing "
-    "the turn number it comes from and a short note (one sentence) explaining "
+    f"to {DIMENSION_MAX}. Base every score only on the numbered turns and the "
+    "tool results; never invent events. A line starting (tool) is what a system "
+    "returned to the agent at that point: treat it as true, and as something the "
+    "customer did not see. An action or fact it supports is not an "
+    "invention. For every dimension give 1 to 3 evidence items, each citing the turn "
+    "number it comes from and a short note (one sentence) explaining "
     "why it raised or lowered the score. If a dimension does not apply (for "
     "example no identity check was needed), score it on whether the agent "
     "behaved correctly and cite the turn that shows it.\n\n"
@@ -103,11 +107,22 @@ def _rubric_text() -> str:
     )
 
 
-def _turns_text(turns: list[dict[str, Any]]) -> str:
+def _turns_text(
+    turns: list[dict[str, Any]], tool_results: list[dict[str, Any]] | None = None
+) -> str:
+    """Numbered turns, each followed by the tool results that came after it."""
     lines = []
+    after: dict[int, list[str]] = {}
+    for item in tool_results or []:
+        text = str(item["result"])[:MAX_TOOL_CHARS]
+        after.setdefault(item["after_turn"], []).append(
+            f"(tool) {item['name']}: {text}"
+        )
+    lines.extend(after.get(-1, []))
     for turn in turns[:MAX_TURNS]:
         text = str(turn.get("text") or "")[:MAX_TURN_CHARS]
         lines.append(f"[{turn['index']}] {turn.get('speaker') or 'unknown'}: {text}")
+        lines.extend(after.get(turn["index"], []))
     return "\n".join(lines)
 
 
@@ -171,7 +186,11 @@ class QualityGrader:
         return self._model
 
     async def grade(
-        self, *, turns: list[dict[str, Any]], context: dict[str, Any]
+        self,
+        *,
+        turns: list[dict[str, Any]],
+        context: dict[str, Any],
+        tool_results: list[dict[str, Any]] | None = None,
     ) -> GradeResult:
         if not self.available:
             raise LlmUnavailable("No AI provider configured.")
@@ -185,7 +204,7 @@ class QualityGrader:
             HumanMessage(
                 content=json.dumps(context, default=str)
                 + "\n\nTranscript turns:\n"
-                + _turns_text(turns)
+                + _turns_text(turns, tool_results)
             ),
         ]
         started = time.monotonic()

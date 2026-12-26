@@ -355,7 +355,7 @@ async def _start_live_transcript(plane: MediaPlane, interaction: Interaction) ->
         return
     try:
         participants = await media_for(plane).participants(session.room_name)
-        if any(participant.is_ai for participant in participants):
+        if any(person.is_ai or person.is_scribe for person in participants):
             return
         await control.create_agent_dispatch(
             room_name=session.room_name,

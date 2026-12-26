@@ -1,0 +1,32 @@
+---
+title: "API reference"
+sidebarTitle: "Introduction"
+description: "The basics that apply to every endpoint."
+---
+
+## Address
+
+```
+{{api-url}}/api/v1/{organisation_id}
+```
+
+`organisation_id` is your workspace ID, from **Developer > API keys**. The two [pricing](/api-reference/pricing/list-plans) endpoints don't need it, or a key.
+
+## Basics
+
+| | |
+| --- | --- |
+| **Sign in** | `Authorization: Bearer kora_live_...` See [authentication](/authentication). |
+| **Format** | JSON in and out, encoded as UTF-8 |
+| **Times** | ISO 8601 with a time zone, such as `2026-12-01T09:14:05Z` |
+| **IDs** | UUIDs |
+| **Phone numbers** | International format, such as `+2348012345678` |
+| **Limit** | 600 requests a minute for each key. See [rate limits](/concepts/rate-limits). |
+
+There is no client library yet. Use any HTTP client, or generate one from the [OpenAPI file](/openapi.json).
+
+## What's covered
+
+This reference lists what an API key can do today. Everything else, such as creating agents, is done in the console and explained under [Build](/build/overview).
+
+<Warning>The playground on these pages uses your live workspace. Starting a campaign or requesting a callback there places real calls.</Warning>
