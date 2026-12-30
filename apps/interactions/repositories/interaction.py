@@ -75,9 +75,7 @@ class InteractionRepository(BaseRepository[Interaction]):
             # A direct call has a person's assignment too, but nobody escalated it.
             # Without has_key, rows that lack the key drop out (SQL NULL).
             direct = Q(metadata__has_key="origin") & Q(metadata__origin=DIRECT_CALL)
-            qs = (
-                qs.filter(assignments__status__in=handled).exclude(direct).distinct()
-            )
+            qs = qs.filter(assignments__status__in=handled).exclude(direct).distinct()
         elif view == "simulations":
             qs = qs.filter(is_simulation=True)
         # Return the queryset, not a sliced list: the page envelope counts and pages it.

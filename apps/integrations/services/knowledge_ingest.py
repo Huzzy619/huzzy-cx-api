@@ -423,6 +423,41 @@ def mark_failed(document: KnowledgeDocument, error_class: str) -> KnowledgeDocum
     return locked
 
 
+async def retry_document(
+    *, organisation_id, source_id, document_id
+) -> KnowledgeDocument:
+    """Read a failed document again, without the person uploading it again."""
+
+    document = await _reopen_failed(organisation_id, source_id, document_id)
+    if document.content:
+        return await index_document(document)
+    return document
+
+
+@atomic_core
+def _reopen_failed(organisation_id, source_id, document_id) -> KnowledgeDocument:
+    source = _locked_source(organisation_id, source_id)
+    document = (
+        KnowledgeDocument.objects.select_for_update()
+        .filter(pk=document_id, source=source)
+        .first()
+    )
+    if document is None:
+        raise NotFoundError("Knowledge document not found.")
+    if document.status != KnowledgeDocument.Status.FAILED:
+        raise ValidationError("Only a document that failed can be tried again.")
+    document.status = KnowledgeDocument.Status.PENDING
+    document.last_error_class = ""
+    document.conversion_task_id = ""
+    document.save(
+        update_fields=["status", "last_error_class", "conversion_task_id", "updated_at"]
+    )
+    _refresh_source_status(source)
+    if not document.content:
+        transaction.on_commit(lambda: _enqueue_conversion(str(document.id)))
+    return document
+
+
 async def delete_document(*, organisation_id, source_id, document_id) -> None:
     document = (
         await KnowledgeDocument.objects.select_related("source")

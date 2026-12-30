@@ -588,12 +588,33 @@ def test_metrics_by_channel_chart_each_metric_and_compare_in_a_row():
     }
 
 
-def test_metrics_by_day_are_a_line_chart():
-    data = SAMPLES["metrics_query"] | {"group_by": "day"}
-    chart = select.find("metrics_query", data, {}, "escalated_rate_chart")
+def _by_day(kind):
+    data = SAMPLES["metrics_query"] | {
+        "group_by": "day",
+        "from": "2026-12-05T10:00:00+01:00",
+        "to": "2026-12-09T00:00:00+01:00",
+        "group_count": 2,
+        "groups": [
+            {"key": k, "label": k, "conversations": n, "escalated_rate": rate}
+            for k, n, rate in (("2026-12-06", 3, 0.0), ("2026-12-08", 16, 12.5))
+        ],
+    }
+    chart = select.find("metrics_query", data, {}, kind)
     assert chart is not None
+    props = chart.build(data, {}, "", "call-4").props
+    assert props["kind"] == "line"
+    return [(point["x"], point["y"]) for point in props["series"][0]["points"]]
 
-    assert chart.build(data, {}, "", "call-4").props["kind"] == "line"
+
+def test_metrics_by_day_are_a_line_chart_with_the_quiet_days():
+    assert _by_day("conversations_chart") == [
+        ("5 Dec", 0),
+        ("6 Dec", 3),
+        ("7 Dec", 0),
+        ("8 Dec", 16),
+    ]
+    # No conversations means no rate, not a rate of zero.
+    assert [y for _, y in _by_day("escalated_rate_chart")] == [None, 0.0, None, 12.5]
 
 
 def test_one_metric_without_a_comparison_is_a_sentence():

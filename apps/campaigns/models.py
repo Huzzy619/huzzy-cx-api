@@ -418,6 +418,8 @@ class CallbackRequest(BaseModel):
     )
     phone_number = models.CharField(max_length=32)
     callback_reason = models.CharField(max_length=200, blank=True)
+    # Details about the person, for the agent's {{placeholders}} on this call.
+    variables = models.JSONField(default=dict, blank=True)
 
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.REQUESTED

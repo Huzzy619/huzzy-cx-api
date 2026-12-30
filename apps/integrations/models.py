@@ -28,6 +28,16 @@ class SupportCase(BaseModel):
         MANUAL = "manual", "Manual"
         INTEGRATION = "integration", "Integration"
 
+    class Delivery(models.TextChoices):
+        """Whether the ticket reached the business's own help desk."""
+
+        KEPT = "kept", "Kept in Kora"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Not sent"
+        # No clear answer came back, so a person has to look before it is resent.
+        CHECK = "check", "Check the help desk"
+
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.PROTECT,
@@ -49,6 +59,52 @@ class SupportCase(BaseModel):
     created_via = models.CharField(
         max_length=20, choices=CreatedVia.choices, default=CreatedVia.VOICE
     )
+    interaction = models.ForeignKey(
+        "interactions.Interaction",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="support_cases",
+    )
+    ticket_type = models.ForeignKey(
+        "tickets.TicketType",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="support_cases",
+    )
+    description = models.TextField(blank=True)
+    # [{"question": "...", "answer": "..."}]
+    answers = models.JSONField(default=list, blank=True)
+    # {"name": "", "phone": "", "email": ""}
+    contact = models.JSONField(default=dict, blank=True)
+    raised_by = models.ForeignKey(
+        "identity.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    delivery_status = models.CharField(
+        max_length=16, choices=Delivery.choices, default=Delivery.KEPT
+    )
+    delivery_error = models.CharField(max_length=255, blank=True)
+    # Which kind of help desk it went to ("freshdesk").
+    provider = models.CharField(max_length=20, blank=True)
+    # Which account there, since a ticket number means nothing in another one.
+    provider_account = models.CharField(max_length=255, blank=True)
+    external_url = models.URLField(max_length=512, blank=True)
+    # The help desk's own word for the status. Blank until it is known.
+    external_status = models.CharField(max_length=100, blank=True)
+    external_updated_at = models.DateTimeField(null=True, blank=True)
+    status_checked_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(null=True, blank=True)
+    # One sender at a time: set while a worker is sending.
+    claimed_until = models.DateTimeField(null=True, blank=True)
+    # An earlier attempt may have got through, so look before sending again.
+    maybe_sent = models.BooleanField(default=False)
 
     class Meta(BaseModel.Meta):
         constraints = [
@@ -61,6 +117,14 @@ class SupportCase(BaseModel):
             models.Index(
                 fields=["organisation", "status"],
                 name="support_case_org_status_idx",
+            ),
+            models.Index(
+                fields=["delivery_status", "next_attempt_at"],
+                name="support_case_delivery_idx",
+            ),
+            models.Index(
+                fields=["organisation", "external_reference"],
+                name="support_case_external_idx",
             ),
         ]
 

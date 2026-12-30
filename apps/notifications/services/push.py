@@ -53,6 +53,7 @@ CLASS_BY_TYPE: dict[str, str] = {
     "campaign.completed": STANDARD,
     "quality.review_ready": STANDARD,
     "billing.low_balance": PASSIVE,
+    "billing.ai_messaging_allowance": PASSIVE,
     "billing.invoice_ready": PASSIVE,
     "report.daily_summary": PASSIVE,
 }

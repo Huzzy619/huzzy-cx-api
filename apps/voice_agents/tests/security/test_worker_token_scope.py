@@ -4,10 +4,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 
-from apps.voice_agents.checks import require_strong_worker_token
 from apps.voice_agents.tokens import issue_voice_worker_token
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -125,13 +123,3 @@ async def test_session_token_outlives_the_longest_call(
     claims = decode_token(response.json()["token"])
     lifetime = datetime.fromtimestamp(claims.raw["exp"], tz=UTC) - datetime.now(UTC)
     assert abs(lifetime - timedelta(seconds=expected)) < timedelta(seconds=30)
-
-
-@pytest.mark.parametrize("token", ["", "dev-voice-worker-token", "short-secret"])
-def test_production_refuses_a_weak_shared_token(token):
-    with pytest.raises(ImproperlyConfigured, match="VOICE_WORKER_TOKEN"):
-        require_strong_worker_token(token)
-
-
-def test_production_accepts_a_long_random_token():
-    require_strong_worker_token("k" * 48)

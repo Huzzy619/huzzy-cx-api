@@ -1,0 +1,102 @@
+---
+title: "Use Kora in your AI app"
+description: "Ask about your workspace, and prepare drafts, from Claude, ChatGPT or Cursor."
+icon: "blocks"
+---
+
+Connect an AI app to Kora and ask it about your conversations, campaigns and figures without leaving the app. It can also prepare drafts for you to finish in the console.
+
+Kora is a remote [MCP](https://modelcontextprotocol.io) server. You sign in with your Kora account, so there is no API key to paste.
+
+<Note>
+  To give **your agents** tools from **your** MCP server, see [Connect an MCP server](/build/integrations/mcp). That is the opposite direction.
+</Note>
+
+## What it can do
+
+| | |
+| --- | --- |
+| **Read** | What your role lets you see, such as conversations, customers, reports, campaigns and AI agents |
+| **Prepare drafts** | AI agents, workflows, campaigns and test scenarios, when your role allows it |
+| **Never** | Publish, call or message anyone, pause campaigns or change live settings |
+
+Drafts also follow the workspace's [Ask Kora settings](/build/ask-kora). If Kora can't make changes for your role there, a connected app can't prepare drafts either.
+
+## Allow it in your workspace
+
+Connected apps are off until an owner or admin turns them on.
+
+<Steps>
+  <Step title="Open Connected apps">
+    Go to **Settings > Connected apps**.
+  </Step>
+  <Step title="Turn it on">
+    Turn on **Let people connect AI apps**.
+  </Step>
+  <Step title="Copy the address">
+    Copy the **Server address**. Everyone in the workspace uses the same one.
+  </Step>
+</Steps>
+
+<Warning>
+  What an app reads, including customer conversations, goes to the company that makes the app. Check that this fits your privacy rules before you turn it on.
+</Warning>
+
+## Connect your app
+
+Menu names change from time to time, so check the app's own help if yours looks different.
+
+<Tabs>
+  <Tab title="Claude">
+    1. Open the **Connectors** settings and choose **Add custom connector**. On Team and Enterprise plans, an owner adds it once under **Organization settings > Connectors**.
+    2. Paste the server address and select **Add**.
+    3. Select **Connect** and sign in to Kora.
+  </Tab>
+  <Tab title="Claude Code">
+    Replace `SERVER_ADDRESS` with the one you copied.
+
+    ```bash
+    claude mcp add --transport http kora SERVER_ADDRESS
+    ```
+
+    Then run `/mcp`, choose **kora** and sign in.
+  </Tab>
+  <Tab title="ChatGPT">
+    Custom servers may need developer mode, and depend on your plan. On a business plan, an admin may have to allow them first.
+
+    1. In ChatGPT on the web, open the settings for apps or connectors and create a custom one.
+    2. Paste the server address and choose **OAuth**.
+    3. Select **Create** and sign in to Kora.
+  </Tab>
+  <Tab title="Cursor">
+    Add this to `~/.cursor/mcp.json` with the address you copied, then sign in when Cursor asks:
+
+    ```json
+    {
+      "mcpServers": {
+        "kora": { "url": "SERVER_ADDRESS" }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+When you sign in, Kora first asks whether you trust the app. Only continue if you started this yourself. Then choose the **Workspace**, check what the app can read and prepare, and select **Connect**.
+
+A connection covers one workspace. To use another, connect the app again and choose that one.
+
+## Things to try
+
+- "What were the main reasons customers called last week?"
+- "Which campaigns are running, and how are they doing?"
+- "Draft an agent that answers delivery questions for our Lagos centre."
+
+## Disconnect an app
+
+Open **My profile** and select **Disconnect** beside the app under **Your connected apps**. Owners and admins can disconnect anyone's app in **Settings > Connected apps**. It stops working straight away, and drafts it made stay in Kora.
+
+An app also stops when the person leaves the workspace, or when an owner or admin turns off **Let people connect AI apps**. A change to someone's role applies from the app's next request.
+
+## Limits
+
+Each person can make 60 requests a minute, across all their apps. What an app does is recorded in the workspace's audit log.

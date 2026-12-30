@@ -3,11 +3,12 @@
 from uuid import UUID
 
 from django.http import HttpResponse
-from ninja import Router
+from ninja import File, Form, Router
+from ninja.files import UploadedFile
 from ninja.pagination import paginate
 
 from apps.common.client import client_for
-from apps.common.exceptions import KoraError
+from apps.common.exceptions import KoraError, ValidationError
 from apps.common.http import kora_http
 from apps.common.pagination import PageEnvelope
 from apps.common.permissions import Permission
@@ -17,13 +18,20 @@ from apps.customers.schemas import (
     CustomerDetailRead,
     CustomerListItem,
     CustomerRead,
+    CustomerUpdate,
     IdentifierRevealOut,
+    IdentityCheckIn,
+    IdentityCheckOut,
+    ImportGuide,
+    ImportResult,
 )
+from apps.customers.services import file_import, identity_check
 from apps.customers.services.customers import (
     CreateCustomerService,
     ListCustomersService,
     customer_detail,
     reveal_identifier,
+    update_customer,
 )
 
 router = Router(tags=["customers"], auth=UniversalAuthBearer())
@@ -46,6 +54,7 @@ async def post_customer(request, payload: CustomerCreate):
             organisation_id=request.auth.organisation_id,
             display_name=payload.display_name,
             external_reference=payload.external_reference,
+            email=payload.email,
             phone=payload.phone,
         ).process()
     except KoraError as exc:
@@ -53,11 +62,80 @@ async def post_customer(request, payload: CustomerCreate):
     return 201, customer
 
 
+# Fixed paths come before /{customer_id}.
+@router.get("/identity-check", response=IdentityCheckOut)
+@require_permission(Permission.INTERACTIONS_READ)
+async def get_identity_check(request):
+    organisation_id = request.auth.organisation_id
+    return {
+        "method": await identity_check.identity_method(organisation_id),
+        "chosen": await identity_check.has_chosen(organisation_id),
+    }
+
+
+@router.put("/identity-check", response=IdentityCheckOut)
+@require_permission(Permission.ORGANISATIONS_MANAGE)
+async def put_identity_check(request, payload: IdentityCheckIn):
+    method = await identity_check.choose_identity_method(
+        organisation_id=request.auth.organisation_id,
+        user_id=request.auth.user_id,
+        method=payload.method,
+    )
+    return {"method": method, "chosen": True}
+
+
+@router.get("/import", response=ImportGuide)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def get_import_guide(request):
+    return {
+        "columns": list(file_import.COLUMNS),
+        "template": file_import.template_csv(),
+    }
+
+
+@router.post("/import", response=ImportResult)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def post_import(
+    request,
+    file: UploadedFile = File(...),  # noqa: B008 - ninja's multipart marker
+    columns: str = Form("{}"),
+    check_only: bool = Form(True),
+):
+    try:
+        if (file.size or 0) > file_import.MAX_BYTES:
+            raise ValidationError("The file is larger than 5 MB.")
+        return await file_import.import_customers(
+            organisation_id=request.auth.organisation_id,
+            user_id=request.auth.user_id,
+            content=file.read(),
+            columns=file_import.chosen_columns(columns),
+            check_only=check_only,
+        )
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+
+
+@router.patch("/{customer_id}", response=CustomerRead)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def patch_customer(request, customer_id: UUID, payload: CustomerUpdate):
+    try:
+        return await update_customer(
+            organisation_id=request.auth.organisation_id,
+            customer_id=customer_id,
+            user_id=request.auth.user_id,
+            changes=payload.model_dump(exclude_unset=True),
+        )
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+
+
 @router.get("/{customer_id}", response=CustomerDetailRead)
 @require_permission(Permission.INTERACTIONS_READ)
 async def get_customer(request, customer_id: UUID):
     return await customer_detail(
-        organisation_id=request.auth.organisation_id, customer_id=customer_id
+        organisation_id=request.auth.organisation_id,
+        customer_id=customer_id,
+        full_email=request.auth.has_permission(Permission.WORKFLOWS_PUBLISH),
     )
 
 

@@ -16,4 +16,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 COPY temporal_worker ./temporal_worker
 
+# A number, so Kubernetes can tell it is not root.
+RUN useradd --create-home --uid 10001 appuser
+USER 10001
+
 CMD ["python", "-m", "temporal_worker.worker"]

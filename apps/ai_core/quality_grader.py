@@ -20,20 +20,23 @@ from django.conf import settings
 
 from apps.ai_core.chat import (
     LlmUnavailable,
+    after_call_model_name,
     build_chat_model,
     chat_model_configured,
     message_text,
 )
+from apps.ai_core.prices import cost_usd
 from apps.common.db import release_db_connection
 
 logger = logging.getLogger(__name__)
 
 RUBRIC_KEY = "service-v1"
-PROMPT_VERSION = "service-v1.2"
+PROMPT_VERSION = "service-v1.5"
 DIMENSION_MAX = 20
 MAX_TURNS = 200
 MAX_TURN_CHARS = 600
-MAX_TOOL_CHARS = 1200
+# A knowledge search returns about 3,500: cut shorter, a correct answer looks made up.
+MAX_TOOL_CHARS = 4000
 
 DIMENSIONS: dict[str, str] = {
     "Accuracy": (
@@ -65,8 +68,8 @@ _SYSTEM_PROMPT = (
     "tool results; never invent events. A line starting (tool) is what a system "
     "returned to the agent at that point: treat it as true, and as something the "
     "customer did not see. An action or fact it supports is not an "
-    "invention. For every dimension give 1 to 3 evidence items, each citing the turn "
-    "number it comes from and a short note (one sentence) explaining "
+    "invention. For every dimension give 1 or 2 evidence items, each citing the turn "
+    "number it comes from and a note of at most 20 words explaining "
     "why it raised or lowered the score. If a dimension does not apply (for "
     "example no identity check was needed), score it on whether the agent "
     "behaved correctly and cite the turn that shows it.\n\n"
@@ -114,7 +117,9 @@ def _turns_text(
     lines = []
     after: dict[int, list[str]] = {}
     for item in tool_results or []:
-        text = str(item["result"])[:MAX_TOOL_CHARS]
+        text = str(item["result"])
+        if len(text) > MAX_TOOL_CHARS:
+            text = f"{text[:MAX_TOOL_CHARS]} [there was more, not shown here]"
         after.setdefault(item["after_turn"], []).append(
             f"(tool) {item['name']}: {text}"
         )
@@ -175,7 +180,7 @@ def _parse(raw: str, *, turn_indexes: set[int]) -> tuple[dict, list]:
 
 class QualityGrader:
     def __init__(self) -> None:
-        self._model = str(getattr(settings, "AI_MODEL", "") or "").strip()
+        self._model = after_call_model_name()
 
     @property
     def available(self) -> bool:
@@ -211,7 +216,11 @@ class QualityGrader:
         try:
             # Fits inside the 30s Temporal activity; a timeout records a failed grade.
             llm = build_chat_model(
-                model=self._model, temperature=0, timeout=25, max_retries=0
+                model=self._model,
+                temperature=0,
+                timeout=25,
+                max_retries=0,
+                effort="medium",
             )
             await release_db_connection()
             response = await llm.ainvoke(messages)
@@ -239,11 +248,14 @@ class QualityGrader:
         )
 
 
-def estimate_cost_usd(*, input_tokens: int, output_tokens: int) -> float | None:
-    """Priced only when the operator sets per-million-token prices."""
+def estimate_cost_usd(
+    *, input_tokens: int, output_tokens: int, model: str = ""
+) -> float | None:
+    """At the operator's per-million-token prices when set, else the model's."""
 
     price_in = float(getattr(settings, "AI_PRICE_INPUT_PER_MTOK_USD", 0) or 0)
     price_out = float(getattr(settings, "AI_PRICE_OUTPUT_PER_MTOK_USD", 0) or 0)
     if not price_in and not price_out:
-        return None
+        known = cost_usd(model, input_tokens=input_tokens, output_tokens=output_tokens)
+        return None if known is None else float(known)
     return round((input_tokens * price_in + output_tokens * price_out) / 1e6, 6)

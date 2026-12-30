@@ -17,6 +17,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
+from apps.ai_core.usage import ai_job
 from apps.common.db import atomic_core
 from apps.common.exceptions import (
     InsufficientCreditsError,
@@ -488,7 +489,8 @@ async def execute_scenario(result_id) -> None:
 
     from apps.voice_agents.services import suite_engine
     from apps.voice_agents.services.call_clock import local_now, with_clock
-    from apps.voice_agents.services.text_tools import load_toolbox
+    from apps.voice_agents.services.call_variables import apply_test_person
+    from apps.voice_agents.services.text_tools import answer_as, load_toolbox
 
     claimed = await _claim(result_id)
     if claimed is None:
@@ -508,22 +510,26 @@ async def execute_scenario(result_id) -> None:
                 "Audio test runs are not set up for this workspace yet."
             )
         now = await local_now(organisation_id=run.organisation_id)
-        config = with_clock(config, now)
+        config = with_clock(apply_test_person(config), now)
         toolbox = await load_toolbox(organisation_id=run.organisation_id, config=config)
-        sim = await suite_engine.simulate(
-            config=config,
-            scenario=scenario,
-            integration_specs=toolbox.integration_specs,
-            organisation_id=run.organisation_id,
-            verified_only=toolbox.verified_only,
-        )
+        config = await answer_as(toolbox, "")
+        async with ai_job("agent_tests", organisation_id=run.organisation_id):
+            sim = await suite_engine.simulate(
+                config=config,
+                scenario=scenario,
+                integration_specs=toolbox.integration_specs,
+                organisation_id=run.organisation_id,
+                verified_only=toolbox.verified_only,
+                identity_method=toolbox.identity_method,
+            )
         transcript = sim.transcript
         assertions = suite_engine.score(scenario=scenario, sim=sim)
         passed = all(row["passed"] for row in assertions)
         if scenario.get("judge_enabled"):
-            verdict = await suite_engine.judge(
-                config=config, scenario=scenario, sim=sim
-            )
+            async with ai_job("agent_tests", organisation_id=run.organisation_id):
+                verdict = await suite_engine.judge(
+                    config=config, scenario=scenario, sim=sim
+                )
             if verdict.get("passed") is not True:
                 passed = False
         status = (

@@ -18,6 +18,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
+from apps.ai_core.usage import ai_job
 from apps.assistant.llm import ModelTier, default_model
 from apps.assistant.models import AssistantMessage, AssistantThread
 from apps.assistant.repositories.assistant import assistant_message_repository
@@ -43,6 +44,7 @@ def _fallback_title(question: str) -> str:
     return title if len(title) <= TITLE_LENGTH else title[: TITLE_LENGTH - 1] + "…"
 
 
+@ai_job("ask_kora_title")
 async def model_title(question: str) -> str:
     """A short title from the fast model; the question itself if that fails."""
 

@@ -14,6 +14,7 @@ from voice_worker.builders.agent.instructions import InstructionsBuilder
 from voice_worker.builders.context import VoiceAgentContext
 from voice_worker.config.constants import (
     TOOL_END_INTERACTION,
+    TOOL_RECALL,
     TOOL_SWITCH_LANGUAGE,
     TOOL_TRANSFER_SUBAGENT,
 )
@@ -22,9 +23,10 @@ from voice_worker.config.schemas import SubAgentConfig
 logger = logging.getLogger(__name__)
 
 # A sub-agent can always end the call, hand over to another specialist, and
-# keep following the caller's language (each only if the agent has it).
+# keep following the caller's language and look up their earlier conversations
+# (each only if the agent has it).
 ALWAYS_AVAILABLE = frozenset(
-    {TOOL_TRANSFER_SUBAGENT, TOOL_END_INTERACTION, TOOL_SWITCH_LANGUAGE}
+    {TOOL_TRANSFER_SUBAGENT, TOOL_END_INTERACTION, TOOL_SWITCH_LANGUAGE, TOOL_RECALL}
 )
 
 

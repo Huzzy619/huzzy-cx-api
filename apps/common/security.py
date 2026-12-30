@@ -155,6 +155,9 @@ class UniversalAuthBearer(AsyncHttpBearer):
         if payload.get("token_kind") == "voice_worker":
             # Session-bound voice worker tokens use the dedicated worker auth.
             raise PermissionDenied("Voice worker tokens cannot authenticate users.")
+        if payload.get("token_kind") == "connected_app":
+            # AI apps reach Kora only through our MCP server (apps/mcp_server).
+            raise PermissionDenied("Connected app tokens only work through MCP.")
 
         org_id = payload.get("org_id") or payload.get("organisation_id")
         if not org_id:
@@ -194,9 +197,10 @@ class UniversalAuthBearer(AsyncHttpBearer):
         if not membership["organisation_active"]:
             raise PermissionDenied("Organisation is not active.")
 
+        # The role decides, not the token: a demotion must take effect at once.
         role_scopes = permissions_for_role(membership["role"])
-        token_scopes = payload.get("scopes") or []
-        scopes = list(role_scopes) if not token_scopes else list(token_scopes)
+        token_scopes = payload.get("scopes") or role_scopes
+        scopes = [scope for scope in token_scopes if scope in role_scopes]
 
         return SecurityContext(
             user_id=membership["user_id"],

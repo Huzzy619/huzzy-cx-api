@@ -5,7 +5,7 @@ variables. ``DJANGO_SECRET_KEY`` has no usable default here so a misconfigured
 deployment fails fast rather than running with the development key.
 """
 
-from apps.voice_agents.checks import require_strong_worker_token
+from apps.common.secret_checks import require_strong_secret
 
 from .base import *  # noqa: F403
 from .base import env
@@ -33,5 +33,18 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
-# Voice workers.
-require_strong_worker_token(VOICE_WORKER_TOKEN)  # noqa: F405
+# Each of these lets its holder act as someone else: a signed-in user, a worker,
+# or the server that signs in AI apps.
+require_strong_secret("DJANGO_SECRET_KEY", str(SECRET_KEY))
+if AUTH_JWT_ALGORITHM.startswith("HS"):  # noqa: F405
+    require_strong_secret("AUTH_JWT_SECRET", AUTH_JWT_SECRET)  # noqa: F405
+require_strong_secret("VOICE_WORKER_TOKEN", VOICE_WORKER_TOKEN)  # noqa: F405
+require_strong_secret("TEMPORAL_WORKER_TOKEN", TEMPORAL_WORKER_TOKEN)  # noqa: F405
+# Left blank, no AI app can sign in, so these are only checked when set.
+for _name, _value in {
+    "MCP_CLIENT_SECRET": MCP_CLIENT_SECRET,  # noqa: F405
+    "MCP_SIGNING_KEY": MCP_SIGNING_KEY,  # noqa: F405
+    "MCP_STORAGE_KEY": MCP_STORAGE_KEY,  # noqa: F405
+}.items():
+    if _value:
+        require_strong_secret(_name, _value)

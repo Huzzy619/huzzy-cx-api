@@ -15,7 +15,11 @@ from apps.ai_core.quality_grader import (
 
 pytestmark = pytest.mark.unit
 
-MODEL = dict(AI_MODEL="openai:test-model", OPENAI_API_KEY="test-key")
+MODEL = dict(
+    AI_MODEL="openai:test-model",
+    AI_MODEL_AFTER_CALL="",
+    OPENAI_API_KEY="test-key",
+)
 
 TURNS = [
     {"index": 0, "speaker": "agent", "text": "Hello, Kora Bank.", "start_ms": 0},
@@ -140,3 +144,18 @@ async def test_tool_results_are_shown_after_the_turn_they_followed(monkeypatch):
     at = lines.index("(tool) freezeCard: frozen")
     assert lines[at - 1].startswith("[1]")
     assert lines[at + 1].startswith("[2]")
+
+
+@override_settings(**MODEL)
+async def test_a_whole_knowledge_result_is_shown_and_a_cut_one_says_so(monkeypatch):
+    seen: list = []
+    _stub(monkeypatch, _answer(), seen)
+    results = [
+        {"after_turn": 1, "name": "search", "result": "x" * 3400 + " Lekki 10-14"},
+        {"after_turn": 1, "name": "search", "result": "y" * 9000},
+    ]
+    await QualityGrader().grade(turns=TURNS, context={}, tool_results=results)
+
+    shown = str(seen[-1].content)
+    assert "Lekki 10-14" in shown
+    assert "y [there was more, not shown here]" in shown

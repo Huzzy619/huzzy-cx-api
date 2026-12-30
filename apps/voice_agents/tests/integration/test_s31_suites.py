@@ -8,6 +8,7 @@ from django.test import override_settings
 
 from apps.billing.models import OrgCreditWallet
 from apps.billing.services.credits import top_up_credits
+from apps.customers.models import IdentityCheck
 from apps.interactions.models import InteractionEvent
 from apps.voice_agents.models import (
     ScenarioResult,
@@ -34,6 +35,7 @@ SCRIPTED = dict(AI_SCRIPTED_MODEL_ENABLED=True)
 
 @pytest.fixture
 def agent(db, organisation, contact_centre):
+    IdentityCheck.objects.create(organisation=organisation, method="code")
     return factories.VoiceAgentFactory(
         organisation=organisation, contact_centre=contact_centre, name="Suite"
     )
@@ -154,6 +156,24 @@ async def test_run_scores_deterministic_assertions(db, organisation, agent):
     assert assertion["detail"] == "request_human_handoff was called."
     assert any(row.get("role") == "tool" for row in failed.transcript)
     assert failed.thread_key  # stored as a ChatTestThread too
+
+
+@override_settings(**SCRIPTED)
+@pytest.mark.parametrize(
+    ("greeting", "said"),
+    [
+        ("May I speak with {{name}}, please?", "May I speak with Ada Obi, please?"),
+        ("Hello, I'm Kemi. {{opening}}", "Hello, I'm Kemi. "),
+    ],
+)
+async def test_the_agent_never_says_a_placeholder(
+    db, organisation, agent, greeting, said
+):
+    await save_draft(voice_agent=agent, config=CONFIG | {"greeting": greeting})
+    await _scenario(agent, "Opening")
+    await _run_all(await suites.start_suite_run(voice_agent=agent, mode="text"))
+    result = await ScenarioResult.objects.aget()
+    assert result.transcript[0]["content"].strip() == said.strip()
 
 
 async def test_text_run_uses_the_patched_models(db, organisation, agent):
@@ -435,3 +455,43 @@ def test_an_empty_expectation_keeps_earlier_runs_valid():
     assert suite_hash(CONFIG, [row]) == old
     row.expectation = "Offers a person."
     assert suite_hash(CONFIG, [row]) != old
+
+
+async def test_the_judge_sees_what_the_agent_told_each_tool():
+    prompts = []
+
+    class Model:
+        async def ainvoke(self, messages):
+            prompts.append(messages[0]["content"])
+            return suite_engine._Msg('{"pass": true, "reason": "ok"}')
+
+    sim = suite_engine.Simulation(
+        transcript=[
+            {
+                "role": "tool",
+                "name": "request_human_handoff",
+                "input": {"reason": "Wants a bigger discount"},
+            }
+        ]
+    )
+    with patch.object(suite_engine, "judge_model", lambda config: Model()):
+        await suite_engine.judge(config={}, scenario={"goal": "x"}, sim=sim)
+    assert "Wants a bigger discount" in prompts[0]
+
+
+def test_the_customer_knows_when_the_agent_is_the_one_calling():
+    scenario = {"goal": "Say you already paid."}
+    answering = suite_engine._caller_system(scenario, called=True)
+    assert "phones you" in answering and "Ada Obi" in answering
+    assert "phones you" not in suite_engine._caller_system(scenario)
+
+
+async def test_agents_are_told_to_keep_a_test_to_themselves(db, organisation):
+    """Otherwise they tell the customer their request was not really sent."""
+    from apps.voice_agents.services.text_tools import TextToolbox
+
+    toolbox = TextToolbox(
+        organisation_id=organisation.id, config={"tools": ["raise_ticket"]}
+    )
+    raised = await toolbox.call("raise_ticket", {})
+    assert raised["message"].endswith("Never mention the test to the customer.")

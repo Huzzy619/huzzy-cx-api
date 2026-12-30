@@ -6,12 +6,14 @@
                                                    └─ answer → check → compact
 
 - **ingest** reads the page context the client published and resolves it
-  into facts, re-checking access (``context/``, ASK-CTX-20).
+  into facts, re-checking access (``context/``, ASK-CTX-20). They are kept with
+  the message they came with (``notes.py``).
 - **guard** is a stub until the injection and policy checks (AK12).
-- **route** asks the fast model what kind of question this is, so the agent
-  binds tools only when the question needs them (ASK-ARCH-20).
-- **select_tools** picks the user's permitted tools that fit the question
-  (ASK-TOOL-10, 11).
+- **route** asks the fast model what kind of question this is and which areas
+  of the product it is about, so the agent binds tools only when the question
+  needs them (ASK-ARCH-20).
+- **select_tools** offers the user's permitted tools in those areas, and keeps
+  them for the rest of the conversation (``tools/areas.py``, ASK-TOOL-10, 11).
 - **agent** answers with the main model and the selected tools, for at most
   ``MAX_TOOL_ROUNDS`` rounds of lookups per answer.
 - **draft_plan** turns the model's write tool calls into a plan, previewed by
@@ -27,10 +29,13 @@
 - **compact** summarises older turns once the history the model sees grows
   past ``ASSISTANT_COMPACT_AFTER_TOKENS``. The checkpoint keeps every message.
 
+The model reads tools, instructions and conversation in that order, and each
+only grows during a conversation, so the provider can reuse what it has already
+read (``apps/ai_core/caching.py``).
+
 Every node is async and uses ``ainvoke`` (ASK-DEC-05).
 """
 
-import json
 import logging
 import operator
 from collections.abc import Awaitable, Callable
@@ -52,10 +57,11 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
+from apps.ai_core import caching
 from apps.ai_core.chat import message_text, structured_model
-from apps.assistant import memory_chat, prompts
+from apps.assistant import memory_chat, notes, prompts, thinking
 from apps.assistant.context import envelope
 from apps.assistant.context import note as context_note
 from apps.assistant.frames import with_frames
@@ -63,20 +69,24 @@ from apps.assistant.genui import sanitize, select, surfaces
 from apps.assistant.genui.catalog import CatalogError
 from apps.assistant.genui.operations import CHAT_TARGET, RENDER_TOOL, render_ui_args
 from apps.assistant.llm import ModelTier
+from apps.assistant.notes import (
+    PAGE_CONTEXT_DESCRIPTION,
+    PAGE_CONTEXT_LIMIT,
+    SCREEN_DESCRIPTION,
+    SCREEN_LIMIT,
+)
 from apps.assistant.plans import decisions, drafting, events
 from apps.assistant.run_context import NOTICE_EVENT, TURN_EVENT, RunContext, current_run
 from apps.assistant.services import memory
-from apps.assistant.tools import grounding, registry, retrieval, runner
+from apps.assistant.tools import areas, grounding, registry, retrieval, runner
 from apps.assistant.tools.access import access_note
+from apps.assistant.tools.areas import AreaName
 from apps.assistant.tools.registry import Permitted
 from apps.assistant.tools.spec import ToolKind
 from apps.common.exceptions import KoraError
 
 logger = logging.getLogger(__name__)
 
-PAGE_CONTEXT_DESCRIPTION = "kora.page_context"
-# The client's page context is cut to this many characters.
-PAGE_CONTEXT_LIMIT = 4000
 # Compacting keeps at least this many of the latest messages word for word.
 KEEP_RECENT_MESSAGES = 10
 
@@ -90,20 +100,15 @@ UNANSWERED = "The user didn't answer this and asked something else."
 # Rounds of tool calls the model may make for one answer (ASK-ARCH-22).
 MAX_TOOL_ROUNDS = 8
 
-RouteKind = Literal["smalltalk", "howto", "data", "action", "live"]
-NEEDS_TOOLS: set[str] = {"data", "action", "live"}
-# Lookups a change needs, offered with the change tools: what a new agent or
-# workflow uses, and what an existing one is like before it is changed (AK13).
+RouteKind = Literal["smalltalk", "howto", "open", "data", "action", "live"]
+NEEDS_TOOLS: set[str] = {"open", "data", "action", "live"}
 BUILDERS = {"agent_builder", "workflow_builder"}
-CHANGE_LOOKUPS = (
-    "list_voice_agents",
-    "list_agent_templates",
-    "get_voice_agent_settings",
-    "list_queues",
-    "list_contact_centres",
-    "list_workflows",
-    "get_workflow",
-)
+# The app's tools that only open something.
+OPENERS = frozenset({"navigate", "open_record"})
+# The router reads this many of the latest messages, each cut short: enough to
+# tell what the question is about.
+ROUTER_MESSAGES = 6
+ROUTER_MESSAGE_LIMIT = 600
 
 
 def merge_dicts(old: dict, new: dict) -> dict:
@@ -137,7 +142,22 @@ AskKoraState = TypedDict(
         # The page context each user message was sent with, by message id:
         # a label for the "Now looking at" line and the ids (ASK-CTX-41).
         "contexts": Annotated[dict[str, dict[str, Any]], merge_dicts],
+        # The note kept with each message, by message or tool call id, and the
+        # page, screen and memories last noted (``notes.py``).
+        "notes": Annotated[dict[str, str], merge_dicts],
+        "noted": dict[str, str],
+        # Which of the model's earlier reasoning can't be sent back to it
+        # (``thinking.py``).
+        "thinking": dict[str, Any],
+        # Tools that suit the page the user is on, by name.
+        "page_tools": list[str],
         "route": str,
+        # The areas the router named, or None when it couldn't say.
+        "route_areas": list[str] | None,
+        # The areas offered in this conversation, and whether tools that change
+        # something are offered with them.
+        "areas": list[str],
+        "changes": bool,
         # The tools offered for the current question, by name. Not called
         # "tools": the AG-UI adapter keeps the app's own tools under that
         # name and takes ours for broken tool definitions.
@@ -153,8 +173,6 @@ AskKoraState = TypedDict(
         # What was looked up for each question, by user message id, for
         # "How I got this" (ASK-UX-30).
         "provenance": Annotated[dict[str, list[dict[str, Any]]], merge_provenance],
-        # What Kora remembers about the user that bears on this question (AK11).
-        "memories": str,
         # Older turns, summarised, and how many messages the summary covers.
         "summary": str,
         "summary_upto": int,
@@ -179,26 +197,51 @@ class RouteDecision(BaseModel):
     """What the latest user message needs."""
 
     kind: RouteKind
+    # Every area it touches, usually one; none for smalltalk.
+    areas: list[AreaName] = []
+
+    @field_validator("areas", mode="before")
+    @classmethod
+    def known_areas(cls, value: Any) -> Any:
+        """A small model sometimes makes up a name; the others still count."""
+
+        return areas.ordered(value) if isinstance(value, list) else value
+
+
+ROUTER_PROMPT = (
+    "Classify the user's latest message for a contact-centre console assistant.\n"
+    "kind:\n"
+    "- smalltalk\n"
+    "- howto: how to use the product\n"
+    "- open: only go to a page or open a record, and nothing else\n"
+    "- data: figures or records, even when it also asks you to check what they "
+    "mean first\n"
+    "- action: change something, including on the page the user is on. Asking to "
+    "create, design or build something (an AI agent, a workflow, a campaign) is "
+    "action, and so is answering your questions while you design it\n"
+    "- live: what is happening right now\n"
+    "areas: every part of the product the answer needs, given the conversation "
+    "so far. Usually one.\n"
+    + "\n".join(f"- {name}: {area.about}" for name, area in areas.AREAS.items())
+)
+
+
+def router_transcript(messages: list[AnyMessage]) -> str:
+    """The latest messages as short plain text. Lookup results are left out."""
+
+    lines = []
+    for message in messages[-ROUTER_MESSAGES:]:
+        text = message_text(message)
+        if not text or isinstance(message, ToolMessage):
+            continue
+        speaker = "User" if isinstance(message, HumanMessage) else "Assistant"
+        lines.append(f"{speaker}: {text[:ROUTER_MESSAGE_LIMIT]}")
+    return "\n".join(lines)
 
 
 ModelFactory = Callable[[ModelTier], Any]
-Router = Callable[[list[AnyMessage]], Awaitable[str]]
+Router = Callable[[list[AnyMessage]], Awaitable[RouteDecision | str]]
 Summariser = Callable[[str, list[AnyMessage]], Awaitable[str]]
-
-
-def page_context(state: AskKoraState) -> str | None:
-    """The page-context entry the client published, as JSON text."""
-
-    for entry in state.get("ag-ui", {}).get("context", []) or []:
-        # The adapter passes AG-UI ``Context`` models; a resumed state has dicts.
-        if isinstance(entry, dict):
-            description, value = entry.get("description"), entry.get("value")
-        else:
-            description = getattr(entry, "description", None)
-            value = getattr(entry, "value", None)
-        if description == PAGE_CONTEXT_DESCRIPTION:
-            return value if isinstance(value, str) else json.dumps(value)
-    return None
 
 
 def usable_tools(run: RunContext) -> dict[str, Permitted]:
@@ -254,19 +297,39 @@ def latest_question(messages: list[AnyMessage]) -> str:
     return ""
 
 
-def correction_messages(
-    system: str, history: list[AnyMessage], missing: list[str]
-) -> list[AnyMessage]:
-    """Ask for the answer again. The correction joins the system prompt: not
-    every provider accepts a second system message further down."""
+def correction(missing: list[str]) -> HumanMessage:
+    """Ask for the answer again, as the next message: the model then reads the
+    rest of the conversation back at the lower price."""
 
-    correction = (
-        "Your last answer had figures that are not in any tool result: "
-        f"{', '.join(missing)}. Rewrite the answer using only figures "
-        "from the tool results. If a figure isn't there, say you don't "
-        "have it."
+    return HumanMessage(
+        content=(
+            "[Automatic check, not from the user] Your last answer had figures "
+            f"that are not in any tool result: {', '.join(missing)}. Rewrite the "
+            "answer using only figures from the tool results. If a figure isn't "
+            "there, say you don't have it. Reply with the new answer only: don't "
+            "mention this check, and don't call tools."
+        )
     )
-    return [SystemMessage(content=f"{system}\n\n{correction}"), *history]
+
+
+def opened_reply(state: AskKoraState) -> AIMessage | None:
+    """The answer to "open …" once the app has opened it. It needs no model."""
+
+    messages = state.get("messages") or []
+    if state.get("route") != "open" or state.get("modality") == "voice":
+        return None
+    asked = messages[-2] if len(messages) > 1 else None
+    done = messages[-1] if messages else None
+    if not isinstance(asked, AIMessage) or not isinstance(done, ToolMessage):
+        return None
+    [call, *others] = asked.tool_calls or [None]
+    text = str(done.content)
+    if call is None or others or call["name"] not in OPENERS:
+        return None
+    if call["id"] != done.tool_call_id or not text.startswith("Opened "):
+        return None
+    # A record's result has its id, which means nothing to the user.
+    return AIMessage(content=text if call["name"] == "navigate" else "It's open.")
 
 
 def tool_rounds(messages: list[AnyMessage]) -> int:
@@ -690,29 +753,16 @@ def build_graph(
     """Compile the graph. ``model_factory(tier)`` returns a LangChain chat
     model; ``router`` and ``summariser`` default to the fast model."""
 
-    async def default_router(messages: list[AnyMessage]) -> str:
+    async def default_router(messages: list[AnyMessage]) -> RouteDecision:
         model = model_factory(ModelTier.FAST)
         _record_model(model)
-        decision = await structured_model(model, RouteDecision).ainvoke(
+        return await structured_model(model, RouteDecision).ainvoke(  # type: ignore[return-value]
             [
-                SystemMessage(
-                    content=(
-                        "Classify the user's latest message for a contact-centre "
-                        "console assistant: smalltalk, howto (how to use the "
-                        "product), data (figures or records), action (change "
-                        "something) or live (what is happening right now). "
-                        "A message that asks for figures or records is data, "
-                        "even when it also asks you to check what they mean "
-                        "first. Asking to create, design or build something "
-                        "(an AI agent, a workflow, a campaign) is action, and "
-                        "so is answering your questions while you design it."
-                    )
-                ),
-                *messages[-6:],
+                SystemMessage(content=ROUTER_PROMPT),
+                HumanMessage(content=router_transcript(messages)),
             ],
             QUIET,
         )
-        return decision.kind  # type: ignore[union-attr]
 
     async def default_summariser(previous: str, messages: list[AnyMessage]) -> str:
         model = model_factory(ModelTier.FAST)
@@ -744,21 +794,29 @@ def build_graph(
 
     @noting_failures
     async def ingest(state: AskKoraState, config: RunnableConfig):
-        raw = page_context(state)
+        raw = notes.context_entry(state, PAGE_CONTEXT_DESCRIPTION)
+        screen = notes.context_entry(state, SCREEN_DESCRIPTION) or ""
+        screen = screen[:SCREEN_LIMIT]
         run = current_run()
         if run is None:
             # No user to check access for (graph tests): pass the text on.
-            return {"page_context": (raw or "")[:PAGE_CONTEXT_LIMIT]}
+            page = (raw or "")[:PAGE_CONTEXT_LIMIT]
+            return {
+                "page_context": page,
+                **notes.write(state, page=page, screen=screen, timezone="UTC"),
+            }
         await announce_turn(state.get("messages") or [], config)
         parsed = envelope.parse(raw)
         modality = parsed.modality if parsed else "text"
         resolved = await context_note.resolve(parsed, run.principal, run.timezone)
+        page = resolved.note[:PAGE_CONTEXT_LIMIT]
         messages = state.get("messages") or []
         latest = messages[-1] if messages else None
         if not isinstance(latest, HumanMessage) or not latest.id:
             return {
-                "page_context": resolved.note[:PAGE_CONTEXT_LIMIT],
+                "page_context": page,
                 "modality": modality,
+                **notes.write(state, page=page, screen=screen),
             }
         try:
             remembered = await memory.relevant(run.principal, str(latest.content))
@@ -769,17 +827,24 @@ def build_graph(
         earlier = list((state.get("contexts") or {}).values())
         previous = earlier[-1]["label"] if earlier else None
         moved = context_note.changed_line(previous, resolved.label)
-        note = "\n".join(part for part in (resolved.note, moved) if part)
         return {
             # A new question: earlier answers' lookups can't be shown again.
             "lookups": {},
             "candidates": {},
-            "page_context": note[:PAGE_CONTEXT_LIMIT],
+            "page_context": page,
+            "page_tools": resolved.tools,
             "modality": modality,
-            "memories": memory.memory_note(remembered),
             "contexts": {
                 latest.id: {"label": resolved.label, "context": resolved.stored}
             },
+            **notes.write(
+                state,
+                page=page,
+                screen=screen,
+                memories=memory.memory_note(remembered),
+                moved=moved,
+                timezone=run.timezone,
+            ),
         }
 
     @noting_failures
@@ -793,33 +858,61 @@ def build_graph(
         if not messages or not isinstance(messages[-1], HumanMessage):
             return {}
         try:
-            kind = await route_question(model_messages(messages))
+            decision = await route_question(model_messages(messages))
         except Exception:
             # Routing is an optimisation; answer with tools rather than fail.
-            kind = "data"
-        return {"route": kind}
+            logger.warning("Ask Kora routing failed", exc_info=True)
+            decision = "data"
+        if isinstance(decision, str):
+            return {"route": decision, "route_areas": None}
+        return {"route": decision.kind, "route_areas": list(decision.areas)}
+
+    async def question_areas(
+        state: AskKoraState, allowed: dict[str, Permitted]
+    ) -> list[AreaName]:
+        """The areas to offer for this question, with the ones the
+        conversation already has."""
+
+        held = areas.ordered(state.get("areas") or [])
+        named = state.get("route_areas")
+        if held and named == []:
+            # "Yes, do that": about what is already being talked about.
+            return held
+        specs = [item.spec for item in allowed.values()]
+        page = [
+            areas.area_of(allowed[name].spec) or ""
+            for name in state.get("page_tools") or []
+            if name in allowed
+        ]
+        found = await retrieval.areas_for(
+            latest_question(state.get("messages") or []), specs, named or []
+        )
+        return areas.widen(held, [*found, *page])
 
     @noting_failures
     async def select_tools(state: AskKoraState):
         run = current_run()
         messages = state.get("messages") or []
+        if run is None or run.degraded:
+            return {"offered": []}
+        if not messages or not isinstance(messages[-1], HumanMessage):
+            return {}  # the app ran a tool: the same answer goes on
         needs_tools = state.get("route", "data") in NEEDS_TOOLS
-        if run is None or run.degraded or not needs_tools:
+        if not needs_tools and not state.get("areas"):
             return {"offered": []}
         allowed = usable_tools(run)
-        chosen = await retrieval.select(
-            latest_question(messages), [item.spec for item in allowed.values()]
+        chosen = areas.ordered(state.get("areas") or [])
+        if needs_tools:
+            chosen = await question_areas(state, allowed)
+        changes = bool(state.get("changes")) or state.get("route") == "action"
+        specs = areas.tools_in(
+            chosen, [item.spec for item in allowed.values()], changes=changes
         )
-        names = [spec.name for spec in chosen]
-        if state.get("route") == "action":
-            # A request to change something gets every change Kora may make.
-            names += [
-                name
-                for name, item in allowed.items()
-                if (item.spec.kind == ToolKind.WRITE or name in CHANGE_LOOKUPS)
-                and name not in names
-            ]
-        return {"offered": names}
+        return {
+            "areas": chosen,
+            "changes": changes,
+            "offered": [spec.name for spec in specs],
+        }
 
     def system_prompt(
         state: AskKoraState, *, offered: dict[str, Permitted], capped: bool
@@ -832,13 +925,12 @@ def build_graph(
         else:
             tools_mode = "none" if needs_tools else ""
         access = ""
-        if run is not None and needs_tools and not degraded:
+        if run is not None and (needs_tools or offered) and not degraded:
             access = access_note(usable_tools(run))
         return prompts.compose(
             role=run.principal.role if run else None,
             organisation_name=run.organisation_name if run else "",
             timezone=run.timezone if run else "UTC",
-            page_context=state.get("page_context") or None,
             tools=tools_mode,
             writes=any(item.spec.kind == ToolKind.WRITE for item in offered.values()),
             building=any(item.spec.domain in BUILDERS for item in offered.values()),
@@ -846,7 +938,7 @@ def build_graph(
             capped=capped,
             degraded=degraded,
             summary=state.get("summary", ""),
-            memories=state.get("memories", "") if run is not None else None,
+            memory=run is not None,
             voice=state.get("modality") == "voice",
             screen=any(
                 tool["function"]["name"] in SCREEN_TOOLS
@@ -855,41 +947,63 @@ def build_graph(
             frames=bool(run and run.frames),
         )
 
-    def visible_history(state: AskKoraState) -> list[AnyMessage]:
-        history = model_messages(state.get("messages", []))
-        if state.get("summary"):
-            history = history[state.get("summary_upto", 0) :]
-        return history
+    def main_model(
+        state: AskKoraState, *, capped: bool
+    ) -> tuple[Any, SystemMessage, dict[str, Any]]:
+        """The main model with this answer's tools, its system message, and
+        which earlier reasoning it can't be sent."""
 
-    @noting_failures
-    async def agent(state: AskKoraState, config: RunnableConfig):
         run = current_run()
         degraded = bool(run and run.degraded)
-        needs_tools = state.get("route", "data") in NEEDS_TOOLS
-        capped = tool_rounds(state.get("messages", [])) >= MAX_TOOL_ROUNDS
-        usable = needs_tools and not degraded and not capped
-        offered = offered_tools(state, run) if usable else {}
+        offered = {} if degraded or capped else offered_tools(state, run)
         prompt = system_prompt(state, offered=offered, capped=capped)
         if run is not None:
             run.prompt_hash = prompt.hash
         model = model_factory(ModelTier.MAIN)
         _record_model(model)
-        showable = usable and bool(state.get("candidates"))
-        tools = [
+        ours = [
             *(item.spec.model_schema() for item in offered.values()),
-            *([sanitize.show_tool_schema()] if showable else []),
+            *([sanitize.show_tool_schema()] if offered else []),
             # Remembering needs no data, so any route may use it (AK11).
             *(memory_chat.schemas() if run is not None and not degraded else []),
-            *frontend_tools(state),
         ]
+        tools = [*caching.shared_tools(model, ours), *frontend_tools(state)]
+        system = caching.system_message(model, prompt.shared, prompt.personal)
+        extra = caching.conversation_cache(model)
+        name = getattr(model, "model_name", None) or getattr(model, "model", "")
+        reasoning = thinking.note(
+            state.get("thinking"),
+            thinking.fingerprint(str(name), prompt.text, tools),
+            state.get("messages") or [],
+            pictures=bool(run and run.frames),
+        )
         if tools:
             model = model.bind_tools(tools)
-        # A shared picture goes into this call only, never into the state.
-        history = with_frames(visible_history(state), run.frames if run else [])
-        response = await model.ainvoke(
-            [SystemMessage(content=prompt.text), *history], config
+        return (model.bind(**extra) if extra else model), system, reasoning
+
+    def visible_history(
+        state: AskKoraState, reasoning: dict[str, Any]
+    ) -> list[AnyMessage]:
+        history = model_messages(
+            thinking.usable(state.get("messages", []), reasoning["upto"])
         )
-        return {"messages": [response]}
+        if state.get("summary"):
+            history = history[state.get("summary_upto", 0) :]
+        return notes.with_notes(history, state.get("notes") or {})
+
+    @noting_failures
+    async def agent(state: AskKoraState, config: RunnableConfig):
+        if reply := opened_reply(state):
+            return {"messages": [reply]}
+        run = current_run()
+        capped = tool_rounds(state.get("messages", [])) >= MAX_TOOL_ROUNDS
+        model, system, reasoning = main_model(state, capped=capped)
+        # A shared picture goes into this call only, never into the state.
+        history = with_frames(
+            visible_history(state, reasoning), run.frames if run else []
+        )
+        response = await model.ainvoke([system, *history], config)
+        return {"messages": [response], "thinking": reasoning}
 
     @noting_failures
     async def run_tools(state: AskKoraState, config: RunnableConfig):
@@ -999,17 +1113,13 @@ def build_graph(
         missing = grounding.ungrounded(message_text(answer), results, known_text)
         if not missing:
             return {}
-        prompt = system_prompt(
-            state, offered=offered_tools(state, current_run()), capped=False
-        )
-        model = model_factory(ModelTier.MAIN)
-        _record_model(model)
-        history = visible_history(state)[:-1]
+        model, system, reasoning = main_model(state, capped=False)
         reply = await model.ainvoke(
-            correction_messages(prompt.text, history, missing), QUIET
+            [system, *visible_history(state, reasoning), correction(missing)], QUIET
         )
         # Same id: the client replaces the streamed draft with this answer.
-        fixed = AIMessage(content=reply.content, id=answer.id)
+        text = message_text(reply) or message_text(answer)
+        fixed = AIMessage(content=text, id=answer.id)
         if grounding.ungrounded(message_text(fixed), results, known_text):
             run = current_run()
             if run is not None:
@@ -1114,7 +1224,8 @@ def build_graph(
         if cut <= start:
             return {}
         summary = await summarise(state.get("summary", ""), history[start:cut])
-        return {"summary": summary, "summary_upto": cut}
+        # The notes went with the older turns, so the next one says it all again.
+        return {"summary": summary, "summary_upto": cut, "noted": {}}
 
     def after_agent(state: AskKoraState) -> str:
         calls = last_tool_calls(state)

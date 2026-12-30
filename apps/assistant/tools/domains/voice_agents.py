@@ -8,6 +8,7 @@ from django.http import Http404
 from pydantic import BaseModel, Field
 
 from apps.activation.services import templates
+from apps.assistant.tools.ability_names import ability_names
 from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import NoArgs, ToolContext
 from apps.common.exceptions import NotFoundError
@@ -215,6 +216,7 @@ async def get_voice_agent_settings(ctx: ToolContext, args: AgentArgs) -> dict:
     version = state["draft"] or state["live"]
     config = dict(version.config or {}) if version else {}
     escalation = config.get("escalation_config") or {}
+    name_of = await ability_names(ctx.organisation_id)
     return {
         "agent": agent.name,
         "from": "draft" if state["draft"] else "live" if version else "nothing saved",
@@ -224,6 +226,8 @@ async def get_voice_agent_settings(ctx: ToolContext, args: AgentArgs) -> dict:
         "language": config.get("language"),
         "locale": config.get("locale"),
         "tools": config.get("tools") or [],
+        # The same list in the words to use with the user.
+        "can_do": [name_of(name) for name in config.get("tools") or []],
         "default_queue_id": config.get("default_queue_id"),
         "max_call_seconds": config.get("max_call_seconds"),
         "escalate_when": [

@@ -1,6 +1,7 @@
 """Identity API schemas."""
 
 from typing import Literal
+from uuid import UUID
 
 from ninja import Schema
 from pydantic import EmailStr, Field
@@ -260,7 +261,7 @@ class OrganisationChoice(Schema):
 
 
 class SwitchOrganisationInput(Schema):
-    organisation_id: str
+    organisation_id: UUID
 
 
 class InvitationPreview(Schema):
@@ -269,10 +270,14 @@ class InvitationPreview(Schema):
     email: str
     full_name: str
     role: str
+    # True: they join with the password they already have. False: they choose one.
+    has_account: bool
 
 
 class AcceptInvitationInput(Schema):
     token: str
+    # A new person's chosen password, or the existing password of someone who
+    # already has an account. It never replaces an existing one.
     password: str
     full_name: str | None = None
 

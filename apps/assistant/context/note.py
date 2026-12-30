@@ -26,6 +26,8 @@ class ResolvedContext:
     # Ids and keys kept on the user's message (ASK-CTX-41).
     stored: dict[str, Any] = field(default_factory=dict)
     denied: list[str] = field(default_factory=list)
+    # The tools this user may use that suit the page.
+    tools: list[str] = field(default_factory=list)
 
 
 def _describe_page(context: PageContext) -> tuple[str, str]:
@@ -127,7 +129,11 @@ async def resolve(
     if denied:
         stored["denied"] = denied
     return ResolvedContext(
-        label=label, note="\n".join(lines), stored=stored, denied=denied
+        label=label,
+        note="\n".join(lines),
+        stored=stored,
+        denied=denied,
+        tools=useful,
     )
 
 

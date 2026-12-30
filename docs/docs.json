@@ -97,6 +97,7 @@
               "build/voice-agents/instructions",
               "build/voice-agents/voice-and-models",
               "build/voice-agents/abilities",
+              "build/voice-agents/identity-check",
               "build/voice-agents/handing-over",
               "build/voice-agents/testing",
               "build/voice-agents/publishing"
@@ -121,6 +122,9 @@
             "pages": [
               "build/integrations/openapi",
               "build/integrations/mcp",
+              "build/integrations/ai-apps",
+              "build/integrations/crm",
+              "build/integrations/help-desk",
               "build/integrations/sign-in-details",
               "build/integrations/approvals"
             ]
@@ -154,6 +158,7 @@
             "pages": [
               "build/contact-centre/queues",
               "build/contact-centre/escalation-desk",
+              "build/contact-centre/customers",
               "build/contact-centre/supervise",
               "build/contact-centre/quality-reviews"
             ]
@@ -178,6 +183,7 @@
               "recipes/export-transcripts-and-recordings",
               "recipes/run-a-campaign",
               "recipes/request-a-callback",
+              "recipes/call-one-customer",
               "recipes/react-to-escalations",
               "recipes/go-live-checklist"
             ]
@@ -248,6 +254,28 @@
               "GET /{organisation_id}/campaigns/callbacks",
               "POST /{organisation_id}/campaigns/callbacks",
               "POST /{organisation_id}/campaigns/callbacks/{callback_id}/cancel"
+            ]
+          },
+          {
+            "group": "Voice agents and channels",
+            "pages": [
+              "GET /{organisation_id}/voice-agents",
+              "GET /{organisation_id}/voice-agents/{agent_id}",
+              "GET /{organisation_id}/voice-channels"
+            ]
+          },
+          {
+            "group": "Webhook endpoints",
+            "pages": [
+              "GET /{organisation_id}/developers/webhook-endpoints",
+              "POST /{organisation_id}/developers/webhook-endpoints",
+              "PATCH /{organisation_id}/developers/webhook-endpoints/{endpoint_id}",
+              "DELETE /{organisation_id}/developers/webhook-endpoints/{endpoint_id}",
+              "GET /{organisation_id}/developers/webhook-endpoints/{endpoint_id}/secret",
+              "POST /{organisation_id}/developers/webhook-endpoints/{endpoint_id}/secret/rotate",
+              "POST /{organisation_id}/developers/webhook-endpoints/{endpoint_id}/test",
+              "GET /{organisation_id}/developers/webhook-endpoints/{endpoint_id}/deliveries",
+              "POST /{organisation_id}/developers/webhook-endpoints/{endpoint_id}/deliveries/{message_id}/retry"
             ]
           },
           {

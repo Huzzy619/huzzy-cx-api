@@ -30,7 +30,11 @@ staticfiles/
 
 # Not part of the API image (separate build contexts or dev-only)
 deploy/
-docs/
+docs/*
+# The home page receptionist learns from these (set_up_public_demo).
+!docs/index.mdx
+!docs/concepts/
+!docs/build/
 mocks/
 temporal_worker/
 voice_worker/

@@ -5,36 +5,50 @@ summary so a completed call never depends on AI being up. Judgments fail
 open to neutral defaults.
 """
 
-import json
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
-from django.conf import settings
-
 from apps.ai_core.chat import (
     LlmUnavailable,
+    after_call_model_name,
     build_chat_model,
     chat_model_configured,
     message_text,
 )
 from apps.ai_core.decisions import decide_postcall_outcome
+from apps.ai_core.transcript import conversation_text
+from apps.ai_core.usage import ai_job
 from apps.common.db import release_db_connection
 
 logger = logging.getLogger(__name__)
 
-_PROMPT_VERSION = "v2-hybrid"
+_PROMPT_VERSION = "v5-calls-and-chats"
 
 _SYSTEM_PROMPT = (
-    "You summarise contact-centre voice calls for a busy supervisor. "
+    "You summarise contact-centre phone calls and text chats for a busy supervisor. "
+    "Go by the channel, and never call a text chat a call. "
     "Write one concise paragraph based only on the provided timeline and "
     "disposition. Never invent events or facts. "
-    "Output plain text only — no JSON, markdown headings, or bullet lists."
+    "Output plain text only — no JSON, markdown headings, or bullet lists. "
+    "After the paragraph add exactly two more lines for the agent who speaks to this "
+    "customer next:\n"
+    "Topic: what it was about in two to five general words, with no names, numbers, "
+    "amounts or personal details, for example 'card delivery'. Write 'none' if the "
+    "customer said nothing meaningful.\n"
+    "Memory: one or two sentences on what the customer wanted, what was done or "
+    "promised, and what is still open. Never include codes, PINs, passwords, or card, "
+    "account or phone numbers."
+)
+_MEMORY_LINES = re.compile(
+    r"\n\s*\**topic:\**\s*(?P<topic>[^\n]*)\n\s*\**memory:\**\s*(?P<note>.*)\Z",
+    re.IGNORECASE | re.DOTALL,
 )
 
 _FOLLOWUP_NOTES = {
     "none": "",
-    "review_disposition": "Review the recorded disposition and confirm next steps.",
+    "review_disposition": "Read the summary and decide the next step.",
     "callback": "Schedule or confirm a callback with the customer.",
     "supervisor_review": "Escalate to a supervisor for review.",
 }
@@ -46,11 +60,13 @@ class SummaryResult:
     structured_outcome: dict[str, Any]
     model_name: str
     prompt_version: str
+    memory_topic: str = ""
+    memory_note: str = ""
 
 
 class PostCallSummarizer:
     def __init__(self) -> None:
-        self._model = str(getattr(settings, "AI_MODEL", "") or "").strip()
+        self._model = after_call_model_name()
 
     @property
     def available(self) -> bool:
@@ -65,17 +81,21 @@ class PostCallSummarizer:
         disposition_code: str,
         disposition_notes: str = "",
         has_human_handoff: bool = False,
+        channel: str = "voice",
     ) -> SummaryResult:
         if not self.available:
             raise LlmUnavailable("No AI provider configured.")
 
-        summary_text = await self._generate_summary(
-            timeline=timeline,
-            direction=direction,
-            disposition_code=disposition_code,
-            disposition_notes=disposition_notes,
-            has_human_handoff=has_human_handoff,
-        )
+        async with ai_job("call_summary", organisation_id=organisation_id):
+            written = await self._generate_summary(
+                timeline=timeline,
+                direction=direction,
+                disposition_code=disposition_code,
+                disposition_notes=disposition_notes,
+                has_human_handoff=has_human_handoff,
+                channel=channel,
+            )
+        summary_text, topic, note = split_memory(written)
         judgment = await decide_postcall_outcome(
             timeline=timeline,
             direction=direction,
@@ -97,6 +117,8 @@ class PostCallSummarizer:
             structured_outcome=structured,
             model_name=self._model,
             prompt_version=_PROMPT_VERSION,
+            memory_topic=topic,
+            memory_note=note,
         )
 
     async def _generate_summary(
@@ -107,23 +129,28 @@ class PostCallSummarizer:
         disposition_code: str,
         disposition_notes: str,
         has_human_handoff: bool,
+        channel: str,
     ) -> str:
-        payload = {
-            "timeline": timeline[:60],
-            "direction": direction,
-            "disposition_code": disposition_code,
-            "disposition_notes": disposition_notes[:2000],
-            "has_human_handoff": has_human_handoff,
-        }
+        facts = [
+            f"Channel: {channel}",
+            f"Direction: {direction}",
+            f"Disposition: {disposition_code or 'none recorded'}",
+            f"Handed to a person: {'yes' if has_human_handoff else 'no'}",
+        ]
+        if disposition_notes:
+            facts.append(f"Disposition notes: {disposition_notes[:2000]}")
+        call = "\n".join([*facts, "", "Timeline:", conversation_text(timeline)])
         try:
             from langchain_core.messages import HumanMessage, SystemMessage
 
-            llm = build_chat_model(model=self._model, temperature=0.2, timeout=30)
+            llm = build_chat_model(
+                model=self._model, temperature=0.2, timeout=30, effort="low"
+            )
             await release_db_connection()
             response = await llm.ainvoke(
                 [
                     SystemMessage(content=_SYSTEM_PROMPT),
-                    HumanMessage(content=json.dumps(payload)),
+                    HumanMessage(content=call),
                 ]
             )
             summary_text = message_text(response)
@@ -136,6 +163,26 @@ class PostCallSummarizer:
         if not summary_text:
             raise LlmUnavailable("AI provider returned an empty summary.")
         return summary_text
+
+
+def split_memory(written: str) -> tuple[str, str, str]:
+    """The paragraph for staff, then the topic and note for the next agent.
+
+    A topic may be seen before an identity check, so one holding a digit is
+    dropped, and without a topic there is nothing to remember.
+    """
+
+    from apps.customers.services.memory import hide_numbers
+
+    found = _MEMORY_LINES.search(f"\n{written}")
+    if found is None:
+        return written.strip(), "", ""
+    paragraph = f"\n{written}"[: found.start()].strip()
+    topic = found["topic"].strip().strip(".'\"*")
+    if topic.lower() in {"", "none"} or len(topic) > 80 or re.search(r"\d", topic):
+        topic = ""
+    note = hide_numbers(" ".join(found["note"].split()))[:600] if topic else ""
+    return paragraph or written.strip(), topic, note
 
 
 def deterministic_summary(

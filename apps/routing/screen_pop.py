@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 async def build_screen_pop(interaction) -> dict:
+    from apps.connections.services.desk import who_is_this
     from apps.integrations.models import ToolInvocation
     from apps.interactions.models import Interaction
     from apps.routing.context import handoff_reason, verification_state
@@ -51,6 +52,7 @@ async def build_screen_pop(interaction) -> dict:
         "status": interaction.status,
         "from_number": interaction.from_number,
         "customer_ref": interaction.customer_ref,
+        "person": await who_is_this(interaction),
         "customer_verified": bool(interaction.customer_verified),
         "queue_id": str(interaction.queue_id) if interaction.queue_id else None,
         "room_name": session.room_name if session else "",

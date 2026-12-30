@@ -276,7 +276,7 @@ async def import_audience(request, campaign_id: UUID, payload: AudienceImport):
 @router.get("/{campaign_id}/audiences", response=list[AudienceRead])
 @paginate(PageEnvelope)
 @require_permission(Permission.CAMPAIGNS_READ)
-async def list_audiences(request, campaign_id: str):
+async def list_audiences(request, campaign_id: UUID):
     return await ListAudiencesService(
         organisation_id=request.auth.organisation_id, campaign_id=campaign_id
     ).process()
@@ -286,7 +286,7 @@ async def list_audiences(request, campaign_id: str):
 @paginate(PageEnvelope)
 @require_permission(Permission.CAMPAIGNS_READ)
 async def list_contacts(
-    request, campaign_id: str, status: str | None = None, limit: int = 200
+    request, campaign_id: UUID, status: str | None = None, limit: int = 200
 ):
     return await ListContactsService(
         organisation_id=request.auth.organisation_id,
@@ -345,7 +345,7 @@ async def delete_contact(request, campaign_id: UUID, contact_id: UUID):
 @paginate(PageEnvelope)
 @require_permission(Permission.CAMPAIGNS_READ)
 async def list_attempts(
-    request, campaign_id: str, status: str | None = None, limit: int = 200
+    request, campaign_id: UUID, status: str | None = None, limit: int = 200
 ):
     return await ListAttemptsService(
         organisation_id=request.auth.organisation_id,
@@ -362,7 +362,7 @@ async def list_attempts(
 )
 @paginate(PageEnvelope)
 @require_permission(Permission.CAMPAIGNS_READ)
-async def get_metrics(request, campaign_id: str):
+async def get_metrics(request, campaign_id: UUID):
     return await CampaignMetricsService(
         organisation_id=request.auth.organisation_id, campaign_id=campaign_id
     ).process()

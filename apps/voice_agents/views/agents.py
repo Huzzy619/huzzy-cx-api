@@ -1,12 +1,19 @@
-"""Public voice-agent configuration routes."""
+"""Voice-agent configuration routes for the console.
+
+An API key may only list and read agents, and gets ``PublicVoiceAgentRead``.
+Every other route can show or change instructions, so it refuses keys.
+"""
 
 from uuid import UUID
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.http import JsonResponse
-from ninja import Router
+from ninja import File, Form, Router
 from ninja.errors import HttpError
+from ninja.files import UploadedFile
 from ninja.pagination import paginate
+from pydantic import ValidationError as PydanticValidationError
 
 from apps.common.exceptions import KoraError
 from apps.common.http import kora_http
@@ -36,6 +43,7 @@ from apps.voice_agents.schemas import (
     VoiceAgentVersionCreateInput,
     VoiceAgentVersionRead,
 )
+from apps.voice_agents.services.chat_test_files import MAX_FILE_MB, SentFile
 from apps.voice_agents.services.control import (
     ChatTestService,
     CreateScenarioGroupService,
@@ -44,7 +52,9 @@ from apps.voice_agents.services.control import (
     DeriveScenarioService,
     EndSimulationSessionService,
     ExportScenariosService,
+    GetPublicVoiceAgentService,
     GetVoiceAgentService,
+    ListPublicVoiceAgentsService,
     ListScenarioGroupsService,
     ListVoiceAgentsService,
     PublishChecklistService,
@@ -53,7 +63,8 @@ from apps.voice_agents.services.control import (
     StartSimulationSessionService,
 )
 
-router = Router(tags=["voice-agents"], auth=UniversalAuthBearer())
+router = Router(tags=["voice-agents"], auth=UniversalAuthBearer(allow_api_keys=False))
+keys_too = UniversalAuthBearer()
 
 
 @router.get("/provider-catalog", response=ProviderCatalogOutput)
@@ -65,11 +76,14 @@ async def get_provider_catalog(request):
     )
 
 
-@router.get("", response=list[VoiceAgentRead])
+# ``exclude_unset`` keeps the console's own fields out of what a key receives.
+@router.get("", response=list[VoiceAgentRead], auth=keys_too, exclude_unset=True)
 @paginate(PageEnvelope)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def list_agents(request):
     org_id = request.auth.organisation_id
+    if request.auth.api_key_id:
+        return await ListPublicVoiceAgentsService(organisation_id=org_id).process()
     return await voice_agents_cache.aget_or_build(
         lambda: ListVoiceAgentsService(organisation_id=org_id).process(),
         scope_id=org_id,
@@ -88,10 +102,14 @@ async def create_agent(request, payload: VoiceAgentCreateInput):
     return 201, agent
 
 
-@router.get("/{agent_id}", response=VoiceAgentRead)
+@router.get("/{agent_id}", response=VoiceAgentRead, auth=keys_too, exclude_unset=True)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_agent(request, agent_id: UUID):
     org_id = request.auth.organisation_id
+    if request.auth.api_key_id:
+        return await GetPublicVoiceAgentService(
+            organisation_id=org_id, agent_id=agent_id
+        ).process()
     return await voice_agent_cache.aget_or_build(
         lambda: GetVoiceAgentService(
             organisation_id=org_id, agent_id=agent_id
@@ -234,6 +252,43 @@ async def test_chat(request, agent_id: UUID, payload: ChatTestInput):
     except KoraError as exc:
         raise kora_http(exc) from exc
     return ChatTestOutput(**result)
+
+
+@router.post("/{agent_id}/test-chat/files", response=ChatTestOutput)
+@require_permission(Permission.VOICE_AGENTS_EDIT)
+async def test_chat_with_files(
+    request,
+    agent_id: UUID,
+    chat: Form[str],
+    files: File[list[UploadedFile]],
+):
+    """A test message with photos or voice notes.
+
+    A form holds text only, so ``chat`` is a ``ChatTestInput`` as JSON.
+    """
+    try:
+        payload = ChatTestInput.model_validate_json(chat)
+    except PydanticValidationError as exc:
+        raise HttpError(422, "The test message could not be read.") from exc
+    try:
+        result = await ChatTestService(
+            organisation_id=request.auth.organisation_id,
+            agent_id=agent_id,
+            payload=payload,
+            files=[
+                SentFile(file.name or "", file.content_type or "", await _bytes(file))
+                for file in files
+            ],
+        ).process()
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+    return ChatTestOutput(**result)
+
+
+async def _bytes(file: UploadedFile) -> bytes:
+    """One byte over the limit is enough to refuse a file that is too large."""
+    limit = MAX_FILE_MB * 1024 * 1024
+    return await sync_to_async(file.read)(limit + 1)
 
 
 @router.post("/{agent_id}/publish-checklist", response=PublishChecklistOutput)

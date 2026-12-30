@@ -1,0 +1,9 @@
+Hi Ada,
+
+Northstar Financial has used 12,000 of the 15,000 AI messaging credits in your plan this month. After that, replies use your credit balance. If the balance runs out, new messages go to your team.
+
+See your usage: http://localhost:3000/app/settings/billing
+
+--
+You are receiving this because you are an owner or administrator of Northstar Financial on Kora CX.
+© 2026 Kora CX · https://app.kora.test

@@ -130,3 +130,18 @@ def test_the_last_wrong_code_does_not_ask_for_another():
     assert "try again" in _wrong_code_note(2)
     assert "try again" not in _wrong_code_note(0)
     assert "Do not ask for a code again" in _wrong_code_note(0)
+
+
+async def test_the_background_is_remembered_once_the_keypad_code_is_accepted():
+    runtime = _runtime({"status": "verified", "background": "# Background: a card"})
+    runtime.context = MagicMock()
+    runtime._remember = AsyncMock()
+
+    with patch("voice_worker.jobs.runtime.apply_scope", AsyncMock()):
+        await runtime._submit_dtmf("4821")
+
+    notes = [call.args[0] for call in runtime._remember.await_args_list]
+    assert notes[0] == "# Background: a card"
+    # It is background: the reply itself is not asked to mention it.
+    reply = runtime.session.generate_reply.await_args.kwargs["instructions"]
+    assert "Background" not in reply

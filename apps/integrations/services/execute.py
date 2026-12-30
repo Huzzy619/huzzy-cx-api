@@ -84,6 +84,32 @@ async def tools_needing_verified(
     }
 
 
+async def tools_needing_proof(organisation_id, tools: list[ToolDefinition]) -> set[str]:
+    """High-risk tools that a phone number alone never unlocks."""
+
+    high_risk = [
+        tool
+        for tool in tools
+        if tool.action_tier == ToolDefinition.ActionTier.HIGH_RISK
+    ]
+    return await tools_needing_verified(organisation_id, high_risk)
+
+
+async def _customer_known(interaction: Interaction) -> bool:
+    """Checked, or the business goes by the phone number."""
+
+    from apps.voice_agents.models import VoiceSession
+
+    return (
+        interaction.customer_verified
+        or await VoiceSession.objects.filter(
+            interaction=interaction,
+            authentication_status=VoiceSession.AuthenticationStatus.BY_NUMBER,
+            verified_customer__isnull=False,
+        ).aexists()
+    )
+
+
 async def execute_tool(
     *,
     organisation_id,
@@ -139,7 +165,7 @@ async def execute_tool(
             invocation_id=str(invocation.id),
         )
 
-    if tool.requires_idv and not interaction.customer_verified:
+    if tool.requires_idv and not await _customer_known(interaction):
         await _blocked(**blocked, error_code="idv_required")
         raise IdvRequiredError(
             "Identity verification is required.",

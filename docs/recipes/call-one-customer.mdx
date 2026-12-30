@@ -1,0 +1,67 @@
+---
+title: "Call one customer"
+description: "Have a chosen agent call one person, already knowing why."
+icon: "phone-outgoing"
+---
+
+import RealCalls from "/snippets/real-calls.mdx";
+
+Something happens in your system, such as a delivery being delayed. Your server asks Kora to call that customer and tells the agent what it needs to know.
+
+This uses a callback, so there is no campaign to create.
+
+<RealCalls />
+
+**You need** a key with `callbacks:create`, `callbacks:read` and `voice_agents:read`, and the customer's agreement to be called.
+
+<Steps>
+  <Step title="Write the agent's greeting">
+    In the console, put the details you will send in double curly brackets, in the **Greeting** or the **Instructions**:
+
+    <p><code>Hello {"{" + "{first_name}" + "}"}, I'm calling about order {"{" + "{order_number}" + "}"}.</code></p>
+
+    Then publish the agent.
+  </Step>
+  <Step title="Find the agent and the number to call from">
+    ```bash
+    curl "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/voice-agents" \
+      -H "Authorization: Bearer $KORA_API_KEY"
+
+    curl "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/voice-channels" \
+      -H "Authorization: Bearer $KORA_API_KEY"
+    ```
+    Copy an `id` from each. Choose an agent that is `active` and has a `live_version`.
+  </Step>
+  <Step title="Request the call">
+    ```bash
+    curl -X POST "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/campaigns/callbacks" \
+      -H "Authorization: Bearer $KORA_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "phone_number": "+2348012345678",
+        "channel_connection_id": "YOUR_CHANNEL_ID",
+        "voice_agent_id": "YOUR_AGENT_ID",
+        "callback_reason": "Delivery delayed",
+        "variables": { "first_name": "Ada", "order_number": "A-1042" }
+      }'
+    ```
+  </Step>
+  <Step title="Find out what happened">
+    Listen for [`callback.completed`](/webhooks/events/callback-completed) and [`callback.failed`](/webhooks/events/callback-failed).
+  </Step>
+</Steps>
+
+## About the details you send
+
+- Send up to 30, each as text of up to 200 characters. Names use letters, numbers and `_`.
+- The agent also sees the ones you don't use in the greeting, as facts about the customer.
+- A placeholder you send nothing for is left empty.
+- They aren't returned when you read the callback. Send only what the call needs, and never a PIN or password.
+
+## Good to know
+
+- Calls are only placed between 09:00 and 17:00 in your contact centre's time zone. Outside those hours the callback waits, and its `preferred_at` moves to the next opening. Set `expires_at` if a late call would be pointless.
+- A number that has opted out isn't called. The callback becomes `cancelled` with the reason `suppressed`.
+- If the agent is paused before the call, the callback becomes `failed` with the reason `agent_unavailable`. Another agent never takes its place.
+- Sending the same request twice books two calls. See [retrying safely](/concepts/retrying-safely).
+- To call many people, [run a campaign](/recipes/run-a-campaign) instead.

@@ -3,7 +3,7 @@
   "info": {
     "title": "Kora API",
     "version": "1.0.0",
-    "description": "Read conversations, run campaigns and request callbacks."
+    "description": "Read conversations, run campaigns, request callbacks and manage webhooks."
   },
   "servers": [
     {
@@ -30,6 +30,18 @@
     {
       "name": "Callbacks",
       "description": "Ask Kora to call a customer back."
+    },
+    {
+      "name": "Voice agents",
+      "description": "The AI agents in your workspace."
+    },
+    {
+      "name": "Voice channels",
+      "description": "The numbers Kora can call from."
+    },
+    {
+      "name": "Webhook endpoints",
+      "description": "Where Kora sends your workspace's events."
     },
     {
       "name": "Pricing",
@@ -1627,6 +1639,7 @@
                       "id": "c2b5a7d4-1f3e-4a6b-8c9d-0e1f2a3b4c5d",
                       "display_name": "Tola Adebayo",
                       "external_reference": "CRM-1187",
+                      "email": "to••@example.com",
                       "conversation_count": 3,
                       "last_contact_at": "2026-12-01T09:30:00Z"
                     }
@@ -1720,7 +1733,7 @@
           "Customers"
         ],
         "summary": "Retrieve a customer",
-        "description": "Returns one customer with their identifiers. Phone numbers are masked.\n\nRequires the `interactions:read` scope.",
+        "description": "Returns one customer with their identifiers. Phone numbers and email addresses are masked.\n\nRequires the `interactions:read` scope.",
         "parameters": [
           {
             "in": "path",
@@ -1746,6 +1759,7 @@
                   "id": "c2b5a7d4-1f3e-4a6b-8c9d-0e1f2a3b4c5d",
                   "display_name": "Tola Adebayo",
                   "external_reference": "CRM-1187",
+                  "email": "to••@example.com",
                   "conversation_count": 3,
                   "last_contact_at": "2026-12-01T09:30:00Z",
                   "identifiers": [
@@ -2904,7 +2918,7 @@
             }
           },
           "400": {
-            "description": "The request is not allowed in the current state.",
+            "description": "The request is not allowed, or not in the current state.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3063,7 +3077,7 @@
             }
           },
           "400": {
-            "description": "The request is not allowed in the current state.",
+            "description": "The request is not allowed, or not in the current state.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3235,7 +3249,7 @@
             }
           },
           "400": {
-            "description": "The request is not allowed in the current state.",
+            "description": "The request is not allowed, or not in the current state.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3394,7 +3408,7 @@
             }
           },
           "400": {
-            "description": "The request is not allowed in the current state.",
+            "description": "The request is not allowed, or not in the current state.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3587,6 +3601,7 @@
             "in": "path",
             "name": "campaign_id",
             "schema": {
+              "format": "uuid",
               "title": "Campaign Id",
               "type": "string"
             },
@@ -3751,6 +3766,7 @@
             "in": "path",
             "name": "campaign_id",
             "schema": {
+              "format": "uuid",
               "title": "Campaign Id",
               "type": "string"
             },
@@ -3956,6 +3972,7 @@
             "in": "path",
             "name": "campaign_id",
             "schema": {
+              "format": "uuid",
               "title": "Campaign Id",
               "type": "string"
             },
@@ -4119,6 +4136,7 @@
             "in": "path",
             "name": "campaign_id",
             "schema": {
+              "format": "uuid",
               "title": "Campaign Id",
               "type": "string"
             },
@@ -4660,7 +4678,7 @@
           "Callbacks"
         ],
         "summary": "Request a callback",
-        "description": "Asks Kora to call a customer. Send either an `interaction_id`, to use that conversation's number and voice channel, or both `phone_number` and `channel_connection_id`. Without a `preferred_at` in the future, the call is placed as soon as possible. **This places a real call and uses credits.**\n\nRequires the `callbacks:create` scope.",
+        "description": "Asks Kora to call a customer. Send either an `interaction_id`, to use that conversation's number and voice channel, or both `phone_number` and `channel_connection_id`. Without a `preferred_at` in the future, the call is placed as soon as possible.\n\nA number that isn't part of the conversation you send is only called between 09:00 and 17:00 in the contact centre's time zone. Outside those hours, `preferred_at` moves to the next opening.\n\n**This places a real call and uses credits.**\n\nRequires the `callbacks:create` scope.",
         "parameters": [],
         "responses": {
           "201": {
@@ -4761,14 +4779,14 @@
             }
           },
           "400": {
-            "description": "The request is not allowed in the current state.",
+            "description": "The request is not allowed, or not in the current state.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "detail": "Send an interaction or a voice channel."
+                  "detail": "Choose a voice agent that is active and published."
                 }
               }
             }
@@ -4791,7 +4809,11 @@
                 "voice_agent_id": "26f8f912-f957-4b55-ad36-cc836c72b593",
                 "callback_reason": "Question about a card fee",
                 "preferred_at": "2026-12-02T10:00:00Z",
-                "expires_at": "2026-12-02T16:00:00Z"
+                "expires_at": "2026-12-02T16:00:00Z",
+                "variables": {
+                  "first_name": "Ada",
+                  "card_ending": "4021"
+                }
               }
             }
           },
@@ -4919,14 +4941,14 @@
             }
           },
           "400": {
-            "description": "The request is not allowed in the current state.",
+            "description": "The request is not allowed, or not in the current state.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "detail": "Send an interaction or a voice channel."
+                  "detail": "Choose a voice agent that is active and published."
                 }
               }
             }
@@ -4970,6 +4992,1592 @@
           },
           "required": false
         }
+      }
+    },
+    "/{organisation_id}/voice-agents": {
+      "get": {
+        "operationId": "listVoiceAgents",
+        "tags": [
+          "Voice agents"
+        ],
+        "summary": "List voice agents",
+        "description": "Returns your workspace's voice agents by name. Their instructions and settings are never included.\n\nRequires the `voice_agents:read` scope.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            },
+            "required": false,
+            "description": "Page to return, starting at 1."
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            },
+            "required": false,
+            "description": "Records per page, up to 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAgentPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "26f8f912-f957-4b55-ad36-cc836c72b593",
+                      "name": "Card support",
+                      "status": "active",
+                      "live_version": 3
+                    }
+                  ],
+                  "count": 1,
+                  "page": 1,
+                  "page_size": 20
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `voice_agents:read` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: voice_agents:read",
+                  "context": {
+                    "required_permission": "voice_agents:read",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/{organisation_id}/voice-agents/{agent_id}": {
+      "get": {
+        "operationId": "getVoiceAgent",
+        "tags": [
+          "Voice agents"
+        ],
+        "summary": "Retrieve a voice agent",
+        "description": "Returns one voice agent, without its instructions or settings.\n\nRequires the `voice_agents:read` scope.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The voice agent's ID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicVoiceAgentRead"
+                },
+                "example": {
+                  "id": "26f8f912-f957-4b55-ad36-cc836c72b593",
+                  "name": "Card support",
+                  "status": "active",
+                  "live_version": 3
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `voice_agents:read` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: voice_agents:read",
+                  "context": {
+                    "required_permission": "voice_agents:read",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with this ID exists in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Not Found"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/{organisation_id}/voice-channels": {
+      "get": {
+        "operationId": "listVoiceChannels",
+        "tags": [
+          "Voice channels"
+        ],
+        "summary": "List voice channels",
+        "description": "Returns the numbers Kora can call from. Use the `id` as the `channel_connection_id` of a callback.\n\nRequires the `callbacks:read` scope.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            },
+            "required": false,
+            "description": "Page to return, starting at 1."
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            },
+            "required": false,
+            "description": "Records per page, up to 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedVoiceChannelRead"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "16b8a480-a7b7-446e-9a21-a24ed76619a6",
+                      "phone_number": "+2342013300000",
+                      "status": "active"
+                    }
+                  ],
+                  "count": 1,
+                  "page": 1,
+                  "page_size": 20
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `callbacks:read` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: callbacks:read",
+                  "context": {
+                    "required_permission": "callbacks:read",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/{organisation_id}/developers/webhook-endpoints": {
+      "get": {
+        "operationId": "listWebhookEndpoints",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "List endpoints",
+        "description": "Returns the addresses that receive your workspace's events.\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookEndpointRead"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                },
+                "example": [
+                  {
+                    "id": "ep_2nZrXq7Yk1WcT5sVb8Lm3PdGh4J",
+                    "url": "https://example.com/kora/events",
+                    "description": "CRM",
+                    "event_types": [
+                      "interaction.completed"
+                    ],
+                    "disabled": false,
+                    "created_at": "2026-12-01T08:00:00Z"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createWebhookEndpoint",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "Add an endpoint",
+        "description": "Starts sending events to an `https` address. **Events carry data about your workspace, so only add an address you control.**\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointRead"
+                },
+                "example": {
+                  "id": "ep_2nZrXq7Yk1WcT5sVb8Lm3PdGh4J",
+                  "url": "https://example.com/kora/events",
+                  "description": "CRM",
+                  "event_types": [
+                    "interaction.completed"
+                  ],
+                  "disabled": false,
+                  "created_at": "2026-12-01T08:00:00Z"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not allowed, or not in the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "validation_error",
+                  "message": "Enter a full https:// address for the endpoint.",
+                  "context": {}
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointCreate"
+              },
+              "example": {
+                "url": "https://example.com/kora/events",
+                "description": "CRM",
+                "event_types": [
+                  "interaction.completed"
+                ]
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/{organisation_id}/developers/webhook-endpoints/{endpoint_id}": {
+      "patch": {
+        "operationId": "updateWebhookEndpoint",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "Change an endpoint",
+        "description": "Changes only the fields you send. Set `disabled` to `true` to pause it.\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The webhook endpoint's ID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointRead"
+                },
+                "example": {
+                  "id": "ep_2nZrXq7Yk1WcT5sVb8Lm3PdGh4J",
+                  "url": "https://example.com/kora/events",
+                  "description": "CRM",
+                  "event_types": [
+                    "interaction.completed"
+                  ],
+                  "disabled": true,
+                  "created_at": "2026-12-01T08:00:00Z"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not allowed, or not in the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "validation_error",
+                  "message": "Enter a full https:// address for the endpoint.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with this ID exists in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Not Found"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointUpdate"
+              },
+              "example": {
+                "disabled": true
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "operationId": "deleteWebhookEndpoint",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "Delete an endpoint",
+        "description": "Stops sending events to the address, for good.\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The webhook endpoint's ID."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success. Nothing is returned."
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with this ID exists in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Not Found"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/secret": {
+      "get": {
+        "operationId": "getWebhookSecret",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "Get the signing secret",
+        "description": "Returns the secret used to check that an event came from Kora.\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The webhook endpoint's ID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSecretRead"
+                },
+                "example": {
+                  "secret": "whsec_your_signing_secret"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with this ID exists in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Not Found"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/secret/rotate": {
+      "post": {
+        "operationId": "rotateWebhookSecret",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "Replace the signing secret",
+        "description": "Returns a new secret. Kora signs with both the old and the new one for 24 hours, so you can switch without missing an event.\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The webhook endpoint's ID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSecretRead"
+                },
+                "example": {
+                  "secret": "whsec_your_new_signing_secret"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not allowed, or not in the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "validation_error",
+                  "message": "Enter a full https:// address for the endpoint.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with this ID exists in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Not Found"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/test": {
+      "post": {
+        "operationId": "sendWebhookTest",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "Send a test event",
+        "description": "Sends an example of one event to the endpoint.\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The webhook endpoint's ID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookTestSent"
+                },
+                "example": {
+                  "message_id": "msg_2nZs0bQ4Rf6KxU9tNc7Ha1WeYv3"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not allowed, or not in the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "validation_error",
+                  "message": "Enter a full https:// address for the endpoint.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with this ID exists in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Not Found"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookTestInput"
+              },
+              "example": {
+                "event_type": "interaction.completed"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/deliveries": {
+      "get": {
+        "operationId": "listWebhookDeliveries",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "List deliveries",
+        "description": "Returns the latest 50 deliveries to the endpoint and how your server replied.\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The webhook endpoint's ID."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookDeliveryRead"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                },
+                "example": [
+                  {
+                    "id": "atmpt_2nZs1dT8Vg5LyW0uPe9Jb2XfZw4",
+                    "message_id": "msg_2nZs0bQ4Rf6KxU9tNc7Ha1WeYv3",
+                    "event_type": "interaction.completed",
+                    "status": "succeeded",
+                    "response_status_code": 200,
+                    "response_duration_ms": 184,
+                    "attempted_at": "2026-12-01T09:18:47Z"
+                  }
+                ]
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with this ID exists in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Not Found"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/deliveries/{message_id}/retry": {
+      "post": {
+        "operationId": "retryWebhookDelivery",
+        "tags": [
+          "Webhook endpoints"
+        ],
+        "summary": "Send a delivery again",
+        "description": "Sends the same event to the endpoint once more.\n\nRequires the `webhooks:manage` scope.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The webhook endpoint's ID."
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            },
+            "required": true,
+            "description": "The event's ID, from the list of deliveries."
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success. Nothing is returned."
+          },
+          "401": {
+            "description": "The API key is missing, wrong, expired or revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the `webhooks:manage` scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "permission_denied",
+                  "message": "Missing permission: webhooks:manage",
+                  "context": {
+                    "required_permission": "webhooks:manage",
+                    "role": "api_consumer"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value in the request is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": [
+                    {
+                      "type": "uuid_parsing",
+                      "loc": [
+                        "path"
+                      ],
+                      "msg": "Input should be a valid UUID"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait for the seconds in `Retry-After`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Too many requests.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not allowed, or not in the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "validation_error",
+                  "message": "Enter a full https:// address for the endpoint.",
+                  "context": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing with this ID exists in your workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "detail": "Not Found"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/plans": {
@@ -5344,7 +6952,7 @@
               }
             ],
             "title": "Voice Agent Id",
-            "description": "The voice agent that should call."
+            "description": "The voice agent that should call. It must be published. Leave out to use the contact centre's own agent."
           },
           "callback_reason": {
             "default": "",
@@ -5377,6 +6985,18 @@
             ],
             "title": "Expires At",
             "description": "Do not call after this time."
+          },
+          "variables": {
+            "maxProperties": 30,
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z0-9_]{0,63}$": {
+                "maxLength": 200,
+                "type": "string"
+              }
+            },
+            "title": "Variables",
+            "type": "object",
+            "description": "Details for this call, as text, such as `first_name`. They fill placeholders with the same name, in double curly brackets, in the agent's greeting and instructions. Up to 30, each up to 200 characters. Names use letters, numbers and `_`."
           }
         },
         "title": "CallbackCreate",
@@ -5475,7 +7095,7 @@
               }
             ],
             "title": "Preferred At",
-            "description": "When the customer asked to be called."
+            "description": "The earliest time of the call."
           },
           "expires_at": {
             "anyOf": [
@@ -5542,7 +7162,7 @@
           "fail_reason": {
             "title": "Fail Reason",
             "type": "string",
-            "description": "Why it failed, such as `expired`."
+            "description": "Why it failed, such as `expired` or `agent_unavailable`."
           },
           "created_at": {
             "format": "date-time",
@@ -6732,6 +8352,38 @@
         "title": "ContactAttempt",
         "type": "object"
       },
+      "CrmPersonOut": {
+        "properties": {
+          "crm": {
+            "title": "Crm",
+            "type": "string",
+            "description": "The CRM's name."
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "description": "The person's name in the CRM."
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string",
+            "description": "Who looks after them in the CRM."
+          },
+          "url": {
+            "title": "Url",
+            "type": "string",
+            "description": "Link to their page in the CRM."
+          }
+        },
+        "required": [
+          "crm",
+          "name",
+          "owner_name",
+          "url"
+        ],
+        "title": "CrmPersonOut",
+        "type": "object"
+      },
       "CustomerDetailRead": {
         "properties": {
           "id": {
@@ -6749,6 +8401,23 @@
             "title": "External Reference",
             "type": "string",
             "description": "Your own reference for this record, if you set one."
+          },
+          "email": {
+            "default": "",
+            "title": "Email",
+            "type": "string",
+            "description": "Email address with most characters hidden. Empty when none is saved."
+          },
+          "crm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrmPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The customer's page in your connected CRM, or `null`."
           },
           "identifiers": {
             "default": [],
@@ -6829,6 +8498,12 @@
             "title": "External Reference",
             "type": "string",
             "description": "Your own reference for this record, if you set one."
+          },
+          "email": {
+            "default": "",
+            "title": "Email",
+            "type": "string",
+            "description": "Email address with most characters hidden. Empty when none is saved."
           },
           "conversation_count": {
             "title": "Conversation Count",
@@ -8010,6 +9685,41 @@
         "title": "PagedTranscriptRead",
         "type": "object"
       },
+      "PagedVoiceChannelRead": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceChannelRead"
+            },
+            "title": "Items",
+            "type": "array",
+            "description": "The records on this page."
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer",
+            "description": "Total records that match, across all pages."
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer",
+            "description": "The page returned, starting at 1."
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer",
+            "description": "Records per page."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "page",
+          "page_size"
+        ],
+        "title": "PagedVoiceChannelRead",
+        "type": "object"
+      },
       "PauseInput": {
         "properties": {
           "reason": {
@@ -8020,6 +9730,52 @@
           }
         },
         "title": "PauseInput",
+        "type": "object"
+      },
+      "PublicVoiceAgentRead": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string",
+            "description": "Unique ID."
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "description": "Name shown in the console."
+          },
+          "status": {
+            "title": "Status",
+            "type": "string",
+            "description": "Current status.",
+            "enum": [
+              "draft",
+              "active",
+              "paused",
+              "archived"
+            ]
+          },
+          "live_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Live Version",
+            "description": "The published version that takes calls, or `null` when none is published."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "title": "PublicVoiceAgentRead",
         "type": "object"
       },
       "QueueSummary": {
@@ -8457,6 +10213,311 @@
           "text"
         ],
         "title": "TranscriptTurn",
+        "type": "object"
+      },
+      "VoiceAgentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicVoiceAgentRead"
+            },
+            "title": "Items",
+            "type": "array",
+            "description": "The records on this page."
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer",
+            "description": "Total records that match, across all pages."
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer",
+            "description": "The page returned, starting at 1."
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer",
+            "description": "Records per page."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "page",
+          "page_size"
+        ],
+        "title": "VoiceAgentPage",
+        "type": "object"
+      },
+      "VoiceChannelRead": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string",
+            "description": "Unique ID."
+          },
+          "phone_number": {
+            "title": "Phone Number",
+            "type": "string",
+            "description": "The number customers see when Kora calls."
+          },
+          "status": {
+            "title": "Status",
+            "type": "string",
+            "description": "Current status.",
+            "enum": [
+              "active",
+              "disabled"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "phone_number",
+          "status"
+        ],
+        "title": "VoiceChannelRead",
+        "type": "object"
+      },
+      "WebhookDeliveryRead": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "description": "Unique ID."
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string",
+            "description": "The event's ID, used to send it again."
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string",
+            "description": "The event that was sent."
+          },
+          "status": {
+            "title": "Status",
+            "type": "string",
+            "description": "Current status."
+          },
+          "response_status_code": {
+            "title": "Response Status Code",
+            "type": "integer",
+            "description": "The status your server returned, or 0 when it didn't reply."
+          },
+          "response_duration_ms": {
+            "title": "Response Duration Ms",
+            "type": "integer",
+            "description": "How long your server took, in milliseconds."
+          },
+          "attempted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempted At",
+            "description": "When it was sent."
+          }
+        },
+        "required": [
+          "id",
+          "message_id",
+          "event_type",
+          "status",
+          "response_status_code",
+          "response_duration_ms"
+        ],
+        "title": "WebhookDeliveryRead",
+        "type": "object"
+      },
+      "WebhookEndpointCreate": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string",
+            "description": "The `https` address to send events to."
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string",
+            "description": "Your note about the endpoint."
+          },
+          "event_types": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Types",
+            "type": "array",
+            "description": "The events to send. Leave out for all."
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "WebhookEndpointCreate",
+        "type": "object"
+      },
+      "WebhookEndpointRead": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "description": "Unique ID."
+          },
+          "url": {
+            "title": "Url",
+            "type": "string",
+            "description": "The address events are sent to."
+          },
+          "description": {
+            "title": "Description",
+            "type": "string",
+            "description": "Your note about the endpoint."
+          },
+          "event_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Types",
+            "type": "array",
+            "description": "The events it receives. Empty means all."
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean",
+            "description": "`true` while no events are sent."
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When it was created."
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "description",
+          "event_types",
+          "disabled"
+        ],
+        "title": "WebhookEndpointRead",
+        "type": "object"
+      },
+      "WebhookEndpointUpdate": {
+        "properties": {
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "A new `https` address."
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "A new note."
+          },
+          "event_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Types",
+            "description": "The events to send. An empty list means all."
+          },
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled",
+            "description": "`true` to pause it, `false` to resume."
+          }
+        },
+        "title": "WebhookEndpointUpdate",
+        "type": "object"
+      },
+      "WebhookSecretRead": {
+        "properties": {
+          "secret": {
+            "title": "Secret",
+            "type": "string",
+            "description": "The signing secret. Keep it private."
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "title": "WebhookSecretRead",
+        "type": "object"
+      },
+      "WebhookTestInput": {
+        "properties": {
+          "event_type": {
+            "title": "Event Type",
+            "type": "string",
+            "description": "The event to send an example of."
+          }
+        },
+        "required": [
+          "event_type"
+        ],
+        "title": "WebhookTestInput",
+        "type": "object"
+      },
+      "WebhookTestSent": {
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string",
+            "description": "The test event's ID."
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "title": "WebhookTestSent",
         "type": "object"
       }
     },

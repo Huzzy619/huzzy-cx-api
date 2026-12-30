@@ -19,12 +19,19 @@ class MessagingChannelRead(Schema):
     webhook_url: str
     webhook_verify_token: str | None = None
     workflow_definition_id: UUID | None = None
+    # The agent chosen for this channel; empty follows the contact centre's.
+    voice_agent_id: UUID | None = None
+    # Who answers now when no workflow does; empty when nobody will.
+    answering_agent_id: UUID | None = None
+    answering_agent_name: str = ""
     last_error: str = ""
 
 
 class MessagingChannelOrchestrationPatch(Schema):
     workflow_definition_id: UUID | None = None
     clear_workflow: bool = False
+    voice_agent_id: UUID | None = None
+    clear_agent: bool = False
 
 
 class MetaConnectRequest(Schema):
@@ -72,30 +79,15 @@ class MessageRead(Schema):
     created_at: str | None = None
 
 
-class DigitalReplyInput(Schema):
+class ConversationInput(Schema):
     interaction_id: UUID
     organisation_id: UUID
     correlation_id: str = ""
-    body: str = ""
-    idempotency_key: str = ""
-    template_name: str | None = None
 
 
-class DigitalEscalateInput(Schema):
-    interaction_id: UUID
-    organisation_id: UUID
-    correlation_id: str = ""
-    queue_id: UUID | None = None
-    reason: str = ""
+class TurnInput(ConversationInput):
+    turn_key: str
 
 
-class DigitalTraceInput(Schema):
-    interaction_id: UUID
-    organisation_id: UUID
-    correlation_id: str = ""
-    trace: dict
-
-
-class DigitalDecideInput(Schema):
-    organisation_id: UUID
-    body: str = ""
+class CloseInput(ConversationInput):
+    reason: str = "idle"

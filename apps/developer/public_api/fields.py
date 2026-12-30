@@ -11,6 +11,7 @@ from apps.campaigns.models import (
     DialAttempt,
     OutboundCampaign,
 )
+from apps.contact_centres.models import ChannelConnection
 from apps.customers.models import CustomerIdentifier
 from apps.integrations.models import SupportCase
 from apps.interactions.models import (
@@ -19,6 +20,7 @@ from apps.interactions.models import (
     Interaction,
     InteractionSummary,
 )
+from apps.voice_agents.models import VoiceAgent
 
 COMMON = {
     "id": "Unique ID.",
@@ -143,6 +145,15 @@ SPECIFIC = {
     "handled it. Empty when none did.",
     # Customers and cases
     "CustomerDetailRead.identifiers": "Ways to recognise this customer.",
+    "CustomerDetailRead.email": "Email address with most characters hidden. Empty when "
+    "none is saved.",
+    "CustomerListItem.email": "Email address with most characters hidden. Empty when "
+    "none is saved.",
+    "CustomerDetailRead.crm": "The customer's page in your connected CRM, or `null`.",
+    "CrmPersonOut.crm": "The CRM's name.",
+    "CrmPersonOut.name": "The person's name in the CRM.",
+    "CrmPersonOut.owner_name": "Who looks after them in the CRM.",
+    "CrmPersonOut.url": "Link to their page in the CRM.",
     "CustomerIdentifierOut.identifier_type": "What kind of identifier it is.",
     "CustomerIdentifierOut.masked": "The value with most characters hidden.",
     "CustomerIdentifierOut.verified": "`true` once confirmed as the customer's.",
@@ -235,20 +246,52 @@ SPECIFIC = {
     "CallbackCreate.channel_connection_id": "The voice channel to call from. "
     "Required without an `interaction_id`.",
     "CallbackCreate.queue_id": "A queue to link the callback to.",
-    "CallbackCreate.voice_agent_id": "The voice agent that should call.",
+    "CallbackCreate.voice_agent_id": "The voice agent that should call. It must "
+    "be published. Leave out to use the contact centre's own agent.",
     "CallbackCreate.callback_reason": "Why the customer wants a call.",
     "CallbackCreate.preferred_at": "When to call. Leave out to call as soon as "
     "possible.",
     "CallbackCreate.expires_at": "Do not call after this time.",
+    "CallbackCreate.variables": "Details for this call, as text, such as "
+    "`first_name`. They fill placeholders with the same name, in double curly "
+    "brackets, in the agent's greeting and instructions. Up to 30, each up to 200 "
+    "characters. Names use letters, numbers and `_`.",
     "CallbackRead.interaction_id": "The conversation it follows up, or `null`.",
     "CallbackRead.callback_reason": "Why the customer wants a call.",
-    "CallbackRead.preferred_at": "When the customer asked to be called.",
+    "CallbackRead.preferred_at": "The earliest time of the call.",
     "CallbackRead.expires_at": "No call is made after this time.",
     "CallbackRead.completed_at": "When the callback was completed.",
     "CallbackRead.cancelled_at": "When it was cancelled.",
     "CallbackRead.cancel_reason": "Why it was cancelled.",
-    "CallbackRead.fail_reason": "Why it failed, such as `expired`.",
+    "CallbackRead.fail_reason": "Why it failed, such as `expired` or "
+    "`agent_unavailable`.",
     "CallbackCancel.reason": "Why you are cancelling.",
+    # Voice agents and channels
+    "PublicVoiceAgentRead.live_version": "The published version that takes calls, "
+    "or `null` when none is published.",
+    "VoiceChannelRead.phone_number": "The number customers see when Kora calls.",
+    # Webhook endpoints
+    "WebhookEndpointRead.url": "The address events are sent to.",
+    "WebhookEndpointRead.description": "Your note about the endpoint.",
+    "WebhookEndpointRead.event_types": "The events it receives. Empty means all.",
+    "WebhookEndpointRead.disabled": "`true` while no events are sent.",
+    "WebhookEndpointCreate.url": "The `https` address to send events to.",
+    "WebhookEndpointCreate.description": "Your note about the endpoint.",
+    "WebhookEndpointCreate.event_types": "The events to send. Leave out for all.",
+    "WebhookEndpointUpdate.url": "A new `https` address.",
+    "WebhookEndpointUpdate.description": "A new note.",
+    "WebhookEndpointUpdate.event_types": "The events to send. An empty list means all.",
+    "WebhookEndpointUpdate.disabled": "`true` to pause it, `false` to resume.",
+    "WebhookSecretRead.secret": "The signing secret. Keep it private.",
+    "WebhookTestInput.event_type": "The event to send an example of.",
+    "WebhookTestSent.message_id": "The test event's ID.",
+    "WebhookDeliveryRead.message_id": "The event's ID, used to send it again.",
+    "WebhookDeliveryRead.event_type": "The event that was sent.",
+    "WebhookDeliveryRead.response_status_code": "The status your server returned, "
+    "or 0 when it didn't reply.",
+    "WebhookDeliveryRead.response_duration_ms": "How long your server took, in "
+    "milliseconds.",
+    "WebhookDeliveryRead.attempted_at": "When it was sent.",
     # Pricing
     "BillingPlanRead.code": "The plan's stable code.",
     "BillingPlanRead.tier": "The plan's level.",
@@ -284,6 +327,9 @@ PARAMETERS = {
     "campaign_id": "The campaign's ID.",
     "contact_id": "The contact's ID.",
     "callback_id": "The callback's ID.",
+    "agent_id": "The voice agent's ID.",
+    "endpoint_id": "The webhook endpoint's ID.",
+    "message_id": "The event's ID, from the list of deliveries.",
     "page": "Page to return, starting at 1.",
     "page_size": "Records per page, up to 100.",
     "limit": "Most records to look through, newest first, up to 1,000. Paging "
@@ -334,6 +380,8 @@ CHOICES = {
     "ContactAttempt.status": DialAttempt.Status,
     "StatusCount.status": DialAttempt.Status,
     "CallbackRead.status": CallbackRequest.Status,
+    "PublicVoiceAgentRead.status": VoiceAgent.Status,
+    "VoiceChannelRead.status": ChannelConnection.Status,
 }
 
 PARAMETER_VALUES = {

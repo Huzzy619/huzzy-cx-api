@@ -9,10 +9,10 @@ time while the user watches. Neither tool publishes: a person publishes from
 the workflow designer.
 """
 
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apps.assistant.plans.references import pending_step
 from apps.assistant.services import building
@@ -121,6 +121,17 @@ class WorkflowStep(BaseModel):
     when_true: str | None = Field(None, description="Condition: it holds.")
     when_false: str | None = Field(None, description="Condition: it doesn't.")
     when_rejected: str | None = Field(None, description="Approval: turned down.")
+
+    @field_validator("config", mode="before")
+    @classmethod
+    def _queue_by_either_name(cls, config: Any) -> Any:
+        """Other tools call it ``queue_id``. Taking both saves sending a whole
+        workflow again over one name."""
+
+        if isinstance(config, dict) and "queue_id" in config and "queue" not in config:
+            config = dict(config)
+            config["queue"] = config.pop("queue_id")
+        return config
 
     def outcomes(self) -> dict[str, str]:
         """The outcomes this step names: field → target key."""

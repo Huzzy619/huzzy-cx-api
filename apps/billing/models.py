@@ -37,6 +37,7 @@ class CreditLedgerEntry(BaseModel):
         WHATSAPP_VOICE_RELEASE = "whatsapp_voice_release", "WhatsApp voice release"
         TOP_UP = "top_up", "Top up"
         GRANT = "grant", "Grant"
+        AI_MESSAGING = "ai_messaging", "AI messaging"
 
     organisation = models.ForeignKey(
         Organisation,

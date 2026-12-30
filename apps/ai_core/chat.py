@@ -10,12 +10,14 @@ LangChain is imported inside the functions that use it, so processes that never
 call a chat model do not load it.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.conf import settings
 
 if TYPE_CHECKING:
     from langchain_core.messages import BaseMessage
+
+Effort = Literal["low", "medium", "high"]
 
 _PROVIDER_ENV_KEYS = (
     ("OPENAI_API_KEY", "OPENAI_API_KEY"),
@@ -36,6 +38,20 @@ def resolve_model_name(explicit: str | None = None) -> str:
     """Prefer an explicit model, else ``AI_MODEL``."""
 
     return (explicit or "").strip() or _setting("AI_MODEL")
+
+
+def small_model_name() -> str:
+    """The cheap model for small jobs: sorting, titles, short summaries. Blank
+    ``AI_MODEL_SMALL`` means ``AI_MODEL``."""
+
+    return _setting("AI_MODEL_SMALL") or _setting("AI_MODEL")
+
+
+def after_call_model_name() -> str:
+    """The model that summarises and grades finished conversations. Blank
+    ``AI_MODEL_AFTER_CALL`` means ``AI_MODEL``."""
+
+    return _setting("AI_MODEL_AFTER_CALL") or _setting("AI_MODEL")
 
 
 def _normalise_model_name(model_name: str) -> str:
@@ -118,11 +134,14 @@ def build_chat_model(
     temperature: float | None = 0.2,
     timeout: float = 30,
     max_retries: int = 2,
+    effort: Effort | None = None,
 ):
     """Build a LangChain chat model; keys come from the provider env vars.
 
     ``temperature`` is a preference: it is left out for models that refuse one,
-    so callers don't need to know which model they get.
+    so callers don't need to know which model they get. So is ``effort``, how
+    much a reasoning model thinks before it answers: thinking is billed as
+    output, and most models think a lot unless told otherwise.
     """
 
     model_name = resolve_model_name(model)
@@ -141,6 +160,8 @@ def build_chat_model(
         "max_retries": max_retries,
         **_connection_kwargs(provider),
     }
+    if effort and _takes_effort(model_id):
+        kwargs["reasoning_effort"] = effort
     from langchain.chat_models import init_chat_model
 
     if temperature is not None and _may_take_temperature(model_id):
@@ -160,6 +181,13 @@ def _may_take_temperature(model_id: str) -> bool:
     return takes_temperature(model_id)
 
 
+def _takes_effort(model_id: str) -> bool:
+    from apps.voice_agents.provider_catalog import takes_temperature
+
+    # The catalogue marks reasoning models: they take an effort instead.
+    return not takes_temperature(model_id)
+
+
 def structured_model(model: Any, schema: type, **kwargs: Any) -> Any:
     """``model.with_structured_output(schema)``, by the method its provider takes.
 
@@ -172,6 +200,17 @@ def structured_model(model: Any, schema: type, **kwargs: Any) -> Any:
     if is_claude and profile.get("structured_output") is not False:
         kwargs["method"] = "json_schema"
     return model.with_structured_output(schema, **kwargs)
+
+
+def _join_parts(parts: list[str]) -> str:
+    """One text. A part that starts a new sentence gets a space before it."""
+
+    text = ""
+    for part in parts:
+        if text.endswith((".", "!", "?")) and part[:1].isupper():
+            text += " "
+        text += part
+    return text
 
 
 def message_text(response: Any) -> str:
@@ -189,7 +228,7 @@ def message_text(response: Any) -> str:
                 text = getattr(block, "text", None)
                 if text:
                     parts.append(str(text))
-        return "".join(parts).strip()
+        return _join_parts(parts).strip()
     return str(content or "").strip()
 
 

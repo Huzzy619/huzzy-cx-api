@@ -599,12 +599,16 @@ async def test_suppression_blocks_dialling_and_can_be_lifted(
 
 
 async def test_callback_request_dials_and_completes(
-    db, organisation, contact_centre, channel_connection
+    db, organisation, contact_centre, channel_connection, interaction
 ):
+    # A customer who spoke to us is called back at any hour.
+    interaction.from_number = "+2347080000044"
+    await interaction.asave(update_fields=["from_number"])
     callback = await create_callback_request(
         organisation=organisation,
         channel_connection=channel_connection,
         phone_number="+2347080000044",
+        interaction=interaction,
         callback_reason="missed appointment",
     )
     assert callback.status == CallbackRequest.Status.REQUESTED

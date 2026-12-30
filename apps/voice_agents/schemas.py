@@ -17,6 +17,7 @@ APPROVED_TOOL_NAMES: frozenset[str] = frozenset(
         "search_approved_knowledge",
         "verify_caller_identity",
         "get_support_case",
+        "raise_ticket",
         "request_human_handoff",
         "end_interaction",
         "transfer_to_subagent",
@@ -32,6 +33,8 @@ APPROVED_TOOL_NAMES: frozenset[str] = frozenset(
 VERIFICATION_REQUIRED_TOOLS: frozenset[str] = frozenset(
     {
         "get_support_case",
+        # Offered when the agent remembers past conversations; never bound by hand.
+        "recall_past_conversations",
     }
 )
 
@@ -231,6 +234,8 @@ class VoiceAgentConfig(BaseModel):
     call_security_config: CallSecurityConfig | None = None
     recording_disclosure: str | None = Field(default=None, max_length=600)
     read_recording_disclosure: bool = False
+    # Know a returning customer's earlier conversations (customers/services/memory).
+    remember_conversations: bool = True
 
     def validate_tools(self) -> None:
         unknown = set(self.tools) - APPROVED_TOOL_NAMES
@@ -287,6 +292,17 @@ class VoiceAgentRead(Schema):
     # (async views cannot run sync ORM in Schema resolvers).
     latest_version_id: UUID | None = None
     latest_config: dict | None = None
+    # Sent to API keys only.
+    live_version: int | None = None
+
+
+class PublicVoiceAgentRead(Schema):
+    """All an API key may see of an agent: never its instructions."""
+
+    id: UUID
+    name: str
+    status: str
+    live_version: int | None = None
 
 
 class StartSimulationSessionInput(Schema):
@@ -316,11 +332,14 @@ class EndSimulationSessionOutput(Schema):
 
 
 class ChatTestInput(Schema):
-    message: str = Field(min_length=1, max_length=4000)
+    # Empty only when a photo or voice note is sent on its own.
+    message: str = Field(default="", max_length=4000)
     thread_id: str | None = Field(default=None, max_length=120)
     version_id: UUID | None = None
     # Verify as this caller (a real identity check); empty simulates a pass.
     caller_number: str = Field(default="", max_length=32)
+    # Who the agent is calling, for agents that make calls: fills {{name}} etc.
+    details: dict[str, str] = Field(default_factory=dict, max_length=30)
 
 
 class ChatTestOutput(Schema):
@@ -438,6 +457,8 @@ class SessionInitializeOutput(Schema):
     unverified_tools: list[str]
     verified_tools: list[str]
     customer_verified: bool
+    # Digits to collect from the keypad for an identity check. 0: none.
+    keypad_digits: int = 0
     greeting: str
     language: str
     model: str = ""
@@ -450,15 +471,27 @@ class VerifyIdentityInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     voice_session_id: UUID
-    factor: str = Field(min_length=1, max_length=120)
+    # Blank to begin: a code is texted, or the agent is told what to ask for.
+    factor: str = Field(default="", max_length=120)
     method: str = Field(default="factor", max_length=40)
     idempotency_key: str = Field(min_length=1, max_length=255)
 
 
 class VerifyIdentityOutput(Schema):
-    status: Literal["verified", "failed", "locked_out", "not_recognised", "unavailable"]
+    status: Literal[
+        "verified",
+        "failed",
+        "locked_out",
+        "not_recognised",
+        "unavailable",
+        "code_sent",
+        "number_needed",
+        "code_expired",
+    ]
     attempts_remaining: int
     message: str = ""
+    # Once verified: what the agent may now know about earlier conversations.
+    background: str = ""
 
 
 class KnowledgeSearchInput(BaseModel):
@@ -496,6 +529,8 @@ class SupportCaseOutput(Schema):
     subject: str
     status: str
     created_via: str
+    # What the agent may say about it.
+    message: str = ""
 
 
 class HandoffInput(BaseModel):

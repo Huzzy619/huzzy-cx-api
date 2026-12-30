@@ -17,7 +17,7 @@ from apps.assistant.tests.fakes import (
     stub_agent_figures,
     tool_call,
 )
-from apps.assistant.tools import grounding, registry, retrieval
+from apps.assistant.tools import areas, grounding, registry, retrieval
 from apps.assistant.tools.access import access_note
 from apps.assistant.tools.redaction import redact_result
 from apps.assistant.tools.spec import Scope
@@ -126,7 +126,8 @@ async def test_tool_selection_finds_the_right_tool_for_its_example_questions():
     for spec in specs:
         for question in spec.examples:
             asked += 1
-            chosen = {tool.name for tool in await retrieval.select(question, specs)}
+            needed = await retrieval.areas_for(question, specs)
+            chosen = {tool.name for tool in areas.tools_in(needed, specs, changes=True)}
             if spec.name in chosen:
                 found += 1
             else:
@@ -136,10 +137,11 @@ async def test_tool_selection_finds_the_right_tool_for_its_example_questions():
 
 async def test_selection_always_offers_the_core_tools():
     specs = list(registry.all_tools())
-    chosen = await retrieval.select("hello", specs)
+    chosen = areas.tools_in([], specs, changes=False)
     names = {spec.name for spec in chosen}
-    assert {"get_current_time", "list_my_access", "search_interactions"} <= names
-    assert len(chosen) <= retrieval.TOP_K + len([s for s in specs if s.core])
+    assert {"list_my_access", "search_interactions"} <= names
+    # The time comes with every question.
+    assert "get_current_time" not in names
 
 
 def test_access_note_tells_an_agent_what_is_their_own_and_finance_what_is_hidden():
@@ -148,7 +150,8 @@ def test_access_note_tells_an_agent_what_is_their_own_and_finance_what_is_hidden
     assert "transcripts" in agent_note.split("no access to:")[1]
     finance_note = access_note(registry.permitted(principal("finance")))
     assert "past conversations" in finance_note.split("no access to:")[1]
-    assert "The user can see:" not in finance_note
+    # Billing is all finance can look up.
+    assert "The user can see: billing and credits.\n" in finance_note
 
 
 # Redaction (ASK-SEC-10)
@@ -251,7 +254,7 @@ async def test_an_unsupported_figure_is_regenerated_under_the_same_message_id(
     notices = [e for e in events if e.type == "CUSTOM" and e.name == "kora.notice"]
     assert notices == []
     # The correction told the model which figure was wrong.
-    assert "9999" in model.calls[-1][0].content
+    assert "9999" in model.calls[-1][-1].content
 
 
 async def test_an_answer_still_unsupported_after_one_retry_is_flagged(monkeypatch):

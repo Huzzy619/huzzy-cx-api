@@ -33,6 +33,10 @@ STARTING_ABILITIES: dict[str, tuple[str, str]] = {
         "Look up a case",
         "Finds an existing support case by its reference, once the caller is verified.",
     ),
+    "raise_ticket": (
+        "Raise a ticket",
+        "Records a complaint or request for the team, and sends it to the help desk.",
+    ),
     "request_human_handoff": (
         "Hand over to a person",
         "Passes the conversation to the team.",

@@ -1,22 +1,25 @@
-"""Which tools to offer the model for a question (ASK-TOOL-11).
+"""Which areas of tools a question needs (ASK-TOOL-11, ``tools/areas.py``).
 
-The model sees the core tools plus the ``TOP_K`` permitted tools whose name,
-description and example questions best match the question. Matching uses the
-embedding service when ``EMBEDDING_BASE_URL`` is set, and word overlap
-otherwise (or when the embedding service fails), so tool selection never
-depends on a service being up.
+The router names the areas. As a second opinion, and when the router fails, the
+permitted tools are ranked by how well their name, description and example
+questions match the question. Matching uses the embedding service when
+``EMBEDDING_BASE_URL`` is set, and word overlap otherwise (or when the embedding
+service fails), so tool selection never depends on a service being up.
 """
 
 import logging
 import math
 import re
 from collections import Counter
+from collections.abc import Sequence
 
+from apps.assistant.tools import areas
 from apps.assistant.tools.spec import ToolSpec
 
 logger = logging.getLogger(__name__)
 
-TOP_K = 12
+# With no word from the router, the areas of this many best matches.
+TOP_MATCHES = 3
 
 # Tool texts embedded once per process: tools are code, so they only change
 # with a deploy.
@@ -102,12 +105,15 @@ async def embedding_rank(question: str, specs: list[ToolSpec]) -> list[ToolSpec]
     )
 
 
-async def select(
-    question: str, specs: list[ToolSpec], top_k: int = TOP_K
-) -> list[ToolSpec]:
-    """The core tools plus the best ``top_k`` of the rest for ``question``."""
+async def areas_for(
+    question: str, specs: list[ToolSpec], named: Sequence[str] = ()
+) -> list[areas.AreaName]:
+    """The areas ``question`` needs: the ones the router ``named`` and the
+    best-matching tool's, or the best few matches' when it named none."""
 
-    core = [spec for spec in specs if spec.core]
-    others = [spec for spec in specs if not spec.core]
-    ranked = await embedding_rank(question, others) or lexical_rank(question, others)
-    return core + ranked[:top_k]
+    placed = [spec for spec in specs if areas.area_of(spec)]
+    if not placed:
+        return []
+    ranked = await embedding_rank(question, placed) or lexical_rank(question, placed)
+    matches = ranked[:1] if named else ranked[:TOP_MATCHES]
+    return areas.ordered([*named, *(areas.area_of(spec) or "" for spec in matches)])

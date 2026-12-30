@@ -97,7 +97,7 @@ async def get_source(request, source_id: UUID):
 @router.get("/sources/{source_id}/tools", response=list[ToolRead])
 @paginate(PageEnvelope)
 @require_permission(Permission.WORKFLOWS_PUBLISH)
-async def list_source_tools(request, source_id: str):
+async def list_source_tools(request, source_id: UUID):
     org_id = request.auth.organisation_id
 
     async def build() -> list[ToolRead]:

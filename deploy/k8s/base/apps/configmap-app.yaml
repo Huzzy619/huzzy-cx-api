@@ -11,6 +11,9 @@ data:
   CSRF_TRUSTED_ORIGINS: https://api.kora.local,https://app.kora.local
   CORS_ALLOWED_ORIGINS: https://app.kora.local
   SECURE_SSL_REDIRECT: "true"
+  # Only the ingress sits in front of the API. Add one for each CDN or load
+  # balancer that adds to X-Forwarded-For. Home page call limits rely on it.
+  TRUSTED_PROXY_COUNT: "1"
   PUBLIC_API_BASE_URL: https://api.kora.local
   PUBLIC_WEBHOOK_BASE_URL: https://api.kora.local
   # In-cluster defaults. For managed services put the real URLs in the kora-app

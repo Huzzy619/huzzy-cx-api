@@ -376,7 +376,8 @@ async def test_a_failed_audit_write_does_not_fail_a_membership_change(db):
             RequestFactory().post("/"),
             organisation_id=organisation.id,
             actor_id="actor",
-            membership_id=str(membership.id),
+            actor_role=OrganisationMembership.Role.OWNER,
+            membership_id=membership.id,
         )
 
     await membership.arefresh_from_db()

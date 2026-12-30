@@ -310,9 +310,19 @@ def start_postcall_when_ready(envelope: dict) -> None:
     _start_postcall(envelope)
 
 
+def _is_demo_call(interaction_id) -> bool:
+    from apps.interactions.models import Interaction
+    from apps.public_demo.origin import is_demo_call
+
+    interaction = Interaction.objects.filter(pk=interaction_id).first()
+    return interaction is not None and is_demo_call(interaction)
+
+
 def _start_postcall(envelope: dict) -> None:
     from apps.interactions.services.temporal_starter import start_postcall_workflow
 
+    if _is_demo_call(envelope["aggregate_id"]):
+        return  # a visitor on the home page: no summary, grade or follow-up
     if _awaiting_human_transcript(envelope["aggregate_id"]):
         start_postcall_when_ready.apply_async(
             args=[envelope], countdown=POSTCALL_WAIT_SECONDS
@@ -399,21 +409,27 @@ def _on_workflow_run_requested(envelope: dict) -> None:
 
 
 def _on_message_received(envelope: dict) -> None:
-    """Ensure DigitalAgentWorkflow is running (idempotent start + signal)."""
+    """Deliver it again, in case the webhook could not. Repeats are ignored."""
 
-    from apps.messaging.services.starter import ensure_digital_agent
+    from apps.messaging.models import Message
+    from apps.messaging.services.delivery import deliver_message
 
     raw = envelope.get("payload")
     payload = raw if isinstance(raw, dict) else {}
-    async_to_sync(ensure_digital_agent)(
-        interaction_id=payload.get("interaction_id") or envelope.get("aggregate_id"),
-        organisation_id=envelope.get("organisation_id"),
-        correlation_id=str(envelope.get("correlation_id") or ""),
-        inbound={
-            "message_id": payload.get("message_id"),
-            "body": payload.get("body") or "",
-            "customer_key": payload.get("customer_key") or "",
-        },
+    message = (
+        Message.objects.select_related(
+            "interaction", "channel__organisation", "channel__contact_centre"
+        )
+        .filter(
+            pk=payload.get("message_id"),
+            organisation_id=envelope.get("organisation_id"),
+        )
+        .first()
+    )
+    if message is None:
+        return
+    async_to_sync(deliver_message)(
+        channel=message.channel, interaction=message.interaction, message=message
     )
 
 

@@ -145,3 +145,18 @@ def check_low_balance(*, organisation, balance: int, wallet_id) -> bool:
         payload={"balance": balance, "threshold": threshold},
     )
     return True
+
+
+@atomic_core
+def ai_messaging_allowance(
+    *, organisation, counter_id, percent: int, used: int, included: int
+) -> None:
+    """The workspace has used ``percent`` of this month's AI messaging credits."""
+
+    write_outbox_event(
+        organisation=organisation,
+        aggregate_type="WorkspaceUsageCounter",
+        aggregate_id=counter_id,
+        event_type="billing.ai_messaging_allowance",
+        payload={"percent": percent, "used": used, "included": included},
+    )

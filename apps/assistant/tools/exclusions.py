@@ -35,6 +35,7 @@ EXCLUDED: dict[str, str] = {
     "/assistant/insights/config": OWN_PAGE,
     "/assistant/insights/daily": OWN_PAGE,
     "/assistant/memories": OWN_PAGE,
+    "/connected-apps": PLUMBING,
     "/assistant/plans": OWN_PAGE,
     "/assistant/plans/{plan_id}": OWN_PAGE,
     "/assistant/saved-answers": OWN_PAGE,
@@ -57,12 +58,23 @@ EXCLUDED: dict[str, str] = {
     "/direct-calls/options": LIVE_CALL,
     "/direct-calls/{call_id}": LIVE_CALL,
     "/integrations/tool-labels": PLUMBING,
+    "/crm/conversations": "Whole phone numbers, for putting right what a CRM missed.",
+    "/customers/import": "The columns and template of the import form.",
+    "/help-desk/options": PLUMBING,
+    "/help-desk/tools": PLUMBING,
+    "/tickets/draft": PLUMBING,
     "/workflows/agent-versions": PLUMBING,
     "/workspace/interactions/{interaction_id}/screen-pop": LIVE_CALL,
 }
 
 # Known gaps. Each is a tool still to write, grouped by the slice it belongs to.
 NOT_YET: dict[str, str] = {
+    "/crm": "Whether a CRM is connected and working.",
+    "/customers/identity-check": "How customers' identity is checked.",
+    **{
+        path: "Tickets: where each one got to, its types and the help desk."
+        for path in ("/help-desk", "/ticket-types", "/tickets")
+    },
     **{
         path: "Pricing and plans catalogue."
         for path in ("/api/v1/plans", "/api/v1/rate-card")
@@ -96,6 +108,7 @@ NOT_YET: dict[str, str] = {
         for path in (
             "/contact-centres/{centre_id}",
             "/contact-centres/{centre_id}/channels",
+            "/voice-channels",
             "/messaging/channels/{channel_id}/templates",
             "/telephony/config",
             "/telephony/trunks",

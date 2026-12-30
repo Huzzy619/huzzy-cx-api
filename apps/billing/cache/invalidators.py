@@ -11,6 +11,7 @@ from apps.billing.models import (
 from apps.common.cache_layer import invalidates_on
 from apps.identity.models import OrganisationMembership
 from apps.organisations.models import Organisation
+from apps.voice_agents.models import WorkspaceUsageCounter
 
 
 @invalidates_on(BillingCustomerLink)
@@ -25,6 +26,7 @@ def billing_link_changed(link, *, deleted):
     BillingPaymentIntent,
     PaymentMethodRef,
     OrganisationMembership,  # seat counts on the subscription page
+    WorkspaceUsageCounter,  # AI messaging used this month
 )
 def billing_figures_changed(row, *, deleted):
     billing_read_cache.invalidate(scope_id=row.organisation_id)

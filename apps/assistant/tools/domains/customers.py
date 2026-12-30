@@ -23,9 +23,12 @@ MAX_CUSTOMERS = 10
 
 class FindCustomerArgs(BaseModel):
     query: str = Field(
-        min_length=2,
+        "",
         max_length=120,
-        description="Name, reference or full phone number.",
+        description=(
+            "Name, reference or full phone number. Leave out for all customers, "
+            "newest first."
+        ),
     )
 
 
@@ -34,8 +37,9 @@ class FindCustomerArgs(BaseModel):
     domain="customers",
     label="Looking up the customer",
     description=(
-        "Find customers by name, reference or full phone number. Returns ids "
-        "for get_customer_history."
+        "Find customers by name, reference or full phone number, or count them "
+        "all. Returns how many there are and the first few, with ids for "
+        "get_customer_history."
     ),
     permission=Permission.INTERACTIONS_READ,
     redaction=Redaction.RECORDS,
@@ -44,6 +48,7 @@ class FindCustomerArgs(BaseModel):
         "Find the customer Ada Obi",
         "Who is customer REF-1042?",
         "Look up the customer on +2348012345678",
+        "How many customers do we have?",
     ),
     mirrors=f"{VIEWS}.list_customers",
 )
@@ -59,7 +64,7 @@ async def find_customer(ctx: ToolContext, args: FindCustomerArgs) -> dict:
         }
         for customer in await found.slice(0, MAX_CUSTOMERS)
     ]
-    return {"items": items, "showing": len(items)}
+    return {"items": items, "showing": len(items), "total": await found.total()}
 
 
 class CustomerHistoryArgs(BaseModel):

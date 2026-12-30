@@ -92,6 +92,8 @@ _PRIVATE_KEYS = {
     "transcript",
     "summary",
     "executive_summary",
+    "memory_topic",
+    "memory_note",
     "password",
     "secret",
     "token",

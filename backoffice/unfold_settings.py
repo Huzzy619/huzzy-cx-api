@@ -208,6 +208,11 @@ SIDEBAR_NAVIGATION = [
                 _("Agent templates"), "auto_stories", "activation.agenttemplate"
             ),
             _model_item(_("Agent starts"), "rocket_launch", "activation.agentstart"),
+            _model_item(
+                _("Home page agents"), "record_voice_over", "public_demo.demoagent"
+            ),
+            _model_item(_("Home page demo"), "tune", "public_demo.demosettings"),
+            _model_item(_("Home page calls"), "call_log", "public_demo.democall"),
             _model_item(_("Voice sessions"), "graphic_eq", "voice_agents.voicesession"),
             _model_item(
                 _("Voice tool calls"), "build", "voice_agents.voicetoolinvocation"
@@ -291,6 +296,8 @@ SIDEBAR_NAVIGATION = [
             _model_item(
                 _("Support cases"), "confirmation_number", "integrations.supportcase"
             ),
+            _model_item(_("Help desks"), "support", "tickets.helpdeskconnection"),
+            _model_item(_("Ticket types"), "category", "tickets.tickettype"),
             _model_item(_("API keys"), "vpn_key", "developer.apikey"),
             _model_item(
                 _("Service accounts"), "manage_accounts", "developer.serviceaccount"
@@ -425,6 +432,7 @@ TABS = [
 ]
 
 UNFOLD = {
+    "LOGIN": {"form": "apps.identity.forms.LimitedAdminSignInForm"},
     "SITE_TITLE": "Kora CX Admin",
     "SITE_HEADER": "Kora CX Control Center",
     "SITE_SUBHEADER": "Contact centre operations",

@@ -1,11 +1,13 @@
 """Campaign and callback API contracts."""
 
 from datetime import date, datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from ninja import Schema
 from pydantic import Field
+
+from apps.voice_agents.services.call_variables import MAX_VALUE, MAX_VARIABLES
 
 
 class CampaignCreate(Schema):
@@ -195,6 +197,10 @@ class SuppressionRead(Schema):
     created_at: datetime
 
 
+VariableName = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
+VariableValue = Annotated[str, Field(max_length=MAX_VALUE)]
+
+
 class CallbackCreate(Schema):
     phone_number: str | None = Field(default=None, min_length=4, max_length=32)
     interaction_id: UUID | None = None
@@ -204,6 +210,9 @@ class CallbackCreate(Schema):
     callback_reason: str = ""
     preferred_at: datetime | None = None
     expires_at: datetime | None = None
+    variables: dict[VariableName, VariableValue] = Field(
+        default_factory=dict, max_length=MAX_VARIABLES
+    )
 
 
 class CallbackCancel(Schema):

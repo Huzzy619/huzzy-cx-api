@@ -3,6 +3,12 @@
 Fragments are plain Markdown files next to this module. The composed prompt
 is hashed and the hash kept on the run, so an answer can be traced to the
 exact prompt that produced it.
+
+The prompt has two parts, so that providers can reuse it
+(``apps/ai_core/caching.py``): ``shared`` is the same for everyone asking the
+same kind of question, and ``personal`` is about this user and conversation.
+What changes with each message (the time, the page, what is on the screen) is in
+neither: ``message_note`` puts it with the message it belongs to.
 """
 
 import hashlib
@@ -32,7 +38,12 @@ def fragment(name: str) -> str:
 
 @dataclass(frozen=True)
 class Prompt:
-    text: str
+    shared: str
+    personal: str = ""
+
+    @property
+    def text(self) -> str:
+        return "\n\n".join(filter(None, (self.shared, self.personal)))
 
     @property
     def hash(self) -> str:
@@ -54,7 +65,6 @@ def compose(
     role: str | None = None,
     organisation_name: str = "",
     timezone: str = "UTC",
-    page_context: str | None = None,
     tools: str = "none",
     writes: bool = False,
     building: bool = False,
@@ -62,7 +72,7 @@ def compose(
     capped: bool = False,
     degraded: bool = False,
     summary: str = "",
-    memories: str | None = None,
+    memory: bool = False,
     voice: bool = False,
     frames: bool = False,
     screen: bool = False,
@@ -71,57 +81,76 @@ def compose(
 
     ``tools`` is "data" when the user's data tools are offered, "none" when
     the question needs data but no tool is offered, and "" when the question
-    needs no tools. ``writes`` says changes are offered (a plan, with the
-    time now so reminders land right); ``building`` says Kora may build AI
-    agents and workflows (AK13); ``access`` is
+    needs no tools. ``writes`` says changes are offered (a plan); ``building``
+    says Kora may build AI agents and workflows (AK13); ``access`` is
     what the user can and can't see; ``capped`` says the lookups for this
-    answer are used up. ``memories`` is what Kora remembers about the user
-    that bears on the question (None: no user, so no memory tools).
+    answer are used up. ``memory`` says the memory tools are offered.
     """
 
-    parts = [fragment("system")]
+    shared = [fragment("system")]
+    if not degraded:
+        if tools == "data":
+            shared += [fragment("tools"), fragment("surfaces")]
+        if writes:
+            shared.append(fragment("writes"))
+        if building:
+            shared.append(fragment("building"))
+        if memory:
+            shared.append(fragment("memory"))
+        if screen:
+            shared.append(fragment("screen"))
+
     facts = []
     if role in _PERSONAS:
         facts.append(f"The user is {_PERSONAS[role]}.")
     if organisation_name:
         facts.append(f"Their organisation is {organisation_name}.")
     facts.append(f"Their time zone is {timezone}.")
-    parts.append(" ".join(facts))
+    personal = [" ".join(facts)]
     if degraded:
-        parts.append(fragment("degraded"))
+        personal.append(fragment("degraded"))
     else:
-        if tools == "data":
-            parts.append(fragment("tools"))
-            parts.append(fragment("surfaces"))
         if access:
-            parts.append(access)
-        if writes:
-            parts.append(fragment("writes"))
-            parts.append(f"It is now {local_now(timezone)}.")
-        if building:
-            parts.append(fragment("building"))
-        if tools == "none" and not access:
-            parts.append(fragment("no_tools"))
+            personal.append(access)
+        elif tools == "none":
+            personal.append(fragment("no_tools"))
         if capped:
-            parts.append(fragment("capped"))
-        if memories is not None:
-            parts.append(fragment("memory"))
-        if screen:
-            parts.append(fragment("screen"))
+            personal.append(fragment("capped"))
     if voice:
-        parts.append(fragment("voice"))
+        personal.append(fragment("voice"))
     if frames:
-        parts.append(fragment("frames"))
+        personal.append(fragment("frames"))
+    if summary:
+        personal.append(
+            "Earlier in this conversation (summarised):\n"
+            f"<conversation_summary>\n{summary}\n</conversation_summary>"
+        )
+    return Prompt("\n\n".join(shared), "\n\n".join(personal))
+
+
+def message_note(
+    *,
+    timezone: str = "",
+    page: str | None = None,
+    screen: str | None = None,
+    memories: str = "",
+) -> str:
+    """What was true when a message was sent, to go above its text.
+
+    ``page`` and ``screen`` are None when they haven't changed since the last
+    note, and "" when there is nothing there any more.
+    """
+
+    parts = []
+    if timezone:
+        parts.append(f"<now>{local_now(timezone)}</now>")
+    if page is not None:
+        parts.append(f"<page_context>\n{page or 'Not shared.'}\n</page_context>")
+    if screen is not None:
+        parts.append(f"<screen_controls>\n{screen or 'None.'}\n</screen_controls>")
     if memories:
         parts.append(
             "What you remember about this user (their own words; use when it "
             f"helps):\n<about_the_user>\n{memories}\n</about_the_user>"
         )
-    if summary:
-        parts.append(
-            "Earlier in this conversation (summarised):\n"
-            f"<conversation_summary>\n{summary}\n</conversation_summary>"
-        )
-    if page_context:
-        parts.append(f"<page_context>\n{page_context}\n</page_context>")
-    return Prompt("\n\n".join(parts))
+    return "\n".join(parts)

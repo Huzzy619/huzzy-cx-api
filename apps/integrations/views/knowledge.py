@@ -1,5 +1,7 @@
 """Approved knowledge catalog and ingest routes."""
 
+from uuid import UUID
+
 from ninja import Form, Router
 from ninja.files import UploadedFile
 from ninja.pagination import paginate
@@ -29,7 +31,10 @@ from apps.integrations.services.knowledge_catalog import (
 )
 from apps.integrations.utils import can_list_knowledge, knowledge_source_read
 
-router = Router(tags=["integrations-knowledge"], auth=UniversalAuthBearer())
+# Knowledge is managed in the console, so API keys are refused.
+router = Router(
+    tags=["integrations-knowledge"], auth=UniversalAuthBearer(allow_api_keys=False)
+)
 
 
 @router.get("/knowledge/status", response=KnowledgeStatusRead)
@@ -75,7 +80,7 @@ async def create_knowledge_source(request, payload: KnowledgeSourceCreate):
 
 
 @router.get("/knowledge/sources/{source_id}", response=KnowledgeSourceRead)
-async def get_knowledge_source(request, source_id: str):
+async def get_knowledge_source(request, source_id: UUID):
     can_list_knowledge(request.auth)
     return await GetKnowledgeSourceService(
         organisation_id=request.auth.organisation_id, source_id=source_id
@@ -85,7 +90,7 @@ async def get_knowledge_source(request, source_id: str):
 @router.patch("/knowledge/sources/{source_id}", response=KnowledgeSourceRead)
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def patch_knowledge_source(
-    request, source_id: str, payload: KnowledgeSourceUpdate
+    request, source_id: UUID, payload: KnowledgeSourceUpdate
 ):
     try:
         return await UpdateKnowledgeSourceService(
@@ -100,7 +105,7 @@ async def patch_knowledge_source(
 
 @router.delete("/knowledge/sources/{source_id}", response={204: None})
 @require_permission(Permission.WORKFLOWS_PUBLISH)
-async def delete_knowledge_source(request, source_id: str):
+async def delete_knowledge_source(request, source_id: UUID):
     try:
         await knowledge_ingest.delete_source(
             organisation_id=request.auth.organisation_id,
@@ -116,7 +121,7 @@ async def delete_knowledge_source(request, source_id: str):
     response=list[KnowledgeDocumentRead],
 )
 @paginate(PageEnvelope)
-async def list_knowledge_documents(request, source_id: str):
+async def list_knowledge_documents(request, source_id: UUID):
     can_list_knowledge(request.auth)
     return await ListKnowledgeDocumentsService(
         organisation_id=request.auth.organisation_id, source_id=source_id
@@ -129,7 +134,7 @@ async def list_knowledge_documents(request, source_id: str):
 )
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def create_knowledge_document(
-    request, source_id: str, payload: KnowledgeDocumentCreate
+    request, source_id: UUID, payload: KnowledgeDocumentCreate
 ):
     try:
         document = await knowledge_ingest.ingest_document(
@@ -150,7 +155,7 @@ async def create_knowledge_document(
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def upload_knowledge_document(
     request,
-    source_id: str,
+    source_id: UUID,
     file: UploadedFile,
     title: str = Form(""),  # type: ignore[misc] #TODO: confirm how we send extra data with files and the kind of annotations used for files
 ):
@@ -175,7 +180,7 @@ async def upload_knowledge_document(
 )
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def ingest_knowledge_from_url(
-    request, source_id: str, payload: KnowledgeDocumentFromUrl
+    request, source_id: UUID, payload: KnowledgeDocumentFromUrl
 ):
     try:
         document = await knowledge_ingest.ingest_from_url(
@@ -189,12 +194,28 @@ async def ingest_knowledge_from_url(
     return 201, document
 
 
+@router.post(
+    "/knowledge/sources/{source_id}/documents/{document_id}/retry",
+    response=KnowledgeDocumentRead,
+)
+@require_permission(Permission.WORKFLOWS_PUBLISH)
+async def retry_knowledge_document(request, source_id: UUID, document_id: UUID):
+    try:
+        return await knowledge_ingest.retry_document(
+            organisation_id=request.auth.organisation_id,
+            source_id=source_id,
+            document_id=document_id,
+        )
+    except KoraError as exc:
+        raise kora_http(exc) from exc
+
+
 @router.delete(
     "/knowledge/sources/{source_id}/documents/{document_id}",
     response={204: None},
 )
 @require_permission(Permission.WORKFLOWS_PUBLISH)
-async def delete_knowledge_document(request, source_id: str, document_id: str):
+async def delete_knowledge_document(request, source_id: UUID, document_id: UUID):
     try:
         await knowledge_ingest.delete_document(
             organisation_id=request.auth.organisation_id,

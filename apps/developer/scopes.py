@@ -41,9 +41,19 @@ PUBLIC_SCOPES: tuple[PublicScope, ...] = (
         "Start, pause, resume and finish approved campaigns.",
     ),
     PublicScope(
-        Permission.CALLBACKS_READ, "callbacks", "List and read callback requests."
+        Permission.CALLBACKS_READ, "callbacks", "List callbacks and voice channels."
     ),
     PublicScope(Permission.CALLBACKS_CREATE, "callbacks", "Create callback requests."),
+    PublicScope(
+        Permission.VOICE_AGENTS_READ,
+        "voice_agents",
+        "List voice agents, without their instructions.",
+    ),
+    PublicScope(
+        Permission.WEBHOOKS_MANAGE,
+        "webhooks",
+        "Add, change and delete webhook endpoints, and read their signing secrets.",
+    ),
 )
 
 PUBLIC_SCOPE_NAMES: frozenset[str] = frozenset(s.name for s in PUBLIC_SCOPES)

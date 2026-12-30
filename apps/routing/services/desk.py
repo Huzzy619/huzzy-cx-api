@@ -15,7 +15,7 @@ from apps.routing.bridge import drop_ai_from_live_room, mint_room_token
 from apps.routing.context import handoff_reason, summary_line, verification_state
 from apps.routing.screen_pop import build_screen_pop
 from apps.routing.services import accept_assignment, reject_assignment
-from apps.routing.services.escalate import _step
+from apps.routing.services.escalate import step
 from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
 from apps.voice_agents.models import VoiceSession
 from apps.voice_agents.services.hangup import hang_up_call
@@ -242,7 +242,7 @@ def _complete_wrap_up(
     interaction.metadata = metadata
     interaction.disposition_code = code
     interaction.save(update_fields=["metadata", "disposition_code", "updated_at"])
-    _step(interaction, Interaction.Status.WRAP_UP)
+    step(interaction, Interaction.Status.WRAP_UP)
     return mark_completed.sync(interaction_id=interaction.id)
 
 

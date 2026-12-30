@@ -224,6 +224,8 @@ class DeskMessageOut(Schema):
     id: str
     direction: str
     body: str
+    # What the customer said in a voice note, once it has been turned into text.
+    transcript: str = ""
     status: str
     created_at: str | None = None
     attachments: list[DeskAttachmentOut] = []

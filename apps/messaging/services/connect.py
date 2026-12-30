@@ -3,6 +3,7 @@
 import secrets
 from uuid import UUID
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db import IntegrityError, transaction
 
@@ -11,9 +12,11 @@ from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.contact_centres.cache import routing_changed
 from apps.contact_centres.models import ChannelConnection, ContactCentre
+from apps.integrations.services.egress import assert_egress_allowed
 from apps.integrations.services.vault import store_secret
 from apps.messaging.models import MessageTemplate, MessagingChannel
 from apps.messaging.registry import assert_connectable
+from apps.messaging.services.text_agent.session import answering_agent
 from apps.organisations.models import Organisation
 
 CHANNEL_TYPE_FOR_PROVIDER = {
@@ -26,9 +29,10 @@ async def list_channels(*, organisation_id: UUID) -> list[dict]:
     rows = (
         MessagingChannel.objects.filter(organisation_id=organisation_id)
         .exclude(status=MessagingChannel.Status.DISABLED)
+        .select_related("organisation", "contact_centre")
         .order_by("name")
     )
-    return [_payload(row) async for row in rows]
+    return [await channel_payload(row) async for row in rows]
 
 
 async def connect_channel(
@@ -80,6 +84,17 @@ async def connect_channel(
     else:
         if not outbound_url.strip():
             raise ValidationError("outbound_url is required for generic webhook.")
+        if not signing_secret.strip():
+            raise ValidationError(
+                "An inbound signing secret is required, so that only your server "
+                "can send messages to this channel."
+            )
+        try:
+            await assert_egress_allowed(outbound_url.strip())
+        except ValidationError as exc:
+            raise ValidationError(
+                "The outbound URL must be a public https address."
+            ) from exc
         account_key = secrets.token_hex(8)
         inbound = f"gw:{account_key}"[:32]
         connection_channel = ChannelConnection.Channel.WEBCHAT
@@ -108,7 +123,7 @@ async def connect_channel(
         ),
         has_signing_secret=bool(signing_secret),
     )
-    payload = _payload(row)
+    payload = await channel_payload(row)
     payload["webhook_verify_token"] = verify
     return payload
 
@@ -211,7 +226,12 @@ def _template_payload(row: MessageTemplate) -> dict:
     }
 
 
+async def channel_payload(row: MessagingChannel) -> dict:
+    return await sync_to_async(_payload)(row)
+
+
 def _payload(row: MessagingChannel) -> dict:
+    agent = answering_agent(row)
     return {
         "id": str(row.id),
         "name": row.name,
@@ -228,6 +248,9 @@ def _payload(row: MessagingChannel) -> dict:
         "workflow_definition_id": (
             str(row.workflow_definition_id) if row.workflow_definition_id else None
         ),
+        "voice_agent_id": str(row.voice_agent_id) if row.voice_agent_id else None,
+        "answering_agent_id": str(agent.pk) if agent else None,
+        "answering_agent_name": agent.name if agent else "",
         "last_error": row.last_error,
     }
 

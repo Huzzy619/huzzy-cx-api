@@ -48,6 +48,7 @@ FIELD_LABELS = {
     "simulation_recording": "Record test calls",
     "recording_disclosure": "Recording disclosure",
     "read_recording_disclosure": "Read disclosure aloud",
+    "remember_conversations": "Remember past conversations",
 }
 
 # ~150 spoken words per minute.

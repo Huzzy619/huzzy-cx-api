@@ -1,0 +1,40 @@
+---
+title: "Identity check"
+description: "Choose whether your agents check who a customer is, and how."
+icon: "fingerprint"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Kora doesn't ask customers to prove who they are unless you tell it to. Open **Settings > Identity check** to choose. Only the owner can change it.
+
+| Choice | What happens | Good for |
+| --- | --- | --- |
+| **Don't check** | Agents never ask. Anything private goes to your team. | Shops, clinics, most businesses |
+| **Go by their phone number** | If the number belongs to one customer, agents can help with their tickets and past conversations. | Deliveries, bookings, orders |
+| **Text them a code** | The agent texts a code to the number you have on file, and the customer gives it back. | Banks, fintechs, insurance |
+| **Ask for their customer number** | The customer gives the number you saved for them, from the phone number you have on file. | Customers who know their account or policy number |
+| **Use your own system** | Coming soon | |
+
+<Warning>Phone numbers can be faked, and people share phones. Don't go by the phone number for money or health details.</Warning>
+
+The choice applies to calls and messages. New conversations use it straight away.
+
+## Set it up
+
+1. For a code or customer number, add **Verify the caller** to each agent under [What it can do](/build/voice-agents/abilities).
+2. Add your customers with their phone numbers. [Import them](/build/contact-centre/customers) or [connect your CRM](/build/integrations/crm). For **Ask for their customer number**, import that too.
+
+A customer whose number you don't have can't be checked. The agent can still answer general questions or hand over.
+
+## Limits
+
+- Three wrong tries end the check for that conversation.
+- One number gets at most five codes an hour.
+- In a test, no text is sent. The code is `123456`.
+
+## Actions for verified customers
+
+A connected action marked for verified customers, such as a refund, always needs a code or customer number. A known phone number isn't enough.

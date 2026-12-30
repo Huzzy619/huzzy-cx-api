@@ -73,9 +73,17 @@ NAVIGATION: tuple[NavPage, ...] = (
     NavPage(
         "customers",
         "Customers",
-        "People who contact you and their history. Contacts, customer records.",
+        "People who contact you and their history. Contacts, customer records, import "
+        "from a file or CSV.",
         "/app/customers",
         "/(app)/(tabs)/customers",
+    ),
+    NavPage(
+        "tickets",
+        "Tickets",
+        "Complaints and requests raised for the team, and whether each one reached "
+        "the help desk.",
+        "/app/tickets",
     ),
     NavPage(
         "reports",
@@ -229,6 +237,13 @@ NAVIGATION: tuple[NavPage, ...] = (
         "/(app)/settings/security",
     ),
     NavPage(
+        "settings_identity_check",
+        "Identity check",
+        "Whether agents check who a customer is, and how: a code by text, their "
+        "customer number or their phone number. Verification, OTP, KYC.",
+        "/app/settings/identity-check",
+    ),
+    NavPage(
         "settings_contact_centres",
         "Contact centres",
         "Your contact centres, hours and queues setup. Business hours.",
@@ -249,8 +264,16 @@ NAVIGATION: tuple[NavPage, ...] = (
     NavPage(
         "settings_integrations",
         "Integrations",
-        "Connect other tools and your own systems. CRM, MCP, OpenAPI.",
+        "Connect your CRM, your help desk and your own systems. HubSpot, Zoho, MCP, "
+        "OpenAPI, Freshdesk, ticket types.",
         "/app/settings/integrations",
+    ),
+    NavPage(
+        "settings_connected_apps",
+        "Connected apps",
+        "AI apps that can use Kora, such as Claude, ChatGPT and Cursor. Allow or "
+        "disconnect them.",
+        "/app/settings/connected-apps",
     ),
     NavPage(
         "billing",
@@ -290,6 +313,9 @@ NAVIGATION: tuple[NavPage, ...] = (
 
 # Routes that exist but are not somewhere to "take me": each says why.
 WEB_EXCLUDED: tuple[Excluded, ...] = (
+    Excluded(
+        "/app/settings/integrations/crm", "Only reached when a CRM sign-in finishes."
+    ),
     Excluded("/app/activity", "Redirects to Conversations."),
     Excluded("/app/designer", "Redirects to Workflows."),
     Excluded("/app/developer", "Redirects to Webhooks."),

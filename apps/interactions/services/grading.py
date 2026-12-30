@@ -22,6 +22,7 @@ from apps.ai_core.quality_grader import (
     QualityGrader,
     estimate_cost_usd,
 )
+from apps.ai_core.usage import ai_job
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError
 from apps.integrations.services.telemetry import capture_event, record_langsmith_run
@@ -212,14 +213,21 @@ async def _events(interaction: Interaction) -> list[dict]:
     ]
 
 
+# A code typed on the keypad does not show in the turns.
+_PASSED = "passed, though the turns may not show it"
+_NO_CHECK = (
+    "none recorded by our own checker, which does not mean one failed. The business's "
+    "own tools may have confirmed the person: judge from the turns and tool results"
+)
+
+
 def _context(interaction: Interaction) -> dict:
     return {
         "channel": interaction.channel,
         "direction": interaction.direction,
         "disposition_code": interaction.disposition_code or "",
         "date": interaction.started_at.date() if interaction.started_at else None,
-        # A code typed on the keypad does not show in the turns.
-        "customer_passed_identity_check": bool(interaction.customer_verified),
+        "identity_check": _PASSED if interaction.customer_verified else _NO_CHECK,
         "handled_by": "a person" if is_direct_call(interaction) else "the AI agent",
     }
 
@@ -229,7 +237,9 @@ def _store_final(
     interaction: Interaction, result: GradeResult, evidence: list[dict]
 ) -> QualityEvaluation:
     cost = estimate_cost_usd(
-        input_tokens=result.input_tokens, output_tokens=result.output_tokens
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+        model=result.model_name,
     )
     row = (
         QualityEvaluation.objects.select_for_update()
@@ -329,11 +339,14 @@ async def grade_interaction(*, interaction_id, organisation_id) -> dict:
     try:
         if not grader.available:
             raise GradingFailed("llm_unconfigured")
-        result = await grader.grade(
-            turns=turns,
-            context=_context(interaction),
-            tool_results=build_tool_results(payload),
-        )
+        async with ai_job(
+            "quality_grading", organisation_id=interaction.organisation_id
+        ):
+            result = await grader.grade(
+                turns=turns,
+                context=_context(interaction),
+                tool_results=build_tool_results(payload),
+            )
     except (LlmUnavailable, GradingFailed) as exc:
         reason = (
             exc.reason if isinstance(exc, GradingFailed) else f"llm_unavailable: {exc}"

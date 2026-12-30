@@ -12,8 +12,10 @@ from pydantic import BaseModel, Field
 from apps.ai_core.chat import (
     build_chat_model,
     chat_model_configured,
+    small_model_name,
     structured_model,
 )
+from apps.ai_core.usage import ai_job
 from apps.common.base_service import BaseService
 from apps.common.db import release_db_connection
 from apps.common.exceptions import NotFoundError
@@ -55,6 +57,7 @@ def _fallback(tool: ToolDefinition) -> Wording:
     )
 
 
+@ai_job("tool_wording")
 async def suggest_wording(tool: ToolDefinition) -> Wording:
     """Draft wording for a person to check. Never saves, never fails."""
 
@@ -66,7 +69,9 @@ async def suggest_wording(tool: ToolDefinition) -> Wording:
         f"Needs: {inputs or 'nothing'}\nEffect: {tool.get_action_tier_display()}"
     )
     try:
-        model = structured_model(build_chat_model(temperature=0.2, timeout=20), Wording)
+        model = structured_model(build_chat_model(
+            model=small_model_name(), temperature=0.2, timeout=20, effort="low"
+        ), Wording)
         await release_db_connection()
         drafted = await model.ainvoke([("system", _INSTRUCTIONS), ("human", details)])
     except Exception:  # noqa: BLE001 - a draft is optional; the fallback is usable

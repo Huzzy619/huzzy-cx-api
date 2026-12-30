@@ -2,7 +2,7 @@
 
 from unittest.mock import AsyncMock, MagicMock
 
-from livekit.agents import Agent
+from livekit.agents import Agent, ChatContext
 
 from voice_worker.config.schemas import AgentConfig
 from voice_worker.jobs.runtime import HANDOFF_RETRY_SECONDS, CallRuntimeState
@@ -68,3 +68,17 @@ async def test_a_reserved_person_stops_the_checks():
     runtime.session.interrupt.assert_called_once()
     runtime.session.say.assert_awaited_once()
     assert runtime.context.handoff.reserved is True
+
+
+async def test_the_check_reads_what_was_said_just_before():
+    runtime = _runtime("OVERFLOW")
+    said = ChatContext()
+    said.add_message(role="assistant", content="Shall I put you through to a person?")
+    said.add_message(role="user", content="Yes please")
+    runtime.session.history = said
+
+    await runtime._triage_transcript("Yes please")
+
+    sent = runtime.client.triage.await_args.kwargs
+    assert sent["transcript"] == "Yes please"
+    assert sent["history"] == "Agent: Shall I put you through to a person?"

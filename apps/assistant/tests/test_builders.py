@@ -226,11 +226,11 @@ async def test_config_the_runtime_would_ignore_goes_back_to_the_model():
     desk = await _desk()
     call = _workflow_call(desk)
     person = call["args"]["steps"][2]
-    person["config"] = {"queue_id": str(desk.queue.id)}
+    person["config"] = {"team": str(desk.queue.id)}
 
     mistakes = drafting.args_mistakes([_agent_call(desk), call])
 
-    assert "has config queue_id" in mistakes["call_workflow"]
+    assert "has config team" in mistakes["call_workflow"]
     assert "Use only: queue" in mistakes["call_workflow"]
 
 

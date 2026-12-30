@@ -268,6 +268,8 @@ Both voice workers follow the LiveKit agent deployment guide:
 | `local` | `secretGenerator` from `kora-*.env`, `lago.env`, SIP/egress YAML files |
 | `staging` / `prod` | Placeholder `secrets.yaml` — replace with SealedSecrets / ExternalSecrets before real deploy |
 
+Production refuses to start while `DJANGO_SECRET_KEY`, `AUTH_JWT_SECRET`, `VOICE_WORKER_TOKEN`, `TEMPORAL_WORKER_TOKEN` or a set `MCP_*` secret is short, a development default or one of these placeholders. Make each one with `openssl rand -base64 48`.
+
 Examples (not applied by base): `base/apps/secret-app.example.yaml`, `base/lago/secret.example.yaml`.
 
 Generate a Lago RSA key:

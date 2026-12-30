@@ -91,6 +91,11 @@ INSTALLED_APPS = [
     "apps.activation",
     "apps.leads",
     "apps.assistant",
+    "apps.tickets",
+    "apps.connections",
+    "apps.connected_apps",
+    "apps.mcp_server",
+    "apps.public_demo",
 ]
 
 MIDDLEWARE = [
@@ -178,6 +183,8 @@ AUTH_PASSWORD_VALIDATORS = [
 # ---------------------------------------------------------------------------
 # API authentication (bearer access JWT + HttpOnly refresh cookie)
 # ---------------------------------------------------------------------------
+# Serve the whole API description at /api/v1/docs, internal routes included.
+API_DOCS_ENABLED = env.bool("API_DOCS_ENABLED", default=False)
 AUTH_JWT_ALGORITHM = env.str("AUTH_JWT_ALGORITHM", default="HS256")
 AUTH_JWT_SECRET = env.str(
     "AUTH_JWT_SECRET",
@@ -333,12 +340,18 @@ CELERY_TASK_ROUTES = {
     "workers.outbox_tasks.*": {"queue": "outbox"},
     "workers.campaign_tasks.*": {"queue": "voice-events"},
     "workers.retention_tasks.*": {"queue": "default"},
+    # Ending a call on time must not wait behind slow work.
+    "workers.public_demo_tasks.close_finished_demo_calls": {"queue": "voice-events"},
+    "workers.public_demo_tasks.*": {"queue": "default"},
     "workers.billing_tasks.*": {"queue": "default"},
     "workers.knowledge_tasks.*": {"queue": "default"},
     "workers.cache_tasks.*": {"queue": "default"},
     # S31 test-suite runs: their own queue so long simulations never delay
     # desk events. Workers must consume it (docker-compose -Q list).
     "workers.suite_tasks.*": {"queue": "suite-runs"},
+    # A slow help desk must not delay other work.
+    "workers.ticket_tasks.*": {"queue": "tickets"},
+    "workers.connection_tasks.*": {"queue": "tickets"},
 }
 CELERY_TASK_TIME_LIMIT = env.int("CELERY_TASK_TIME_LIMIT", default=300)
 CELERY_TASK_SOFT_TIME_LIMIT = env.int("CELERY_TASK_SOFT_TIME_LIMIT", default=270)
@@ -416,6 +429,23 @@ WHATSAPP_VOICE_CREDITS_PER_CALL = env.int("WHATSAPP_VOICE_CREDITS_PER_CALL", def
 SUITE_TEXT_MONTHLY_ALLOWANCE = env.int("SUITE_TEXT_MONTHLY_ALLOWANCE", default=500)
 SUITE_TEXT_RUN_CREDITS = env.int("SUITE_TEXT_RUN_CREDITS", default=25)
 SUITE_AUDIO_RUN_CREDITS = env.int("SUITE_AUDIO_RUN_CREDITS", default=80)
+# AI messaging: the agent on WhatsApp and chat. Each plan includes credits every
+# month; past them, replies are charged to the credit balance.
+AI_MESSAGING_MONTHLY_CREDITS = {
+    "starter": env.int("AI_MESSAGING_CREDITS_STARTER", default=5_000),
+    "business": env.int("AI_MESSAGING_CREDITS_BUSINESS", default=15_000),
+    "enterprise": env.int("AI_MESSAGING_CREDITS_ENTERPRISE", default=40_000),
+}
+# Credits per 1,000 model tokens (input and output together).
+TEXT_AGENT_CREDITS_PER_1K_TOKENS = env.float(
+    "TEXT_AGENT_CREDITS_PER_1K_TOKENS", default=1.0
+)
+# The API stops a turn first; the worker waits a little longer (_TURN_TIMEOUT).
+TEXT_AGENT_TURN_SECONDS = env.int("TEXT_AGENT_TURN_SECONDS", default=110)
+# History in estimated tokens before older messages are summarised.
+TEXT_AGENT_COMPACT_AFTER_TOKENS = env.int(
+    "TEXT_AGENT_COMPACT_AFTER_TOKENS", default=8_000
+)
 # Deterministic "scripted" model for suite runs (dev and e2e only): an agent
 # whose config model is "scripted" uses it instead of a real provider.
 AI_SCRIPTED_MODEL_ENABLED = env.bool("AI_SCRIPTED_MODEL_ENABLED", default=DEBUG)
@@ -423,6 +453,13 @@ AI_SCRIPTED_MODEL_ENABLED = env.bool("AI_SCRIPTED_MODEL_ENABLED", default=DEBUG)
 OPENAI_API_KEY = env.str("OPENAI_API_KEY", default="")
 ANTHROPIC_API_KEY = env.str("ANTHROPIC_API_KEY", default="")
 GOOGLE_API_KEY = env.str("GOOGLE_API_KEY", default="")
+# Voice notes customers send. Any server with an OpenAI-compatible
+# /audio/transcriptions route works.
+TRANSCRIPTION_BASE_URL = env.str(
+    "TRANSCRIPTION_BASE_URL", default="https://api.openai.com/v1"
+)
+TRANSCRIPTION_MODEL = env.str("TRANSCRIPTION_MODEL", default="whisper-1")
+TRANSCRIPTION_API_KEY = env.str("TRANSCRIPTION_API_KEY", default="") or OPENAI_API_KEY
 
 # ---------------------------------------------------------------------------
 # Lago (S13 self-hosted) — commercial rating; OrgCreditWallet stays request-path
@@ -482,6 +519,13 @@ DOCLING_CONVERSION_TIMEOUT_SECONDS = env.int(
     "DOCLING_CONVERSION_TIMEOUT_SECONDS", default=900
 )
 
+# CRMs businesses can sign in to. Kora is registered once with each; while these
+# are empty the CRM is shown as coming soon.
+HUBSPOT_CLIENT_ID = env.str("HUBSPOT_CLIENT_ID", default="")
+HUBSPOT_CLIENT_SECRET = env.str("HUBSPOT_CLIENT_SECRET", default="")
+ZOHO_CLIENT_ID = env.str("ZOHO_CLIENT_ID", default="")
+ZOHO_CLIENT_SECRET = env.str("ZOHO_CLIENT_SECRET", default="")
+
 # Identity verification. The demo factor lets a caller be verified in
 # development/tests; empty in production, where a real fintech verification
 # provider must be configured.
@@ -495,6 +539,10 @@ IDENTITY_VERIFICATION_MAX_ATTEMPTS = env.int(
 # "openai:gpt-4o-mini" / "anthropic:claude-sonnet-4-5".
 # Keys come from OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY above.
 AI_MODEL = env.str("AI_MODEL", default="")
+# A cheap model for small jobs (sorting, titles, short summaries), and the model
+# that summarises and grades finished conversations. Blank uses AI_MODEL.
+AI_MODEL_SMALL = env.str("AI_MODEL_SMALL", default="")
+AI_MODEL_AFTER_CALL = env.str("AI_MODEL_AFTER_CALL", default="")
 # Optional gateway for that provider: an OpenAI-compatible server (vLLM, Ollama,
 # LiteLLM, OpenRouter, Azure AI Foundry) with "openai:<model>", or a proxy for
 # the others. AI_GATEWAY_API_KEY is the gateway's key (used only with a gateway
@@ -515,7 +563,7 @@ ASSISTANT_CHECKPOINT_SCHEMA = env.str(
 )
 # "postgres" in every running process; tests use "memory".
 ASSISTANT_CHECKPOINTER = env.str("ASSISTANT_CHECKPOINTER", default="postgres")
-# Model tiers (ASK-DEC-04); blank falls back to AI_MODEL.
+# Model tiers (ASK-DEC-04); blank FAST uses AI_MODEL_SMALL, others AI_MODEL.
 ASSISTANT_MODEL_FAST = env.str("ASSISTANT_MODEL_FAST", default="")
 ASSISTANT_MODEL_MAIN = env.str("ASSISTANT_MODEL_MAIN", default="")
 ASSISTANT_MODEL_DEEP = env.str("ASSISTANT_MODEL_DEEP", default="")
@@ -605,6 +653,15 @@ CELERY_BEAT_SCHEDULE = {
         "task": "workers.voice_tasks.fail_stale_voice_sessions",
         "schedule": 300.0,
     },
+    # Home page demo: the server's own time limit, whatever the call does.
+    "close-finished-demo-calls": {
+        "task": "workers.public_demo_tasks.close_finished_demo_calls",
+        "schedule": 15.0,
+    },
+    "delete-old-demo-texts": {
+        "task": "workers.public_demo_tasks.delete_old_demo_texts",
+        "schedule": 3600.0,
+    },
     "expire-stale-offers": {
         "task": "workers.interaction_tasks.expire_stale_offers",
         "schedule": 10.0,
@@ -644,6 +701,23 @@ CELERY_BEAT_SCHEDULE = {
     "purge-expired-notifications": {
         "task": "notifications.purge",
         "schedule": 86400.0,
+    },
+    # Tickets are sent as soon as they are saved; this picks up retries.
+    "send-due-tickets": {
+        "task": "workers.ticket_tasks.send_due_tickets",
+        "schedule": 30.0,
+    },
+    "follow-help-desks": {
+        "task": "workers.ticket_tasks.follow_help_desks",
+        "schedule": 300.0,
+    },
+    "read-crm-people": {
+        "task": "workers.connection_tasks.read_everyones_people",
+        "schedule": 300.0,
+    },
+    "add-conversations-to-crms": {
+        "task": "workers.connection_tasks.add_due_conversations",
+        "schedule": 60.0,
     },
     "send-invitation-reminders": {
         "task": "reminders.invitations",
@@ -746,6 +820,9 @@ DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="info@teeketafrica.co
 SALES_LEADS_EMAIL = env.str("SALES_LEADS_EMAIL", default="blazingkrane@gmail.com")
 # Lead submissions per IP per hour.
 PUBLIC_LEAD_RATE_LIMIT = env.int("PUBLIC_LEAD_RATE_LIMIT", default=5)
+# How many of our own proxies (load balancer, CDN) sit in front of the API. The
+# caller's address is then read from X-Forwarded-For; 0 ignores that header.
+TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=0)
 DEFAULT_FROM_NAME = env.str("DEFAULT_FROM_NAME", default="Kora CX")
 DEFAULT_REPLY_TO_EMAIL = env.str("DEFAULT_REPLY_TO_EMAIL", default="")
 ZEPTO_API_KEY = env.str("ZEPTO_API_KEY", default="")
@@ -772,6 +849,16 @@ AUTH_MFA_ATTEMPT_LIMIT = env.int("AUTH_MFA_ATTEMPT_LIMIT", default=10)
 AUTH_MFA_ATTEMPT_WINDOW_SECONDS = env.int(
     "AUTH_MFA_ATTEMPT_WINDOW_SECONDS", default=900
 )
+# Wrong passwords allowed per window: for one account from one address, for one
+# account from anywhere, and from one address on any account.
+AUTH_LOGIN_ATTEMPT_LIMIT = env.int("AUTH_LOGIN_ATTEMPT_LIMIT", default=10)
+AUTH_LOGIN_ACCOUNT_LIMIT = env.int("AUTH_LOGIN_ACCOUNT_LIMIT", default=50)
+AUTH_LOGIN_IP_LIMIT = env.int("AUTH_LOGIN_IP_LIMIT", default=100)
+AUTH_LOGIN_ATTEMPT_WINDOW_SECONDS = env.int(
+    "AUTH_LOGIN_ATTEMPT_WINDOW_SECONDS", default=900
+)
+# Email checks and sign-ups allowed from one address in the same window.
+AUTH_SIGNUP_ATTEMPT_LIMIT = env.int("AUTH_SIGNUP_ATTEMPT_LIMIT", default=30)
 AUTH_MFA_ISSUER = env.str("AUTH_MFA_ISSUER", default="Kora CX")
 AUTH_MFA_PROMPT_SNOOZE_OPTIONS_DAYS = [
     int(value)
@@ -784,6 +871,19 @@ WEBAUTHN_RP_NAME = env.str("WEBAUTHN_RP_NAME", default="Kora CX")
 WEBAUTHN_ORIGINS = env_list("WEBAUTHN_ORIGINS", default=["http://localhost:3000"])
 INVITATION_TTL_DAYS = env.int("INVITATION_TTL_DAYS", default=7)
 BILLING_LOW_BALANCE_THRESHOLD = env.int("BILLING_LOW_BALANCE_THRESHOLD", default=100)
+# Our MCP server (apps/mcp_server), which AI apps such as Claude connect to.
+# Its public address, without /mcp. Sign-ins may only return here.
+MCP_PUBLIC_URL = env.str("MCP_PUBLIC_URL", default="http://localhost:8765")
+# How it reaches this API, when that differs from the public address.
+MCP_KORA_API_URL = env.str("MCP_KORA_API_URL", default=PUBLIC_API_BASE_URL)
+# Shared by the API and the MCP server. Blank: no AI app can sign in.
+MCP_CLIENT_SECRET = env.str("MCP_CLIENT_SECRET", default="")
+# The MCP server's own keys: one signs the tokens AI apps hold, the other
+# encrypts what it keeps in Redis. Changing either disconnects every app.
+MCP_SIGNING_KEY = env.str("MCP_SIGNING_KEY", default="")
+MCP_STORAGE_KEY = env.str("MCP_STORAGE_KEY", default="")
+# Requests a minute for each person, across all their apps.
+MCP_RATE_LIMIT = env.int("MCP_RATE_LIMIT", default=60)
 TEMPORAL_WORKER_TOKEN = env.str(
     "TEMPORAL_WORKER_TOKEN", default="dev-temporal-worker-token"
 )

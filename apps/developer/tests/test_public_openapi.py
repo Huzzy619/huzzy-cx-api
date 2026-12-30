@@ -10,9 +10,11 @@ from django.core.management import CommandError, call_command
 
 from apps.developer.catalog import PUBLIC_EVENT_NAMES
 from apps.developer.models import APIKey
+from apps.developer.public_api.examples import REQUESTS
 from apps.developer.public_api.openapi import build_public_openapi
-from apps.developer.public_api.operations import LEFT_OUT, OPERATIONS
+from apps.developer.public_api.operations import LEFT_OUT, ONE_ENDPOINT, OPERATIONS
 from apps.developer.scopes import PUBLIC_SCOPE_NAMES
+from apps.developer.tests.conftest import accepts_keys
 from config.api import api
 from testkit import factories
 
@@ -23,6 +25,11 @@ FORBIDDEN = re.compile(
     r"|\b(MOB|STUDIO|INS|ACT|INT|SPACE)-\d",
     re.IGNORECASE,
 )
+
+NOTHING_RETURNED = {
+    ("delete", ONE_ENDPOINT),
+    ("post", ONE_ENDPOINT + "/deliveries/{message_id}/retry"),
+}
 
 SCOPED = [operation for operation in OPERATIONS if operation.scope]
 
@@ -81,7 +88,9 @@ def test_examples_match_their_schemas(spec):
         success = next(
             body for code, body in operation["responses"].items() if code[0] == "2"
         )
-        assert success["content"], (method, path)
+        if "content" not in success:
+            assert (method, path) in NOTHING_RETURNED
+            continue
         assert all("example" in media for media in success["content"].values()), path
         check(success["content"], f"{method} {path}")
         if "requestBody" in operation:
@@ -124,13 +133,17 @@ async def _url(owner, path: str) -> str:
 @pytest.mark.parametrize(
     "operation", SCOPED, ids=lambda operation: operation.operation_id
 )
-async def test_operation_needs_exactly_its_documented_scope(client, owner, operation):
+async def test_operation_needs_exactly_its_documented_scope(
+    client, owner, operation, fake_svix, settings
+):
+    settings.SVIX_AUTH_TOKEN = "testsk_x"
     url = await _url(owner, operation.path)
-    body = {} if operation.method == "get" else {"json": {}}
+    sent = REQUESTS.get(operation.operation_id, {})
+    body = {} if operation.method == "get" else {"json": sent}
     call = getattr(client, operation.method)
 
     allowed = await call(url, headers=await _key(owner, [operation.scope]), **body)
-    assert allowed.status_code in (200, 201, 404), allowed.content
+    assert allowed.status_code in (200, 201, 204, 404), allowed.content
 
     others = PUBLIC_SCOPE_NAMES - {operation.scope}
     refused = await call(url, headers=await _key(owner, others), **body)
@@ -166,6 +179,8 @@ def test_routes_guarded_by_a_public_scope_are_documented_or_left_out():
         for route, view in router.path_operations.items():
             for operation in view.operations:
                 needs = getattr(operation.view_func, "required_permissions", None)
+                if not accepts_keys(router, operation):
+                    continue
                 if needs is None or not set(needs) <= PUBLIC_SCOPE_NAMES:
                     continue
                 path = "/" + f"{prefix}/{route}".replace("//", "/").strip("/")

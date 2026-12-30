@@ -18,6 +18,7 @@ from apps.agents.presence import (
 )
 from apps.agents.services.intervention import ENDED_STATUSES, check_intervention_scope
 from apps.audit.models import arecord_audit_event
+from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.interactions.models import (
     Interaction,
@@ -26,6 +27,8 @@ from apps.interactions.models import (
 )
 from apps.routing.screen_pop import publish_workspace_frame
 from apps.routing.services.desk import agent_for_principal
+from apps.routing.services.escalate import step
+from apps.voice_agents.services.sessions import mark_ai_leg_ended
 
 logger = logging.getLogger(__name__)
 
@@ -99,9 +102,20 @@ async def take_over_conversation(
     await increment_active_interactions(
         organisation_id=organisation_id, agent_id=supervisor.id
     )
+    if current is None:
+        # The AI agent had it: it now stays silent, and the supervisor can finish.
+        await _mark_with_person(interaction.pk)
+        await mark_ai_leg_ended(interaction_id=interaction.pk)
     await _record(interaction, user_id=user_id, previous=current)
     logger.info("conversation taken over interaction=%s", interaction.id)
     return _result(interaction, mine)
+
+
+@atomic_core
+def _mark_with_person(interaction_id) -> None:
+    locked = Interaction.objects.select_for_update().get(pk=interaction_id)
+    for status in (Interaction.Status.QUEUED, Interaction.Status.IN_PROGRESS):
+        step(locked, status)
 
 
 def _result(interaction: Interaction, assignment: InteractionAssignment) -> dict:

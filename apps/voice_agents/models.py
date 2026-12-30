@@ -156,6 +156,8 @@ class VoiceSession(BaseModel):
         NOT_REQUIRED = "not_required", "Not required"
         PENDING = "pending", "Pending"
         VERIFIED = "verified", "Verified"
+        # Not checked: the business goes by the phone number.
+        BY_NUMBER = "by_number", "Known by phone number"
         FAILED = "failed", "Failed"
 
     organisation = models.ForeignKey(
@@ -214,6 +216,8 @@ class VoiceSession(BaseModel):
         choices=AuthenticationStatus.choices,
         default=AuthenticationStatus.NOT_REQUIRED,
     )
+    # The business's choice when this conversation started (IdentityCheck.Method).
+    identity_method = models.CharField(max_length=20, blank=True, default="")
     verified_customer = models.ForeignKey(
         "customers.Customer",
         on_delete=models.SET_NULL,
@@ -257,6 +261,20 @@ class VoiceSession(BaseModel):
         return (
             self.authentication_status == self.AuthenticationStatus.VERIFIED
             and self.verified_customer_id is not None
+        )
+
+    def knows_customer(self) -> bool:
+        """Whether this customer's private details may be used.
+
+        True after an identity check, or when the business goes by the number.
+        """
+
+        return self.verified_customer_id is not None and (
+            self.authentication_status
+            in {
+                self.AuthenticationStatus.VERIFIED,
+                self.AuthenticationStatus.BY_NUMBER,
+            }
         )
 
 
@@ -681,6 +699,8 @@ class WorkspaceUsageCounter(BaseModel):
     )
     month = models.DateField()
     text_runs = models.PositiveIntegerField(default=0)
+    # AI replies on WhatsApp and chat, in credits, included or charged.
+    text_agent_credits = models.PositiveIntegerField(default=0)
 
     class Meta(BaseModel.Meta):
         constraints = [

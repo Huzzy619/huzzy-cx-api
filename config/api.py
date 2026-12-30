@@ -6,6 +6,7 @@ exposes its own router so the API surface stays close to the domain it serves.
 
 import logging
 
+from django.conf import settings
 from django.db import OperationalError
 from ninja import NinjaAPI
 from psycopg_pool import PoolTimeout
@@ -40,7 +41,11 @@ from apps.campaigns.views.campaigns import router as campaigns_router
 from apps.common.exceptions import KoraError
 from apps.common.mobile_config import router as mobile_config_router
 from apps.common.overload import busy_response
+from apps.connected_apps.views import router as connected_apps_router
+from apps.connected_apps.views import token_router as connect_token_router
+from apps.connections.views.crm import router as crm_router
 from apps.contact_centres.views.centres import router as contact_centres_router
+from apps.contact_centres.views.voice_channels import router as voice_channels_router
 from apps.customers.views.customers import router as customers_router
 from apps.developer.views.internal import router as internal_svix_router
 from apps.developer.views.keys import router as developer_keys_router
@@ -65,11 +70,13 @@ from apps.mobile.views import router as mobile_home_router
 from apps.notifications.views.devices import router as push_devices_router
 from apps.notifications.views.inbox import router as notifications_router
 from apps.notifications.views.internal import router as internal_notifications_router
+from apps.public_demo.views import router as public_demo_router
 from apps.routing.views.internal import router as internal_routing_router
 from apps.telephony.views.direct_calls import router as direct_calls_router
 from apps.telephony.views.trunks import router as telephony_trunks_router
 from apps.telephony.views.webhooks import router as telephony_router
 from apps.telephony.views.whatsapp_webhooks import router as whatsapp_webhooks_router
+from apps.tickets.views import help_desk_router, ticket_types_router, tickets_router
 from apps.voice_agents.views.agents import router as voice_agents_router
 from apps.voice_agents.views.internal import (
     discovery_router as voice_discovery_router,
@@ -105,6 +112,9 @@ api = NinjaAPI(
     title="Kora CX API",
     version="1.0.0",
     description=_API_DESCRIPTION,
+    # Customers read the published docs instead; this one lists internal routes.
+    docs_url="/docs" if settings.API_DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if settings.API_DOCS_ENABLED else None,
 )
 
 _original_openapi_schema = api.get_openapi_schema
@@ -180,6 +190,8 @@ api.add_router(
 api.add_router("/billing", paystack_callback_router, tags=["billing-callback"])
 api.add_router("", billing_catalog_router)
 api.add_router("", leads_router)
+api.add_router("/connect", connect_token_router)
+api.add_router("", public_demo_router)
 
 
 def _org(prefix: str, router, **kwargs) -> None:
@@ -189,6 +201,7 @@ def _org(prefix: str, router, **kwargs) -> None:
 _org("/organisations", identity_org_router, tags=["organisations"])
 _org("/direct-calls", direct_calls_router, tags=["direct-calls"])
 _org("/contact-centres", contact_centres_router, tags=["contact-centres"])
+_org("/voice-channels", voice_channels_router, tags=["contact-centres"])
 _org("/customers", customers_router, tags=["customers"])
 _org("/workforce", workforce_router, tags=["workforce"])
 _org("/agents", agents_router, tags=["agents"])
@@ -222,6 +235,11 @@ _org("/campaigns", campaigns_router, tags=["campaigns"])
 _org("/actions", actions_router, tags=["actions"])
 _org("/action-definitions", action_definitions_router, tags=["action-definitions"])
 _org("/support-cases", support_cases_router, tags=["support-cases"])
+_org("/help-desk", help_desk_router, tags=["help-desk"])
+_org("/ticket-types", ticket_types_router, tags=["ticket-types"])
+_org("/crm", crm_router, tags=["crm"])
+_org("/tickets", tickets_router, tags=["tickets"])
+_org("/connected-apps", connected_apps_router, tags=["connected-apps"])
 _org("/internal/actions", internal_actions_router, tags=["actions-internal"])
 _org("/workflows", workflows_router, tags=["workflows"])
 _org(

@@ -27,9 +27,10 @@ from temporal_worker.config import connect_temporal
 from temporal_worker.dag.activities import execute_dag_node
 from temporal_worker.dag.workflow import VisualDagInterpreterWorkflow
 from temporal_worker.digital.activities import (
-    escalate_to_queue,
-    run_digital_turn,
-    send_digital_message,
+    close_conversation,
+    give_up_turn,
+    offer_to_people,
+    run_text_turn,
 )
 from temporal_worker.digital.workflow import DigitalAgentWorkflow
 from temporal_worker.health.activities import ping
@@ -113,9 +114,10 @@ async def main() -> None:
         workflows=[VisualDagInterpreterWorkflow, DigitalAgentWorkflow],
         activities=[
             execute_dag_node,
-            run_digital_turn,
-            send_digital_message,
-            escalate_to_queue,
+            run_text_turn,
+            give_up_turn,
+            offer_to_people,
+            close_conversation,
         ],
     )
     idle = [

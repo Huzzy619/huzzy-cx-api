@@ -94,7 +94,7 @@ async def disable_channel(request, channel_id: UUID):
 async def patch_channel_orchestration(
     request, channel_id: UUID, payload: MessagingChannelOrchestrationPatch
 ):
-    """Optional workflow bind. Clear to keep DigitalAgentWorkflow simple path."""
+    """Choose what answers this channel: a workflow or an agent."""
     from apps.workflows.services.binds import patch_messaging_channel
 
     try:
@@ -103,10 +103,12 @@ async def patch_channel_orchestration(
             channel_id=channel_id,
             workflow_definition_id=payload.workflow_definition_id,
             clear_workflow=payload.clear_workflow,
+            voice_agent_id=payload.voice_agent_id,
+            clear_agent=payload.clear_agent,
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
-    return connect._payload(row)
+    return await connect.channel_payload(row)
 
 
 @router.get(

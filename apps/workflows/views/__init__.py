@@ -137,7 +137,7 @@ async def post_publish(request, definition_id: UUID):
 @router.get("/definitions/{definition_id}/runs", response=list[dict])
 @paginate(PageEnvelope)
 @require_permission(Permission.WORKFLOWS_READ)
-async def get_definition_runs(request, definition_id: str):
+async def get_definition_runs(request, definition_id: UUID):
     try:
         rows = await list_runs(
             organisation_id=request.auth.organisation_id,

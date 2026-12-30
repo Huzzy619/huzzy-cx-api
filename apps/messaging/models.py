@@ -18,6 +18,7 @@ class MessagingChannel(BaseModel):
         contact_centre_id: UUID
         channel_connection_id: UUID | None
         workflow_definition_id: UUID | None
+        voice_agent_id: UUID | None
 
     class ChannelType(models.TextChoices):
         WHATSAPP = "whatsapp", "WhatsApp"
@@ -70,7 +71,16 @@ class MessagingChannel(BaseModel):
         blank=True,
         related_name="messaging_channels",
     )
-    # Optional orchestration. Unset → DigitalAgentWorkflow simple path.
+    # The agent that answers messages, always by its published version. Unset: the
+    # contact centre's active agent, as on calls.
+    voice_agent = models.ForeignKey(
+        "voice_agents.VoiceAgent",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="messaging_channels",
+    )
+    # Optional workflow. It wins over the agent.
     workflow_definition = models.ForeignKey(
         "workflows.WorkflowDefinition",
         on_delete=models.SET_NULL,
@@ -196,6 +206,83 @@ class Message(BaseModel):
             models.Index(
                 fields=["interaction", "created_at"],
                 name="msg_interaction_created_idx",
+            ),
+        ]
+
+
+class TextAgentTurn(BaseModel):
+    """One answer by the AI agent to one or more customer messages.
+
+    Kept so that a retried turn carries on from the tools it already used and
+    sends the reply it already wrote, instead of doing either twice.
+    """
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        interaction_id: UUID
+        voice_session_id: UUID | None
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        ANSWERED = "answered", "Answered"
+        FAILED = "failed", "Failed"
+
+    class Action(models.TextChoices):
+        REPLIED = "replied", "Replied"
+        ENDED = "ended", "Said goodbye"
+        WITH_PEOPLE = "with_people", "Passed to people"
+
+    organisation = models.ForeignKey(
+        "organisations.Organisation",
+        on_delete=models.PROTECT,
+        related_name="text_agent_turns",
+    )
+    interaction = models.ForeignKey(
+        "interactions.Interaction",
+        on_delete=models.CASCADE,
+        related_name="text_agent_turns",
+    )
+    voice_session = models.ForeignKey(
+        "voice_agents.VoiceSession",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="text_agent_turns",
+    )
+    # The last message that started this turn; the same on every retry.
+    turn_key = models.CharField(max_length=64)
+    message_ids = models.JSONField(default=list, blank=True)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.RUNNING
+    )
+    action = models.CharField(
+        max_length=16, choices=Action.choices, default=Action.REPLIED
+    )
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    # Tool calls and results, as the model saw them. Cleared when the
+    # conversation closes; VoiceToolInvocation keeps the audit record.
+    tool_rows = models.JSONField(default=list, blank=True)
+    reply = models.TextField(blank=True)
+    # What came before the messages the model still reads word for word.
+    summary = models.TextField(blank=True)
+    summarised_to = models.DateTimeField(null=True, blank=True)
+    model = models.CharField(max_length=120, blank=True)
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    credits = models.PositiveIntegerField(default=0)
+    # The part of ``credits`` past the plan's allowance, taken from the balance.
+    credits_charged = models.PositiveIntegerField(default=0)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=["interaction", "turn_key"], name="uniq_text_turn_key"
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["interaction", "created_at"], name="text_turn_interaction_idx"
             ),
         ]
 

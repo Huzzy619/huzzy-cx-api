@@ -1,6 +1,7 @@
 """Knowledge catalog reads (sources with document counts, documents)."""
 
 from typing import Any
+from uuid import UUID
 
 from ninja.errors import HttpError
 
@@ -39,7 +40,7 @@ class ListKnowledgeSourcesService(BaseService):
 
 
 class GetKnowledgeSourceService(BaseService):
-    def __init__(self, *, organisation_id, source_id: str):
+    def __init__(self, *, organisation_id, source_id: UUID):
         self.organisation_id = organisation_id
         self.source_id = source_id
 
@@ -61,7 +62,7 @@ class UpdateKnowledgeSourceService(BaseService):
         self,
         *,
         organisation_id,
-        source_id: str,
+        source_id: UUID,
         name: str | None,
         description: str | None,
     ):
@@ -87,7 +88,7 @@ class UpdateKnowledgeSourceService(BaseService):
 
 
 class ListKnowledgeDocumentsService(BaseService):
-    def __init__(self, *, organisation_id, source_id: str):
+    def __init__(self, *, organisation_id, source_id: UUID):
         self.organisation_id = organisation_id
         self.source_id = source_id
 

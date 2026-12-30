@@ -34,6 +34,7 @@ VoiceTool = Literal[
     "search_approved_knowledge",
     "verify_caller_identity",
     "get_support_case",
+    "raise_ticket",
     "request_human_handoff",
     "end_interaction",
     "transfer_to_subagent",
@@ -94,7 +95,8 @@ class AgentSettings(BaseModel):
         description=(
             "What the agent can do on a call: search_approved_knowledge "
             "(answer from the knowledge base), verify_caller_identity, "
-            "get_support_case, request_human_handoff, end_interaction, "
+            "get_support_case, raise_ticket (record a problem for the team), "
+            "request_human_handoff, end_interaction, "
             "transfer_to_subagent, switch_language."
         ),
     )

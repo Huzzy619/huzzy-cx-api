@@ -3,7 +3,9 @@
 import pytest
 from django.core.cache import cache
 from django.test import override_settings
+from ninja.constants import NOT_SET
 
+from apps.common.security import UniversalAuthBearer
 from apps.developer.providers import set_webhook_provider
 from apps.identity.models import OrganisationMembership
 from testkit import factories
@@ -43,6 +45,18 @@ def fake_svix():
 @pytest.fixture
 def client():
     return AuthenticatedTestAsyncClient()
+
+
+def accepts_keys(router, operation) -> bool:
+    """Whether an API key gets past this route's sign-in."""
+
+    auth = operation.auth_param
+    if auth is NOT_SET:
+        auth = router.auth
+    callbacks = auth if isinstance(auth, list | tuple) else [auth]
+    return any(
+        isinstance(a, UniversalAuthBearer) and a.allow_api_keys for a in callbacks
+    )
 
 
 class OrgUser:

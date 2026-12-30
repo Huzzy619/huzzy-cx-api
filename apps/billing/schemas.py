@@ -18,8 +18,16 @@ class WhatsAppVoicePricing(Schema):
     credits_per_call: int = 40
 
 
+class AiMessagingUsage(Schema):
+    """AI messaging credits used this month, and how many the plan includes."""
+
+    used: int
+    included: int
+
+
 class CreditsRead(Schema):
     balance: int
+    ai_messaging: AiMessagingUsage | None = None
     whatsapp_voice: WhatsAppVoicePricing | None = None
     message: str
     payments_configured: bool = _internal(

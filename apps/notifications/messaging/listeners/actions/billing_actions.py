@@ -21,15 +21,24 @@ async def billing_recipients(organisation) -> list[tuple[object | None, str, str
 
     if organisation.billing_email:
         return [(None, organisation.billing_email, "there")]
+    return await _members(
+        organisation,
+        roles=[
+            OrganisationMembership.Role.OWNER,
+            OrganisationMembership.Role.FINANCE_APPROVER,
+        ],
+    )
+
+
+async def _members(organisation, *, roles) -> list[tuple[object | None, str, str]]:
+    from apps.identity.models import OrganisationMembership
+
     memberships = (
         OrganisationMembership.objects.select_related("user")
         .filter(
             organisation=organisation,
             status=OrganisationMembership.Status.ACTIVE,
-            role__in=[
-                OrganisationMembership.Role.OWNER,
-                OrganisationMembership.Role.FINANCE_APPROVER,
-            ],
+            role__in=roles,
         )
         .order_by("created_at")
     )
@@ -64,11 +73,12 @@ async def _send(
     subject: str,
     data: dict,
     dedupe: str,
+    recipients=billing_recipients,
 ) -> None:
     organisation = await _organisation(envelope)
     if organisation is None:
         return
-    for user_id, email, name in await billing_recipients(organisation):
+    for user_id, email, name in await recipients(organisation):
         await send_notification(
             user_id=user_id,  # type: ignore[arg-type]
             contact=email,
@@ -168,6 +178,44 @@ async def send_low_balance(envelope: dict) -> None:
             "top_up_url": frontend_url(BILLING_PATH),
         },
         dedupe=f"low-balance:{envelope.get('event_id')}",
+    )
+
+
+async def _owners_and_admins(organisation):
+    from apps.identity.models import OrganisationMembership
+
+    return await _members(
+        organisation,
+        roles=[
+            OrganisationMembership.Role.OWNER,
+            OrganisationMembership.Role.ADMIN,
+        ],
+    )
+
+
+async def send_ai_messaging_allowance(envelope: dict) -> None:
+    """At 100% the balance pays for replies; with no balance, people answer."""
+
+    payload = payload_of(envelope)
+    percent = int(payload.get("percent") or 0)
+    used_up = percent >= 100
+    await _send(
+        envelope,
+        template="billing/ai_messaging_allowance",
+        subject=(
+            "Your plan's AI messaging for this month is used up"
+            if used_up
+            else f"You've used {percent}% of this month's AI messaging"
+        ),
+        data={
+            "percent": percent,
+            "used_up": used_up,
+            "used": format_number(payload.get("used")),
+            "included": format_number(payload.get("included")),
+            "billing_url": frontend_url(BILLING_PATH),
+        },
+        dedupe=f"ai-messaging:{envelope.get('event_id')}",
+        recipients=_owners_and_admins,
     )
 
 

@@ -19,10 +19,13 @@ app = Celery(
         "workers.knowledge_tasks",
         "workers.notification_tasks",
         "workers.outbox_tasks",
+        "workers.public_demo_tasks",
         "workers.reminder_tasks",
         "workers.retention_tasks",
         "workers.voice_tasks",
         "workers.suite_tasks",
+        "workers.ticket_tasks",
+        "workers.connection_tasks",
     ],
 )
 app.config_from_object("django.conf:settings", namespace="CELERY")

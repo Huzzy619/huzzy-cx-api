@@ -31,6 +31,10 @@ from apps.voice_agents.schemas import (
     VerifyIdentityOutput,
     VoiceToolRunInput,
 )
+from apps.voice_agents.services.background import (
+    background_after_check,
+    background_for,
+)
 from apps.voice_agents.services.control import (
     EndVoiceSessionService,
     InitializeVoiceSessionService,
@@ -40,6 +44,7 @@ from apps.voice_agents.services.control import (
     RecordVoiceSessionEventService,
     RunVoiceToolService,
 )
+from apps.voice_agents.services.identity_methods import keypad_digits, rules_for
 from apps.voice_agents.services.tool_policy import split_tool_allowlist
 from apps.voice_agents.services.triage import triage_voice_turn
 
@@ -92,8 +97,10 @@ async def initialize_session(request, payload: SessionInitializeInput):
     config = version.config
     allowlist = [str(name) for name in allowed_tools_for_session(session)]
     from apps.voice_agents.services.tool_specs import (
+        integration_proof_only,
         integration_tool_specs,
         integration_verified_only,
+        organisation_tool_specs,
     )
 
     bound = [str(name) for name in config.get("integration_tools") or []]
@@ -106,7 +113,17 @@ async def initialize_session(request, payload: SessionInitializeInput):
             organisation_id=session.organisation_id, names=bound
         ),
     )
-    from apps.voice_agents.services.call_clock import local_now, with_clock
+    if session.knows_customer() and not session.is_verified():
+        # Known by number only: some actions still need a real check.
+        proof = await integration_proof_only(
+            organisation_id=session.organisation_id, names=bound
+        )
+        verified = [name for name in verified if name not in proof]
+    from apps.voice_agents.services.call_clock import (
+        local_now,
+        with_clock,
+        with_section,
+    )
     from apps.voice_agents.services.call_variables import (
         apply_call_variables,
         call_variables_for,
@@ -120,7 +137,9 @@ async def initialize_session(request, payload: SessionInitializeInput):
         organisation_id=session.organisation_id,
         contact_centre_id=session.interaction.contact_centre_id,
     )
-    config = with_clock(config, now)
+    rules = await rules_for(session, config)
+    config = with_section(with_clock(config, now), rules)
+    config = with_section(config, await background_for(session))
     return SessionInitializeOutput(
         interaction_id=session.interaction_id,
         voice_session_id=session.id,
@@ -130,12 +149,18 @@ async def initialize_session(request, payload: SessionInitializeInput):
         allowed_tools=allowlist,
         unverified_tools=unverified,
         verified_tools=verified,
-        customer_verified=bool(session.interaction.customer_verified),
+        customer_verified=(
+            session.interaction.customer_verified or session.knows_customer()
+        ),
+        keypad_digits=keypad_digits(session.identity_method, allowlist),
         greeting=config.get("greeting", ""),
         language=session.language,
         model=str(config.get("model", "")),
         noise_cancellation=session.noise_cancellation,
-        integration_tool_specs=specs,
+        integration_tool_specs=specs
+        + await organisation_tool_specs(
+            organisation_id=session.organisation_id, tools=allowlist
+        ),
     )
 
 
@@ -172,7 +197,10 @@ async def tool_verify_identity(request, payload: VerifyIdentityInput):
         raise HttpError(403, "Tool not permitted for this session.")
     if result.status == "failed":
         raise HttpError(502, "Identity verification failed.")
-    return VerifyIdentityOutput(**result.output)
+    background = ""
+    if result.output.get("status") == "verified":
+        background = await background_after_check(session_id=session.pk)
+    return VerifyIdentityOutput(**result.output, background=background)
 
 
 @router.post("/tools/support-cases", response=SupportCaseOutput)
@@ -203,6 +231,7 @@ async def tool_support_cases(request, payload: SupportCaseInput):
         subject=output.get("subject", ""),
         status=output.get("status", ""),
         created_via=output.get("created_via", "voice"),
+        message=output.get("message", ""),
     )
 
 

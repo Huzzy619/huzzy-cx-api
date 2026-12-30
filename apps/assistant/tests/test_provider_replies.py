@@ -37,10 +37,14 @@ def _looked_up(answer: str) -> list:
 
 
 def test_the_correction_prompt_works_on_a_model_with_one_system_message():
-    messages = graph.correction_messages("Be brief.", _looked_up("40")[:-1], ["40"])
+    messages = [
+        SystemMessage(content="Be brief."),
+        *_looked_up("40"),
+        graph.correction(["40"]),
+    ]
 
     assert [type(m) for m in messages].count(SystemMessage) == 1
-    assert "40" in messages[0].content
+    assert "40" in messages[-1].content
     _format_messages(messages, model="claude-sonnet-4-6")
 
 

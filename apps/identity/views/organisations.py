@@ -1,5 +1,7 @@
 """Organisation membership routes."""
 
+from uuid import UUID
+
 from ninja import Router
 from ninja.pagination import paginate
 
@@ -74,6 +76,7 @@ async def invite_user(request, payload: UserInviteInput):
         request,
         organisation_id=context.organisation_id,
         actor_id=context.user_id or "",
+        actor_role=context.role,
         email=payload.email,
         full_name=payload.full_name,
         role=payload.role,
@@ -86,7 +89,7 @@ async def invite_user(request, payload: UserInviteInput):
     response=MembershipOut,
     summary="Resend a pending invitation with a fresh link",
 )
-async def resend_invite(request, membership_id: str):
+async def resend_invite(request, membership_id: UUID):
     context = await aenforce_authorize(
         request,
         roles=_MANAGERS,
@@ -97,6 +100,7 @@ async def resend_invite(request, membership_id: str):
         request,
         organisation_id=context.organisation_id,
         actor_id=context.user_id or "",
+        actor_role=context.role,
         membership_id=membership_id,
     ).process()
     return membership_out(membership, token=membership.invitation_token)
@@ -132,7 +136,7 @@ async def list_members(request):
     response=SuspendOut,
     summary="Suspend an active member and terminate all sessions",
 )
-async def suspend_user(request, membership_id: str):
+async def suspend_user(request, membership_id: UUID):
     context = await aenforce_authorize(
         request,
         roles=_MANAGERS,
@@ -143,6 +147,7 @@ async def suspend_user(request, membership_id: str):
         request,
         organisation_id=context.organisation_id,
         actor_id=context.user_id or "",
+        actor_role=context.role,
         membership_id=membership_id,
     ).process()
     return {"status": "suspended"}

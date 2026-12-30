@@ -341,7 +341,7 @@ async def test_the_model_sees_the_picture_and_nothing_stores_it(scripted, caplog
     system, *history = scripted.calls[0]
     assert "has shared a picture" in system.content
     sent = history[-1].content
-    assert sent[0]["text"].startswith("What is wrong here?")
+    assert "What is wrong here?" in sent[0]["text"]
     assert sent[1]["image_url"]["url"] == f"data:image/jpeg;base64,{JPEG_B64}"
 
     # Nothing kept it: not the checkpoint, not a stored message, not a log.

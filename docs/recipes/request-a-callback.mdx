@@ -10,17 +10,17 @@ A customer fills in a form on your site. Your server asks Kora to call them.
 
 <RealCalls />
 
-**You need** a key with `callbacks:create`, and the ID of the voice channel to call from. That channel needs a published voice agent.
+**You need** a key with `callbacks:create` and `callbacks:read`, a phone number connected to Kora, and a published voice agent.
 
 <Steps>
   <Step title="Find the voice channel's ID">
-    Read a campaign or an earlier callback that uses the same number, and copy its `channel_connection_id`:
+    List your voice channels and copy the `id` of the number to call from:
 
     ```bash
-    curl "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/campaigns" \
+    curl "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/voice-channels" \
       -H "Authorization: Bearer $KORA_API_KEY"
     ```
-    This needs `campaigns:read`. You only do it once.
+    Save it as `KORA_CHANNEL_ID`. You only do this once.
   </Step>
   <Step title="Add a form handler to your server">
     ```javascript Node.js
@@ -48,8 +48,8 @@ A customer fills in a form on your site. Your server asks Kora to call them.
             phone_number: phone,
             channel_connection_id: KORA_CHANNEL_ID,
             callback_reason: String(reason ?? "").slice(0, 200),
-            // Don't call if we haven't managed it within four hours.
-            expires_at: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
+            // Don't call if we haven't managed it within a day.
+            expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
           }),
         },
       );
@@ -82,6 +82,9 @@ Add `preferred_at` to call later:
 
 ## Good to know
 
+- Calls to a number from a form are only placed between 09:00 and 17:00 in your contact centre's time zone. Outside those hours the callback waits, and its `preferred_at` moves to the next opening.
+- If you send the `interaction_id` of a conversation with that customer, they are called when they asked, at any hour.
+- To choose the agent, or give it details such as a name, see [Call one customer](/recipes/call-one-customer).
 - If nobody answers, Kora tries up to three times.
 - A number that has opted out isn't called. The callback becomes `cancelled` with the reason `suppressed`.
 - Sending the same request twice books two calls. See [retrying safely](/concepts/retrying-safely).

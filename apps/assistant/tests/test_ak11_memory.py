@@ -177,9 +177,9 @@ async def test_the_most_relevant_live_memories_reach_the_prompt():
     assert texts[0] == "I look after the billing queue"
     assert "I look after the sales queue" not in texts
     note = memory.memory_note(recalled)
-    prompt = prompts.compose(memories=note).text
-    assert "<about_the_user>" in prompt and "billing queue" in prompt
-    assert "call remember" in prompts.compose(memories="").text
+    shown = prompts.message_note(memories=note)
+    assert "<about_the_user>" in shown and "billing queue" in shown
+    assert "call remember" in prompts.compose(memory=True).text
     # No user (graph tests): no memory tools to describe.
     assert "call remember" not in prompts.compose().text
 

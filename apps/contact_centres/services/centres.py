@@ -219,6 +219,14 @@ class ListChannelsService(BaseService):
         return await channel_connection_repository.for_centre(centre)
 
 
+class ListVoiceChannelsService(BaseService):
+    def __init__(self, organisation_id):
+        self.organisation_id = organisation_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> list[ChannelConnection]:
+        return await channel_connection_repository.voice_channels(self.organisation_id)
+
+
 class CreateChannelService(BaseService):
     def __init__(self, organisation_id, centre_id: UUID, **fields: Any):
         self.organisation_id = organisation_id

@@ -20,7 +20,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY . ./voice_worker
 
 RUN useradd --create-home --uid 10001 appuser
-USER appuser
+# A number, so Kubernetes can tell it is not root.
+USER 10001
 
 # Logged at startup next to a fingerprint of the source in the image.
 ARG GIT_SHA=unknown

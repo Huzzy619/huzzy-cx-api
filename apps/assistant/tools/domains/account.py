@@ -28,13 +28,15 @@ LIMIT = 25
     label="Checking messaging channels",
     description=(
         "The WhatsApp, SMS and email channels the organisation has connected, "
-        "with their state and the last error, if any."
+        "with their state, the last error, if any, and who answers each one: "
+        "a workflow, a named AI agent, or only the team."
     ),
     permission=Permission.ROUTING_READ,
     examples=(
         "Is WhatsApp connected?",
         "Which messaging channels do we have?",
         "Why is our SMS channel failing?",
+        "Which agent answers our WhatsApp?",
     ),
     mirrors="apps.messaging.views.channels.list_channels",
 )
@@ -51,10 +53,17 @@ async def messaging_channels(ctx: ToolContext, args: NoArgs) -> dict:
                 "address": channel["display_address"],
                 "last_error": channel["last_error"],
                 "has_workflow": bool(channel["workflow_definition_id"]),
+                "answered_by": _answered_by(channel),
             }
             for channel in channels
         ]
     }
+
+
+def _answered_by(channel: dict) -> str:
+    if channel["workflow_definition_id"]:
+        return "a workflow"
+    return channel["answering_agent_name"] or "the team only, no published agent"
 
 
 class CasesArgs(BaseModel):
@@ -97,6 +106,7 @@ async def support_cases_tool(ctx: ToolContext, args: CasesArgs) -> dict:
                 "reference": row.reference,
                 "subject": row.subject,
                 "status": row.status,
+                "help_desk_status": row.external_status,
                 "customer_id": str(row.customer_id) if row.customer_id else None,
                 "opened_via": row.created_via,
                 "opened_at": row.created_at,
@@ -134,6 +144,7 @@ async def support_case(ctx: ToolContext, args: CaseArgs) -> dict:
         "reference": row.reference,
         "subject": row.subject,
         "status": row.status,
+        "help_desk_status": row.external_status,
         "customer_id": str(row.customer_id) if row.customer_id else None,
         "opened_via": row.created_via,
         "opened_at": row.created_at,

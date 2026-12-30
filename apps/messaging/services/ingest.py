@@ -2,12 +2,12 @@
 
 import json
 import logging
+import uuid
 from dataclasses import dataclass
 from uuid import UUID
 
-from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from apps.billing.services.entitlements import require_plan_entitlement
@@ -15,16 +15,18 @@ from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.outbox import write_outbox_event
+from apps.common.phone import normalise_phone
 from apps.integrations.services.vault import aload_secret
 from apps.interactions.models import Interaction, InteractionEvent
 from apps.interactions.services.events import DomainEventInput, apply_interaction_event
+from apps.interactions.state import TERMINAL_STATES
 from apps.messaging.adapters.meta_cloud import MetaCloudMessagingAdapter
 from apps.messaging.models import Message, MessagingChannel
 from apps.messaging.ports import CanonicalInboundMessage
 from apps.messaging.registry import get_adapter
 from apps.messaging.services import media as media_svc
 from apps.messaging.services import sessions as session_svc
-from apps.messaging.services.starter import ensure_digital_agent
+from apps.messaging.services.delivery import deliver_message
 
 logger = logging.getLogger(__name__)
 
@@ -138,46 +140,11 @@ async def _ingest_one(
         }
 
     await _store_media(channel=channel, message=message, msg=msg)
-    from apps.workflows.services.ingress_bind import maybe_start_bound_run
-    from apps.workflows.services.mode import resolve_workflow_bind
-
-    binding = await sync_to_async(resolve_workflow_bind)(
-        organisation_id=channel.organisation_id,
-        workflow_definition_id=channel.workflow_definition_id,
-        has_simple_agent=True,
-    )
-    if binding.mode == "orchestrated":
-        try:
-            await maybe_start_bound_run(
-                organisation_id=channel.organisation_id,
-                workflow_definition_id=channel.workflow_definition_id,
-                has_simple_agent=True,
-                interaction_id=interaction.id,
-                trigger_event="inbound.message",
-                extra_state={
-                    "channel": "digital",
-                    "message_id": str(message.id),
-                    "body": msg.body,
-                    "customer_key": msg.customer_key,
-                },
-            )
-        except Exception:
-            logger.exception("workflow run start failed for messaging inbound")
-    else:
-        try:
-            await ensure_digital_agent(
-                interaction_id=interaction.id,
-                organisation_id=channel.organisation_id,
-                correlation_id=str(interaction.correlation_id),
-                inbound={
-                    "message_id": str(message.id),
-                    "body": msg.body,
-                    "customer_key": msg.customer_key,
-                },
-            )
-        except Exception:
-            # Outbox consumer retries ensure_digital_agent on message.received.
-            logger.exception("digital agent start failed; outbox will retry")
+    try:
+        await deliver_message(channel=channel, interaction=interaction, message=message)
+    except Exception:
+        # The outbox delivers it again from the message.received event.
+        logger.exception("message not delivered; the outbox will retry")
     return {
         "provider_message_id": msg.provider_message_id,
         "duplicate": False,
@@ -209,7 +176,10 @@ def _record_inbound(
                 provider_message_id=msg.provider_message_id,
                 body=msg.body,
                 status=Message.Status.RECEIVED,
-                raw=msg.raw or {},
+                raw={
+                    **(msg.raw or {}),
+                    **({"media_pending": True} if msg.media else {}),
+                },
             )
     except IntegrityError:
         existing = (
@@ -258,60 +228,73 @@ def _record_inbound(
     return _Recorded(interaction=interaction, message=message, duplicate=False)
 
 
+# A person is finishing up: what the customer writes now is a new conversation.
+_FINISHED = [
+    *TERMINAL_STATES,
+    Interaction.Status.WRAP_UP,
+    Interaction.Status.ENDED,
+    Interaction.Status.PROCESSING,
+]
+
+
 def _get_or_create_interaction(
     *, channel: MessagingChannel, msg: CanonicalInboundMessage
 ) -> Interaction:
-    # Prefer open session interaction within window.
-    from apps.messaging.models import ConversationSession
+    """The customer's open conversation on this channel, or a new one.
 
-    open_session = (
-        ConversationSession.objects.filter(
-            channel=channel,
-            customer_key=msg.customer_key,
-            window_expires_at__gte=timezone.now(),
-        )
-        .select_related("interaction")
-        .order_by("-window_expires_at")
-        .first()
-    )
-    if open_session is not None and not open_session.interaction.is_terminal:
-        return open_session.interaction
+    The lock stops two first messages from opening two conversations. Locking
+    the open one stops it closing before this message is saved.
+    """
 
-    provider_call_id = f"msg:{channel.id}:{msg.customer_key}"[:255]
-    existing = (
-        Interaction.objects.filter(
+    _lock_customer(channel, msg.customer_key)
+    going = (
+        Interaction.objects.select_for_update(of=("self",))
+        .filter(
             organisation=channel.organisation,
             channel_connection=channel.channel_connection,
-            provider_call_id=provider_call_id,
-            status__in=[
-                Interaction.Status.CREATED,
-                Interaction.Status.ACTIVE,
-                Interaction.Status.IN_PROGRESS,
-                Interaction.Status.QUEUED,
-                Interaction.Status.ROUTING,
-            ],
+            customer_ref=msg.customer_key[:255],
+            metadata__messaging_channel_id=str(channel.id),
         )
+        .exclude(status__in=_FINISHED)
         .order_by("-created_at")
         .first()
     )
-    if existing is not None:
-        return existing
+    if going is not None:
+        return going
 
+    now = timezone.now()
     return Interaction.objects.create(
         organisation=channel.organisation,
         contact_centre=channel.contact_centre,
         channel_connection=channel.channel_connection,
         channel=channel.channel_type,
         direction=Interaction.Direction.INBOUND,
-        provider_call_id=provider_call_id,
+        # Unique per conversation: a customer has many over time.
+        provider_call_id=f"msg:{channel.id}:{uuid.uuid4().hex}",
         customer_ref=msg.customer_key[:255],
-        from_number=msg.customer_key[:32],
+        from_number=_phone(channel, msg.customer_key)[:32],
         to_number=(channel.display_address or channel.phone_number_id)[:32],
         status=Interaction.Status.ACTIVE,
-        started_at=timezone.now(),
-        answered_at=timezone.now(),
+        started_at=now,
+        answered_at=now,
         metadata={"messaging_channel_id": str(channel.id)},
     )
+
+
+def _lock_customer(channel: MessagingChannel, customer_key: str) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            [f"messaging:{channel.pk}:{customer_key}"],
+        )
+
+
+def _phone(channel: MessagingChannel, customer_key: str) -> str:
+    """WhatsApp leaves out the "+", which customer records are matched with."""
+
+    if channel.channel_type != MessagingChannel.ChannelType.WHATSAPP:
+        return customer_key
+    return normalise_phone(f"+{customer_key.lstrip('+')}") or customer_key
 
 
 async def _store_media(
@@ -320,41 +303,58 @@ async def _store_media(
     message: Message,
     msg: CanonicalInboundMessage,
 ) -> None:
+    """Save what the customer attached. A file that can't be fetched is still
+    recorded, so the agent knows to ask about it."""
+
     if not msg.media:
         return
-    token = ""
-    if channel.access_token_vault_ref:
-        try:
-            secrets = await aload_secret(
+    try:
+        token = await _media_token(channel)
+        for item in msg.media:
+            content, mime = await _fetch_media(channel, item, token)
+            await media_svc.store_message_bytes(
                 organisation_id=channel.organisation_id,
-                ref=channel.access_token_vault_ref,
+                message=message,
+                content=content,
+                mime_type=mime,
+                provider_media_id=str(item.get("id") or ""),
             )
-            token = str(secrets.get("access_token") or "")
-        except Exception:
-            logger.exception("vault load failed for media fetch")
-            return
-    adapter = get_adapter(channel.provider_type)
-    for item in msg.media:
-        media_id = str(item.get("id") or "")
-        if not media_id:
-            continue
-        content = b""
-        mime = str(item.get("mime_type") or "application/octet-stream")
-        if isinstance(adapter, MetaCloudMessagingAdapter) and token:
-            try:
-                content, mime = await adapter.fetch_media(
-                    media_id=media_id, access_token=token
-                )
-            except Exception:
-                logger.exception("media fetch failed id=%s", media_id)
-                continue
-        await media_svc.store_message_bytes(
-            organisation_id=channel.organisation_id,
-            message=message,
-            content=content,
-            mime_type=mime,
-            provider_media_id=media_id,
+    except Exception:
+        logger.exception("media not stored message=%s", message.pk)
+    finally:
+        message.raw = {k: v for k, v in message.raw.items() if k != "media_pending"}
+        await message.asave(update_fields=["raw", "updated_at"])
+
+
+async def _media_token(channel: MessagingChannel) -> str:
+    if not channel.access_token_vault_ref:
+        return ""
+    try:
+        secrets = await aload_secret(
+            organisation_id=channel.organisation_id, ref=channel.access_token_vault_ref
         )
+    except Exception:
+        logger.exception("vault load failed for media fetch")
+        return ""
+    return str(secrets.get("access_token") or "")
+
+
+async def _fetch_media(
+    channel: MessagingChannel, item: dict, token: str
+) -> tuple[bytes, str]:
+    mime = str(item.get("mime_type") or "application/octet-stream")
+    media_id, url = str(item.get("id") or ""), str(item.get("url") or "")
+    adapter = get_adapter(channel.provider_type)
+    try:
+        if isinstance(adapter, MetaCloudMessagingAdapter):
+            if media_id and token:
+                return await adapter.fetch_media(media_id=media_id, access_token=token)
+        elif url:
+            content, served = await media_svc.fetch_url(url)
+            return content, str(item.get("mime_type") or served)
+    except Exception:
+        logger.exception("media fetch failed channel=%s", channel.pk)
+    return b"", mime
 
 
 async def _signing_secret(channel: MessagingChannel) -> str:

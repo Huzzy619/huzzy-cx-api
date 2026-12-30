@@ -1,179 +1,177 @@
-"""DigitalAgentWorkflow: turns, HITL, escalation, idempotent outbound."""
+"""DigitalAgentWorkflow: gathering, order, repeats, people and closing."""
 
 import asyncio
+from collections.abc import Callable
 
+import pytest
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from temporal_worker.digital.activities import (
-    escalate_to_queue,
-    run_digital_turn,
-    send_digital_message,
-)
 from temporal_worker.digital.workflow import DigitalAgentWorkflow
 
-
-def test_digital_reply_and_hitl_approve(monkeypatch):
-    asyncio.run(_reply_and_hitl(monkeypatch))
+QUEUE = "test-digital"
 
 
-def test_digital_escalation(monkeypatch):
-    asyncio.run(_escalation(monkeypatch))
+class Api:
+    """Stands in for the API routes the activities call."""
+
+    def __init__(self, answers: list[dict] | None = None, offers=None):
+        self.answers = answers or []
+        self.offers = offers or []
+        self.turns: list[str] = []
+        self.closed: list[str] = []
+        self.gave_up: list[str] = []
+        self.fail = False
+        self.closes: list[dict] = []
+
+    def activities(self) -> list[Callable]:
+        @activity.defn(name="run_text_turn")
+        async def turn(payload: dict) -> dict:
+            if self.fail:
+                raise ApplicationError("down", non_retryable=True)
+            self.turns.append(payload["turn_key"])
+            return self.answers.pop(0) if self.answers else {"action": "replied"}
+
+        @activity.defn(name="give_up_turn")
+        async def give_up(payload: dict) -> dict:
+            self.gave_up.append(payload["turn_key"])
+            return {"action": "with_people"}
+
+        @activity.defn(name="offer_to_people")
+        async def offer(payload: dict) -> dict:
+            return {"with_people": self.offers.pop(0) if self.offers else False}
+
+        @activity.defn(name="close_conversation")
+        async def close(payload: dict) -> dict:
+            self.closed.append(payload["reason"])
+            return self.closes.pop(0) if self.closes else {"closed": True}
+
+        return [turn, give_up, offer, close]
 
 
-def test_digital_idempotent_outbound_key(monkeypatch):
-    asyncio.run(_idempotent_outbound(monkeypatch))
-
-
-def _patch_http(monkeypatch, *, turns=None, sends=None, escalated=None):
-    turns = turns if turns is not None else []
-    sends = sends if sends is not None else []
-    escalated = escalated if escalated is not None else []
-
-    async def _post(path: str, body: dict) -> dict:
-        if path.endswith("/trace"):
-            return {"ok": True}
-        if path.endswith("/reply"):
-            sends.append(str(body.get("idempotency_key") or ""))
-            return {"status": "sent", "duplicate": False, "message_id": "m"}
-        if path.endswith("/escalate"):
-            escalated.append(body)
-            return {"status": "reserved", "queue_id": "q1"}
-        return {"ok": True}
-
-    async def _post_tools(path: str, body: dict) -> dict:
-        return {"status": "ok", "speech_hint": "ok"}
-
-    monkeypatch.setattr("temporal_worker.digital.activities._post", _post)
-    monkeypatch.setattr("temporal_worker.digital.activities._post_tools", _post_tools)
-
-    # Force deterministic routes via langgraph state helpers.
-    def _llm(state):
-        body = (state.get("inbound_body") or "").lower()
-        if "refund" in body or "approve" in body:
-            return {
-                **state,
-                "reply": "Need approval",
-                "needs_approval": True,
-                "escalate": False,
-            }
-        if "human" in body or "escalate" in body:
-            return {
-                **state,
-                "reply": "Connecting you",
-                "needs_approval": False,
-                "escalate": True,
-            }
-        return {
-            **state,
-            "reply": f"Echo: {state.get('inbound_body')}",
-            "needs_approval": False,
-            "escalate": False,
-        }
-
-    monkeypatch.setattr("temporal_worker.digital.activities._llm", _llm)
-    return turns, sends, escalated
-
-
-async def _reply_and_hitl(monkeypatch) -> None:
-    _, sends, _ = _patch_http(monkeypatch)
+async def _run(api: Api, script) -> dict:
     async with (
         await WorkflowEnvironment.start_time_skipping() as env,
         Worker(
             env.client,
-            task_queue="test-digital",
+            task_queue=QUEUE,
             workflows=[DigitalAgentWorkflow],
-            activities=[run_digital_turn, send_digital_message, escalate_to_queue],
+            activities=api.activities(),
         ),
     ):
         handle = await env.client.start_workflow(
             DigitalAgentWorkflow.run,
-            args=["ix-1", "org-1", "corr", None],
-            id="digital:ix-1",
-            task_queue="test-digital",
+            args=["ix", "org", ""],
+            id="digital:ix",
+            task_queue=QUEUE,
+            start_signal="message.received",
+            start_signal_args=[{"message_id": "m1", "body": "hi"}],
         )
-        await _until(handle, "waiting_message")
-        await handle.signal(
-            "message.received",
-            {
-                "message_id": "m2",
-                "body": "please refund",
-                "customer_key": "u1",
-            },
-        )
-        await _until(handle, "waiting_approval")
-        await handle.signal("approval.granted", {})
-        await _until(handle, "waiting_message")
-        status = await handle.query("get_digital_status")
-        assert status["turns"] >= 1
-        assert any(s.startswith("digital-out:") for s in sends)
+        await script(handle)
+        return await handle.result()
 
 
-async def _escalation(monkeypatch) -> None:
-    _, _, escalated = _patch_http(monkeypatch)
-    async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
-        Worker(
-            env.client,
-            task_queue="test-digital-esc",
-            workflows=[DigitalAgentWorkflow],
-            activities=[run_digital_turn, send_digital_message, escalate_to_queue],
-        ),
-    ):
-        handle = await env.client.start_workflow(
-            DigitalAgentWorkflow.run,
-            args=[
-                "ix-2",
-                "org-1",
-                "corr",
-                {
-                    "message_id": "m1",
-                    "body": "human please",
-                    "customer_key": "u1",
-                },
-            ],
-            id="digital:ix-2",
-            task_queue="test-digital-esc",
-        )
-        result = await handle.result()
-        assert result["status"] == "escalated"
-        assert escalated
+async def _send(handle, *ids: str) -> None:
+    for message_id in ids:
+        await handle.signal("message.received", {"message_id": message_id})
 
 
-async def _idempotent_outbound(monkeypatch) -> None:
-    _, sends, _ = _patch_http(monkeypatch)
-    async with (
-        await WorkflowEnvironment.start_time_skipping() as env,
-        Worker(
-            env.client,
-            task_queue="test-digital-idem",
-            workflows=[DigitalAgentWorkflow],
-            activities=[run_digital_turn, send_digital_message, escalate_to_queue],
-        ),
-    ):
-        handle = await env.client.start_workflow(
-            DigitalAgentWorkflow.run,
-            args=[
-                "ix-3",
-                "org-1",
-                "corr",
-                {
-                    "message_id": "stable-msg",
-                    "body": "hi",
-                    "customer_key": "u1",
-                },
-            ],
-            id="digital:ix-3",
-            task_queue="test-digital-idem",
-        )
-        await _until(handle, "waiting_message")
-        assert sends == ["digital-out:stable-msg"]
-
-
-async def _until(handle, stage: str) -> None:
-    for _ in range(80):
-        status = await handle.query("get_digital_status")
-        if status.get("stage") == stage:
+async def _until(check: Callable[[], bool]) -> None:
+    for _ in range(200):
+        if check():
             return
-        await asyncio.sleep(0.05)
-    raise AssertionError(f"workflow did not reach {stage}")
+        await asyncio.sleep(0.02)
+    raise AssertionError("it never happened")
+
+
+def test_quick_messages_get_one_turn_and_repeats_are_ignored():
+    api = Api()
+
+    async def script(handle):
+        await _send(handle, "m2", "m1", "m2")
+
+    result = asyncio.run(_run(api, script))
+    assert api.turns == ["m2"]
+    assert result == {"status": "closed", "turns": 1}
+    assert api.closed == ["idle"]
+
+
+def test_a_later_message_gets_its_own_turn():
+    api = Api()
+
+    async def script(handle):
+        await _until(lambda: len(api.turns) == 1)
+        await _send(handle, "m2")
+        await _until(lambda: len(api.turns) == 2)
+
+    asyncio.run(_run(api, script))
+    assert api.turns == ["m1", "m2"]
+
+
+@pytest.mark.parametrize("action", ["with_people", "finished"])
+def test_it_stops_when_the_agent_is_done(action):
+    api = Api([{"action": action}])
+
+    async def script(handle):
+        return None
+
+    result = asyncio.run(_run(api, script))
+    assert result["status"] == action
+    assert api.closed == []
+
+
+def test_an_offered_conversation_waits_for_the_person():
+    api = Api([{"action": "with_people", "waiting_for_person": True}], [False, True])
+
+    async def script(handle):
+        return None
+
+    assert asyncio.run(_run(api, script))["status"] == "with_people"
+    assert api.offers == []
+
+
+def test_a_close_that_finds_a_new_message_keeps_going():
+    api = Api()
+    api.closes = [{"closed": False}, {"closed": True}]
+
+    async def script(handle):
+        return None
+
+    assert asyncio.run(_run(api, script))["status"] == "closed"
+    assert api.closed == ["idle", "idle"]
+
+
+def test_goodbye_closes_with_its_own_reason():
+    api = Api([{"action": "ended"}])
+
+    async def script(handle):
+        return None
+
+    asyncio.run(_run(api, script))
+    assert api.closed == ["agent_ended"]
+
+
+def test_a_waiting_conversation_is_offered_until_someone_takes_it():
+    api = Api([{"action": "replied", "waiting_for_person": True}], [False, True])
+
+    async def script(handle):
+        return None
+
+    result = asyncio.run(_run(api, script))
+    assert result["status"] == "with_people"
+    assert api.offers == []
+    assert api.closed == []
+
+
+def test_a_turn_that_cannot_be_answered_goes_to_people():
+    api = Api()
+    api.fail = True
+
+    async def script(handle):
+        return None
+
+    result = asyncio.run(_run(api, script))
+    assert api.gave_up == ["m1"]
+    assert result["status"] == "with_people"

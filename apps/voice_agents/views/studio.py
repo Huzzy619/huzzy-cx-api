@@ -43,7 +43,10 @@ from apps.voice_agents.utils import (
 from apps.voice_agents.views.agents import router  # noqa: E402
 
 # Workspace-scoped suite routes, mounted at ``/suite``.
-suite_router = Router(tags=["voice-agents"], auth=UniversalAuthBearer())
+# Suites and settings show agents' instructions, so API keys are refused.
+suite_router = Router(
+    tags=["voice-agents"], auth=UniversalAuthBearer(allow_api_keys=False)
+)
 
 
 # ---------------------------------------------------------------------------

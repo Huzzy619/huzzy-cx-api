@@ -36,7 +36,8 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=app:app . .
 
-USER app
+# A number, so Kubernetes can tell it is not root.
+USER 1000:1000
 
 EXPOSE 8000
 ENTRYPOINT ["/app/scripts/entrypoint.sh"]

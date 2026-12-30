@@ -20,7 +20,9 @@ class Customer(BaseModel):
         related_name="customers",
     )
     display_name = models.CharField(max_length=200, blank=True)
+    # The business's own number for this customer.
     external_reference = models.CharField(max_length=200, blank=True)
+    email = models.EmailField(blank=True, default="")
     metadata = models.JSONField(default=dict, blank=True)
 
     class Meta(BaseModel.Meta):
@@ -77,3 +79,28 @@ class CustomerIdentifier(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.identifier_type}:{self.normalized_value}"
+
+
+class IdentityCheck(BaseModel):
+    """How a business wants its customers' identity checked. No row: it isn't."""
+
+    class Method(models.TextChoices):
+        # Agents never ask, and private details stay with the team.
+        OFF = "off", "Don't check"
+        # A number that belongs to one customer is enough.
+        PHONE = "phone", "Go by their phone number"
+        CODE = "code", "Text them a code"
+        REFERENCE = "reference", "Ask for their customer number"
+
+    # The methods where the agent has something to ask for.
+    ASKS = frozenset({Method.CODE, Method.REFERENCE})
+
+    organisation = models.OneToOneField(
+        Organisation,
+        on_delete=models.CASCADE,
+        related_name="identity_check",
+    )
+    method = models.CharField(max_length=20, choices=Method.choices, default=Method.OFF)
+
+    def __str__(self) -> str:
+        return self.get_method_display()

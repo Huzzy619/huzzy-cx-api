@@ -233,9 +233,11 @@ async def test_a_page_change_is_noted_and_each_message_keeps_its_page():
         ),
     )
 
-    second_prompt = model.calls[-1][0].content
-    assert f"moved to: Queue · Queue {world.queue.name}" in second_prompt
-    assert "moved to" not in model.calls[0][0].content
+    first, second = model.calls[0], model.calls[-1]
+    assert f"moved to: Queue · Queue {world.queue.name}" in second[-1].content
+    assert "moved to" not in first[-1].content
+    # What was already sent is sent again unchanged, so it can be reused.
+    assert [m.content for m in second[: len(first)]] == [m.content for m in first]
     state = await agent.graph.aget_state({"configurable": {"thread_id": "ctx-1"}})
     labels = list(context_labels(state.values).values())
     assert labels == ["Reports", f"Queue · Queue {world.queue.name}"]

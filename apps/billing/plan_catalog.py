@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from django.conf import settings
+
 
 @dataclass(frozen=True)
 class PlanSpec:
@@ -109,7 +111,11 @@ def _make_plan(tier: dict, interval: str) -> PlanSpec:
         rank=tier["rank"],
         max_seats=tier["max_seats"],
         entitlements=dict(tier["entitlements"]),
-        features=tier["features"],
+        features=(
+            *tier["features"],
+            f"{settings.AI_MESSAGING_MONTHLY_CREDITS[tier['tier']]:,} AI messaging "
+            "credits a month",
+        ),
     )
 
 
@@ -162,3 +168,11 @@ def lago_entitlements(plan: PlanSpec) -> dict[str, dict[str, bool | int]]:
             "webhooks": plan.entitlements["webhooks"],
         },
     }
+
+
+def included_ai_messaging_credits(plan_code: str | None) -> int:
+    """AI messaging credits the plan includes each month, before any are charged."""
+
+    return int(
+        settings.AI_MESSAGING_MONTHLY_CREDITS.get(plan_for_code(plan_code).tier, 0)
+    )

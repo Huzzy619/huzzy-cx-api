@@ -17,6 +17,8 @@ QUEUE_ID = "49f0c385-9833-4477-8577-91596e2db14f"
 RECORDING_ID = "03290e00-f171-4ee1-9652-ab143249fb23"
 AUDIENCE_ID = "7c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e"
 ATTEMPT_ID = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+ENDPOINT_ID = "ep_2nZrXq7Yk1WcT5sVb8Lm3PdGh4J"
+MESSAGE_ID = "msg_2nZs0bQ4Rf6KxU9tNc7Ha1WeYv3"
 CASE_ID = "178a4e40-2fc6-4c76-99c8-6c2fca197530"
 
 STARTED = "2026-12-01T09:14:05Z"
@@ -113,6 +115,22 @@ CALLBACK = {
     "created_at": "2026-12-01T12:00:00Z",
 }
 
+VOICE_AGENT = {
+    "id": VOICE_AGENT_ID,
+    "name": "Card support",
+    "status": "active",
+    "live_version": 3,
+}
+
+WEBHOOK_ENDPOINT = {
+    "id": ENDPOINT_ID,
+    "url": "https://example.com/kora/events",
+    "description": "CRM",
+    "event_types": ["interaction.completed"],
+    "disabled": False,
+    "created_at": "2026-12-01T08:00:00Z",
+}
+
 SUPPORT_CASE = {
     "id": CASE_ID,
     "reference": "CASE-2207",
@@ -129,6 +147,7 @@ CUSTOMER = {
     "id": CUSTOMER_ID,
     "display_name": "Tola Adebayo",
     "external_reference": "CRM-1187",
+    "email": "to••@example.com",
     "conversation_count": 3,
     "last_contact_at": "2026-12-01T09:30:00Z",
 }
@@ -427,6 +446,28 @@ RESPONSES: dict[str, Any] = {
         "cancelled_at": "2026-12-01T13:00:00Z",
         "cancel_reason": "Customer called back",
     },
+    "listVoiceAgents": _page(VOICE_AGENT),
+    "getVoiceAgent": VOICE_AGENT,
+    "listVoiceChannels": _page(
+        {"id": CHANNEL_ID, "phone_number": "+2342013300000", "status": "active"}
+    ),
+    "listWebhookEndpoints": [WEBHOOK_ENDPOINT],
+    "createWebhookEndpoint": WEBHOOK_ENDPOINT,
+    "updateWebhookEndpoint": {**WEBHOOK_ENDPOINT, "disabled": True},
+    "getWebhookSecret": {"secret": "whsec_your_signing_secret"},
+    "rotateWebhookSecret": {"secret": "whsec_your_new_signing_secret"},
+    "sendWebhookTest": {"message_id": MESSAGE_ID},
+    "listWebhookDeliveries": [
+        {
+            "id": "atmpt_2nZs1dT8Vg5LyW0uPe9Jb2XfZw4",
+            "message_id": MESSAGE_ID,
+            "event_type": "interaction.completed",
+            "status": "succeeded",
+            "response_status_code": 200,
+            "response_duration_ms": 184,
+            "attempted_at": ENDED,
+        }
+    ],
     "listPlans": [
         {
             "code": "kora_starter_monthly",
@@ -469,6 +510,14 @@ REQUESTS: dict[str, Any] = {
         "callback_reason": "Question about a card fee",
         "preferred_at": "2026-12-02T10:00:00Z",
         "expires_at": "2026-12-02T16:00:00Z",
+        "variables": {"first_name": "Ada", "card_ending": "4021"},
     },
     "cancelCallback": {"reason": "Customer called back"},
+    "createWebhookEndpoint": {
+        "url": "https://example.com/kora/events",
+        "description": "CRM",
+        "event_types": ["interaction.completed"],
+    },
+    "updateWebhookEndpoint": {"disabled": True},
+    "sendWebhookTest": {"event_type": "interaction.completed"},
 }

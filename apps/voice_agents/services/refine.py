@@ -8,6 +8,7 @@ from apps.ai_core import (
     chat_model_configured,
     message_text,
 )
+from apps.ai_core.usage import ai_job
 from apps.common.db import release_db_connection
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.voice_agents.prompting import DEFAULT_SYSTEM_PROMPT_TEMPLATE
@@ -33,6 +34,7 @@ The platform adds its own general rules for voice output, conversation flow and 
 Return only the edited text: no code fences, no commentary."""  # noqa: E501
 
 
+@ai_job("refine_instructions")
 async def refine_prompt(
     *,
     current_prompt: str,

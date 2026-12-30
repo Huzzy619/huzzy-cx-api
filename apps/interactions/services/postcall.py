@@ -12,6 +12,8 @@ from typing import Any
 from django.conf import settings
 
 from apps.ai_core import LlmUnavailable, PostCallSummarizer, deterministic_summary
+from apps.ai_core.transcript import conversation_text
+from apps.ai_core.usage import ai_job, total_tokens
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError
 from apps.common.middleware import current_correlation_id
@@ -27,6 +29,9 @@ from apps.interactions.models import (
 from apps.interactions.origin import is_direct_call
 
 logger = logging.getLogger(__name__)
+
+# More than any real conversation; the model gets a shortened text (transcript.py).
+MAX_EVENTS = 400
 
 _EMAIL = re.compile(r"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}", re.IGNORECASE)
 _LONG_DIGITS = re.compile(r"\d{8,}")
@@ -57,7 +62,7 @@ async def _interaction(*, interaction_id, organisation_id) -> Interaction:
 async def _timeline(interaction: Interaction) -> list[dict]:
     events = InteractionEvent.objects.filter(interaction=interaction).order_by(
         "occurred_at", "received_at"
-    )[:60]
+    )[:MAX_EVENTS]
     return [
         {
             "event_type": event.event_type,
@@ -141,7 +146,9 @@ async def ensure_transcript_redacted(*, interaction_id, organisation_id) -> dict
 
     from apps.interactions.models import CallTranscript
     from apps.interactions.services.artifacts import get_transcript_text
+    from apps.messaging.services.text_agent.transcript import ensure_chat_transcript
 
+    await ensure_chat_transcript(interaction)
     transcript_row = await (
         CallTranscript.objects.filter(interaction=interaction)
         .exclude(status=CallTranscript.Status.PURGED)
@@ -204,6 +211,8 @@ def _store_core_summary(
         summary.structured_outcome = produced.structured_outcome
         summary.model_name = produced.model_name
         summary.prompt_version = produced.prompt_version
+        summary.memory_topic = produced.memory_topic
+        summary.memory_note = produced.memory_note
         summary.status = InteractionSummary.Status.COMPLETED
         summary.review_status = InteractionSummary.ReviewStatus.DRAFT
     summary.temporal_executive_summary = produced.summary
@@ -243,6 +252,7 @@ async def extract_core_wrapup(*, interaction_id, organisation_id) -> dict:
             direction=interaction.direction,
             disposition_code=interaction.disposition_code,
             has_human_handoff=has_human,
+            channel=interaction.channel,
         )
     except LlmUnavailable:
         produced = deterministic_summary(
@@ -362,7 +372,8 @@ async def extract_deep(*, interaction_id, organisation_id) -> dict:
     model is configured; a stored result is returned as is on retry.
     """
     from apps.ai_core import build_chat_model
-    from apps.interactions.services.deep_extraction import extract, transcript_text
+    from apps.ai_core.chat import after_call_model_name
+    from apps.interactions.services.deep_extraction import extract
 
     def skip(reason: str):
         return _skip_stage(
@@ -381,7 +392,9 @@ async def extract_deep(*, interaction_id, organisation_id) -> dict:
     if not await _extraction_enabled(interaction):
         return await skip("deep_extraction_off")
     try:
-        model = build_chat_model(temperature=0)
+        model = build_chat_model(
+            model=after_call_model_name(), temperature=0, effort="low"
+        )
     except LlmUnavailable:
         return await skip("deep_extraction_unavailable")
 
@@ -389,11 +402,14 @@ async def extract_deep(*, interaction_id, organisation_id) -> dict:
     timeline = (
         redacted.result.get("timeline") if redacted else None
     ) or await _timeline(interaction)
-    text = transcript_text(redact_value(timeline))
+    text = conversation_text(redact_value(timeline))
     if not text.strip():
         return await skip("no_transcript")
     try:
-        found = await extract(model, text)
+        async with ai_job(
+            "call_details", organisation_id=interaction.organisation_id
+        ) as used:
+            found = await extract(model, text)
     except Exception:  # noqa: BLE001 - the rest of post-call still finishes
         logger.exception("Deep extraction failed interaction=%s", interaction.id)
         return {"status": "failed", "reason": "model_error"}
@@ -405,7 +421,7 @@ async def extract_deep(*, interaction_id, organisation_id) -> dict:
         model_name=str(
             getattr(model, "model_name", None) or getattr(model, "model", "")
         ),
-        token_total=0,
+        token_total=total_tokens(used),
     )
     return result
 

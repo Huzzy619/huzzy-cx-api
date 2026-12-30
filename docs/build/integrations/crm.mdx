@@ -1,0 +1,73 @@
+---
+title: "Connect your CRM"
+description: "Know who is calling, and add every conversation to the CRM you already use."
+icon: "address-book"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Connect your CRM and Kora recognises your people by phone number. When a call or WhatsApp chat ends, it adds it to the person's page.
+
+Open **Settings > Integrations > CRM**. Owners and admins can connect one CRM at a time.
+
+| CRM | People Kora reads |
+| --- | --- |
+| **HubSpot** | Contacts |
+| **Zoho CRM** | Contacts and leads |
+| **Salesforce**, **Pipedrive** | Coming soon |
+
+If a CRM shows **Coming soon** in your workspace, it can't be connected yet.
+
+No CRM? [Import your customers from a file](/build/contact-centre/customers).
+
+## Connect it
+
+<Steps>
+  <Step title="Sign in">
+    Select **Connect** and sign in on your CRM's own page. You never give Kora a password.
+  </Step>
+  <Step title="Let Kora read your people">
+    The first read can take a while if you have many people. You can leave the page.
+  </Step>
+  <Step title="Choose what is shared">
+    Set the two switches below.
+  </Step>
+</Steps>
+
+| Switch | At first | What it does |
+| --- | --- | --- |
+| **Add calls and WhatsApp chats** | On | Adds each finished conversation to the person's page |
+| **Add new callers** | Off | Creates a contact when a number isn't in your CRM |
+
+## What goes where
+
+**From your CRM to Kora:** names, phone numbers, email addresses, who looks after each person, and a link to their page. Kora looks for changes every few minutes. Someone removed from your CRM can take about a day to disappear.
+
+**From Kora to your CRM:** the time, the length of the call, a short summary and a link to the conversation in Kora. Kora removes card numbers, and PINs and one-time codes it recognises. Only conversations that end after you connect are added. Tests never are.
+
+Kora never edits or deletes the people in your CRM.
+
+In Zoho CRM, WhatsApp chats and outgoing calls nobody answered are added as notes.
+
+## On the escalation desk
+
+Your team sees who the number belongs to, who looks after them and a link to their page. If Kora isn't sure, it says **Looks like** and the name.
+
+## Conversations that need you
+
+| Label | What to do |
+| --- | --- |
+| **Choose a person** | Several people share the number. Choose whose page it goes on. |
+| **Not in your CRM** | Add the person there, wait a few minutes, then select **Try again**. |
+| **Not added** | Your CRM turned it down. Fix the reason shown, then select **Try again**. |
+| **Check your CRM** | Kora got no clear answer. **Try again** looks for it first, so it isn't added twice. |
+
+If your CRM stops accepting the sign-in, owners and admins are told. Conversations wait, and are added once you select **Sign in again**.
+
+## Disconnect
+
+Kora forgets the sign-in and the people it read. Your customers in Kora, and everything already in your CRM, stay.
+
+To send conversations somewhere else, [use the API](/recipes/sync-to-crm).

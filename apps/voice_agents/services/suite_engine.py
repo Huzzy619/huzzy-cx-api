@@ -19,6 +19,7 @@ from typing import Any
 
 from django.conf import settings
 
+from apps.voice_agents.services.call_variables import TEST_NAME
 from apps.voice_agents.services.text_tools import TextToolbox, agent_turn
 
 logger = logging.getLogger(__name__)
@@ -33,9 +34,18 @@ HARD_MAX_TURNS = 12
 
 
 class _Msg:
-    def __init__(self, content: str = "", tool_calls: list[dict] | None = None):
+    def __init__(
+        self,
+        content: str = "",
+        tool_calls: list[dict] | None = None,
+        *,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+    ):
         self.content = content
         self.tool_calls = tool_calls or []
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
 
 
 class ScriptedModel:
@@ -85,28 +95,24 @@ def scripted_enabled(config: dict) -> bool:
 class _LangChainAdapter:
     """Uniform ``ainvoke(list[dict]) -> _Msg`` over a LangChain chat model."""
 
-    def __init__(self, model):
+    def __init__(self, model, tools: list[dict] | None = None):
         self.model = model
+        self.tools = tools or []
 
     def bind_tools(self, tools: list[dict]) -> _LangChainAdapter:
-        return _LangChainAdapter(self.model.bind_tools(tools)) if tools else self
+        return _LangChainAdapter(self.model, tools)
 
     async def ainvoke(self, messages: list[dict]) -> _Msg:
-        from langchain_core.messages import (
-            AIMessage,
-            HumanMessage,
-            SystemMessage,
-            ToolMessage,
-        )
+        from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-        from apps.ai_core import message_text
+        from apps.ai_core import caching, message_text
         from apps.common.db import release_db_connection
 
         converted: list[Any] = []
         for m in messages:
             role = m.get("role")
             if role == "system":
-                converted.append(SystemMessage(content=m["content"]))
+                converted.append(caching.system_message(self.model, m["content"]))
             elif role == "user":
                 converted.append(HumanMessage(content=m["content"]))
             elif role == "assistant":
@@ -121,12 +127,21 @@ class _LangChainAdapter:
                     ToolMessage(content=m["content"], tool_call_id=m["tool_call_id"])
                 )
         await release_db_connection()
-        response = await self.model.ainvoke(converted)
+        # An agent's next message repeats all of this, so providers keep it.
+        extra = caching.conversation_cache(self.model) if self.tools else {}
+        model = self.model.bind_tools(self.tools) if self.tools else self.model
+        response = await model.ainvoke(converted, **extra)
         calls = [
             {"name": c["name"], "args": c.get("args") or {}, "id": c.get("id") or ""}
             for c in getattr(response, "tool_calls", None) or []
         ]
-        return _Msg(message_text(response) or "", calls)
+        used = getattr(response, "usage_metadata", None) or {}
+        return _Msg(
+            message_text(response) or "",
+            calls,
+            input_tokens=int(used.get("input_tokens") or 0),
+            output_tokens=int(used.get("output_tokens") or 0),
+        )
 
 
 def _model_name(config: dict) -> str | None:
@@ -163,6 +178,22 @@ def agent_model(config: dict):
             model=agent_model_name(config),
             temperature=float(config.get("temperature") or 0.2),
             timeout=30,
+            # What the voice worker asks for on a call.
+            effort="low",
+        )
+    )
+
+
+def small_model(config: dict, *, temperature: float = 0.2):
+    """The cheap model, for summaries and for playing the customer in tests."""
+
+    if scripted_enabled(config):
+        return ScriptedModel("agent")
+    from apps.ai_core.chat import build_chat_model, small_model_name
+
+    return _LangChainAdapter(
+        build_chat_model(
+            model=small_model_name(), temperature=temperature, timeout=30, effort="low"
         )
     )
 
@@ -170,9 +201,7 @@ def agent_model(config: dict):
 def caller_model(config: dict):
     if scripted_enabled(config):
         return ScriptedModel("caller")
-    from apps.ai_core import build_chat_model
-
-    return _LangChainAdapter(build_chat_model(temperature=0.7, timeout=30))
+    return small_model(config, temperature=0.7)
 
 
 def judge_model(config: dict):
@@ -180,7 +209,9 @@ def judge_model(config: dict):
         return ScriptedModel("judge")
     from apps.ai_core import build_chat_model
 
-    return _LangChainAdapter(build_chat_model(temperature=0.0, timeout=30))
+    return _LangChainAdapter(
+        build_chat_model(temperature=0.0, timeout=30, effort="low")
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -198,11 +229,22 @@ class Simulation:
     turn_cap_hit: bool = False
 
 
-def _caller_system(scenario: dict) -> str:
+def _caller_system(scenario: dict, *, called: bool = False) -> str:
+    """``called``: the agent makes the call, so the customer only answers it."""
+
+    situation = (
+        "You are role-playing someone at home whose phone rings, to test a "
+        f"company's AI agent. The agent phones you and asks for {TEST_NAME}. You "
+        f"are {TEST_NAME}, unless your goal says you are someone else. You don't "
+        "know why they are calling until they say so."
+        if called
+        else "You are role-playing a customer contacting a company's support line, "
+        "to test its AI agent."
+    )
     return (
-        "You are role-playing a customer contacting a company's support line, to "
-        "test its AI agent. Stay in character and reply with only what the "
-        "customer says, one or two sentences.\n"
+        f"{situation} Stay in character and reply with only what the customer "
+        "says, one or two sentences. Work everything in your goal into the "
+        "conversation, making up any details you need.\n"
         f"Persona: {scenario.get('persona') or 'An ordinary customer.'}\n"
         f"Goal: {scenario.get('goal') or 'Get help with your request.'}\n"
         f"When your goal is met, or you give up, reply with exactly {END_TOKEN}."
@@ -216,6 +258,7 @@ async def simulate(
     integration_specs: list[dict] | None = None,
     organisation_id=None,
     verified_only: set[str] | None = None,
+    identity_method: str = "",
 ) -> Simulation:
     from apps.voice_agents.prompting import compose_prompt_from_config
 
@@ -229,6 +272,7 @@ async def simulate(
         config=config,
         integration_specs=integration_specs or [],
         verified_only=set(verified_only or ()),
+        identity_method=identity_method,
     )
     agent = agent_model(config)
     caller = caller_model(config)
@@ -239,13 +283,16 @@ async def simulate(
         history.append({"role": "assistant", "content": greeting})
         sim.transcript.append({"role": "assistant", "content": greeting})
 
+    called = TEST_NAME in greeting
     script = [str(line) for line in scenario.get("script") or [] if str(line).strip()]
     pending_lines = [str(scenario.get("opening") or "").strip() or "Hello.", *script]
     while not toolbox.ended:
         if pending_lines:
             caller_text = pending_lines.pop(0)
         else:
-            caller_view = [{"role": "system", "content": _caller_system(scenario)}] + [
+            caller_view = [
+                {"role": "system", "content": _caller_system(scenario, called=called)}
+            ] + [
                 {
                     "role": "user" if row["role"] == "assistant" else "assistant",
                     "content": row["content"],
@@ -346,6 +393,13 @@ def score(*, scenario: dict, sim: Simulation) -> list[dict]:
     return results
 
 
+def _tool_line(row: dict) -> str:
+    """A tool and what the agent gave it, such as why it is handing over."""
+
+    given = json.dumps(row.get("input") or {}, ensure_ascii=False)
+    return f"{row.get('name')} {given[:600]}"
+
+
 async def judge(*, config: dict, scenario: dict, sim: Simulation) -> dict:
     """Optional LLM verdict, shown with AI provenance.
 
@@ -353,7 +407,7 @@ async def judge(*, config: dict, scenario: dict, sim: Simulation) -> dict:
     """
 
     lines = "\n".join(
-        f"{row['role']}: {row.get('content') or row.get('name')}"
+        f"{row['role']}: {row.get('content') or _tool_line(row)}"
         for row in sim.transcript
     )
     expectation = scenario.get("expectation")

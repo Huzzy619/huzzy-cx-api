@@ -19,7 +19,6 @@ def test_compose_appends_platform_sections():
         system_prompt="You are Pixel, a billing assistant.",
         mode="voice",
         language="en-NG",
-        tools=["request_human_handoff", "end_interaction"],
     )
     audio = composed.audio
     assert audio.startswith("You are Pixel, a billing assistant.")
@@ -27,9 +26,23 @@ def test_compose_appends_platform_sections():
     assert "plain text only" in audio
     assert "# Conversational flow" in audio
     assert "# Tools" in audio
-    assert "request_human_handoff" in audio
     assert "# Guardrails" in audio
     assert "Nigerian English or Pidgin" in audio
+
+
+def test_the_prompt_does_not_list_the_tools():
+    """The model gets its tools separately. A list here once left out the
+    business's own tools, and agents told callers those systems were down."""
+    composed = compose_prompt_from_config(
+        {
+            "system_prompt": "You are Nneka.",
+            "tools": ["raise_ticket"],
+            "integration_tools": ["findSlots"],
+        }
+    )
+    assert "# Tools" in composed.text
+    assert "raise_ticket" not in composed.text
+    assert "Enabled tools" not in composed.text
 
 
 def test_text_mode_uses_text_output_rules():
@@ -37,7 +50,6 @@ def test_text_mode_uses_text_output_rules():
         system_prompt="You are a support agent.",
         mode="text",
         language="en-US",
-        tools=[],
     )
     text = composed.for_mode("text")
     assert "via text chat" in text
@@ -84,7 +96,6 @@ def test_compose_from_voice_agent_config():
     )
     composed = compose_prompt_from_config(config)
     assert "You are Kora support." in composed.audio
-    assert "search_approved_knowledge" in composed.audio
     assert "payment card" in composed.audio
     assert "via text chat" in composed.text
 

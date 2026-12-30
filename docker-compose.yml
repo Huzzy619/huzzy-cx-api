@@ -96,6 +96,9 @@ x-app-env: &app-env
   SVIX_OPERATIONAL_WEBHOOK_SECRET: ${SVIX_OPERATIONAL_WEBHOOK_SECRET:-}
   SVIX_SERVER_URL: ${SVIX_SERVER_URL:-}
   PUBLIC_API_RATE_LIMIT: ${PUBLIC_API_RATE_LIMIT:-600}
+  # Our MCP server (kora-mcp). The API shares its address and client secret.
+  MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-http://localhost:8765}
+  MCP_CLIENT_SECRET: ${MCP_CLIENT_SECRET:-dev-mcp-client-secret-change-me-32b}
   LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
 
 # Speech/LLM path is independent of LiveKit hosting (LIVEKIT_URL).
@@ -500,7 +503,7 @@ services:
       - "30"
       - >-
         celery -A config worker -l info
-        -Q default,outbox,voice-events,ai-enrichment,suite-runs
+        -Q default,outbox,voice-events,ai-enrichment,suite-runs,tickets
         --concurrency=${CELERY_WORKER_CONCURRENCY:-2}
         --max-tasks-per-child=${CELERY_WORKER_MAX_TASKS_PER_CHILD:-500}
         --max-memory-per-child=${CELERY_WORKER_MAX_MEMORY_PER_CHILD_KB:-262144}
@@ -536,6 +539,43 @@ services:
       RUN_MIGRATIONS: "false"
     depends_on:
       rabbitmq:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  # The MCP server AI apps such as Claude connect to (apps/mcp_server).
+  kora-mcp:
+    <<: *app
+    container_name: huzzy-cx-mcp
+    # No access log: sign-in codes pass through this server's addresses.
+    command:
+      - uvicorn
+      - apps.mcp_server.asgi:application
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8765"
+      - --no-access-log
+      - --reload
+    environment:
+      <<: *app-env
+      RUN_MIGRATIONS: "false"
+      MCP_KORA_API_URL: http://api:8000
+      MCP_SIGNING_KEY: ${MCP_SIGNING_KEY:-dev-mcp-signing-key-change-me-32-bytes}
+      MCP_STORAGE_KEY: ${MCP_STORAGE_KEY:-dev-mcp-storage-key-change-me-32-bytes}
+      # Ask Kora pauses between build steps so people can watch. Nobody is here.
+      ASSISTANT_BUILD_STEP_SECONDS: "0"
+    ports:
+      - "${MCP_PUBLISH_PORT:-8765}:8765"
+    healthcheck:
+      <<: *healthcheck-timing
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz')"
+    depends_on:
+      redis:
         condition: service_healthy
       api:
         condition: service_healthy

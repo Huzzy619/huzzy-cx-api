@@ -5,21 +5,31 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
+from django.utils.datastructures import MultiValueDict
 
 from apps.actions.models import ActionRequest, HighRiskActionDefinition
+from apps.ai_core.transcription import Transcript, TranscriptionFailed
+from apps.common.exceptions import ValidationError
+from apps.customers.models import IdentityCheck
 from apps.integrations.models import IntegrationSource, ToolDefinition
 from apps.integrations.services import execute
 from apps.integrations.services.execute import run_tool_for_test
 from apps.voice_agents.models import ChatTestThread
 from apps.voice_agents.providers import KnowledgeMatch
-from apps.voice_agents.services import suite_engine
+from apps.voice_agents.services import chat_test_files, suite_engine
 from apps.voice_agents.services.chat_test import _model_history, run_chat_test
+from apps.voice_agents.services.chat_test_files import SentFile
 from apps.voice_agents.services.text_tools import TextToolbox, agent_turn
 from testkit import factories
+from testkit.client import AuthenticatedTestAsyncClient
 from testkit.factories import DEFAULT_VOICE_CONFIG
+from testkit.tokens import aissue_hs256_token
 
 pytestmark = pytest.mark.integration
+
+SECRET = "chat-test-files-secret-32-bytes!!"
 
 SCHEMA = {
     "type": "object",
@@ -178,6 +188,33 @@ async def test_tools_the_agent_does_not_have_are_refused(organisation):
     assert toolbox.handoff is False
 
 
+async def test_words_said_while_ending_are_the_reply(organisation):
+    """They used to be dropped, and people read "I've ended the call" instead."""
+    toolbox = TextToolbox(
+        organisation_id=organisation.id, config={"tools": ["end_interaction"]}
+    )
+    farewell = "The link is on its way. Goodbye, Ada."
+    agent = Fake(
+        [suite_engine._Msg(farewell, [{"name": "end_interaction", "args": {}}])]
+    )
+    history = [{"role": "user", "content": "Thanks"}]
+    turn = await agent_turn(agent, history, toolbox)
+    assert turn.reply == farewell
+    # Not in the history: amounts in a reply are checked against it.
+    assert all(farewell != row["content"] for row in history)
+    assert [row["name"] for row in turn.tool_rows] == ["end_interaction"]
+
+
+async def test_ending_without_words_asks_for_a_closing_message(organisation):
+    toolbox = TextToolbox(
+        organisation_id=organisation.id, config={"tools": ["end_interaction"]}
+    )
+    agent = Fake([_call("end_interaction"), suite_engine._Msg("Goodbye, Ada.")])
+    turn = await agent_turn(agent, [{"role": "user", "content": "Thanks"}], toolbox)
+    assert turn.reply == "Goodbye, Ada."
+    assert "closing message" in agent.seen[1][-1]["content"]
+
+
 async def test_transfer_switches_to_the_sub_agents_prompt(organisation):
     config = {
         **DEFAULT_VOICE_CONFIG,
@@ -208,6 +245,7 @@ async def test_transfer_switches_to_the_sub_agents_prompt(organisation):
 async def test_chat_test_runs_tools_and_keeps_them_in_the_thread(
     db, organisation, contact_centre
 ):
+    await IdentityCheck.objects.acreate(organisation=organisation, method="code")
     agent = await factories.VoiceAgentFactory.create(
         organisation=organisation, contact_centre=contact_centre
     )
@@ -248,6 +286,141 @@ async def test_chat_test_runs_tools_and_keeps_them_in_the_thread(
     assert replay[2]["tool_calls"][0]["name"] == "verify_caller_identity"
     thread = await ChatTestThread.objects.aget(thread_key=first["thread_id"])
     assert len(thread.messages) == 5
+
+
+async def _chat_prompt(organisation, contact_centre, **chat) -> str:
+    """The instructions the model gets for one test message."""
+    agent = await factories.VoiceAgentFactory.create(
+        organisation=organisation, contact_centre=contact_centre
+    )
+    version = await factories.VoiceAgentVersionFactory.create(
+        voice_agent=agent,
+        config={
+            "system_prompt": "Help {{first_name}}.",
+            "greeting": "Hello {{name}}, it's Kora.",
+        },
+    )
+    fake = Fake([suite_engine._Msg("Hello.")])
+    with patch.object(suite_engine, "agent_model", lambda c: fake):
+        await run_chat_test(
+            voice_agent=agent, message="Yes?", version_id=version.id, **chat
+        )
+    return fake.seen[0][0]["content"]
+
+
+@override_settings(AI_MODEL="openai:gpt-6-sol", OPENAI_API_KEY="sk-test")
+async def test_chat_test_knows_who_it_is_calling(db, organisation, contact_centre):
+    prompt = await _chat_prompt(
+        organisation, contact_centre, details={"name": "Ada Obi", "Amount Due": "5000"}
+    )
+    assert "Help Ada." in prompt
+    assert "- amount_due: 5000" in prompt
+    assert "Hello Ada Obi, it's Kora." in prompt
+
+
+@override_settings(AI_MODEL="openai:gpt-6-sol", OPENAI_API_KEY="sk-test")
+async def test_chat_test_without_details_leaves_no_placeholders(
+    db, organisation, contact_centre
+):
+    prompt = await _chat_prompt(organisation, contact_centre)
+    assert "{{" not in prompt
+    assert "# Call context" not in prompt
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+
+
+@pytest.mark.parametrize("heard", ["My meter is off", ""])
+@override_settings(AI_MODEL="openai:gpt-6-sol", OPENAI_API_KEY="sk-test")
+async def test_chat_test_reads_a_voice_note_and_a_photo(
+    db, organisation, contact_centre, heard
+):
+    agent = await factories.VoiceAgentFactory.create(
+        organisation=organisation, contact_centre=contact_centre
+    )
+    version = await factories.VoiceAgentVersionFactory.create(
+        voice_agent=agent, config={"system_prompt": "Help."}
+    )
+
+    async def transcribe(**_):
+        if not heard:
+            raise TranscriptionFailed("nothing was said")
+        return Transcript(text=heard, seconds=2)
+
+    fake = Fake([suite_engine._Msg("I see."), suite_engine._Msg("Yes.")])
+    files = [
+        SentFile("note.m4a", "audio/mp4", b"sound"),
+        SentFile("shot.jpg", "image/jpeg", PNG),  # mislabelled, as phones do
+        SentFile("bad.png", "image/png", b"not a picture"),
+        SentFile("bill.pdf", "application/pdf", b"%PDF-"),
+    ]
+    with (
+        patch.object(suite_engine, "agent_model", lambda c: fake),
+        patch.object(chat_test_files, "transcribe", transcribe),
+    ):
+        first = await run_chat_test(
+            voice_agent=agent, message="", version_id=version.id, files=files
+        )
+        await run_chat_test(
+            voice_agent=agent,
+            message="Did you get it?",
+            thread_id=first["thread_id"],
+            version_id=version.id,
+        )
+    said, photo = fake.seen[0][-1]["content"]
+    assert (f"[Voice note] {heard}" if heard else "could not be understood") in said[
+        "text"
+    ]
+    assert "The photo could not be opened" in said["text"]
+    assert "File you cannot open" in said["text"]
+    assert photo["image_url"]["url"].startswith("data:image/png;base64,")
+    # Follow-up questions about the photo work, as in a real chat.
+    assert fake.seen[1][1]["content"] == [said, photo]
+    assert first["messages"][0]["content"] == said["text"]
+
+
+@override_settings(
+    AI_MODEL="openai:gpt-6-sol",
+    OPENAI_API_KEY="sk-test",
+    AUTH_JWT_SECRET=SECRET,
+    AUTH_TOKEN_SECRET=SECRET,
+    AUTH_JWT_ALGORITHM="HS256",
+)
+async def test_the_console_sends_files_as_a_form(db, organisation, contact_centre):
+    agent = await factories.VoiceAgentFactory.create(
+        organisation=organisation, contact_centre=contact_centre
+    )
+    await factories.VoiceAgentVersionFactory.create(
+        voice_agent=agent, config={"system_prompt": "Help."}
+    )
+    user = await factories.UserFactory.create()
+    await factories.MembershipFactory.create(
+        organisation=organisation, user=user, role="owner"
+    )
+    token = await aissue_hs256_token(
+        subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
+    )
+    fake = Fake([suite_engine._Msg("Nice photo.")])
+    with patch.object(suite_engine, "agent_model", lambda c: fake):
+        response = await AuthenticatedTestAsyncClient(token=token).post(
+            f"/api/v1/{organisation.id}/voice-agents/{agent.id}/test-chat/files",
+            data={"chat": json.dumps({"message": "Look"})},
+            FILES=MultiValueDict(
+                {"files": [SimpleUploadedFile("a.png", PNG, "image/png")]}
+            ),
+        )
+    assert response.status_code == 200, response.json()
+    assert response.json()["messages"][0]["content"] == "Look\n[Photo]"
+
+
+async def test_chat_test_refuses_too_many_files(db, organisation, contact_centre):
+    agent = await factories.VoiceAgentFactory.create(
+        organisation=organisation, contact_centre=contact_centre
+    )
+    with pytest.raises(ValidationError, match="up to 4 files"):
+        await run_chat_test(
+            voice_agent=agent, message="", files=[SentFile("a", "image/png", PNG)] * 5
+        )
 
 
 def test_history_replay_groups_tool_rows():

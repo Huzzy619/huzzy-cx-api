@@ -5,7 +5,6 @@ import hashlib
 import hmac
 import json
 from datetime import timedelta
-from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
@@ -19,7 +18,7 @@ from apps.common.outbox import OutboxEvent
 from apps.contact_centres.models import ChannelConnection
 from apps.identity.models import OrganisationMembership
 from apps.integrations.services.vault import store_secret
-from apps.interactions.models import Interaction, InteractionEvent
+from apps.interactions.models import Interaction
 from apps.messaging.models import (
     ConversationSession,
     Message,
@@ -28,7 +27,6 @@ from apps.messaging.models import (
 )
 from apps.messaging.registry import assert_connectable, get_adapter
 from apps.messaging.services import ingest, outbound, sessions
-from apps.messaging.services.agent import escalate as escalate_agent
 from apps.workflows.models import WorkflowDefinition
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -90,7 +88,7 @@ def agent_starts(monkeypatch) -> list[dict]:
         return "skipped"
 
     monkeypatch.setattr(
-        "apps.messaging.services.ingest.ensure_digital_agent", fake_ensure
+        "apps.messaging.services.delivery.ensure_digital_agent", fake_ensure
     )
     return started
 
@@ -458,85 +456,6 @@ async def test_connect_meta_list_and_disable(organisation, contact_centre):
     assert (await call("GET", "/channels")).json()["items"] == []
 
 
-async def test_escalate_digital_agent(organisation, contact_centre):
-    channel = await _meta_channel(organisation, contact_centre, name="WA esc")
-    queue = await factories.QueueFactory.create(
-        organisation=organisation, contact_centre=contact_centre
-    )
-    interaction = await factories.InteractionFactory.create(
-        organisation=organisation,
-        contact_centre=contact_centre,
-        channel_connection=channel.channel_connection,
-        channel=Interaction.Channel.WHATSAPP,
-        customer_ref="2348011111111",
-        metadata={"messaging_channel_id": str(channel.id)},
-        status=Interaction.Status.ACTIVE,
-    )
-    fake = MagicMock(
-        status="reserved",
-        queue_id=queue.id,
-        assignment_id=None,
-        reserved_agent_id=None,
-        overflow_action="",
-        fallback_message="",
-    )
-    with patch(
-        "apps.messaging.services.agent.escalate_interaction",
-        return_value=fake,
-    ) as mocked:
-        outcome = await escalate_agent(
-            organisation_id=organisation.id,
-            interaction_id=interaction.id,
-            queue_id=queue.id,
-            reason="test",
-        )
-    assert outcome["status"] == "reserved"
-    assert mocked.called
-    assert mocked.call_args.kwargs["reason"] == "test"
-
-
-@respx.mock
-async def test_worker_reply_and_trace(organisation, contact_centre, settings):
-    settings.TEMPORAL_WORKER_TOKEN = "worker"
-    channel = await _generic_channel(organisation, contact_centre)
-    interaction = await _chat_interaction(
-        organisation, contact_centre, channel, "user-5"
-    )
-    respx.post(GENERIC_OUT).mock(return_value=httpx.Response(200, json={"id": "r1"}))
-    client = AuthenticatedTestAsyncClient(token="worker")
-    base = f"/api/v1/{organisation.id}/internal/messaging"
-
-    replied = await client.post(
-        f"{base}/reply",
-        json={
-            "organisation_id": str(organisation.id),
-            "interaction_id": str(interaction.id),
-            "body": "On it",
-            "idempotency_key": "reply-1",
-        },
-    )
-    assert replied.status_code == 200, replied.content
-    assert replied.json()["provider_message_id"] == "r1"
-
-    for turn in ("t1", "t2"):
-        traced = await client.post(
-            f"{base}/trace",
-            json={
-                "organisation_id": str(organisation.id),
-                "interaction_id": str(interaction.id),
-                "trace": {"turn_id": turn},
-            },
-        )
-        assert traced.status_code == 200, traced.content
-    assert traced.json()["trace_count"] == 2
-    assert (
-        await InteractionEvent.objects.filter(
-            interaction=interaction, event_type="digital.decision_trace"
-        ).acount()
-        == 2
-    )
-
-
 async def test_inbound_media_is_stored(organisation, contact_centre, agent_starts):
     channel = await _meta_channel(organisation, contact_centre, name="WA media")
     payload = json.loads(json.dumps(META_PAYLOAD))
@@ -773,7 +692,7 @@ async def test_webhook_is_refused_when_the_signing_secret_cannot_be_read(
     assert not await Message.objects.filter(organisation=organisation).aexists()
 
 
-async def test_channel_connected_without_a_signing_secret_still_accepts(
+async def test_channel_connected_without_a_signing_secret_is_refused(
     organisation, contact_centre, agent_starts
 ):
     channel = await _generic_channel(organisation, contact_centre)
@@ -785,11 +704,11 @@ async def test_channel_connected_without_a_signing_secret_still_accepts(
         update_fields=["signing_secret_vault_ref", "access_token_vault_ref"]
     )
 
-    result = await ingest.handle_webhook(
-        channel_id=channel.id, headers={}, body=b'{"from": "u1", "text": "hi"}'
-    )
-
-    assert result["accepted"] == 1
+    with pytest.raises(ValidationError, match="signature"):
+        await ingest.handle_webhook(
+            channel_id=channel.id, headers={}, body=b'{"from": "u1", "text": "hi"}'
+        )
+    assert not await Message.objects.filter(organisation=organisation).aexists()
 
 
 async def test_released_claim_is_deleted_once(

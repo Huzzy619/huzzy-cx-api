@@ -11,12 +11,16 @@ from apps.voice_agents.models import (
     IdentityVerificationAttempt,
     VoiceSession,
 )
-from apps.voice_agents.providers import (
-    VERIFICATION_UNAVAILABLE,
-    get_identity_provider,
+from apps.voice_agents.providers import VERIFICATION_UNAVAILABLE
+from apps.voice_agents.services.identity_methods import (
+    CODE_EXPIRED,
+    CODE_SENT,
+    CUSTOMER_NOT_FOUND,
+    NUMBER_NEEDED,
+    TOO_MANY,
+    check_identity,
 )
 
-CUSTOMER_NOT_FOUND = "customer_not_found"
 NOT_RECOGNISED = "not_recognised"
 UNAVAILABLE = "unavailable"
 
@@ -26,7 +30,12 @@ UNAVAILABLE = "unavailable"
 UNCHECKED_STATUSES = {
     CUSTOMER_NOT_FOUND: NOT_RECOGNISED,
     VERIFICATION_UNAVAILABLE: UNAVAILABLE,
+    CODE_EXPIRED: CODE_EXPIRED,
+    TOO_MANY: "locked_out",
 }
+
+# Steps on the way to a check. Nothing was tried yet, so nothing is recorded.
+FIRST_STEPS = frozenset({CODE_SENT, NUMBER_NEEDED})
 
 
 @atomic_core
@@ -90,16 +99,24 @@ async def verify_caller_identity(
     caller cannot brute-force a factor.
     """
 
-    settled, organisation, phone_number = await _open_verification(
+    settled, locked, attempts_remaining = await _open_verification(
         session_id=session.pk, method=method
     )
     if settled is not None:
         return settled
-    outcome = await get_identity_provider().verify_caller(
-        organisation=organisation,
-        phone_number=phone_number,
+    outcome = await check_identity(
+        method=locked.identity_method,
+        interaction=locked.interaction,
+        organisation=locked.organisation,
         factor=factor,
     )
+    if outcome.reason in FIRST_STEPS:
+        return IdentityVerificationResult(
+            status=outcome.reason,
+            customer=None,
+            reason=outcome.reason,
+            attempts_remaining=attempts_remaining,
+        )
     return await _record_verification(
         session_id=session.pk, method=method, outcome=outcome
     )
@@ -108,7 +125,9 @@ async def verify_caller_identity(
 def _lock_session(session_id) -> VoiceSession:
     return (
         VoiceSession.objects.select_for_update(of=("self",))
-        .select_related("organisation", "interaction", "verified_customer")
+        .select_related(
+            "organisation", "interaction__organisation", "verified_customer"
+        )
         .get(pk=session_id)
     )
 
@@ -151,7 +170,7 @@ def _settled_verification(
 def _open_verification(*, session_id, method: str):
     locked = _lock_session(session_id)
     settled = _settled_verification(locked, method=method)
-    return settled, locked.organisation, locked.interaction.from_number
+    return settled, locked, _remaining_attempts(locked)
 
 
 @atomic_core

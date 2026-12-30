@@ -10,6 +10,7 @@ from apps.common.outbox import write_outbox_event
 from apps.common.phone import normalise_phone
 from apps.common.tenancy import assert_same_organisation
 from apps.contact_centres.models import ChannelConnection, Queue
+from apps.customers.services.memory import LOOK_UP_TOOL, remembers
 from apps.interactions.models import Interaction
 from apps.telephony.services.events import (
     get_or_create_interaction,
@@ -21,6 +22,10 @@ from apps.voice_agents.models import (
     VoiceSession,
 )
 from apps.voice_agents.schemas import VERIFICATION_REQUIRED_TOOLS, VoiceAgentConfig
+from apps.voice_agents.services.identity_methods import (
+    VERIFY_TOOL,
+    never_asks,
+)
 
 # ---------------------------------------------------------------------------
 # Configuration lifecycle
@@ -473,4 +478,18 @@ def allowed_tools_for_session(session: VoiceSession) -> list[str]:
     # Sub-agent transfer is available when sub_agents are configured.
     if config.get("sub_agents") and "transfer_to_subagent" not in names:
         names.append("transfer_to_subagent")
+    return with_identity_choice(names, session=session, config=config)
+
+
+def with_identity_choice(
+    names: list[str], *, session: VoiceSession, config: dict
+) -> list[str]:
+    """Offer the check only when the business has one, and what it unlocks."""
+
+    can_check = VERIFY_TOOL in names and not never_asks(session.identity_method)
+    if VERIFY_TOOL in names and not can_check:
+        names = [name for name in names if name != VERIFY_TOOL]
+    # Hidden until the customer is known (VERIFICATION_REQUIRED_TOOLS).
+    if (can_check or session.knows_customer()) and remembers(config):
+        names = [*names, LOOK_UP_TOOL]
     return names

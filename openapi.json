@@ -604,6 +604,45 @@
         "title": "AgentVersionOut",
         "type": "object"
       },
+      "AiMessagingUsage": {
+        "description": "AI messaging credits used this month, and how many the plan includes.",
+        "properties": {
+          "included": {
+            "title": "Included",
+            "type": "integer"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "included"
+        ],
+        "title": "AiMessagingUsage",
+        "type": "object"
+      },
+      "Answer": {
+        "properties": {
+          "answer": {
+            "maxLength": 2000,
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 200,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
       "ApprovalDetailOut": {
         "properties": {
           "amount": {
@@ -861,6 +900,18 @@
           "initiated_by"
         ],
         "title": "ApprovalSummaryOut",
+        "type": "object"
+      },
+      "ArrivedIn": {
+        "properties": {
+          "number": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Number",
+            "type": "string"
+          }
+        },
+        "title": "ArrivedIn",
         "type": "object"
       },
       "AskKoraDayOut": {
@@ -2085,6 +2136,17 @@
               }
             ],
             "title": "Queue Id"
+          },
+          "variables": {
+            "maxProperties": 30,
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z0-9_]{0,63}$": {
+                "maxLength": 200,
+                "type": "string"
+              }
+            },
+            "title": "Variables",
+            "type": "object"
           },
           "voice_agent_id": {
             "anyOf": [
@@ -3399,6 +3461,36 @@
         "title": "CheckEmailInput",
         "type": "object"
       },
+      "CloseInput": {
+        "properties": {
+          "correlation_id": {
+            "default": "",
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "interaction_id": {
+            "format": "uuid",
+            "title": "Interaction Id",
+            "type": "string"
+          },
+          "organisation_id": {
+            "format": "uuid",
+            "title": "Organisation Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "idle",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interaction_id",
+          "organisation_id"
+        ],
+        "title": "CloseInput",
+        "type": "object"
+      },
       "CodeFactorStartInput": {
         "properties": {
           "phone_number": {
@@ -3439,6 +3531,21 @@
         "title": "CodeFactorStartOut",
         "type": "object"
       },
+      "CodeIn": {
+        "properties": {
+          "code": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CodeIn",
+        "type": "object"
+      },
       "CodeInput": {
         "properties": {
           "code": {
@@ -3476,6 +3583,122 @@
           "summary"
         ],
         "title": "ConfigChangeOut",
+        "type": "object"
+      },
+      "ConnectedAppOut": {
+        "properties": {
+          "connected_at": {
+            "format": "date-time",
+            "title": "Connected At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_mine": {
+            "title": "Is Mine",
+            "type": "boolean"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "person",
+          "is_mine",
+          "connected_at",
+          "last_used_at"
+        ],
+        "title": "ConnectedAppOut",
+        "type": "object"
+      },
+      "ConnectedAppsIn": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "ConnectedAppsIn",
+        "type": "object"
+      },
+      "ConnectedAppsOut": {
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectedAppOut"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "server_url": {
+            "title": "Server Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "can_manage",
+          "server_url",
+          "apps"
+        ],
+        "title": "ConnectedAppsOut",
+        "type": "object"
+      },
+      "Contact": {
+        "properties": {
+          "email": {
+            "default": "",
+            "maxLength": 254,
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "title": "Contact",
         "type": "object"
       },
       "ContactAddInput": {
@@ -3570,6 +3793,31 @@
           "is_active"
         ],
         "title": "ContactCentreRead",
+        "type": "object"
+      },
+      "ConversationInput": {
+        "properties": {
+          "correlation_id": {
+            "default": "",
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "interaction_id": {
+            "format": "uuid",
+            "title": "Interaction Id",
+            "type": "string"
+          },
+          "organisation_id": {
+            "format": "uuid",
+            "title": "Organisation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interaction_id",
+          "organisation_id"
+        ],
+        "title": "ConversationInput",
         "type": "object"
       },
       "CredentialInput": {
@@ -3719,6 +3967,16 @@
       },
       "CreditsRead": {
         "properties": {
+          "ai_messaging": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiMessagingUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "balance": {
             "title": "Balance",
             "type": "integer"
@@ -3837,6 +4095,153 @@
         "title": "CreditsTopUpInput",
         "type": "object"
       },
+      "CrmOut": {
+        "properties": {
+          "account_name": {
+            "title": "Account Name",
+            "type": "string"
+          },
+          "add_new_people": {
+            "title": "Add New People",
+            "type": "boolean"
+          },
+          "last_error": {
+            "title": "Last Error",
+            "type": "string"
+          },
+          "last_logged_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Logged At"
+          },
+          "log_conversations": {
+            "title": "Log Conversations",
+            "type": "boolean"
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "integer"
+          },
+          "people": {
+            "title": "People",
+            "type": "integer"
+          },
+          "provider": {
+            "enum": [
+              "hubspot",
+              "zoho"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "read_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read To"
+          },
+          "status": {
+            "enum": [
+              "connected",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "still_reading": {
+            "title": "Still Reading",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "account_name",
+          "status",
+          "last_error",
+          "log_conversations",
+          "add_new_people",
+          "people",
+          "still_reading",
+          "read_to",
+          "last_logged_at",
+          "needs_you"
+        ],
+        "title": "CrmOut",
+        "type": "object"
+      },
+      "CrmPersonOut": {
+        "description": "This customer's page in the business's own CRM.",
+        "properties": {
+          "crm": {
+            "title": "Crm",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "crm",
+          "name",
+          "owner_name",
+          "url"
+        ],
+        "title": "CrmPersonOut",
+        "type": "object"
+      },
+      "CrmState": {
+        "properties": {
+          "crm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrmOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ready": {
+            "items": {
+              "enum": [
+                "hubspot",
+                "zoho"
+              ],
+              "type": "string"
+            },
+            "title": "Ready",
+            "type": "array"
+          }
+        },
+        "required": [
+          "crm",
+          "ready"
+        ],
+        "title": "CrmState",
+        "type": "object"
+      },
       "CustomerCreate": {
         "properties": {
           "display_name": {
@@ -3844,6 +4249,20 @@
             "maxLength": 200,
             "title": "Display Name",
             "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Email"
           },
           "external_reference": {
             "default": "",
@@ -3868,8 +4287,23 @@
             "title": "Created At",
             "type": "string"
           },
+          "crm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrmPersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "display_name": {
             "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "default": "",
+            "title": "Email",
             "type": "string"
           },
           "external_reference": {
@@ -3940,6 +4374,11 @@
             "title": "Display Name",
             "type": "string"
           },
+          "email": {
+            "default": "",
+            "title": "Email",
+            "type": "string"
+          },
           "external_reference": {
             "title": "External Reference",
             "type": "string"
@@ -3978,6 +4417,11 @@
             "title": "Display Name",
             "type": "string"
           },
+          "email": {
+            "default": "",
+            "title": "Email",
+            "type": "string"
+          },
           "external_reference": {
             "title": "External Reference",
             "type": "string"
@@ -4013,6 +4457,45 @@
           "display_name"
         ],
         "title": "CustomerSummary",
+        "type": "object"
+      },
+      "CustomerUpdate": {
+        "description": "Only the fields that are sent change. A phone number is added, not replaced.",
+        "properties": {
+          "display_name": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Email"
+          },
+          "external_reference": {
+            "default": "",
+            "maxLength": 200,
+            "title": "External Reference",
+            "type": "string"
+          },
+          "phone": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "title": "CustomerUpdate",
         "type": "object"
       },
       "DailyDigestOut": {
@@ -4524,6 +5007,91 @@
         "title": "DefinitionUpdate",
         "type": "object"
       },
+      "DemoAgentRead": {
+        "properties": {
+          "business": {
+            "title": "Business",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "business",
+          "description",
+          "suggestions",
+          "voice"
+        ],
+        "title": "DemoAgentRead",
+        "type": "object"
+      },
+      "DemoAgentsRead": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/DemoAgentRead"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "max_call_seconds": {
+            "title": "Max Call Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agents",
+          "max_call_seconds"
+        ],
+        "title": "DemoAgentsRead",
+        "type": "object"
+      },
+      "DemoVoiceRead": {
+        "properties": {
+          "character": {
+            "title": "Character",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "character"
+        ],
+        "title": "DemoVoiceRead",
+        "type": "object"
+      },
       "DeriveIn": {
         "properties": {
           "interaction_id": {
@@ -4789,6 +5357,11 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "transcript": {
+            "default": "",
+            "title": "Transcript",
+            "type": "string"
           }
         },
         "required": [
@@ -4844,6 +5417,42 @@
           "locale"
         ],
         "title": "DeskTemplateOut",
+        "type": "object"
+      },
+      "Destination": {
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "maximum": 4,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "type": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "Destination",
         "type": "object"
       },
       "DeviceOut": {
@@ -5255,144 +5864,6 @@
         "title": "DidSummary",
         "type": "object"
       },
-      "DigitalDecideInput": {
-        "properties": {
-          "body": {
-            "default": "",
-            "title": "Body",
-            "type": "string"
-          },
-          "organisation_id": {
-            "format": "uuid",
-            "title": "Organisation Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "organisation_id"
-        ],
-        "title": "DigitalDecideInput",
-        "type": "object"
-      },
-      "DigitalEscalateInput": {
-        "properties": {
-          "correlation_id": {
-            "default": "",
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "interaction_id": {
-            "format": "uuid",
-            "title": "Interaction Id",
-            "type": "string"
-          },
-          "organisation_id": {
-            "format": "uuid",
-            "title": "Organisation Id",
-            "type": "string"
-          },
-          "queue_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Queue Id"
-          },
-          "reason": {
-            "default": "",
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "interaction_id",
-          "organisation_id"
-        ],
-        "title": "DigitalEscalateInput",
-        "type": "object"
-      },
-      "DigitalReplyInput": {
-        "properties": {
-          "body": {
-            "default": "",
-            "title": "Body",
-            "type": "string"
-          },
-          "correlation_id": {
-            "default": "",
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "idempotency_key": {
-            "default": "",
-            "title": "Idempotency Key",
-            "type": "string"
-          },
-          "interaction_id": {
-            "format": "uuid",
-            "title": "Interaction Id",
-            "type": "string"
-          },
-          "organisation_id": {
-            "format": "uuid",
-            "title": "Organisation Id",
-            "type": "string"
-          },
-          "template_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Template Name"
-          }
-        },
-        "required": [
-          "interaction_id",
-          "organisation_id"
-        ],
-        "title": "DigitalReplyInput",
-        "type": "object"
-      },
-      "DigitalTraceInput": {
-        "properties": {
-          "correlation_id": {
-            "default": "",
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "interaction_id": {
-            "format": "uuid",
-            "title": "Interaction Id",
-            "type": "string"
-          },
-          "organisation_id": {
-            "format": "uuid",
-            "title": "Organisation Id",
-            "type": "string"
-          },
-          "trace": {
-            "additionalProperties": true,
-            "title": "Trace",
-            "type": "object"
-          }
-        },
-        "required": [
-          "interaction_id",
-          "organisation_id",
-          "trace"
-        ],
-        "title": "DigitalTraceInput",
-        "type": "object"
-      },
       "DirectCallOptionsOut": {
         "properties": {
           "from_numbers": {
@@ -5717,6 +6188,21 @@
           "code"
         ],
         "title": "EmailVerifyInput",
+        "type": "object"
+      },
+      "EndDemoCallInput": {
+        "properties": {
+          "end_token": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "End Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "end_token"
+        ],
+        "title": "EndDemoCallInput",
         "type": "object"
       },
       "EndSimulationSessionInput": {
@@ -6653,6 +7139,165 @@
         "title": "HandoffOutput",
         "type": "object"
       },
+      "HelpDeskIn": {
+        "properties": {
+          "account": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Account",
+            "type": "string"
+          },
+          "api_key": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Api Key",
+            "type": "string"
+          },
+          "field_map": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Field Map",
+            "type": "object"
+          },
+          "provider": {
+            "enum": [
+              "freshdesk",
+              "email",
+              "own_system"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "tool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Id"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "HelpDeskIn",
+        "type": "object"
+      },
+      "HelpDeskOptionsOut": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "priorities": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Priorities",
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Types",
+            "type": "array"
+          }
+        },
+        "title": "HelpDeskOptionsOut",
+        "type": "object"
+      },
+      "HelpDeskOut": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "field_map": {
+            "additionalProperties": true,
+            "title": "Field Map",
+            "type": "object"
+          },
+          "last_error": {
+            "title": "Last Error",
+            "type": "string"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tool_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Id"
+          }
+        },
+        "required": [
+          "provider",
+          "account",
+          "status",
+          "last_error",
+          "last_sent_at",
+          "tool_id",
+          "field_map"
+        ],
+        "title": "HelpDeskOut",
+        "type": "object"
+      },
+      "HelpDeskState": {
+        "description": "``help_desk`` is null until one is connected.",
+        "properties": {
+          "help_desk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HelpDeskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "help_desk"
+        ],
+        "title": "HelpDeskState",
+        "type": "object"
+      },
       "HomeOut": {
         "properties": {
           "approvals_pending": {
@@ -6781,6 +7426,77 @@
         "title": "IdentifierRevealOut",
         "type": "object"
       },
+      "IdentityCheckIn": {
+        "properties": {
+          "method": {
+            "enum": [
+              "off",
+              "phone",
+              "code",
+              "reference"
+            ],
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "title": "IdentityCheckIn",
+        "type": "object"
+      },
+      "IdentityCheckOut": {
+        "properties": {
+          "chosen": {
+            "title": "Chosen",
+            "type": "boolean"
+          },
+          "method": {
+            "enum": [
+              "off",
+              "phone",
+              "code",
+              "reference"
+            ],
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "chosen"
+        ],
+        "title": "IdentityCheckOut",
+        "type": "object"
+      },
+      "ImportColumn": {
+        "properties": {
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "required",
+          "hint"
+        ],
+        "title": "ImportColumn",
+        "type": "object"
+      },
       "ImportCommitInput": {
         "properties": {
           "consent_attested": {
@@ -6798,6 +7514,110 @@
           "consent_attested"
         ],
         "title": "ImportCommitInput",
+        "type": "object"
+      },
+      "ImportGuide": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ImportColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "template": {
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns",
+          "template"
+        ],
+        "title": "ImportGuide",
+        "type": "object"
+      },
+      "ImportProblem": {
+        "properties": {
+          "cells": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "reason",
+          "cells"
+        ],
+        "title": "ImportProblem",
+        "type": "object"
+      },
+      "ImportResult": {
+        "properties": {
+          "columns": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "object"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "boolean"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "problem_file": {
+            "title": "Problem File",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ImportProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "headers",
+          "columns",
+          "new",
+          "updated",
+          "skipped",
+          "problems",
+          "problem_file",
+          "imported"
+        ],
+        "title": "ImportResult",
         "type": "object"
       },
       "InboxOut": {
@@ -7926,6 +8746,10 @@
             "title": "Full Name",
             "type": "string"
           },
+          "has_account": {
+            "title": "Has Account",
+            "type": "boolean"
+          },
           "organisation_name": {
             "title": "Organisation Name",
             "type": "string"
@@ -7944,7 +8768,8 @@
           "organisation_slug",
           "email",
           "full_name",
-          "role"
+          "role",
+          "has_account"
         ],
         "title": "InvitationPreview",
         "type": "object"
@@ -9045,10 +9870,27 @@
       },
       "MessagingChannelOrchestrationPatch": {
         "properties": {
+          "clear_agent": {
+            "default": false,
+            "title": "Clear Agent",
+            "type": "boolean"
+          },
           "clear_workflow": {
             "default": false,
             "title": "Clear Workflow",
             "type": "boolean"
+          },
+          "voice_agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Agent Id"
           },
           "workflow_definition_id": {
             "anyOf": [
@@ -9068,6 +9910,23 @@
       },
       "MessagingChannelRead": {
         "properties": {
+          "answering_agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answering Agent Id"
+          },
+          "answering_agent_name": {
+            "default": "",
+            "title": "Answering Agent Name",
+            "type": "string"
+          },
           "channel_type": {
             "title": "Channel Type",
             "type": "string"
@@ -9113,6 +9972,18 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "voice_agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Agent Id"
           },
           "waba_id": {
             "default": "",
@@ -9647,6 +10518,31 @@
           "phone_number"
         ],
         "title": "OptOutInput",
+        "type": "object"
+      },
+      "OptionOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "OptionOut",
         "type": "object"
       },
       "OrganisationChoice": {
@@ -10781,6 +11677,37 @@
         "title": "PagedTeamRead",
         "type": "object"
       },
+      "PagedTicketOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TicketOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "page",
+          "page_size"
+        ],
+        "title": "PagedTicketOut",
+        "type": "object"
+      },
       "PagedToolRead": {
         "properties": {
           "count": {
@@ -10872,6 +11799,37 @@
           "page_size"
         ],
         "title": "PagedVoiceAgentRead",
+        "type": "object"
+      },
+      "PagedVoiceChannelRead": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceChannelRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "page",
+          "page_size"
+        ],
+        "title": "PagedVoiceChannelRead",
         "type": "object"
       },
       "PagedWhatsAppConnectionRead": {
@@ -11036,6 +11994,35 @@
           "status"
         ],
         "title": "PendingPlanChangeRead",
+        "type": "object"
+      },
+      "PersonChoice": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "owner_name",
+          "url"
+        ],
+        "title": "PersonChoice",
         "type": "object"
       },
       "PlanFieldOut": {
@@ -12574,6 +13561,60 @@
         "title": "ReasonOut",
         "type": "object"
       },
+      "RecordOut": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/PersonChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "interaction_id": {
+            "format": "uuid",
+            "title": "Interaction Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "who": {
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "interaction_id",
+          "who",
+          "channel",
+          "status",
+          "error",
+          "created_at",
+          "choices"
+        ],
+        "title": "RecordOut",
+        "type": "object"
+      },
       "RecordingPlaybackRead": {
         "properties": {
           "content_type": {
@@ -14027,6 +15068,33 @@
         "title": "SecurityAuditPage",
         "type": "object"
       },
+      "SentTestOut": {
+        "properties": {
+          "help_desk": {
+            "$ref": "#/components/schemas/HelpDeskOut"
+          },
+          "needs_code": {
+            "title": "Needs Code",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "help_desk",
+          "number",
+          "url",
+          "needs_code"
+        ],
+        "title": "SentTestOut",
+        "type": "object"
+      },
       "SessionEndInput": {
         "additionalProperties": false,
         "properties": {
@@ -14225,6 +15293,11 @@
             "title": "Interaction Id",
             "type": "string"
           },
+          "keypad_digits": {
+            "default": 0,
+            "title": "Keypad Digits",
+            "type": "integer"
+          },
           "language": {
             "title": "Language",
             "type": "string"
@@ -14283,6 +15356,143 @@
           "language"
         ],
         "title": "SessionInitializeOutput",
+        "type": "object"
+      },
+      "SignInAnswer": {
+        "description": "What the CRM added to the address when it sent the person back.",
+        "properties": {
+          "accounts_server": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Accounts Server",
+            "type": "string"
+          },
+          "code": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Code",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Error",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 1000,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "SignInAnswer",
+        "type": "object"
+      },
+      "SignInApprovedOut": {
+        "properties": {
+          "redirect_to": {
+            "title": "Redirect To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_to"
+        ],
+        "title": "SignInApprovedOut",
+        "type": "object"
+      },
+      "SignInCheckOut": {
+        "properties": {
+          "can_draft": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Can Draft",
+            "type": "array"
+          },
+          "can_read": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Can Read",
+            "type": "array"
+          },
+          "cancel_url": {
+            "title": "Cancel Url",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "can_read",
+          "can_draft",
+          "cancel_url"
+        ],
+        "title": "SignInCheckOut",
+        "type": "object"
+      },
+      "SignInOut": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "SignInOut",
+        "type": "object"
+      },
+      "SignInRequestIn": {
+        "properties": {
+          "client_id": {
+            "maxLength": 100,
+            "title": "Client Id",
+            "type": "string"
+          },
+          "code_challenge": {
+            "maxLength": 128,
+            "title": "Code Challenge",
+            "type": "string"
+          },
+          "code_challenge_method": {
+            "maxLength": 10,
+            "title": "Code Challenge Method",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "maxLength": 500,
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "response_type": {
+            "maxLength": 20,
+            "title": "Response Type",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 500,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "response_type",
+          "client_id",
+          "redirect_uri",
+          "state",
+          "code_challenge",
+          "code_challenge_method"
+        ],
+        "title": "SignInRequestIn",
         "type": "object"
       },
       "SignalIn": {
@@ -14630,6 +15840,52 @@
         "title": "SpokenDecisionOut",
         "type": "object"
       },
+      "StartDemoCallInput": {
+        "properties": {
+          "voice": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "title": "StartDemoCallInput",
+        "type": "object"
+      },
+      "StartDemoCallOutput": {
+        "properties": {
+          "call_id": {
+            "format": "uuid",
+            "title": "Call Id",
+            "type": "string"
+          },
+          "end_token": {
+            "title": "End Token",
+            "type": "string"
+          },
+          "max_call_seconds": {
+            "title": "Max Call Seconds",
+            "type": "integer"
+          },
+          "media_url": {
+            "title": "Media Url",
+            "type": "string"
+          },
+          "room_token": {
+            "title": "Room Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "end_token",
+          "media_url",
+          "room_token",
+          "max_call_seconds"
+        ],
+        "title": "StartDemoCallOutput",
+        "type": "object"
+      },
       "StartSimulationSessionInput": {
         "properties": {
           "caller_number": {
@@ -14975,6 +16231,11 @@
             "title": "Created Via",
             "type": "string"
           },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
           "reference": {
             "title": "Reference",
             "type": "string"
@@ -15104,6 +16365,7 @@
       "SwitchOrganisationInput": {
         "properties": {
           "organisation_id": {
+            "format": "uuid",
             "title": "Organisation Id",
             "type": "string"
           }
@@ -15112,6 +16374,22 @@
           "organisation_id"
         ],
         "title": "SwitchOrganisationInput",
+        "type": "object"
+      },
+      "SwitchesIn": {
+        "properties": {
+          "add_new_people": {
+            "default": false,
+            "title": "Add New People",
+            "type": "boolean"
+          },
+          "log_conversations": {
+            "default": true,
+            "title": "Log Conversations",
+            "type": "boolean"
+          }
+        },
+        "title": "SwitchesIn",
         "type": "object"
       },
       "TakeoverOut": {
@@ -15465,6 +16743,357 @@
           }
         },
         "title": "ThreadPatch",
+        "type": "object"
+      },
+      "TicketDraftOut": {
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/Contact"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "contact"
+        ],
+        "title": "TicketDraftOut",
+        "type": "object"
+      },
+      "TicketIn": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Answer"
+            },
+            "maxItems": 20,
+            "title": "Answers",
+            "type": "array"
+          },
+          "contact": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              }
+            ]
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "description": {
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "interaction_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interaction Id"
+          },
+          "subject": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          },
+          "ticket_type_id": {
+            "format": "uuid",
+            "title": "Ticket Type Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_type_id",
+          "subject",
+          "description"
+        ],
+        "title": "TicketIn",
+        "type": "object"
+      },
+      "TicketOut": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Answer"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "contact": {
+            "additionalProperties": true,
+            "title": "Contact",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "delivery_error": {
+            "title": "Delivery Error",
+            "type": "string"
+          },
+          "delivery_status": {
+            "title": "Delivery Status",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "external_reference": {
+            "title": "External Reference",
+            "type": "string"
+          },
+          "external_status": {
+            "title": "External Status",
+            "type": "string"
+          },
+          "external_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Updated At"
+          },
+          "external_url": {
+            "title": "External Url",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "interaction_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interaction Id"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "raised_by": {
+            "title": "Raised By",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "ticket_type": {
+            "title": "Ticket Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "subject",
+          "description",
+          "answers",
+          "contact",
+          "ticket_type",
+          "provider",
+          "delivery_status",
+          "delivery_error",
+          "external_reference",
+          "external_url",
+          "status",
+          "external_status",
+          "external_updated_at",
+          "interaction_id",
+          "customer_id",
+          "customer_name",
+          "raised_by",
+          "created_at"
+        ],
+        "title": "TicketOut",
+        "type": "object"
+      },
+      "TicketToolField": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "required"
+        ],
+        "title": "TicketToolField",
+        "type": "object"
+      },
+      "TicketToolOut": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/TicketToolField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source_name",
+          "fields"
+        ],
+        "title": "TicketToolOut",
+        "type": "object"
+      },
+      "TicketTypeIn": {
+        "properties": {
+          "destination": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Destination"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Questions",
+            "type": "array"
+          },
+          "when_to_use": {
+            "default": "",
+            "maxLength": 300,
+            "title": "When To Use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "TicketTypeIn",
+        "type": "object"
+      },
+      "TicketTypeOut": {
+        "properties": {
+          "destination": {
+            "additionalProperties": true,
+            "title": "Destination",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "when_to_use": {
+            "title": "When To Use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "when_to_use",
+          "questions",
+          "destination"
+        ],
+        "title": "TicketTypeOut",
         "type": "object"
       },
       "TierIn": {
@@ -16053,6 +17682,54 @@
         "title": "TriageOutput",
         "type": "object"
       },
+      "TryAgainIn": {
+        "properties": {
+          "person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          }
+        },
+        "title": "TryAgainIn",
+        "type": "object"
+      },
+      "TurnInput": {
+        "properties": {
+          "correlation_id": {
+            "default": "",
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "interaction_id": {
+            "format": "uuid",
+            "title": "Interaction Id",
+            "type": "string"
+          },
+          "organisation_id": {
+            "format": "uuid",
+            "title": "Organisation Id",
+            "type": "string"
+          },
+          "turn_key": {
+            "title": "Turn Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interaction_id",
+          "organisation_id",
+          "turn_key"
+        ],
+        "title": "TurnInput",
+        "type": "object"
+      },
       "TwilioConnectRequest": {
         "properties": {
           "account_sid": {
@@ -16358,6 +18035,17 @@
             ],
             "title": "Latest Version Id"
           },
+          "live_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Version"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -16429,6 +18117,31 @@
           "config"
         ],
         "title": "VoiceAgentVersionRead",
+        "type": "object"
+      },
+      "VoiceChannelRead": {
+        "description": "A number calls can be made from. Leaves out who provides it.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "phone_number": {
+            "title": "Phone Number",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "phone_number",
+          "status"
+        ],
+        "title": "VoiceChannelRead",
         "type": "object"
       },
       "VoiceChoiceOut": {
@@ -19179,6 +20892,157 @@
         "summary": "List Billing Plans",
         "tags": [
           "billing-catalog"
+        ]
+      }
+    },
+    "/api/v1/public/demo-agents": {
+      "get": {
+        "operationId": "apps_public_demo_views_list_demo_agents",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoAgentsRead"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List Demo Agents",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v1/public/demo-agents/{slug}/calls": {
+      "post": {
+        "operationId": "apps_public_demo_views_start_demo_call",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartDemoCallInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartDemoCallOutput"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Start Demo Call",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v1/public/demo-calls/{call_id}/end": {
+      "post": {
+        "operationId": "apps_public_demo_views_end_demo_call",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndDemoCallInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "End Demo Call",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v1/public/demo-voices": {
+      "get": {
+        "operationId": "apps_public_demo_views_list_demo_voices",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DemoVoiceRead"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List Demo Voices",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v1/public/demo-voices/{slug}/sample": {
+      "get": {
+        "operationId": "apps_public_demo_views_demo_voice_sample",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Demo Voice Sample",
+        "tags": [
+          "public"
         ]
       }
     },
@@ -23164,6 +25028,7 @@
             "name": "campaign_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Campaign Id",
               "type": "string"
             }
@@ -23472,6 +25337,7 @@
             "name": "campaign_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Campaign Id",
               "type": "string"
             }
@@ -23654,6 +25520,7 @@
             "name": "campaign_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Campaign Id",
               "type": "string"
             }
@@ -24041,6 +25908,7 @@
             "name": "campaign_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Campaign Id",
               "type": "string"
             }
@@ -24401,6 +26269,173 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/connected-apps": {
+      "get": {
+        "operationId": "apps_connected_apps_views_list_connected_apps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectedAppsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Connected Apps",
+        "tags": [
+          "connected-apps"
+        ]
+      },
+      "patch": {
+        "operationId": "apps_connected_apps_views_switch_connected_apps",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectedAppsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectedAppsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Switch Connected Apps",
+        "tags": [
+          "connected-apps"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/connected-apps/connect/approve": {
+      "post": {
+        "operationId": "apps_connected_apps_views_approve_sign_in",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInApprovedOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Approve Sign In",
+        "tags": [
+          "connected-apps"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/connected-apps/connect/check": {
+      "post": {
+        "operationId": "apps_connected_apps_views_check_sign_in",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInCheckOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Check Sign In",
+        "tags": [
+          "connected-apps"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/connected-apps/{app_id}": {
+      "delete": {
+        "operationId": "apps_connected_apps_views_disconnect_app",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "App Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Disconnect App",
+        "tags": [
+          "connected-apps"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/contact-centres": {
       "get": {
         "operationId": "apps_contact_centres_views_centres_list_contact_centres",
@@ -24534,6 +26569,7 @@
             "name": "centre_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Centre Id",
               "type": "string"
             }
@@ -24640,6 +26676,7 @@
             "name": "centre_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Centre Id",
               "type": "string"
             }
@@ -24734,6 +26771,247 @@
         "summary": "Post Queue",
         "tags": [
           "contact-centres"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/crm": {
+      "delete": {
+        "operationId": "apps_connections_views_crm_disconnect",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Disconnect",
+        "tags": [
+          "crm"
+        ]
+      },
+      "get": {
+        "operationId": "apps_connections_views_crm_get_crm",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmState"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Crm",
+        "tags": [
+          "crm"
+        ]
+      },
+      "patch": {
+        "operationId": "apps_connections_views_crm_change_switches",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmState"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Change Switches",
+        "tags": [
+          "crm"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/crm/conversations": {
+      "get": {
+        "operationId": "apps_connections_views_crm_list_conversations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "needs_you",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Needs You",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecordOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Conversations",
+        "tags": [
+          "crm"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/crm/conversations/{record_id}/try-again": {
+      "post": {
+        "operationId": "apps_connections_views_crm_try_again",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryAgainIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Try Again",
+        "tags": [
+          "crm"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/crm/sign-in": {
+      "post": {
+        "operationId": "apps_connections_views_crm_finish_sign_in",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmState"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Finish Sign In",
+        "tags": [
+          "crm"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/crm/sign-in/{provider}": {
+      "post": {
+        "operationId": "apps_connections_views_crm_start_sign_in",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "hubspot",
+                "zoho"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Start Sign In",
+        "tags": [
+          "crm"
         ]
       }
     },
@@ -24839,6 +27117,151 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/customers/identity-check": {
+      "get": {
+        "operationId": "apps_customers_views_customers_get_identity_check",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityCheckOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Identity Check",
+        "tags": [
+          "customers"
+        ]
+      },
+      "put": {
+        "operationId": "apps_customers_views_customers_put_identity_check",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityCheckOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Put Identity Check",
+        "tags": [
+          "customers"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/customers/import": {
+      "get": {
+        "operationId": "apps_customers_views_customers_get_import_guide",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportGuide"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Import Guide",
+        "tags": [
+          "customers"
+        ]
+      },
+      "post": {
+        "operationId": "apps_customers_views_customers_post_import",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "check_only": {
+                    "default": true,
+                    "title": "Check Only",
+                    "type": "boolean"
+                  },
+                  "columns": {
+                    "default": "{}",
+                    "title": "Columns",
+                    "type": "string"
+                  },
+                  "file": {
+                    "format": "binary",
+                    "title": "File",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "title": "MultiPartBodyParams",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Post Import",
+        "tags": [
+          "customers"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/customers/{customer_id}": {
       "get": {
         "operationId": "apps_customers_views_customers_get_customer",
@@ -24872,6 +27295,52 @@
           }
         ],
         "summary": "Get Customer",
+        "tags": [
+          "customers"
+        ]
+      },
+      "patch": {
+        "operationId": "apps_customers_views_customers_patch_customer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRead"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Patch Customer",
         "tags": [
           "customers"
         ]
@@ -25727,6 +28196,208 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/help-desk": {
+      "delete": {
+        "operationId": "apps_tickets_views_help_desk_disconnect",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Disconnect",
+        "tags": [
+          "help-desk"
+        ]
+      },
+      "get": {
+        "operationId": "apps_tickets_views_help_desk_get_help_desk",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpDeskState"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get Help Desk",
+        "tags": [
+          "help-desk"
+        ]
+      },
+      "put": {
+        "operationId": "apps_tickets_views_help_desk_save_help_desk",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HelpDeskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpDeskOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Save Help Desk",
+        "tags": [
+          "help-desk"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/help-desk/confirm": {
+      "post": {
+        "operationId": "apps_tickets_views_help_desk_confirm_code",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpDeskOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Confirm Code",
+        "tags": [
+          "help-desk"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/help-desk/options": {
+      "get": {
+        "operationId": "apps_tickets_views_help_desk_options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpDeskOptionsOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Options",
+        "tags": [
+          "help-desk"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/help-desk/test": {
+      "post": {
+        "operationId": "apps_tickets_views_help_desk_send_test_ticket",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentTestOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Send Test Ticket",
+        "tags": [
+          "help-desk"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/help-desk/tools": {
+      "get": {
+        "operationId": "apps_tickets_views_help_desk_ticket_tools",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TicketToolOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Ticket Tools",
+        "tags": [
+          "help-desk"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/integrations/knowledge/formats": {
       "get": {
         "operationId": "apps_integrations_views_knowledge_get_knowledge_formats",
@@ -25849,6 +28520,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -25877,6 +28549,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -25912,6 +28585,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -25959,6 +28633,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -26017,6 +28692,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -26064,6 +28740,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -26111,6 +28788,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -26174,6 +28852,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -26183,6 +28862,7 @@
             "name": "document_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Document Id",
               "type": "string"
             }
@@ -26612,6 +29292,7 @@
             "name": "source_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Source Id",
               "type": "string"
             }
@@ -28934,15 +31615,15 @@
         ]
       }
     },
-    "/api/v1/{organisation_id}/internal/messaging/decide-guardrails": {
+    "/api/v1/{organisation_id}/internal/messaging/close": {
       "post": {
-        "operationId": "apps_messaging_views_internal_decide_guardrails",
+        "operationId": "apps_messaging_views_internal_close",
         "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DigitalDecideInput"
+                "$ref": "#/components/schemas/CloseInput"
               }
             }
           },
@@ -28967,21 +31648,21 @@
             "TemporalWorkerAuth": []
           }
         ],
-        "summary": "Decide Guardrails",
+        "summary": "Close",
         "tags": [
           "messaging-internal"
         ]
       }
     },
-    "/api/v1/{organisation_id}/internal/messaging/decide-route": {
+    "/api/v1/{organisation_id}/internal/messaging/offer": {
       "post": {
-        "operationId": "apps_messaging_views_internal_decide_route",
+        "operationId": "apps_messaging_views_internal_offer_to_people",
         "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DigitalDecideInput"
+                "$ref": "#/components/schemas/ConversationInput"
               }
             }
           },
@@ -29006,21 +31687,21 @@
             "TemporalWorkerAuth": []
           }
         ],
-        "summary": "Decide Route",
+        "summary": "Offer To People",
         "tags": [
           "messaging-internal"
         ]
       }
     },
-    "/api/v1/{organisation_id}/internal/messaging/escalate": {
+    "/api/v1/{organisation_id}/internal/messaging/turn": {
       "post": {
-        "operationId": "apps_messaging_views_internal_escalate",
+        "operationId": "apps_messaging_views_internal_answer_customer",
         "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DigitalEscalateInput"
+                "$ref": "#/components/schemas/TurnInput"
               }
             }
           },
@@ -29045,21 +31726,21 @@
             "TemporalWorkerAuth": []
           }
         ],
-        "summary": "Escalate",
+        "summary": "Answer Customer",
         "tags": [
           "messaging-internal"
         ]
       }
     },
-    "/api/v1/{organisation_id}/internal/messaging/reply": {
+    "/api/v1/{organisation_id}/internal/messaging/turn-failed": {
       "post": {
-        "operationId": "apps_messaging_views_internal_reply",
+        "operationId": "apps_messaging_views_internal_give_up_turn",
         "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DigitalReplyInput"
+                "$ref": "#/components/schemas/TurnInput"
               }
             }
           },
@@ -29084,46 +31765,7 @@
             "TemporalWorkerAuth": []
           }
         ],
-        "summary": "Reply",
-        "tags": [
-          "messaging-internal"
-        ]
-      }
-    },
-    "/api/v1/{organisation_id}/internal/messaging/trace": {
-      "post": {
-        "operationId": "apps_messaging_views_internal_trace",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DigitalTraceInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "TemporalWorkerAuth": []
-          }
-        ],
-        "summary": "Trace",
+        "summary": "Give Up Turn",
         "tags": [
           "messaging-internal"
         ]
@@ -30671,7 +33313,7 @@
     },
     "/api/v1/{organisation_id}/messaging/channels/{channel_id}/orchestration": {
       "patch": {
-        "description": "Optional workflow bind. Clear to keep DigitalAgentWorkflow simple path.",
+        "description": "Choose what answers this channel: a workflow or an agent.",
         "operationId": "apps_messaging_views_channels_patch_channel_orchestration",
         "parameters": [
           {
@@ -31414,6 +34056,7 @@
             "name": "membership_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Membership Id",
               "type": "string"
             }
@@ -31451,6 +34094,7 @@
             "name": "membership_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Membership Id",
               "type": "string"
             }
@@ -32319,6 +34963,450 @@
         "summary": "Whatsapp Status",
         "tags": [
           "telephony"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/ticket-types": {
+      "get": {
+        "operationId": "apps_tickets_views_ticket_types_list_types",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TicketTypeOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Types",
+        "tags": [
+          "ticket-types"
+        ]
+      },
+      "post": {
+        "operationId": "apps_tickets_views_ticket_types_add_type",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketTypeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketTypeOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Add Type",
+        "tags": [
+          "ticket-types"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/ticket-types/{type_id}": {
+      "delete": {
+        "operationId": "apps_tickets_views_ticket_types_delete_type",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Type Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete Type",
+        "tags": [
+          "ticket-types"
+        ]
+      },
+      "put": {
+        "operationId": "apps_tickets_views_ticket_types_change_type",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Type Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketTypeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketTypeOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Change Type",
+        "tags": [
+          "ticket-types"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/tickets": {
+      "get": {
+        "operationId": "apps_tickets_views_tickets_list_tickets",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "delivery",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "kept",
+                    "sending",
+                    "sent",
+                    "failed",
+                    "check"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Delivery"
+            }
+          },
+          {
+            "in": "query",
+            "name": "interaction_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interaction Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedTicketOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Tickets",
+        "tags": [
+          "tickets"
+        ]
+      },
+      "post": {
+        "operationId": "apps_tickets_views_tickets_raise_ticket",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Raise Ticket",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/tickets/draft": {
+      "get": {
+        "operationId": "apps_tickets_views_tickets_draft",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "interaction_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interaction Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDraftOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Draft",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/tickets/{ticket_id}/arrived": {
+      "post": {
+        "operationId": "apps_tickets_views_tickets_mark_arrived",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrivedIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Mark Arrived",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/tickets/{ticket_id}/send": {
+      "post": {
+        "operationId": "apps_tickets_views_tickets_send_again",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Send Again",
+        "tags": [
+          "tickets"
         ]
       }
     },
@@ -34015,6 +37103,57 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/voice-channels": {
+      "get": {
+        "operationId": "apps_contact_centres_views_voice_channels_list_voice_channels",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedVoiceChannelRead"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List Voice Channels",
+        "tags": [
+          "contact-centres"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/workflows/agent-versions": {
       "get": {
         "operationId": "apps_workflows_views_get_agent_versions",
@@ -34387,6 +37526,7 @@
             "name": "definition_id",
             "required": true,
             "schema": {
+              "format": "uuid",
               "title": "Definition Id",
               "type": "string"
             }

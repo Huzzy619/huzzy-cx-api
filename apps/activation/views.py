@@ -20,8 +20,10 @@ from apps.common.exceptions import KoraError
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
 
-router = Router(tags=["activation"], auth=UniversalAuthBearer())
-agents_router = Router(tags=["voice-agents"], auth=UniversalAuthBearer())
+# Set-up screens show agents' instructions, so API keys are refused.
+people_only = UniversalAuthBearer(allow_api_keys=False)
+router = Router(tags=["activation"], auth=people_only)
+agents_router = Router(tags=["voice-agents"], auth=people_only)
 
 
 def _http(exc: KoraError) -> HttpError:

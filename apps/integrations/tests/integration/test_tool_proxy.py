@@ -16,11 +16,13 @@ from apps.common.exceptions import (
     PermissionDeniedError,
     ValidationError,
 )
+from apps.customers.models import CustomerIdentifier, IdentityCheck
 from apps.integrations.models import IntegrationSource, ToolDefinition
 from apps.integrations.services import connect
 from apps.integrations.services.execute import execute_tool
 from apps.integrations.services.identity import check_challenge, send_challenge
 from apps.integrations.services.seed import load_demo_spec, seed_demo_openapi_source
+from apps.organisations.models import Organisation
 from apps.voice_agents.tokens import issue_voice_worker_token
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -46,6 +48,24 @@ async def _seed(organisation):
 
 
 async def _verify(interaction):
+    """A business that texts codes, and a customer with this number."""
+
+    organisation = await Organisation.objects.aget(pk=interaction.organisation_id)
+    await IdentityCheck.objects.aupdate_or_create(
+        organisation=organisation, defaults={"method": "code"}
+    )
+    interaction.from_number = "+2348012345678"
+    await interaction.asave(update_fields=["from_number"])
+    await CustomerIdentifier.objects.aget_or_create(
+        organisation=organisation,
+        identifier_type="phone",
+        normalized_value=interaction.from_number,
+        defaults={
+            "customer": await factories.CustomerFactory.create(
+                organisation=organisation
+            )
+        },
+    )
     with override_settings(IDENTITY_VERIFICATION_DEMO_CODE=DEMO_CODE):
         await send_challenge(
             organisation_id=interaction.organisation_id,

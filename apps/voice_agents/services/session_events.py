@@ -112,13 +112,15 @@ def _complete_interaction(interaction_id):
     from apps.interactions.models import Interaction
     from apps.interactions.services.events import mark_completed
     from apps.interactions.state import TERMINAL_STATES, is_transition_allowed
+    from apps.public_demo.origin import is_demo_call
 
     locked = Interaction.objects.select_for_update().get(pk=interaction_id)
     if locked.status in TERMINAL_STATES:
         return None
 
-    # Ensure post-call enrichment runs for voice/sim hangups.
-    if locked.ai_enrichment_status in (
+    # Ensure post-call enrichment runs for voice/sim hangups. Nobody reads the
+    # summary of a visitor's call on the home page, so those have none.
+    if not is_demo_call(locked) and locked.ai_enrichment_status in (
         Interaction.AIEnrichmentStatus.NOT_APPLICABLE,
         "",
     ):
@@ -186,6 +188,17 @@ async def end_voice_session(*, session: VoiceSession, reason: str = "") -> Voice
     return ended
 
 
+@atomic_core
+def end_quiet_conversation(*, interaction_id, session_id, reason: str) -> None:
+    """Finish a chat nobody is writing in. It has no recording to follow up."""
+
+    if session_id is not None:
+        _close_session(
+            VoiceSession.objects.select_for_update().get(pk=session_id), reason
+        )
+    _complete_interaction(interaction_id)
+
+
 async def end_worker_leg(*, session: VoiceSession, reason: str = "") -> VoiceSession:
     """The assistant's job finished.
 
@@ -224,6 +237,10 @@ async def _after_hangup(interaction) -> None:
 
     from apps.interactions.services.artifacts import mark_recording_available
 
+    if await VoiceSession.objects.filter(
+        interaction_id=interaction.pk, engine_provider="text"
+    ).aexists():
+        return  # a chat has no recording
     try:
         await mark_recording_available(interaction=interaction, verify_object=True)
     except Exception:

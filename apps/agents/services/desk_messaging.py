@@ -94,6 +94,11 @@ FAILURE_TEXT = {
 }
 
 
+def _voice_note_text(raw) -> str:
+    transcript = raw.get("transcript") if isinstance(raw, dict) else None
+    return str(transcript.get("text") or "") if isinstance(transcript, dict) else ""
+
+
 def _message(row: Message, assets: list[MessageAsset]) -> dict:
     raw = row.raw or {}
     attachment = raw.get("attachment") if isinstance(raw, dict) else None
@@ -108,6 +113,7 @@ def _message(row: Message, assets: list[MessageAsset]) -> dict:
         "id": str(row.id),
         "direction": row.direction,
         "body": row.body,
+        "transcript": _voice_note_text(raw),
         "status": row.status,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "attachments": [

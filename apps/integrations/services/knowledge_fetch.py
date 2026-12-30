@@ -1,8 +1,7 @@
 """Download a knowledge URL ourselves, so the egress guard applies to it.
 
 The converter only ever receives bytes. Every hop, including each redirect, is
-checked before it is requested. A DNS answer can still change between the
-check and the connection, as with the other guarded calls.
+checked before it is requested and again as it connects.
 """
 
 from dataclasses import dataclass
@@ -13,7 +12,7 @@ import httpx
 
 from apps.common.db import release_db_connection
 from apps.common.exceptions import ValidationError
-from apps.integrations.services.egress import assert_egress_allowed
+from apps.integrations.services.egress import assert_egress_allowed, guarded_client
 from apps.integrations.services.knowledge_formats import (
     MAX_UPLOAD_BYTES,
     resolve_format,
@@ -56,7 +55,7 @@ async def fetch_document(url: str) -> FetchedDocument:
     current = (url or "").strip()
     await release_db_connection()
     try:
-        async with httpx.AsyncClient(
+        async with guarded_client(
             timeout=_TIMEOUT_SECONDS, follow_redirects=False
         ) as client:
             for _hop in range(_MAX_REDIRECTS + 1):

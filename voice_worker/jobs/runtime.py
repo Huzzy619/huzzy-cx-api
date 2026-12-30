@@ -37,6 +37,12 @@ from voice_worker.config.capabilities import resolve_capabilities
 from voice_worker.config.constants import TOOL_GET_SUPPORT_CASE
 from voice_worker.config.schemas import AgentConfig, parse_agent_config
 from voice_worker.config.settings import get_settings
+from voice_worker.jobs.demo import (
+    DemoCall,
+    apply_demo,
+    demo_call,
+    let_visitor_change_voice,
+)
 from voice_worker.jobs.job_metadata import resolve_call, simulation_call_metadata
 from voice_worker.jobs.live_lines import attach_live_lines
 from voice_worker.jobs.observability import attach_session_observability
@@ -46,6 +52,9 @@ logger = logging.getLogger(__name__)
 # With nobody free, wait before the automatic check tries again: every try sends
 # an escalation email and webhook. The agent can still ask for a person any time.
 HANDOFF_RETRY_SECONDS = 60
+# What the check for "wants a person" reads besides the latest words.
+TRIAGE_LINES = 6
+TRIAGE_CHARS = 1500
 
 
 def _wrong_code_note(tries_left: int | None) -> str:
@@ -89,6 +98,10 @@ class CallRuntimeState:
     # {attempt_id, phone_number, trunk_id} when the agent has to dial.
     outbound_call: dict[str, str] | None = None
     context: VoiceAgentContext | None = None
+    # Digits to collect from the keypad. 0: nothing to type in.
+    keypad_digits: int = 0
+    # Set when a visitor on the public home page is calling.
+    demo: DemoCall | None = None
     handoff_started: bool = False
     # Earliest time (monotonic) the automatic check may try a handoff again.
     handoff_retry_at: float = 0.0
@@ -157,11 +170,16 @@ class CallRuntimeState:
         )
 
     def _bind_live_controls(self, ctx: JobContext) -> None:
-        buffer = DtmfBuffer()
+        if self.demo is not None:
+            # No keypad codes and no check for handing over: a visitor's call
+            # must never reach a person.
+            let_visitor_change_voice(ctx.room, self.session, self.demo)
+            return
+        buffer = DtmfBuffer(length=self.keypad_digits) if self.keypad_digits else None
 
         @ctx.room.on("sip_dtmf_received")
         def _on_dtmf(event: Any) -> None:
-            code = buffer.push(str(getattr(event, "digit", "")))
+            code = buffer and buffer.push(str(getattr(event, "digit", "")))
             if code:
                 asyncio.create_task(self._submit_dtmf(code))
 
@@ -200,6 +218,8 @@ class CallRuntimeState:
                 "them so, do not ask for the code again, and continue with what "
                 "they asked for."
             )
+            if background := str(result.get("background") or ""):
+                await self._remember(background)
         elif status == "failed":
             outcome = _wrong_code_note(result.get("attempts_remaining"))
         else:
@@ -223,12 +243,27 @@ class CallRuntimeState:
         chat_ctx.add_message(role="system", content=note)
         await self.agent.update_chat_ctx(chat_ctx)
 
+    def _said_before(self, transcript: str) -> str:
+        """The last few lines, so "yes please" is read with what it answers."""
+
+        history = getattr(self.session, "history", None)
+        lines = [
+            f"{'Caller' if item.role == 'user' else 'Agent'}: {item.text_content}"
+            for item in getattr(history, "items", None) or []
+            if getattr(item, "role", "") in {"user", "assistant"}
+            and getattr(item, "text_content", None)
+        ]
+        if lines and lines[-1] == f"Caller: {transcript}":
+            lines.pop()
+        return "\n".join(lines[-TRIAGE_LINES:])[-TRIAGE_CHARS:]
+
     async def _triage_transcript(self, transcript: str) -> None:
         if self.handoff_started:
             return
         result = await self.client.triage(
             voice_session_id=self.voice_session_id,
             transcript=transcript,
+            history=self._said_before(transcript),
         )
         route = str(result.get("route") or "continue")
         confidence = float(result.get("confidence") or 0)
@@ -377,6 +412,9 @@ async def prepare_context(
 
     config = parse_agent_config(initialised.get("config"))
     verified = _apply_init_overrides(config, initialised)
+    demo = demo_call(metadata)
+    if demo is not None:
+        apply_demo(config, demo)
 
     voice_session_id = str(initialised["voice_session_id"])
     interaction_id = str(initialised["interaction_id"])
@@ -426,6 +464,8 @@ async def prepare_context(
         channel=agent_ctx.channel,
         outbound_call=metadata.get("outbound"),
         context=agent_ctx,
+        keypad_digits=int(initialised.get("keypad_digits") or 0),
+        demo=demo,
     )
 
 

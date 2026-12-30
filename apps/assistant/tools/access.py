@@ -15,9 +15,12 @@ DOMAIN_NAMES = {
     "transcripts": "transcripts",
     "workforce": "teams and agents",
     "routing": "queues and skills",
+    "live": "the live floor and queue status",
+    "campaigns": "campaigns",
+    "voice_agents": "AI agents and their settings",
+    "workflows": "workflows",
+    "billing": "billing and credits",
 }
-# Data Ask Kora has no tools to read yet, for anyone.
-NOT_YET = "live floor and queue status, campaigns, AI agent set-up, billing"
 
 
 def _domain(name: str, tool: str) -> str:
@@ -63,8 +66,4 @@ def access_note(permitted: dict[str, Permitted]) -> str:
             "If they ask about these, say they don't have access (\"You don't "
             "have access to conversations.\") and don't guess."
         )
-    lines.append(
-        f"No one can look up {NOT_YET} through Ask Kora yet. This is about "
-        "reading data, not about proposing changes."
-    )
     return "\n".join(lines)

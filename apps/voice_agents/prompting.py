@@ -8,7 +8,7 @@ Mirrored (Django-free) by ``voice_worker.builders.agent.prompting`` — keep bot
 in sync.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -60,6 +60,8 @@ CONVERSATIONAL_FLOW = """# Conversational flow
 - Summarise key results when closing a topic.
 - Do not open consecutive turns with the same short acknowledgment; rotate phrasing."""  # noqa
 
+# The model is given its tools separately, so they are never listed here: an
+# incomplete list makes it say that a working system is down.
 TOOLS_SECTION = """# Tools
 
 - Use available tools as needed, or upon user request.
@@ -167,14 +169,6 @@ def _privacy_section(sensitive_data_masking: bool) -> str:
     )
 
 
-def _tools_named_hint(tools: Sequence[str] | None) -> str:
-    names = [str(t).strip() for t in (tools or []) if str(t).strip()]
-    if not names:
-        return TOOLS_SECTION
-    listed = ", ".join(names)
-    return f"{TOOLS_SECTION}\n- Enabled tools for this session: {listed}."
-
-
 def _join_sections(*sections: str) -> str:
     return "\n\n".join(part.strip() for part in sections if part and part.strip())
 
@@ -185,7 +179,6 @@ def compose_prompt(
     mode: str = "voice",
     language: str | None = "en",
     locale: str | None = "en-NG",
-    tools: Sequence[str] | None = None,
     escalation_config: Any = None,
     sensitive_data_masking: bool = False,
     default_identity: str | None = None,
@@ -198,11 +191,10 @@ def compose_prompt(
     escalation = _escalation_section(_as_mapping(escalation_config))
     language_text = _language_section(language, locale)
     privacy = _privacy_section(bool(sensitive_data_masking))
-    tools_text = _tools_named_hint(tools)
 
     shared_tail = _join_sections(
         CONVERSATIONAL_FLOW,
-        tools_text,
+        TOOLS_SECTION,
         BASE_GUARDRAILS,
         escalation,
         language_text,
@@ -227,7 +219,6 @@ def compose_prompt_from_config(config: Any) -> ComposedPrompt:
         mode=str(data.get("mode") or "voice"),
         language=data.get("language"),
         locale=data.get("locale"),
-        tools=data.get("tools"),
         escalation_config=data.get("escalation_config"),
         sensitive_data_masking=bool(security.get("sensitive_data_masking")),
     )

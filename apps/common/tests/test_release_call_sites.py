@@ -43,7 +43,10 @@ def _modules_that_open_an_http_client() -> list[str]:
     for path in APPS.rglob("*.py"):
         if "tests" in path.parts or "migrations" in path.parts:
             continue
-        if "httpx.AsyncClient(" in path.read_text(encoding="utf-8"):
+        if path.name == "egress.py":
+            continue  # Builds the guarded client; its callers do the waiting.
+        source = path.read_text(encoding="utf-8")
+        if "httpx.AsyncClient(" in source or "guarded_client(" in source:
             found.append(str(path.relative_to(APPS)))
     return sorted(found)
 

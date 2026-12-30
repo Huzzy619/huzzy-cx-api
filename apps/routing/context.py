@@ -3,6 +3,7 @@
 from typing import Any
 
 from apps.interactions.models import VerificationChallenge
+from apps.voice_agents.models import VoiceSession
 
 REASON_KEYS = ("handoff_reason", "reason", "exit_reason")
 
@@ -27,9 +28,14 @@ def summary_line(trace: list[dict[str, Any]]) -> str | None:
 
 
 async def verification_state(interaction) -> str:
-    """Four states, never a bare boolean: cleared · pending · failed · unknown."""
+    """Never a bare boolean: cleared · by_number · pending · failed · unknown."""
     if interaction.customer_verified:
         return "cleared"
+    if await VoiceSession.objects.filter(
+        interaction_id=interaction.id,
+        authentication_status=VoiceSession.AuthenticationStatus.BY_NUMBER,
+    ).aexists():
+        return "by_number"
     latest = await (
         VerificationChallenge.objects.filter(interaction_id=interaction.id)
         .order_by("-created_at")

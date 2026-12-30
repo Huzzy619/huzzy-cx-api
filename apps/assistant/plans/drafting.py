@@ -11,6 +11,7 @@ it resumes, and must find the plan it drafted rather than draft another.
 
 import hashlib
 import json
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -170,6 +171,9 @@ async def preview_step(
     }
 
 
+_MARKDOWN = re.compile(r"\*\*|`|^#+ ", re.MULTILINE)
+
+
 @atomic_core
 def _save_plan(
     *,
@@ -193,7 +197,8 @@ def _save_plan(
         source_call_id=source_call_id,
         tool_call_ids=[step["tool_call_id"] for step in steps],
         title=plan_title([step["description"] for step in steps]),
-        rationale=rationale[:1000],
+        # Shown as plain text on the plan card.
+        rationale=_MARKDOWN.sub("", rationale)[:1000],
         expires_at=timezone.now() + PLAN_TTL,
     )
     PlanStep.objects.bulk_create(

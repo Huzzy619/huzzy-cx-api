@@ -4,7 +4,8 @@ from ninja import Router
 
 from apps.common.exceptions import KoraError, PermissionDeniedError
 from apps.common.http import kora_http
-from apps.common.security import UniversalAuthBearer
+from apps.common.permissions import Permission
+from apps.common.security import UniversalAuthBearer, require_permission
 from apps.interactions.schemas import SignalIn, UpdateIn
 from apps.interactions.services.temporal_bridge import (
     cancel_workflow,
@@ -22,10 +23,10 @@ router = Router(
 def _refuse_approval_signal(name: str) -> None:
     """Approval outcomes can't be injected over HTTP.
 
-    This route only checks authentication, so an `approval.*` signal here would
-    skip the role, separation-of-duties and quorum rules. Decisions go through
-    `/actions/{id}/approve|reject`, which enforces them and then signals the
-    workflow in-process.
+    This route only checks for a workflow permission, so an `approval.*` signal
+    here would skip the role, separation-of-duties and quorum rules. Decisions
+    go through `/actions/{id}/approve|reject`, which enforces them and then
+    signals the workflow in-process.
     """
 
     if name.startswith("approval."):
@@ -35,6 +36,7 @@ def _refuse_approval_signal(name: str) -> None:
 
 
 @router.post("/workflows/{workflow_id}/signal/{name}", response={200: dict})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_signal(request, workflow_id: str, name: str, payload: SignalIn):
     try:
         _refuse_approval_signal(name)
@@ -49,6 +51,7 @@ async def post_signal(request, workflow_id: str, name: str, payload: SignalIn):
 
 
 @router.post("/workflows/{workflow_id}/update/{name}", response={200: dict})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_update(request, workflow_id: str, name: str, payload: UpdateIn):
     try:
         return await update_workflow(
@@ -62,6 +65,7 @@ async def post_update(request, workflow_id: str, name: str, payload: UpdateIn):
 
 
 @router.get("/workflows/{workflow_id}/query/{name}", response={200: dict})
+@require_permission(Permission.WORKFLOWS_READ)
 async def get_query(request, workflow_id: str, name: str):
     try:
         return await query_workflow(
@@ -74,6 +78,7 @@ async def get_query(request, workflow_id: str, name: str):
 
 
 @router.post("/workflows/{workflow_id}/cancel", response={200: dict})
+@require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_cancel(request, workflow_id: str):
     try:
         return await cancel_workflow(

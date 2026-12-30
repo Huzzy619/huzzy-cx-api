@@ -108,6 +108,9 @@ async def test_every_template_creates_agent_with_five_scenario_suite(
         "order_status",
         "blank",
         "front_desk",
+        "sales_quotes",
+        "payment_reminders",
+        "clinic_day_and_night",
     }
     for key in keys:
         response = await client.post(

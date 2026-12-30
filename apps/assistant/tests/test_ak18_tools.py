@@ -93,6 +93,7 @@ async def test_channels_never_show_addresses_tokens_or_secrets():
     result = await _run(owner, "messaging_channels")
 
     assert [row["name"] for row in result["items"]] == ["Support line"]
+    assert result["items"][0]["answered_by"] == "the team only, no published agent"
     text = str(result)
     for secret in ("abc123", "verify-me", "shh-signing", "example.test"):
         assert secret not in text

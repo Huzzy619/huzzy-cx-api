@@ -17,6 +17,7 @@ from django.test import override_settings
 from apps.actions.models import ActionRequest
 from apps.actions.services.policy import ensure_refund_definition, snapshot_for
 from apps.common.exceptions import NotFoundError
+from apps.identity.models import OrganisationMembership
 from apps.interactions.services.temporal_bridge import _resolve
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -32,13 +33,12 @@ AUTH = dict(
 )
 
 
-async def _member_client(organisation):
-    """An ordinary signed-in member (an agent) of the organisation."""
-
-    agent = await factories.AgentProfileFactory.create(organisation=organisation)
-    user_id = await sync_to_async(lambda: agent.membership.user_id)()
+async def _member_client(organisation, role=OrganisationMembership.Role.ADMIN):
+    member = await factories.MembershipFactory.create(
+        organisation=organisation, role=role
+    )
     token = await aissue_hs256_token(
-        subject=str(user_id), organisation_id=str(organisation.id), secret=SECRET
+        subject=str(member.user_id), organisation_id=str(organisation.id), secret=SECRET
     )
     return AuthenticatedTestAsyncClient(token=token)
 
@@ -143,3 +143,23 @@ async def test_non_approval_signals_still_reach_the_workflow(
         )
     assert response.status_code == 200
     handle.signal.assert_awaited_once_with("message.received", {"text": "hello"})
+
+
+@pytest.mark.parametrize(
+    "path", ["/signal/message.received", "/update/note", "/cancel"]
+)
+@pytest.mark.parametrize("role", ["agent", "qa", "supervisor"])
+@override_settings(**AUTH)
+async def test_only_workflow_managers_control_a_running_workflow(
+    db, organisation, interaction, path, role
+):
+    client = await _member_client(organisation, OrganisationMembership.Role(role))
+    patcher, _ = _fake_temporal()
+    with patcher as connect:
+        response = await client.post(
+            f"/api/v1/{organisation.id}/internal/temporal/workflows"
+            f"/digital:{interaction.id}{path}",
+            json={"payload": {}, "text": "x"},
+        )
+    assert response.status_code == 403
+    connect.assert_not_awaited()

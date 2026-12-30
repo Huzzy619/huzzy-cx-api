@@ -31,8 +31,12 @@ A scope is one thing a key may do. Give each key only the scopes it needs.
 | `interactions:record` | Read transcripts and recordings |
 | `campaigns:read` | Read campaigns, their contacts and results |
 | `campaigns:run` | Start, pause, resume and finish approved campaigns |
-| `callbacks:read` | Read callbacks |
+| `callbacks:read` | Read callbacks, and list the voice channels you can call from |
 | `callbacks:create` | Request and cancel callbacks |
+| `voice_agents:read` | List voice agents. Their instructions are never included |
+| `webhooks:manage` | Add, change and delete webhook endpoints, and read their signing secrets |
+
+<Warning>A key with `webhooks:manage` can send your workspace's events to any address. Keep it separate from your other keys, and only create one if you need it.</Warning>
 
 Scopes don't include each other. To list conversations **and** read their transcripts, a key needs both `interactions:read` and `interactions:record`.
 
@@ -45,6 +49,8 @@ A request without the right scope returns `403` and names the one that is missin
   "context": { "required_permission": "campaigns:read", "role": "api_consumer" }
 }
 ```
+
+No scope lets a key create or revoke keys. That is only done in the console.
 
 You can't change a key's scopes. Create a new key instead.
 

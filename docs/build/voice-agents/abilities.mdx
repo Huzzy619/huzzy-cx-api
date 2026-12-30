@@ -15,12 +15,15 @@ An agent can only do what is listed under **What it can do**. With nothing there
 | Ability | What it does |
 | --- | --- |
 | **Search knowledge** | Answers from the [documents you have approved](/build/knowledge) |
-| **Verify the caller** | Checks who is calling before sharing anything private |
-| **Look up a case** | Finds a support case by its reference, for verified callers |
+| **Verify the caller** | Checks who the customer is, the way you chose under [Identity check](/build/voice-agents/identity-check). Does nothing until you choose |
+| **Look up a case** | Finds a support case or [ticket](/build/integrations/help-desk) by its reference, for customers it knows from your [identity check](/build/voice-agents/identity-check). Tickets in Freshdesk are checked there and then |
+| **Raise a ticket** | Records a complaint or request and sends it to [your help desk](/build/integrations/help-desk) |
 | **Hand over to a person** | Passes the conversation to your team |
-| **End the call** | Says goodbye and hangs up when the caller is done |
+| **End the call** | Says goodbye and hangs up, or closes the chat, when the customer is done |
 | **Pass to a specialist** | Moves the caller to one of this agent's specialists |
-| **Switch language** | Changes the spoken language during a call |
+| **Switch language** | Changes the spoken language. Calls only: in messages the agent writes in the customer's language |
+
+The agent has the same abilities when it answers [messages](/build/channels/whatsapp#who-answers-messages).
 
 ## Abilities from your own systems
 

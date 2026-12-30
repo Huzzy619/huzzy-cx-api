@@ -17,6 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from apps.ai_core.usage import ai_job
 from apps.assistant.models import AssistantPlan, PlanStep
 
 logger = logging.getLogger(__name__)
@@ -179,6 +180,7 @@ class Verdict(BaseModel):
     confident: bool
 
 
+@ai_job("ask_kora_spoken_reply")
 async def model_judge(utterance: str, plan_title: str) -> Decision:
     """The fast model's reading of a short reply that matched no phrase."""
 

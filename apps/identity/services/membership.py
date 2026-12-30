@@ -1,8 +1,10 @@
 """Membership list, invite, accept, switch, and suspend."""
 
+import logging
 import secrets
 from datetime import timedelta
 from typing import Any
+from uuid import UUID
 
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
@@ -16,7 +18,11 @@ from apps.billing.models import BillingCustomerLink
 from apps.billing.plan_catalog import plan_for_code
 from apps.common.base_service import BaseService
 from apps.common.db import atomic_core
-from apps.common.exceptions import InvalidTransitionError
+from apps.common.exceptions import (
+    InvalidTransitionError,
+    KoraError,
+    PermissionDeniedError,
+)
 from apps.common.outbox import write_outbox_event
 from apps.common.request_meta import request_meta
 from apps.identity.models import OrganisationMembership, User
@@ -28,7 +34,18 @@ from apps.identity.repositories import (
 from apps.identity.services import throttle
 from apps.identity.services.registration import hash_password, require_strong_password
 from apps.identity.services.session import session_or_mfa
+from apps.identity.services.sign_in_limits import password_matches
 from apps.organisations.models import Organisation
+
+logger = logging.getLogger(__name__)
+
+
+def _require_owner_for_owners(actor_role: str | None, *roles: str) -> None:
+    """Admins run the team, but only an owner may add, change or remove an owner."""
+
+    owner = OrganisationMembership.Role.OWNER
+    if owner in roles and actor_role != owner:
+        raise PermissionDeniedError("Only an owner can manage other owners.")
 
 
 def issue_invitation_token() -> str:
@@ -55,7 +72,7 @@ async def _audit_membership(
     )
 
 
-async def switch_organisation(request, *, user: User, organisation_id: str) -> dict:
+async def switch_organisation(request, *, user: User, organisation_id: UUID) -> dict:
     membership = await membership_repository.aactive_for_user_and_org(
         user=user, organisation_id=organisation_id
     )
@@ -80,10 +97,36 @@ async def invitation_preview(*, token: str) -> OrganisationMembership:
     return membership
 
 
+def has_account(user: User) -> bool:
+    """False only for someone added by an invitation they never accepted."""
+
+    return user.password != ""
+
+
+def _set_up_new_account(user: User, password_hash: str, full_name: str | None) -> None:
+    """Give a new person their first password.
+
+    The email stays unverified: whoever sent the invitation also has its link,
+    so opening it does not prove the inbox is theirs.
+    """
+
+    user = User.objects.select_for_update().get(pk=user.pk)
+    if has_account(user):
+        raise HttpError(409, "This account was just set up. Try again to sign in.")
+    if not user.is_active:
+        raise HttpError(401, "This account is disabled.")
+    user.password = password_hash
+    if full_name and full_name.strip():
+        user.full_name = full_name.strip()
+    user.save(update_fields=["password", "full_name"])
+
+
 @atomic_core
 def _accept_invitation(
-    *, token: str, password_hash: str, full_name: str | None
+    *, token: str, new_password_hash: str | None, full_name: str | None
 ) -> OrganisationMembership:
+    """``new_password_hash`` is None when the person already has an account."""
+
     membership = membership_repository.lock_invitation(token)
     if membership is None or membership.status != OrganisationMembership.Status.INVITED:
         raise HttpError(404, "Invitation not found.")
@@ -96,16 +139,8 @@ def _accept_invitation(
         organisation_id=membership.organisation_id,
         excluding_membership_id=membership.id,
     )
-    user = membership.user
-    user.password = password_hash
-    if full_name and full_name.strip():
-        user.full_name = full_name.strip()
-    if not user.is_active:
-        user.is_active = True
-    # The invite link was delivered to this inbox.
-    if user.email_verified_at is None:
-        user.email_verified_at = timezone.now()
-    user.save(update_fields=["password", "full_name", "is_active", "email_verified_at"])
+    if new_password_hash is not None:
+        _set_up_new_account(membership.user, new_password_hash, full_name)
     membership.status = OrganisationMembership.Status.ACTIVE
     membership.joined_at = timezone.now()
     membership.invitation_token = None
@@ -137,13 +172,40 @@ async def accept_invitation(
     password: str,
     full_name: str | None = None,
 ) -> dict:
-    require_strong_password(password)
+    """Join the organisation.
+
+    Someone with an account proves it is theirs with their own password. The
+    invitation must never change it: the sender knows the link too.
+    """
+
+    meta = request_meta(request)
+    user = (await invitation_preview(token=token)).user
+    joining_for_the_first_time = not has_account(user)
+    new_password_hash = None
+    if joining_for_the_first_time:
+        require_strong_password(password)
+        new_password_hash = await hash_password(password)
+    elif (
+        not await password_matches(meta, email=user.email, user=user, password=password)
+        or not user.is_active
+    ):
+        raise HttpError(401, "That password doesn't match your account.")
     membership = await _accept_invitation(
-        token=token,
-        password_hash=await hash_password(password),
-        full_name=full_name,
+        token=token, new_password_hash=new_password_hash, full_name=full_name
     )
-    return await session_or_mfa(request_meta(request), membership.user, membership)
+    user = await load_user(str(user.pk))
+    if joining_for_the_first_time:
+        await _ask_to_verify_email(request, user)
+    return await session_or_mfa(meta, user, membership)
+
+
+async def _ask_to_verify_email(request, user: User) -> None:
+    from apps.identity.services.recovery import send_email_verification
+
+    try:
+        await send_email_verification(request, user)
+    except KoraError:
+        logger.warning("verification email not sent user_id=%s", user.id)
 
 
 async def load_user(user_id: str) -> User:
@@ -210,10 +272,12 @@ def _invite_member(
     *,
     organisation_id,
     actor_id: str,
+    actor_role: str | None,
     email: str,
     full_name: str,
     role: OrganisationMembership.Role,
 ) -> OrganisationMembership:
+    _require_owner_for_owners(actor_role, role)
     Organisation.objects.select_for_update().get(pk=organisation_id)
     user, _created = User.objects.get_or_create(
         email=email, defaults={"full_name": full_name}
@@ -238,6 +302,7 @@ def _invite_member(
     if not created and membership.status == OrganisationMembership.Status.ACTIVE:
         raise HttpError(409, "User is already an active member.")
     if not created:
+        _require_owner_for_owners(actor_role, membership.role)
         membership.role = role
         membership.status = OrganisationMembership.Status.INVITED
         membership.invited_at = timezone.now()
@@ -264,6 +329,7 @@ async def invite_member(
     *,
     organisation_id,
     actor_id: str,
+    actor_role: str | None,
     email: str,
     full_name: str,
     role: str,
@@ -275,6 +341,7 @@ async def invite_member(
     membership = await _invite_member(
         organisation_id=organisation_id,
         actor_id=actor_id,
+        actor_role=actor_role,
         email=email.lower(),
         full_name=full_name,
         role=parsed_role,
@@ -292,7 +359,7 @@ async def invite_member(
 
 @atomic_core
 def _resend_invitation(
-    *, organisation_id, actor_id: str, membership_id: str
+    *, organisation_id, actor_id: str, actor_role: str | None, membership_id: UUID
 ) -> OrganisationMembership:
     membership = (
         OrganisationMembership.objects.select_for_update()
@@ -302,6 +369,7 @@ def _resend_invitation(
     )
     if membership is None:
         raise Http404
+    _require_owner_for_owners(actor_role, membership.role)
     if membership.status != OrganisationMembership.Status.INVITED:
         raise HttpError(409, "Only pending invitations can be resent.")
     membership.invitation_token = issue_invitation_token()
@@ -312,12 +380,18 @@ def _resend_invitation(
 
 
 async def resend_invitation(
-    request, *, organisation_id, actor_id: str, membership_id: str
+    request,
+    *,
+    organisation_id,
+    actor_id: str,
+    actor_role: str | None,
+    membership_id: UUID,
 ) -> OrganisationMembership:
     await throttle.cooldown(f"invite-resend:{membership_id}", seconds=60)
     membership = await _resend_invitation(
         organisation_id=organisation_id,
         actor_id=actor_id,
+        actor_role=actor_role,
         membership_id=membership_id,
     )
     await _audit_membership(
@@ -331,8 +405,23 @@ async def resend_invitation(
     return membership
 
 
+def _keep_one_owner(leaving: OrganisationMembership) -> None:
+    active_owners = OrganisationMembership.objects.filter(
+        organisation_id=leaving.organisation_id,
+        role=OrganisationMembership.Role.OWNER,
+        status=OrganisationMembership.Status.ACTIVE,
+    )
+    is_active_owner = active_owners.filter(pk=leaving.pk).exists()
+    if is_active_owner and not active_owners.exclude(pk=leaving.pk).exists():
+        raise InvalidTransitionError("A business needs at least one active owner.")
+
+
 @atomic_core
-def _suspend_member(*, organisation_id, membership_id: str) -> OrganisationMembership:
+def _suspend_member(
+    *, organisation_id, actor_role: str | None, membership_id: UUID
+) -> OrganisationMembership:
+    # Locked first, so two owners cannot suspend each other at the same moment.
+    Organisation.objects.select_for_update().get(pk=organisation_id)
     membership = (
         OrganisationMembership.objects.select_for_update()
         .filter(id=membership_id, organisation_id=organisation_id)
@@ -340,6 +429,8 @@ def _suspend_member(*, organisation_id, membership_id: str) -> OrganisationMembe
     )
     if membership is None:
         raise Http404
+    _require_owner_for_owners(actor_role, membership.role)
+    _keep_one_owner(membership)
     was_active = membership.status == OrganisationMembership.Status.ACTIVE
     membership.status = OrganisationMembership.Status.SUSPENDED
     membership.save(update_fields=["status", "updated_at"])
@@ -350,10 +441,17 @@ def _suspend_member(*, organisation_id, membership_id: str) -> OrganisationMembe
 
 
 async def suspend_member(
-    request, *, organisation_id, actor_id: str, membership_id: str
+    request,
+    *,
+    organisation_id,
+    actor_id: str,
+    actor_role: str | None,
+    membership_id: UUID,
 ) -> None:
     membership = await _suspend_member(
-        organisation_id=organisation_id, membership_id=membership_id
+        organisation_id=organisation_id,
+        actor_role=actor_role,
+        membership_id=membership_id,
     )
     await _audit_membership(
         request,
@@ -375,7 +473,7 @@ class ListOrganisationsService(BaseService):
 
 
 class SwitchOrganisationService(BaseService):
-    def __init__(self, request, *, user_id: str, organisation_id: str):
+    def __init__(self, request, *, user_id: str, organisation_id: UUID):
         self.request = request
         self.user_id = user_id
         self.organisation_id = organisation_id

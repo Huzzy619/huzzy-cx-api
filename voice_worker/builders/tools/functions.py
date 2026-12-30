@@ -23,6 +23,8 @@ from voice_worker.config.constants import (
     TOOL_GET_SUPPORT_CASE,
     TOOL_HANDOFF,
     TOOL_KNOWLEDGE,
+    TOOL_RAISE_TICKET,
+    TOOL_RECALL,
     TOOL_SWITCH_LANGUAGE,
     TOOL_TRANSFER_SUBAGENT,
     TOOL_VERIFY_IDENTITY,
@@ -80,7 +82,10 @@ class FunctionToolsBuilder:
             tools.append(self._build_transfer_subagent_tool())
         if TOOL_SWITCH_LANGUAGE in self._allowed:
             tools.append(build_switch_language_tool(self._ctx))
-        bound = set(self._ctx.config.integration_tools)
+        # Raising a ticket is built in, but its ticket types are the business's
+        # own, so the platform describes it the way it describes integrations.
+        # It also describes looking up earlier conversations.
+        bound = {*self._ctx.config.integration_tools, TOOL_RAISE_TICKET, TOOL_RECALL}
         for spec in self._ctx.integration_tool_specs:
             if spec["name"] in bound and spec["name"] in self._allowed:
                 tools.append(self._build_integration_tool(spec))
@@ -203,19 +208,21 @@ class FunctionToolsBuilder:
 
         @function_tool(name="verify_caller_identity")
         async def verify_caller_identity(
-            run_context: RunContext, factor: str
+            run_context: RunContext, factor: str = ""
         ) -> dict[str, Any]:
             """Verify the caller's identity before accessing account data.
 
             Call this before any tool that reads account or transaction data.
             The platform decides whether the factor is correct; never assume
-            verification succeeded. Only call this with a code the caller said.
+            verification succeeded. Call it without a factor to begin: the result
+            says whether a code was texted or what to ask the caller for. Then call
+            it again, only with what the caller said.
             A code typed on the keypad is checked for you: never call this for
             it, and wait to be told the result.
 
             Args:
-                factor: The verification factor the caller provided, such as
-                    the last four digits of their account or a one-time code.
+                factor: The one-time code or customer number the caller gave.
+                    Leave it out to begin.
             """
             result = await ctx.client.verify_identity(
                 voice_session_id=ctx.voice_session_id,
@@ -263,6 +270,12 @@ class FunctionToolsBuilder:
             "Please try again shortly."
         )
         transfer_number = escalation.call_transfer_number if escalation else None
+        offer_ticket = (
+            "Offer to raise a ticket so the team follows up, and raise it if they "
+            "agree. "
+            if TOOL_RAISE_TICKET in self._allowed
+            else ""
+        )
 
         @function_tool(name="request_human_handoff")
         async def request_human_handoff(
@@ -302,7 +315,8 @@ class FunctionToolsBuilder:
                 await run_context.session.say(fallback, allow_interruptions=False)
                 return (
                     "No human agent was available, and the caller has been told "
-                    "that everyone is busy. Now tell them what happens next: what "
+                    f"that everyone is busy. {offer_ticket}Now tell them what "
+                    "happens next: what "
                     "your instructions promise when no one is free, or otherwise "
                     "that they can ask for a call back or try again later."
                 )

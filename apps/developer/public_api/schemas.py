@@ -1,4 +1,5 @@
-"""Shapes for public endpoints whose view returns a plain dict.
+"""Shapes for public endpoints whose view returns a plain dict, or whose
+declared response also serves the console.
 
 They exist for the docs only: the views do not use them. ``test_public_openapi``
 checks each example against its schema.
@@ -9,6 +10,15 @@ from typing import Any
 from uuid import UUID
 
 from ninja import Schema
+
+from apps.voice_agents.schemas import PublicVoiceAgentRead
+
+
+class VoiceAgentPage(Schema):
+    items: list[PublicVoiceAgentRead]
+    count: int
+    page: int
+    page_size: int
 
 
 class InteractionExportRow(Schema):
@@ -125,6 +135,8 @@ class RateCard(Schema):
 
 RESPONSES: dict[str, type[Schema]] = {
     "exportInteractions": InteractionExport,
+    "listVoiceAgents": VoiceAgentPage,
+    "getVoiceAgent": PublicVoiceAgentRead,
     "estimateCampaign": CampaignEstimate,
     "getCampaignFunnel": CampaignFunnel,
     "getCampaignContact": CampaignContactDetail,

@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from apps.ai_core.chat import structured_model
+from apps.ai_core.usage import ai_job
 from apps.assistant.insights.candidate import Candidate
 from apps.assistant.llm import default_model
 from apps.assistant.tools import grounding
@@ -86,6 +87,7 @@ def _tokens(raw: Any) -> int:
     return int(usage.get("total_tokens") or 0)
 
 
+@ai_job("insight")
 async def explain(
     candidate: Candidate, *, model_factory: Callable[[], Any] | None = None
 ) -> Explained:

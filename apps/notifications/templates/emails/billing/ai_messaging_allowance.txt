@@ -1,0 +1,10 @@
+{% autoescape off %}Hi {{ first_name|default:'there' }},
+
+{{ organisation_name }} has used {{ used }} of the {{ included }} AI messaging credits in your plan this month. {% if used_up %}Replies now use your credit balance.{% else %}After that, replies use your credit balance.{% endif %} If the balance runs out, new messages go to your team.
+
+See your usage: {{ billing_url }}
+
+--
+You are receiving this because you are an owner or administrator of {{ organisation_name }} on Kora CX.
+© {{ year }} Kora CX · {{ frontend_url }}
+{% endautoescape %}

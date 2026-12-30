@@ -1,93 +1,67 @@
-"""Internal APIs for DigitalAgentWorkflow Activities."""
+"""Internal routes for DigitalAgentWorkflow: each one is one of its steps."""
 
 from ninja import Router
 
-from apps.ai_core.decisions import decide_content_guardrails, decide_digital_route
 from apps.common.exceptions import KoraError
 from apps.common.http import kora_http
 from apps.common.org_path import require_body_matches_path
 from apps.interactions.permissions import TemporalWorkerAuth
-from apps.messaging.schemas import (
-    DigitalDecideInput,
-    DigitalEscalateInput,
-    DigitalReplyInput,
-    DigitalTraceInput,
+from apps.messaging.schemas import CloseInput, ConversationInput, TurnInput
+from apps.messaging.services.text_agent.closing import (
+    OfferToPeopleService,
+    close_conversation,
 )
-from apps.messaging.services import agent as agent_svc
+from apps.messaging.services.text_agent.turn import (
+    AnswerCustomerService,
+    GiveUpTurnService,
+)
 
 router = Router(tags=["messaging-internal"], auth=TemporalWorkerAuth())
 
 
-@router.post("/decide-guardrails", response={200: dict})
-async def decide_guardrails(request, payload: DigitalDecideInput):
-    require_body_matches_path(request, payload.organisation_id)
-    decision = await decide_content_guardrails(body=payload.body)
-    return {
-        "blocked": decision.blocked,
-        "reason": decision.reason,
-        "source": decision.source,
-        "confidence": decision.confidence,
-        "trace": decision.trace,
-        "reply": (
-            "I can’t help with that. A teammate can assist if you need."
-            if decision.blocked and decision.reason == "policy"
-            else ""
-        ),
-    }
-
-
-@router.post("/decide-route", response={200: dict})
-async def decide_route(request, payload: DigitalDecideInput):
-    require_body_matches_path(request, payload.organisation_id)
-    decision = await decide_digital_route(body=payload.body)
-    return {
-        "route": decision.route,
-        "confidence": decision.confidence,
-        "source": decision.source,
-        "trace": decision.trace,
-    }
-
-
-@router.post("/reply", response={200: dict})
-async def reply(request, payload: DigitalReplyInput):
+@router.post("/turn", response={200: dict})
+async def answer_customer(request, payload: TurnInput):
     require_body_matches_path(request, payload.organisation_id)
     try:
-        result = await agent_svc.reply(
+        return await AnswerCustomerService().process(
             organisation_id=payload.organisation_id,
             interaction_id=payload.interaction_id,
-            body=payload.body,
-            idempotency_key=payload.idempotency_key,
-            template_name=payload.template_name,
+            turn_key=payload.turn_key,
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
-    return result
 
 
-@router.post("/escalate", response={200: dict})
-async def escalate(request, payload: DigitalEscalateInput):
+@router.post("/turn-failed", response={200: dict})
+async def give_up_turn(request, payload: TurnInput):
     require_body_matches_path(request, payload.organisation_id)
     try:
-        result = await agent_svc.escalate(
+        return await GiveUpTurnService().process(
             organisation_id=payload.organisation_id,
             interaction_id=payload.interaction_id,
-            queue_id=payload.queue_id,
-            reason=payload.reason,
+            turn_key=payload.turn_key,
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
-    return result
 
 
-@router.post("/trace", response={200: dict})
-async def trace(request, payload: DigitalTraceInput):
+@router.post("/offer", response={200: dict})
+async def offer_to_people(request, payload: ConversationInput):
     require_body_matches_path(request, payload.organisation_id)
     try:
-        result = await agent_svc.append_decision_trace(
+        return await OfferToPeopleService().process(
             organisation_id=payload.organisation_id,
             interaction_id=payload.interaction_id,
-            trace=payload.trace,
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
-    return result
+
+
+@router.post("/close", response={200: dict})
+async def close(request, payload: CloseInput):
+    require_body_matches_path(request, payload.organisation_id)
+    return await close_conversation(
+        organisation_id=payload.organisation_id,
+        interaction_id=payload.interaction_id,
+        reason=payload.reason,
+    )

@@ -20,6 +20,7 @@ from apps.interactions.models import (
     InteractionSummary,
 )
 from apps.interactions.origin import is_direct_call
+from apps.messaging.services.text_agent.transcript import ensure_chat_transcript
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +110,7 @@ def generate_interaction_summary(interaction_id: str, waits: int = 0) -> str:
         Interaction.AIEnrichmentStatus.NOT_APPLICABLE
     ):
         return "skipped: not_applicable"
+    async_to_sync(ensure_chat_transcript)(interaction)
     if waits < TRANSCRIPT_MAX_WAITS and _awaiting_transcript(interaction):
         generate_interaction_summary.apply_async(
             args=[interaction_id, waits + 1], countdown=TRANSCRIPT_RETRY_SECONDS
@@ -132,6 +134,7 @@ def generate_interaction_summary(interaction_id: str, waits: int = 0) -> str:
             disposition_code=interaction.disposition_code,
             disposition_notes="",
             has_human_handoff=has_human_handoff,
+            channel=interaction.channel,
         )
     except LlmUnavailable:
         result = deterministic_summary(
@@ -159,6 +162,8 @@ def generate_interaction_summary(interaction_id: str, waits: int = 0) -> str:
             "structured_outcome": result.structured_outcome,
             "model_name": result.model_name,
             "prompt_version": result.prompt_version,
+            "memory_topic": result.memory_topic,
+            "memory_note": result.memory_note,
         },
     )
     if created:

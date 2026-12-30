@@ -10,7 +10,11 @@ import httpx
 from apps.common.db import release_db_connection
 from apps.common.exceptions import PermissionDeniedError, ValidationError
 from apps.integrations.models import IntegrationSource, ToolDefinition
-from apps.integrations.services.egress import assert_egress_allowed, assert_same_host
+from apps.integrations.services.egress import (
+    assert_egress_allowed,
+    assert_same_host,
+    guarded_client,
+)
 from apps.integrations.services.vault import aload_secret
 
 _token_cache: dict[str, tuple[str, float]] = {}
@@ -39,14 +43,24 @@ async def authorization_headers(source: IntegrationSource) -> dict[str, str]:
 
 
 async def call_openapi(
-    source: IntegrationSource, tool: ToolDefinition, parameters: dict[str, Any]
+    source: IntegrationSource,
+    tool: ToolDefinition,
+    parameters: dict[str, Any],
+    *,
+    trusted: frozenset[str] = frozenset(),
+    idempotency_key: str = "",
 ) -> tuple[int, dict[str, Any]]:
+    """``trusted`` names the parameters Kora filled in itself, never a model.
+
+    Only those may be a web address.
+    """
+
     await assert_egress_allowed(source.base_url)
     path = tool.http_path or "/"
     method = (tool.http_method or "GET").upper()
     remaining: dict[str, Any] = {}
     for key, value in parameters.items():
-        if _unsafe_parameter(value):
+        if key not in trusted and _unsafe_parameter(value):
             raise ValidationError("Parameter value is not allowed.")
         token = "{" + key + "}"
         if token in path:
@@ -59,8 +73,10 @@ async def call_openapi(
     url = urljoin(source.base_url.rstrip("/") + "/", path.lstrip("/"))
     await assert_same_host(source.base_url, url)
     headers = {"Accept": "application/json", **await authorization_headers(source)}
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
     await release_db_connection()
-    async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
+    async with guarded_client(timeout=source.timeout_seconds) as client:
         response = await client.request(
             method,
             url,
@@ -96,6 +112,9 @@ async def call_mcp(
     if payload.get("error"):
         return 502, {"error": "tool_failed"}
     result = payload.get("result") or {}
+    if result.get("isError"):
+        # The tool ran and said no. That is not a success.
+        return 422, {"error": "tool_failed", "content": result.get("content") or []}
     if isinstance(result.get("structuredContent"), dict):
         return 200, result["structuredContent"]
     return 200, {"content": result.get("content") or []}
@@ -107,7 +126,7 @@ async def probe_health(source: IntegrationSource) -> httpx.Response:
     await assert_same_host(source.base_url, url)
     headers = await authorization_headers(source)
     await release_db_connection()
-    async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
+    async with guarded_client(timeout=source.timeout_seconds) as client:
         return await client.get(url, headers=headers)
 
 
@@ -115,7 +134,7 @@ async def fetch_document(source: IntegrationSource, url: str) -> dict[str, Any]:
     await assert_same_host(source.base_url or url, url)
     headers = await authorization_headers(source)
     await release_db_connection()
-    async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
+    async with guarded_client(timeout=source.timeout_seconds) as client:
         response = await client.get(url, headers=headers)
     if response.status_code in {401, 403}:
         raise PermissionDeniedError("Integration authentication failed.")
@@ -203,7 +222,7 @@ async def _post(
     source: IntegrationSource, body: dict[str, Any], headers: dict[str, str]
 ) -> httpx.Response:
     await release_db_connection()
-    async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
+    async with guarded_client(timeout=source.timeout_seconds) as client:
         response = await client.post(source.mcp_server_url, json=body, headers=headers)
     if response.status_code in {401, 403}:
         raise PermissionDeniedError("Integration authentication failed.")
@@ -247,7 +266,7 @@ async def _client_credentials_token(
     token_url = str(secret.get("token_url") or "")
     await assert_egress_allowed(token_url)
     await release_db_connection()
-    async with httpx.AsyncClient(timeout=source.timeout_seconds) as client:
+    async with guarded_client(timeout=source.timeout_seconds) as client:
         response = await client.post(
             token_url,
             data={

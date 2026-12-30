@@ -166,6 +166,18 @@ EMAIL_FIXTURES: dict[str, dict[str, Any]] = {
             **_ORG,
         },
     },
+    "billing/ai_messaging_allowance": {
+        "subject": "You've used 80% of this month's AI messaging",
+        "context": {
+            "first_name": "Ada",
+            "percent": 80,
+            "used_up": False,
+            "used": "12,000",
+            "included": "15,000",
+            "billing_url": frontend_url("app/settings/billing"),
+            **_ORG,
+        },
+    },
     "billing/invoice_unpaid_reminder": {
         "subject": "Reminder: invoice KORA-2026-0112 is unpaid",
         "context": {

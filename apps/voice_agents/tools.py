@@ -93,7 +93,7 @@ def _denial_reason(session: VoiceSession, tool_name: str) -> str | None:
 
     if tool_name not in allowed_tools_for_session(session):
         return "tool_not_enabled"
-    if tool_name in VERIFICATION_REQUIRED_TOOLS and not session.is_verified():
+    if tool_name in VERIFICATION_REQUIRED_TOOLS and not session.knows_customer():
         return "identity_not_verified"
     return None
 
@@ -337,7 +337,6 @@ def compose_subagent(config: dict, name: str) -> dict:
         mode=parsed.mode,
         language=parsed.language,
         locale=parsed.locale,
-        tools=list(match.tools) or list(parsed.tools),
         escalation_config=parsed.escalation_config,
         sensitive_data_masking=bool(
             security.sensitive_data_masking if security else False
@@ -382,7 +381,24 @@ VERIFICATION_UNAVAILABLE_MESSAGE = (
 UNCHECKED_MESSAGES = {
     "not_recognised": CALLER_NOT_RECOGNISED_MESSAGE,
     "unavailable": VERIFICATION_UNAVAILABLE_MESSAGE,
+    "locked_out": "I can't verify that here. Let me pass you to a colleague.",
+    "code_expired": (
+        "No code is waiting, or it ran out. Offer to send a new one: call this again "
+        "without a code."
+    ),
 }
+
+FIRST_STEP_MESSAGES = {
+    "code_sent": (
+        "A code was texted to the number the business has on file. Ask the customer to "
+        "read it out, then call this again with it. It works for 5 minutes."
+    ),
+    "number_needed": ("Ask for their customer number, then call this again with it."),
+}
+TEST_CODE_SENT = (
+    "This is a test, so no text was sent. Say so, and ask them to use the code "
+    "123456. Then call this again with the code they give."
+)
 
 
 async def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> dict:
@@ -394,9 +410,11 @@ async def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> di
     messages = {
         "verified": "Identity verified.",
         "failed": "I couldn't verify those details.",
-        "locked_out": ("I can't verify that here. Let me pass you to a colleague."),
         **UNCHECKED_MESSAGES,
+        **FIRST_STEP_MESSAGES,
     }
+    if session.interaction.is_simulation:
+        messages["code_sent"] = TEST_CODE_SENT
     return {
         "status": result.status,
         "attempts_remaining": result.attempts_remaining,
@@ -413,12 +431,21 @@ async def _handle_get_support_case(*, session: VoiceSession, payload: dict) -> d
     )
     if case is None:
         return {"found": False}
-    return {
-        "found": True,
-        "reference": case.reference,
-        "subject": case.subject,
-        "status": case.status,
-    }
+    from apps.tickets.services.following import describe_ticket
+
+    return await describe_ticket(case, live=not session.interaction.is_simulation)
+
+
+async def _handle_recall(*, session: VoiceSession, payload: dict) -> dict:
+    from apps.voice_agents.services.background import recall
+
+    return await recall(session)
+
+
+async def _handle_raise_ticket(*, session: VoiceSession, payload: dict) -> dict:
+    from apps.voice_agents.services.ticket_tool import raise_from_call
+
+    return await raise_from_call(session=session, payload=payload)
 
 
 async def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
@@ -498,6 +525,8 @@ _HANDLERS = {
     "search_approved_knowledge": _handle_knowledge,
     "verify_caller_identity": _handle_verify_identity,
     "get_support_case": _handle_get_support_case,
+    "raise_ticket": _handle_raise_ticket,
+    "recall_past_conversations": _handle_recall,
     "request_human_handoff": _handle_handoff,
     "end_interaction": _handle_end_interaction,
     "transfer_to_subagent": _handle_transfer_subagent,

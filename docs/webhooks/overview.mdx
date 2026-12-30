@@ -9,7 +9,7 @@ A webhook is a message Kora sends to your server when something happens, such as
 
 ## Add an endpoint
 
-You need the **Owner** role. Webhooks are managed in the console, not with an API key.
+In the console, you need the **Owner** role. You can also [do it with the API](#manage-endpoints-with-the-api).
 
 <Steps>
   <Step title="Create an address on your server">
@@ -25,6 +25,23 @@ You need the **Owner** role. Webhooks are managed in the console, not with an AP
     On the same panel, choose an event and select **Send test**. The result appears under **Recent deliveries**.
   </Step>
 </Steps>
+
+## Manage endpoints with the API
+
+Use this when your own software sets up endpoints, for example in each new environment. The key needs the `webhooks:manage` scope.
+
+```bash
+curl -X POST "{{api-url}}/api/v1/$KORA_WORKSPACE_ID/developers/webhook-endpoints" \
+  -H "Authorization: Bearer $KORA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://example.com/kora/events", "event_types": ["interaction.completed"]}'
+```
+
+Leave out `event_types` to get every event. Then read the endpoint's signing secret from `/webhook-endpoints/{endpoint_id}/secret`.
+
+You can also change or delete an endpoint, replace its secret, send a test event, and list or repeat deliveries. See **Webhook endpoints** in the API reference.
+
+<Warning>This key can send your workspace's events to any address. Store it as carefully as a password.</Warning>
 
 ## What you receive
 

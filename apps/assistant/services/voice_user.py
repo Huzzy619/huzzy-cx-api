@@ -7,6 +7,7 @@ from uuid import UUID
 from django.utils import timezone
 from pydantic import BaseModel, Field
 
+from apps.ai_core.usage import ai_job
 from apps.assistant.models import AssistantMessage, AssistantUserSettings
 from apps.assistant.repositories.assistant import (
     assistant_message_repository,
@@ -178,6 +179,7 @@ class VoiceGreetingService(BaseService):
         ]
 
 
+@ai_job("ask_kora_voice_greeting")
 async def write_greeting(messages: list[tuple[str, str]]) -> str:
     """The fast model's opening line, from the end of the conversation."""
 

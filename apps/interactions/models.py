@@ -382,6 +382,10 @@ class InteractionSummary(BaseModel):
         choices=ReviewStatus.choices,
         default=ReviewStatus.DRAFT,
     )
+    # For the agent's next conversation with this customer. The topic may be known
+    # before an identity check; the note only after one.
+    memory_topic = models.CharField(max_length=80, blank=True)
+    memory_note = models.TextField(blank=True)
     temporal_executive_summary = models.TextField(blank=True)
     temporal_disposition = models.CharField(max_length=80, blank=True)
     temporal_summary_hash = models.CharField(max_length=64, blank=True)

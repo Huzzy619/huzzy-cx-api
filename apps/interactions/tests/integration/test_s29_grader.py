@@ -15,7 +15,9 @@ from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
 
-MODEL = dict(AI_MODEL="openai:test-model", OPENAI_API_KEY="test-key")
+MODEL = dict(
+    AI_MODEL="openai:test-model", AI_MODEL_AFTER_CALL="", OPENAI_API_KEY="test-key"
+)
 
 
 def _history(start):
@@ -298,3 +300,14 @@ def test_tool_results_never_include_what_the_caller_typed_or_said():
     assert "verified" in results[0]["result"]
     assert "4821" not in results[0]["result"]
     assert "0123456789" not in results[0]["result"]
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_no_kora_check_is_not_reported_as_a_failed_one(verified):
+    """The business's own tool may have confirmed the person instead."""
+    from apps.interactions.models import Interaction
+    from apps.interactions.services.grading import _context
+
+    context = _context(Interaction(customer_verified=verified))
+    assert "customer_passed_identity_check" not in context
+    assert context["identity_check"].startswith("passed") is verified

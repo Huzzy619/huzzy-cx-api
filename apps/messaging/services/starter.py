@@ -1,4 +1,4 @@
-"""Start or signal DigitalAgentWorkflow for an interaction."""
+"""Give a customer's message to the conversation's DigitalAgentWorkflow."""
 
 import logging
 
@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 WORKFLOWS_QUEUE = "kora.workflows"
 WORKFLOW = "DigitalAgentWorkflow"
+MESSAGE_SIGNAL = "message.received"
 
 
 def digital_workflow_id(interaction_id) -> str:
@@ -24,36 +25,31 @@ async def ensure_digital_agent(
     correlation_id: str = "",
     inbound: dict | None = None,
 ) -> str:
+    """Start the conversation's workflow, or pass the message to the running one.
+
+    Start and signal are one request, so a message can't fall between a workflow
+    that is finishing and one that is starting. The workflow ignores a message
+    it already has, so calling this twice for the same message is safe.
+    """
+
     mode = str(getattr(settings, "TEMPORAL_WORKFLOWS", "temporal") or "temporal")
     if mode != "temporal":
         return "skipped"
-    return await _ensure(
-        interaction_id=str(interaction_id),
-        organisation_id=str(organisation_id),
-        correlation_id=correlation_id or "",
-        inbound=inbound or {},
-    )
-
-
-async def _ensure(*, interaction_id, organisation_id, correlation_id, inbound) -> str:
     from temporalio.common import WorkflowIDConflictPolicy
-    from temporalio.exceptions import WorkflowAlreadyStartedError
 
-    workflow_id = digital_workflow_id(interaction_id)
     await release_db_connection()
     client = await connect_temporal()
-    try:
-        await client.start_workflow(
-            WORKFLOW,
-            args=[interaction_id, organisation_id, correlation_id, inbound],
-            id=workflow_id,
-            task_queue=WORKFLOWS_QUEUE,
-            id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
-        )
-        return "started"
-    except WorkflowAlreadyStartedError:
-        logger.info("digital agent exists id=%s", workflow_id)
-        if inbound:
-            handle = client.get_workflow_handle(workflow_id)
-            await handle.signal("message.received", inbound)
-        return "signalled"
+    signal = (
+        {"start_signal": MESSAGE_SIGNAL, "start_signal_args": [inbound]}
+        if inbound
+        else {}
+    )
+    await client.start_workflow(
+        WORKFLOW,
+        args=[str(interaction_id), str(organisation_id), correlation_id or ""],
+        id=digital_workflow_id(interaction_id),
+        task_queue=WORKFLOWS_QUEUE,
+        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+        **signal,
+    )
+    return "delivered"

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from apps.assistant.tools.ability_names import ability_names, readable
 from apps.assistant.tools.periods import Period, PeriodArgs, describe, resolve
 from apps.assistant.tools.redaction import fence
 from apps.assistant.tools.registry import assistant_tool
@@ -147,7 +148,7 @@ async def get_interaction(ctx: ToolContext, args: InteractionArgs) -> dict:
         "answered_at": interaction.answered_at,
         "customer_verified": interaction.customer_verified,
         "from_number": interaction.from_number,
-        "is_simulation": interaction.is_simulation,
+        "test_call": interaction.is_simulation,
     }
 
 
@@ -289,8 +290,18 @@ async def list_interaction_tools(ctx: ToolContext, args: InteractionArgs) -> dic
     items = await ListInteractionToolsService(
         ctx.organisation_id, args.interaction_id
     ).process()
-    keep = ("tool_name", "status", "error_code", "created_at")
-    return {"items": [{key: item[key] for key in keep} for item in items[:30]]}
+    name_of = await ability_names(ctx.organisation_id)
+    return {
+        "items": [
+            {
+                "ability": name_of(item["tool_name"]),
+                "status": item["status"],
+                "error": readable(item["error_code"] or ""),
+                "created_at": item["created_at"],
+            }
+            for item in items[:30]
+        ]
+    }
 
 
 # Conversation search (AK05) ------------------------------------------------

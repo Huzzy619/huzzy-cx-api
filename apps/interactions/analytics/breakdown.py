@@ -53,9 +53,7 @@ async def _queue_names(rows) -> dict[str, str]:
     ids = {row.queue_id for row in rows if row.queue_id}
     return {
         str(pk): name
-        async for pk, name in Queue.objects.filter(id__in=ids).values_list(
-            "id", "name"
-        )
+        async for pk, name in Queue.objects.filter(id__in=ids).values_list("id", "name")
     }
 
 

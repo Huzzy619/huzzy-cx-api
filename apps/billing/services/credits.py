@@ -23,14 +23,17 @@ async def get_or_create_wallet(*, organisation: Organisation) -> OrgCreditWallet
 
 
 async def credits_snapshot(*, organisation: Organisation) -> dict:
+    from apps.messaging.services.text_agent.usage import allowance_for
     from apps.telephony.services.capabilities import whatsapp_voice_settings_for
 
     wallet = await get_or_create_wallet(organisation=organisation)
+    messaging = await allowance_for(organisation.pk)
     return {
         "balance": wallet.balance,
+        "ai_messaging": {"used": messaging.used, "included": messaging.included},
         "whatsapp_voice": whatsapp_voice_settings_for(organisation),
         "message": (
-            "WhatsApp voice uses credits. "
+            "WhatsApp voice uses credits, and so does AI messaging beyond your plan. "
             "Browser test calls and chat tests are included at no credit cost."
         ),
     }
@@ -189,6 +192,42 @@ def hold_credits(
 
 
 @atomic_core
+def spend_up_to(
+    *,
+    organisation: Organisation,
+    amount: int,
+    idempotency_key: str,
+    ref_type: str,
+    ref_id: str,
+    reason: str,
+) -> int:
+    """Debit work that is already done, never below zero. Returns what was taken."""
+
+    wallet = _locked_wallet(organisation)
+    existing = _entry_for_key(organisation, idempotency_key)
+    if existing is not None:
+        return -existing.delta
+    taken = min(amount, max(0, wallet.balance))
+    if taken <= 0:
+        return 0
+    wallet.balance -= taken
+    wallet.save(update_fields=["balance", "updated_at"])
+    billing_events.check_low_balance.sync(
+        organisation=organisation, balance=wallet.balance, wallet_id=wallet.id
+    )
+    CreditLedgerEntry.objects.create(
+        organisation=organisation,
+        delta=-taken,
+        balance_after=wallet.balance,
+        reason=reason,
+        idempotency_key=idempotency_key,
+        ref_type=ref_type,
+        ref_id=ref_id,
+    )
+    return taken
+
+
+@atomic_core
 def settle_hold(
     *,
     organisation: Organisation,
@@ -248,6 +287,7 @@ def release_hold(
 REASON_LABELS = {
     CreditLedgerEntry.Reason.TOP_UP: "Top up",
     CreditLedgerEntry.Reason.GRANT: "Grant",
+    CreditLedgerEntry.Reason.AI_MESSAGING: "AI messaging",
     CreditLedgerEntry.Reason.CLOUD_SIM_HOLD: "Cloud simulation hold",
     CreditLedgerEntry.Reason.CLOUD_SIM_SETTLE: "Cloud simulation settled",
     CreditLedgerEntry.Reason.CLOUD_SIM_RELEASE: "Cloud simulation released",

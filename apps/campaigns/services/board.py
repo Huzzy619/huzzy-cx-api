@@ -507,6 +507,7 @@ class CreateCallbackService(BaseService):
             callback_reason=payload.callback_reason,
             preferred_at=payload.preferred_at,
             expires_at=payload.expires_at,
+            variables=payload.variables,
             requested_by=await _requesting_user(self.actor),
             actor=self.actor,
         )

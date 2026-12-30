@@ -19,6 +19,7 @@ from apps.contact_centres.services.centres import create_contact_centre, create_
 from apps.identity.models import OrganisationMembership, User
 from apps.identity.repositories import user_repository
 from apps.identity.services.session import session_or_mfa
+from apps.identity.services.sign_in_limits import count_signup
 from apps.organisations.models import Organisation
 
 logger = logging.getLogger(__name__)
@@ -190,14 +191,17 @@ class RegisterOrganisationService(BaseService):
         self.fields = fields
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
+        await count_signup(request_meta(self.request).ip)
         return await register_organisation(self.request, **self.fields)
 
 
 class CheckEmailAvailabilityService(BaseService):
-    def __init__(self, *, email: str):
+    def __init__(self, request, *, email: str):
+        self.request = request
         self.email = email
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
+        await count_signup(request_meta(self.request).ip)
         available = await email_available(self.email)
         return {
             "available": available,

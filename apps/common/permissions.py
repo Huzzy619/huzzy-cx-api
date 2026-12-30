@@ -27,6 +27,7 @@ class Permission:
     APPROVALS_DECIDE = "approvals:decide"
     AUDIT_READ = "audit:read"
     DEVELOPER_KEYS_MANAGE = "developer:keys:manage"
+    WEBHOOKS_MANAGE = "webhooks:manage"
 
     # Domain extensions for existing control-plane surfaces
     CAMPAIGNS_READ = "campaigns:read"
@@ -90,6 +91,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.APPROVALS_DECIDE,
             Permission.AUDIT_READ,
             Permission.DEVELOPER_KEYS_MANAGE,
+            Permission.WEBHOOKS_MANAGE,
             Permission.CAMPAIGNS_READ,
             Permission.CAMPAIGNS_EDIT,
             Permission.CAMPAIGNS_APPROVE,
@@ -129,6 +131,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             Permission.APPROVALS_CREATE,
             Permission.AUDIT_READ,
             Permission.DEVELOPER_KEYS_MANAGE,
+            Permission.WEBHOOKS_MANAGE,
             Permission.CAMPAIGNS_READ,
             Permission.CAMPAIGNS_EDIT,
             Permission.CAMPAIGNS_APPROVE,

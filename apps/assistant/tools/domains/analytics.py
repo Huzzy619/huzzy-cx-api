@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from apps.assistant.tools.ability_names import ability_names
 from apps.assistant.tools.freshness import freshness
 from apps.assistant.tools.periods import PeriodArgs, describe, resolve
 from apps.assistant.tools.registry import assistant_tool
@@ -215,7 +216,9 @@ async def analytics_tool_errors(ctx: ToolContext, args: VoiceAgentArgs) -> dict:
     items = await metrics.tool_errors(
         ctx.organisation_id, frm, to, voice_agent_id=args.voice_agent_id
     )
-    return describe(frm, to) | {"items": items}
+    name_of = await ability_names(ctx.organisation_id)
+    named = [item | {"tool": name_of(item["tool"])} for item in items]
+    return describe(frm, to) | {"items": named}
 
 
 class Metric(StrEnum):
@@ -237,14 +240,16 @@ NOT_COMPUTED = (
     "conversation, not reported by customers."
 )
 MAX_GROUPS = 20
+# Days and hours come in time order, so a cut would lose the latest ones.
+MAX_TIMES = 62
 
 
 class MetricsQueryArgs(FigureArgs):
     metrics: list[Metric] = Field(
         default_factory=lambda: [Metric.CONVERSATIONS, Metric.ESCALATED_RATE],
         min_length=1,
-        max_length=4,
-        description="Up to four metrics.",
+        max_length=len(Metric),
+        description="Every metric the answer needs, in one call.",
     )
     compare_previous: bool = Field(
         False, description="Also the previous range of the same length."
@@ -323,13 +328,17 @@ async def metrics_query(ctx: ToolContext, args: MetricsQueryArgs) -> dict:
             timezone=ctx.timezone,
             **flags,
         )
+        timed = args.group_by in breakdown.TIME_ORDERED
+        shown = groups[-MAX_TIMES:] if timed else groups[:MAX_GROUPS]
         body["group_by"] = args.group_by.value
         body["groups"] = [
             {"key": group["key"], "label": group["label"]}
             | {"conversations": group["conversations"]}
             | _pick(group, args.metrics)
-            for group in groups[:MAX_GROUPS]
+            for group in shown
         ]
         body["group_count"] = len(groups)
+        if args.group_by == breakdown.GroupBy.DAY:
+            body["days_not_listed"] = "had no conversations; a chart shows them as 0"
     body["freshness"] = await freshness(ctx.organisation_id, frm, to, **flags)
     return body

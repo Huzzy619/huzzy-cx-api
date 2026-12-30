@@ -35,11 +35,13 @@ class SupportCaseAdmin(BaseAdmin):
         "subject",
         "organisation",
         "status_label",
+        "delivery_label",
         "created_via",
         "created_at",
     )
     list_filter = (
         dropdown("status"),
+        dropdown("delivery_status"),
         dropdown("created_via"),
         ORG_FILTER,
         CREATED_FILTER,
@@ -47,9 +49,16 @@ class SupportCaseAdmin(BaseAdmin):
     list_select_related = ("organisation",)
     search_fields = ("reference", "subject", "external_reference")
     readonly_fields = TIMESTAMPS
-    raw_id_fields = ("organisation", "customer")
+    raw_id_fields = (
+        "organisation",
+        "customer",
+        "interaction",
+        "ticket_type",
+        "raised_by",
+    )
 
     status_label = status_badge("status")
+    delivery_label = status_badge("delivery_status")
 
 
 class ToolDefinitionInline(BaseTabularInline):

@@ -20,6 +20,7 @@ from apps.ai_core import (
     chat_model_configured,
 )
 from apps.ai_core.chat import structured_model
+from apps.ai_core.usage import ai_job
 from apps.common.db import release_db_connection
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.voice_agents.schemas import VERIFICATION_REQUIRED_TOOLS
@@ -94,6 +95,7 @@ def _brief(description: str, lookups, changes) -> str:
     )
 
 
+@ai_job("describe_agent")
 async def _draft(brief: str) -> _Draft:
     if not chat_model_configured():
         raise ServiceUnavailableError(

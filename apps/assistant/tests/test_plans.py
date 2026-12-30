@@ -535,7 +535,7 @@ async def test_a_new_question_sets_the_waiting_plan_aside_and_is_answered():
     assert plan.status == Plan.REJECTED
     assert not [e for e in second if e.type == "CUSTOM" and e.name == "on_interrupt"]
     assert len(model.calls) == 3  # the new question reached the model
-    assert model.calls[-1][-1].content == "say PONG"
+    assert model.calls[-1][-1].content.endswith("say PONG")
     assert await _messages(team) == 0
 
 
@@ -571,7 +571,7 @@ async def test_changes_proposed_one_after_another_make_one_plan():
     remind, notify = _calls(team)[1], _calls(team)[0]
     first = AIMessage(content="", tool_calls=[{**remind, "id": "call_one"}])
     second = AIMessage(content="", tool_calls=[{**notify, "id": "call_two"}])
-    done = AIMessage(content="This plan reminds you and tells the team.")
+    done = AIMessage(content="This plan **reminds you** and tells the team.")
     agent, model = await _run_graph(team, first, second, done)
     try:
         await collect(agent.clone(), run_input("do both", thread_id="t-held"))

@@ -3,6 +3,23 @@ title: "Changelog"
 description: "What's new in the Kora API."
 ---
 
+<Update label="December 2026" description="A wider API">
+  ## New
+
+  - List [voice agents](/authentication#scopes) with the new `voice_agents:read` scope.
+  - List the voice channels you can call from, with `callbacks:read`.
+  - Send `variables` with a callback, so the agent knows who it is calling. See [Call one customer](/recipes/call-one-customer).
+  - Manage webhook endpoints with the new `webhooks:manage` scope. See [Webhooks](/webhooks/overview#manage-endpoints-with-the-api).
+  - Customers have an `email`, masked like their phone numbers, and `crm`, a link to their page in your [connected CRM](/build/integrations/crm).
+  - Use Kora from Claude, ChatGPT or Cursor. See [Use Kora in your AI app](/build/integrations/ai-apps).
+
+  ## Changed
+
+  - The `voice_agent_id` you send with a callback now makes the call. It must be active and published, or the request returns `400`.
+  - [Custom chat](/build/channels/custom-chat) now needs an inbound signing secret and a public outbound URL. Kora refuses unsigned messages.
+  - A callback to a number that isn't part of the conversation you send is only placed between 09:00 and 17:00 in the contact centre's time zone.
+</Update>
+
 <Update label="December 2026" description="First release">
   ## Developer docs
 

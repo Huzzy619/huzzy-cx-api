@@ -173,8 +173,12 @@ async def test_knowledge_search_names_the_active_sub_agent():
     context.scope.sub_agent = "Billing"
     session = MagicMock()
     session.generate_reply = AsyncMock()
-    await search_with_status_update(session, context, "invoice")
+    match = {"title": "Fees", "snippet": "NGN 50", "source_id": "s", "document_id": "d"}
+    context.client.search_knowledge = AsyncMock(return_value={"matches": [match]})
+    found = await search_with_status_update(session, context, "invoice")
     assert context.client.search_knowledge.await_args.kwargs["sub_agent"] == "Billing"
+    # The model gets the words, not our ids.
+    assert found["matches"] == [{"title": "Fees", "snippet": "NGN 50"}]
 
 
 async def test_ending_the_call_records_it_on_the_platform():

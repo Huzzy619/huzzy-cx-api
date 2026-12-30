@@ -237,6 +237,49 @@ async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
     assert deleted.status_code == 204
 
 
+@pytest.mark.django_db(transaction=True)  # the file is read after the commit
+async def test_a_failed_document_can_be_tried_again(organisation, monkeypatch):
+    from apps.integrations.models import KnowledgeDocument
+    from apps.integrations.services import knowledge_ingest
+
+    sent = []
+    monkeypatch.setattr(knowledge_ingest, "_enqueue_conversion", sent.append)
+    call = await _member(organisation)
+    created = await call("POST", "/knowledge/sources", json={"name": "Library"})
+    source_id = created.json()["id"]
+
+    async def failed(**fields):
+        return await KnowledgeDocument.objects.acreate(
+            organisation=organisation,
+            source_id=source_id,
+            title="Guide",
+            status="failed",
+            last_error_class="ConversionTimeout",
+            **fields,
+        )
+
+    def retry(document):
+        return call(
+            "POST", f"/knowledge/sources/{source_id}/documents/{document.pk}/retry"
+        )
+
+    # An upload is read again from the stored original.
+    upload = await failed(object_key="knowledge/a", conversion_task_id="old")
+    again = await retry(upload)
+    assert again.status_code == 200, again.content
+    assert (again.json()["status"], again.json()["last_error_class"]) == ("pending", "")
+    assert sent == [str(upload.pk)]
+    await upload.arefresh_from_db()
+    assert upload.conversion_task_id == ""  # or it would wait for the old attempt
+
+    # Text we already have is only added to search again.
+    pasted = await retry(await failed(content="Open 9 to 5."))
+    assert pasted.status_code == 200 and len(sent) == 1
+
+    refused = await retry(upload)  # already running
+    assert refused.status_code == 400
+
+
 @pytest.mark.django_db
 async def test_knowledge_handler_scopes_by_source_id(organisation, interaction):
     class FakeProvider:

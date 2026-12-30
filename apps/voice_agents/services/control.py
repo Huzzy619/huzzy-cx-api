@@ -8,12 +8,15 @@ from ninja.errors import HttpError
 
 from apps.common.base_service import BaseService
 from apps.contact_centres.repositories.contact_centre import contact_centre_repository
+from apps.voice_agents.models import VoiceSession
 from apps.voice_agents.repositories.voice_agent import (
     voice_agent_repository,
     voice_agent_version_repository,
     voice_session_repository,
 )
+from apps.voice_agents.schemas import PublicVoiceAgentRead
 from apps.voice_agents.services import sessions
+from apps.voice_agents.services.identity_methods import apply_identity_choice
 from apps.voice_agents.tools import execute_voice_tool
 
 
@@ -52,6 +55,41 @@ class ListVoiceAgentsService(BaseService):
         agents = await voice_agent_repository.for_organisation(self.organisation_id)
         latest = await voice_agent_version_repository.latest_for_agents(agents)
         return [_with_latest(agent, latest[agent.id]) for agent in agents]
+
+
+def _public_read(agent) -> dict[str, Any]:
+    live = agent.active_version
+    return PublicVoiceAgentRead(
+        id=agent.id,
+        name=agent.name,
+        status=agent.status,
+        live_version=live.version if live else None,
+    ).dict()
+
+
+class ListPublicVoiceAgentsService(BaseService):
+    """The workspace's agents as an API key sees them."""
+
+    def __init__(self, *, organisation_id):
+        self.organisation_id = organisation_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        agents = await voice_agent_repository.for_organisation(self.organisation_id)
+        return [_public_read(agent) for agent in agents]
+
+
+class GetPublicVoiceAgentService(BaseService):
+    def __init__(self, *, organisation_id, agent_id):
+        self.organisation_id = organisation_id
+        self.agent_id = agent_id
+
+    async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        agent = await voice_agent_repository.in_organisation(
+            organisation_id=self.organisation_id, agent_id=self.agent_id
+        )
+        if agent is None:
+            raise Http404
+        return _public_read(agent)
 
 
 class CreateVoiceAgentService(BaseService):
@@ -178,7 +216,11 @@ class InitializeVoiceSessionService(BaseService):
     def __init__(self, *, payload):
         self.payload = payload
 
-    async def process(self, *args: Any, **kwargs: Any):
+    async def process(self, *args: Any, **kwargs: Any) -> VoiceSession:
+        # Every kind of call starts here, whoever opened its session.
+        return await apply_identity_choice(await self._open())
+
+    async def _open(self) -> VoiceSession:
         payload = self.payload
         if getattr(payload, "outbound", None) is not None:
             from apps.voice_agents.services.outbound_session import (
@@ -266,7 +308,6 @@ class EndSimulationSessionService(BaseService):
 
         from apps.common.exceptions import NotFoundError
         from apps.interactions.models import Interaction
-        from apps.voice_agents.models import VoiceSession
 
         await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
@@ -315,10 +356,11 @@ class EndSimulationSessionService(BaseService):
 
 
 class ChatTestService(BaseService):
-    def __init__(self, *, organisation_id, agent_id, payload):
+    def __init__(self, *, organisation_id, agent_id, payload, files=None):
         self.organisation_id = organisation_id
         self.agent_id = agent_id
         self.payload = payload
+        self.files = files
 
     async def process(self, *args: Any, **kwargs: Any):
         from apps.voice_agents.services.chat_test import run_chat_test
@@ -332,6 +374,8 @@ class ChatTestService(BaseService):
             thread_id=self.payload.thread_id,
             version_id=self.payload.version_id,
             caller_number=self.payload.caller_number,
+            details=self.payload.details,
+            files=self.files,
         )
         from apps.activation.services.onboarding import mark_first_test
 

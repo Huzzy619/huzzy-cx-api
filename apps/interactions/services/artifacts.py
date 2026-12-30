@@ -453,13 +453,31 @@ async def persist_transcript_from_report(
     if not lines:
         lines = await lines_from_interaction_events(interaction=interaction)
         source = "interaction_events_fallback"
-    text = "\n".join(lines)
+    return await store_transcript(
+        interaction=interaction,
+        history=history,
+        lines=lines,
+        usage=usage or (report or {}).get("usage") or {},
+        source=source,
+    )
 
+
+async def store_transcript(
+    *,
+    interaction: Interaction,
+    history: list[dict],
+    source: str,
+    lines: list[str] | None = None,
+    usage: dict | None = None,
+) -> CallTranscript:
+    if lines is None:
+        lines = lines_from_history(history)
+    text = "\n".join(lines)
     payload = {
         "text": text,
         "lines": lines,
         "history": history,
-        "usage": usage or (report or {}).get("usage") or {},
+        "usage": usage or {},
         "source": source,
     }
     storage_key = await put_transcript_json(

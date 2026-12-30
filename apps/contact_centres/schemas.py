@@ -41,6 +41,18 @@ class ChannelConnectionCreate(Schema):
     credential_reference: str = Field(min_length=1, max_length=255)
 
 
+class VoiceChannelRead(Schema):
+    """A number calls can be made from. Leaves out who provides it."""
+
+    id: UUID
+    phone_number: str
+    status: str
+
+    @staticmethod
+    def resolve_phone_number(channel) -> str:
+        return channel.inbound_number
+
+
 class ChannelConnectionRead(Schema):
     id: UUID
     contact_centre_id: UUID

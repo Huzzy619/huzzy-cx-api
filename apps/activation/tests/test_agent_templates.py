@@ -103,6 +103,9 @@ async def test_the_gallery_follows_the_admin(
         "delivery_status",
         "appointment_booking",
         "order_status",
+        "sales_quotes",
+        "payment_reminders",
+        "clinic_day_and_night",
     ]
 
     draft = await AgentTemplate.objects.acreate(

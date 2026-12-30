@@ -22,7 +22,8 @@ from apps.workforce.services.roster import FindAgentsService
     label="Checking the time",
     description="The current date, time and weekday in the user's time zone.",
     permission=None,
-    core=True,
+    # Ask Kora is told the time with every question (``notes.py``); this is for
+    # apps that connect over MCP.
     examples=("What's the date today?", "What day of the week is it?"),
 )
 async def get_current_time(ctx: ToolContext, args: NoArgs) -> dict:

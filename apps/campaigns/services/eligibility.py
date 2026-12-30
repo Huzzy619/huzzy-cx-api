@@ -5,6 +5,7 @@ another doesn't stays with that caller.
 """
 
 import re
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db.models import Q
@@ -17,6 +18,33 @@ from apps.campaigns.models import (
 )
 from apps.contact_centres.models import ChannelConnection
 from apps.voice_agents.models import VoiceAgentVersion
+
+# A callback has no campaign to set its hours, so it uses the campaign defaults.
+CALLING_HOURS_START = time(9, 0)
+CALLING_HOURS_END = time(17, 0)
+
+
+def next_calling_time(now: datetime, zone_name: str) -> datetime:
+    """``now`` when it is inside calling hours there, else when they next start."""
+
+    zone = ZoneInfo(zone_name if is_valid_time_zone(zone_name) else "UTC")
+    local = now.astimezone(zone)
+    if CALLING_HOURS_START <= local.time() < CALLING_HOURS_END:
+        return now
+    day = local.date()
+    if local.time() >= CALLING_HOURS_END:
+        day += timedelta(days=1)
+    return datetime.combine(day, CALLING_HOURS_START, tzinfo=zone)
+
+
+def has_live_version(agent) -> bool:
+    """An active agent whose current version is published."""
+
+    return is_agent_version_usable(
+        agent,
+        agent.active_version,
+        statuses={VoiceAgentVersion.Status.PUBLISHED},
+    )
 
 
 def has_consent_evidence(

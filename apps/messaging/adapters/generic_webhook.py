@@ -5,10 +5,9 @@ import hmac
 import json
 from typing import Any
 
-import httpx
-
 from apps.common.db import release_db_connection
 from apps.common.exceptions import ValidationError
+from apps.integrations.services.egress import assert_egress_allowed, guarded_client
 from apps.messaging.ports import (
     CanonicalInboundMessage,
     CanonicalOutboundMessage,
@@ -58,9 +57,8 @@ class GenericWebhookMessagingAdapter:
         signature_header: str | None,
         secret: str,
     ) -> bool:
-        if not secret:
-            return True
-        if not signature_header:
+        # Without a secret nothing proves who sent the message.
+        if not secret or not signature_header:
             return False
         expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
         provided = signature_header
@@ -130,6 +128,7 @@ class GenericWebhookMessagingAdapter:
         url = str(channel_config.get("outbound_url") or "")
         if not url:
             raise ValidationError("This channel has no address to send replies to.")
+        await assert_egress_allowed(url)
         headers = {
             "Content-Type": "application/json",
             "X-Idempotency-Key": message.idempotency_key or "",
@@ -159,7 +158,7 @@ class GenericWebhookMessagingAdapter:
                 "components": message.template_components,
             }
         await release_db_connection()
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with guarded_client(timeout=30.0) as client:
             response = await client.post(url, headers=headers, content=json.dumps(body))
         response.raise_for_status()
         try:

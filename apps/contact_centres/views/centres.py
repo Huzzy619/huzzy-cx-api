@@ -75,10 +75,10 @@ async def get_contact_centre(request, centre_id: UUID):
 @router.get("/{centre_id}/queues", response=list[QueueRead])
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
-async def list_queues(request, centre_id: str):
+async def list_queues(request, centre_id: UUID):
     org_id = request.auth.organisation_id
     return await queues_cache.aget_or_build(
-        lambda: ListQueuesService(org_id, UUID(centre_id)).process(),
+        lambda: ListQueuesService(org_id, centre_id).process(),
         centre_id,
         scope_id=org_id,
     )
@@ -103,10 +103,10 @@ async def post_queue(request, centre_id: UUID, payload: QueueCreate):
 @router.get("/{centre_id}/channels", response=list[ChannelConnectionRead])
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
-async def list_channels(request, centre_id: str):
+async def list_channels(request, centre_id: UUID):
     org_id = request.auth.organisation_id
     return await centre_channels_cache.aget_or_build(
-        lambda: ListChannelsService(org_id, UUID(centre_id)).process(),
+        lambda: ListChannelsService(org_id, centre_id).process(),
         centre_id,
         scope_id=org_id,
     )

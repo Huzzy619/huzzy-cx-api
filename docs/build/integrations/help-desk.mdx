@@ -1,0 +1,76 @@
+---
+title: "Connect your help desk"
+description: "Let agents and your team raise tickets in the system you already use."
+icon: "life-ring"
+---
+
+import ConsoleOnly from "/snippets/console-only.mdx";
+
+<ConsoleOnly />
+
+Your AI agents and your team can raise a ticket from a conversation. Kora saves it, gives the customer a reference and sends it to your help desk. Your team works on it there, and with Freshdesk the status comes back to Kora.
+
+Open **Settings > Integrations > Help desk**. You connect your own account, and one help desk at a time.
+
+| Help desk | What you need |
+| --- | --- |
+| **Freshdesk** | Your address and an API key |
+| **Email** | The address your help desk turns into tickets |
+| **Your own system** | A [connected API](/build/integrations/openapi) or [MCP server](/build/integrations/mcp) with a write tool that creates tickets |
+| **Zendesk**, **Jira Service Management**, **Zoho Desk** | Coming soon |
+
+## Connect it
+
+<Steps>
+  <Step title="Enter the details">
+    Select **Connect** on your help desk, fill in the form and select **Save and continue**. For your own system, choose the tool that creates tickets and what goes in each of its fields.
+  </Step>
+  <Step title="Send a test ticket">
+    Select **Send a test ticket** and check that it arrives. For email, type the code from the test ticket.
+  </Step>
+  <Step title="Set up ticket types">
+    Under **Ticket types**, say what each type is for and what to ask the customer. With Freshdesk, you can also choose a group, type and priority.
+  </Step>
+  <Step title="Let your agent raise tickets">
+    Open your agent and add **Raise a ticket** under **What it can do**. The agent asks your questions, reads the ticket back and raises it once the caller agrees.
+  </Step>
+</Steps>
+
+Until you connect a help desk, tickets are kept in Kora.
+
+<Note>Freshdesk may email the customer when a ticket is created. Check your notification settings there.</Note>
+
+## Raise one yourself
+
+Select **Raise a ticket** on the escalation desk, a conversation or a customer. Owners, admins, supervisors and agents can raise tickets.
+
+## Follow a ticket
+
+**Tickets** lists them all, with where each one got to:
+
+| Label | Meaning |
+| --- | --- |
+| **Sending** | On its way. Kora keeps trying if your help desk is down. |
+| **In Freshdesk** or **In your system** | It arrived. |
+| **Emailed** | The email was sent. Kora can't see whether your help desk made a ticket from it. |
+| **Not sent** | Your help desk turned it down. Fix the reason shown, then select **Try again**. |
+| **Check your system** | Kora got no clear answer. Look for the reference, then select **It's there** or **Send again**. |
+| **Kept in Kora** | No help desk was connected. |
+
+### See how it's going
+
+With Freshdesk, each ticket also shows its status there, such as **Open**, **Waiting on Customer** or a status you added yourself. Kora checks for changes every five minutes. A ticket deleted in Freshdesk shows as **Deleted**, which can take about a day.
+
+A customer can ask your AI agent about their ticket. Add **Look up a case** to the agent. Once the agent knows who the customer is, from your [identity check](/build/voice-agents/identity-check), and they give the reference, the agent checks Freshdesk and says whether the ticket is open, waiting, resolved or closed. It never reads out the names of your own statuses.
+
+Kora can't see the status of tickets sent by email or to your own system, and the agent says so. Your team's replies stay in your help desk.
+
+If your help desk stops accepting your sign-in, owners and admins are told. Tickets wait and are sent once you fix it.
+
+## What is sent
+
+The ticket has the subject, what happened, the answers, the customer's name and contact details, and Kora's reference. Kora removes card numbers, and PINs and one-time codes it recognises.
+
+In Freshdesk, the link to the conversation goes in a private note. In an email, it's part of the message.
+
+Tickets raised in a test are never sent.

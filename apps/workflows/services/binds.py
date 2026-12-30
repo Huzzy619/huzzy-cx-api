@@ -105,7 +105,14 @@ def patch_messaging_channel(
     channel_id: UUID,
     workflow_definition_id: UUID | None = None,
     clear_workflow: bool = False,
+    voice_agent_id: UUID | None = None,
+    clear_agent: bool = False,
 ):
+    """Choose what answers a channel: a workflow or an agent.
+
+    Choosing an agent takes the workflow off, because a workflow would win.
+    """
+
     from apps.messaging.models import MessagingChannel
 
     channel = (
@@ -115,6 +122,11 @@ def patch_messaging_channel(
     )
     if channel is None:
         raise NotFoundError("Messaging channel not found.")
+    if clear_agent:
+        channel.voice_agent_id = None
+    elif voice_agent_id is not None:
+        channel.voice_agent_id = _live_agent(organisation_id, voice_agent_id).pk
+        channel.workflow_definition_id = None
     if clear_workflow:
         channel.workflow_definition_id = None
     elif workflow_definition_id is not None:
@@ -126,10 +138,21 @@ def patch_messaging_channel(
         if definition is None:
             raise NotFoundError("Workflow not found.")
         channel.workflow_definition_id = definition.id
-    else:
-        return channel
-    channel.save(update_fields=["workflow_definition", "updated_at"])
+    channel.save(update_fields=["workflow_definition", "voice_agent", "updated_at"])
     return channel
+
+
+def _live_agent(organisation_id, voice_agent_id: UUID):
+    from apps.voice_agents.models import VoiceAgent
+
+    agent = VoiceAgent.objects.filter(
+        pk=voice_agent_id, organisation_id=organisation_id
+    ).first()
+    if agent is None:
+        raise NotFoundError("Agent not found.")
+    if agent.active_version_id is None or agent.status != VoiceAgent.Status.ACTIVE:
+        raise ValidationError("Publish the agent before it can answer messages.")
+    return agent
 
 
 @atomic_core

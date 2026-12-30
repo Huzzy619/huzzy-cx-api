@@ -59,9 +59,12 @@ async def test_page_context_reaches_the_prompt_fenced_as_data():
 
     await collect(agent.clone(), run_input("where am I?", context=context))
 
-    system = model.calls[0][0].content
-    assert "<page_context>" in system
-    assert '"/app/reports"' in system
+    system, question = model.calls[0]
+    assert "<page_context>" in question.content
+    assert '"/app/reports"' in question.content
+    assert question.content.endswith("where am I?")
+    # The system prompt stays the same from one message to the next.
+    assert "/app/reports" not in system.content
 
 
 async def test_frontend_tool_is_bound_and_ends_the_run_for_the_client():

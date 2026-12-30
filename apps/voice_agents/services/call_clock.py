@@ -51,7 +51,13 @@ def clock_section(now: datetime) -> str:
 
 def with_clock(config: dict, now: datetime) -> dict:
     """A copy of ``config`` whose prompts, sub-agents' included, say what day it is."""
-    section = clock_section(now)
+    return with_section(config, clock_section(now))
+
+
+def with_section(config: dict, section: str) -> dict:
+    """A copy of ``config`` with ``section`` added to every prompt."""
+    if not section:
+        return config
     # An empty prompt means "use the default identity"; keep it.
     prompt = (config.get("system_prompt") or "").strip() or DEFAULT_IDENTITY
     out = {**config, "system_prompt": f"{prompt}\n\n{section}"}

@@ -1,6 +1,6 @@
 """Customer webhook endpoint management through the delivery provider.
 
-Each provider call checks the caller may manage keys, then runs off the event
+Each provider call checks the caller may manage webhooks, then runs off the event
 loop with the database connection handed back first.
 """
 
@@ -24,14 +24,14 @@ from apps.developer.schemas import (
     WebhookEndpointUpdate,
 )
 from apps.developer.services.dispatch import aensure_org_application
-from apps.developer.utils import require_key_manager
+from apps.developer.utils import require_webhook_manager
 from apps.organisations.repositories import organisation_repository
 
 
 async def _call(auth: SecurityContext, method: str, **kwargs: Any) -> Any:
     """Run one provider call for the caller's organisation, off the event loop."""
 
-    await require_key_manager(auth)
+    await require_webhook_manager(auth)
     provider = get_webhook_provider()  # 503 webhooks_not_configured when unset
     organisation = await organisation_repository.aget(pk=auth.organisation_id)
     app_uid = await aensure_org_application(organisation, provider)

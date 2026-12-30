@@ -17,6 +17,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from apps.ai_core.chat import structured_model
+from apps.ai_core.usage import ai_job
 from apps.assistant.live import lines, watchers
 from apps.assistant.tools.redaction import fence
 from apps.common import redis_sync
@@ -84,6 +85,7 @@ def _fast_model() -> Any:
     return default_model(ModelTier.FAST)
 
 
+@ai_job("live_summary")
 async def refresh(
     interaction_id, *, model_factory: Callable[[], Any] | None = None
 ) -> dict[str, Any] | None:

@@ -40,6 +40,7 @@ from apps.identity.services.device_sessions import (
     touch_device,
 )
 from apps.identity.services.events import emit_user_event
+from apps.identity.services.sign_in_limits import password_matches
 from apps.identity.tokens import (
     TokenError,
     decode_access_token,
@@ -218,7 +219,8 @@ async def session_or_mfa(
 
 async def login_with_password(meta: RequestMeta, *, email: str, password: str) -> dict:
     user = await user_repository.aby_email(email)
-    if user is None or not await user.acheck_password(password) or not user.is_active:
+    matches = await password_matches(meta, email=email, user=user, password=password)
+    if user is None or not matches or not user.is_active:
         if user is not None:
             membership = await membership_repository.afirst_active_for_user(user)
             if membership is not None:

@@ -177,6 +177,30 @@ async def test_low_balance_alert_is_debounced(organisation):
     assert "low" in email_outbox[-1].subject.lower()
 
 
+async def test_ai_messaging_notice_goes_to_owners_and_admins(organisation):
+    organisation.billing_email = "accounts@example.com"
+    await organisation.asave()
+    owner = await factories.MembershipFactory.create(
+        organisation=organisation, role="owner"
+    )
+    admin = await factories.MembershipFactory.create(
+        organisation=organisation, role="admin"
+    )
+    await factories.MembershipFactory.create(organisation=organisation, role="agent")
+    for percent in (80, 100):
+        await billing_events.ai_messaging_allowance(
+            organisation=organisation,
+            counter_id=organisation.id,
+            percent=percent,
+            used=percent * 150,
+            included=15_000,
+        )
+    await _drain("billing.ai_messaging_allowance")
+
+    assert _recipients() == sorted([owner.user.email, admin.user.email] * 2)
+    assert len({message.subject for message in email_outbox}) == 2
+
+
 def test_unpaid_invoice_reminders_by_stage(organisation):
     _team(organisation)
     recent = _intent(organisation, reference="fresh")

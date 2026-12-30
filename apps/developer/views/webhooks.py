@@ -1,12 +1,14 @@
 """Webhook endpoints, deliveries, health and the public event catalog.
 
-Customers manage their endpoints here, through our API. The delivery
+Customers manage their endpoints here, in the console or with an API key that
+has ``webhooks:manage``. Health and the catalog serve the console only. The delivery
 provider's token, portal and name never reach the browser.
 """
 
 from ninja import Router
 
-from apps.common.security import UniversalAuthBearer
+from apps.common.permissions import Permission
+from apps.common.security import UniversalAuthBearer, require_permission
 from apps.developer.catalog import catalog_as_dicts
 from apps.developer.schemas import (
     WebhookDeliveryRead,
@@ -26,15 +28,17 @@ from apps.developer.services.webhooks import (
     UpdateWebhookEndpointService,
     WebhookProviderCallService,
 )
-from apps.developer.utils import require_key_manager
+from apps.developer.utils import require_webhook_manager
 
-router = Router(tags=["developers"], auth=UniversalAuthBearer(allow_api_keys=False))
+router = Router(tags=["developers"], auth=UniversalAuthBearer())
+people_only = UniversalAuthBearer(allow_api_keys=False)
 
 ENDPOINTS = "/webhook-endpoints"
 ONE_ENDPOINT = ENDPOINTS + "/{endpoint_id}"
 
 
 @router.get(ENDPOINTS, response=list[WebhookEndpointRead])
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def list_endpoints(request):
     return await WebhookProviderCallService(
         auth=request.auth, method="list_endpoints"
@@ -42,6 +46,7 @@ async def list_endpoints(request):
 
 
 @router.post(ENDPOINTS, response={201: WebhookEndpointRead})
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def create_endpoint(request, payload: WebhookEndpointCreate):
     endpoint = await CreateWebhookEndpointService(
         auth=request.auth, payload=payload
@@ -50,6 +55,7 @@ async def create_endpoint(request, payload: WebhookEndpointCreate):
 
 
 @router.patch(ONE_ENDPOINT, response=WebhookEndpointRead)
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def update_endpoint(request, endpoint_id: str, payload: WebhookEndpointUpdate):
     return await UpdateWebhookEndpointService(
         auth=request.auth, endpoint_id=endpoint_id, payload=payload
@@ -57,6 +63,7 @@ async def update_endpoint(request, endpoint_id: str, payload: WebhookEndpointUpd
 
 
 @router.delete(ONE_ENDPOINT, response={204: None})
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def delete_endpoint(request, endpoint_id: str):
     await WebhookProviderCallService(
         auth=request.auth, method="delete_endpoint", endpoint_id=endpoint_id
@@ -65,6 +72,7 @@ async def delete_endpoint(request, endpoint_id: str):
 
 
 @router.get(ONE_ENDPOINT + "/secret", response=WebhookSecretRead)
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def get_endpoint_secret(request, endpoint_id: str):
     secret = await WebhookProviderCallService(
         auth=request.auth, method="endpoint_secret", endpoint_id=endpoint_id
@@ -73,6 +81,7 @@ async def get_endpoint_secret(request, endpoint_id: str):
 
 
 @router.post(ONE_ENDPOINT + "/secret/rotate", response=WebhookSecretRead)
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def rotate_endpoint_secret(request, endpoint_id: str):
     secret = await WebhookProviderCallService(
         auth=request.auth, method="rotate_endpoint_secret", endpoint_id=endpoint_id
@@ -81,6 +90,7 @@ async def rotate_endpoint_secret(request, endpoint_id: str):
 
 
 @router.post(ONE_ENDPOINT + "/test", response=WebhookTestSent)
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def send_test_event(request, endpoint_id: str, payload: WebhookTestInput):
     return await SendWebhookTestEventService(
         auth=request.auth, endpoint_id=endpoint_id, event_type=payload.event_type
@@ -88,6 +98,7 @@ async def send_test_event(request, endpoint_id: str, payload: WebhookTestInput):
 
 
 @router.get(ONE_ENDPOINT + "/deliveries", response=list[WebhookDeliveryRead])
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def list_deliveries(request, endpoint_id: str):
     return await WebhookProviderCallService(
         auth=request.auth, method="list_deliveries", endpoint_id=endpoint_id
@@ -95,6 +106,7 @@ async def list_deliveries(request, endpoint_id: str):
 
 
 @router.post(ONE_ENDPOINT + "/deliveries/{message_id}/retry", response={202: None})
+@require_permission(Permission.WEBHOOKS_MANAGE)
 async def retry_delivery(request, endpoint_id: str, message_id: str):
     await WebhookProviderCallService(
         auth=request.auth,
@@ -105,15 +117,15 @@ async def retry_delivery(request, endpoint_id: str, message_id: str):
     return 202, None
 
 
-@router.get("/webhook-health", response=WebhookHealthRead)
+@router.get("/webhook-health", response=WebhookHealthRead, auth=people_only)
 async def get_webhook_health(request):
-    await require_key_manager(request.auth)
+    await require_webhook_manager(request.auth)
     return await GetWebhookHealthService(
         organisation_id=request.auth.organisation_id
     ).process()
 
 
-@router.get("/webhook-events", response=WebhookEventCatalog)
+@router.get("/webhook-events", response=WebhookEventCatalog, auth=people_only)
 async def list_webhook_events(request):
-    await require_key_manager(request.auth)
+    await require_webhook_manager(request.auth)
     return {"events": catalog_as_dicts()}

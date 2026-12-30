@@ -34,6 +34,7 @@ from django.utils import timezone
 from langchain_core.callbacks import get_usage_metadata_callback
 
 from apps.ai_core.chat import LlmUnavailable
+from apps.ai_core.usage import record as record_ai_usage
 from apps.assistant.models import AssistantRun, AssistantThread
 from apps.assistant.run_context import NOTICE_EVENT, RunContext, set_current_run
 from apps.assistant.services import limits, metering
@@ -212,6 +213,7 @@ async def _finish(run: Run, usage: dict[str, Any], started: float) -> None:
     try:
         await record.asave()
         await metering.record_run_usage(record)
+        await record_ai_usage("ask_kora", usage, organisation_id=record.organisation_id)
         state = await run.agent.graph.aget_state(
             {"configurable": {"thread_id": str(run.thread.id)}}
         )

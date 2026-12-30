@@ -20,6 +20,7 @@ from apps.campaigns.models import (
 from apps.campaigns.services.dialler_common import _audit
 from apps.campaigns.services.eligibility import (
     has_consent_evidence,
+    has_live_version,
     is_valid_time_zone,
 )
 from apps.common.db import atomic_core
@@ -357,6 +358,7 @@ def create_callback_request(
     callback_reason: str = "",
     preferred_at=None,
     expires_at=None,
+    variables: dict[str, str] | None = None,
     requested_by=None,
     actor=None,
 ) -> CallbackRequest:
@@ -372,6 +374,8 @@ def create_callback_request(
         ],
     )
     phone = require_phone(phone_number, "A valid phone number is required.")
+    if voice_agent is not None and not has_live_version(voice_agent):
+        raise ValidationError("Choose a voice agent that is active and published.")
     callback = CallbackRequest.objects.create(
         organisation=organisation,
         interaction=interaction,
@@ -388,6 +392,7 @@ def create_callback_request(
         ),
         preferred_at=preferred_at,
         expires_at=expires_at,
+        variables=variables or {},
         requested_by=requested_by,
     )
     write_outbox_event(

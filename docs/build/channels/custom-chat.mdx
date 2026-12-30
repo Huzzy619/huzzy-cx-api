@@ -24,13 +24,15 @@ Open **Settings > Messaging** and fill in **Connect custom chat**:
 
 | Field | What to enter |
 | --- | --- |
-| **Outbound URL** | The `https` address on your server that receives replies |
+| **Outbound URL** | The `https` address on your server that receives replies. It must be reachable from the internet, not a private address. |
 | **Outbound auth token** | A secret Kora sends with each reply, so you know it's us |
-| **Inbound signing secret** | A long random text that you use to sign messages to Kora |
+| **Inbound signing secret** | Required. A long random text that you use to sign messages to Kora. |
+
+The contact centre's active voice agent answers. To choose another, select **Change** beside the channel. It works [as it does on WhatsApp](/build/channels/whatsapp#who-answers-messages).
 
 Kora then shows the address to send messages to. It looks like `{{api-url}}/api/v1/webhooks/messaging/{channel_id}`.
 
-<Warning>Always set an inbound signing secret. Without one, Kora accepts messages from anyone who knows the address.</Warning>
+<Warning>Kora refuses messages that aren't signed. If you connected a channel without an inbound signing secret, disable it and connect it again with one.</Warning>
 
 ## Send a message to Kora
 

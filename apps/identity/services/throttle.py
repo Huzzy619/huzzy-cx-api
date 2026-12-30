@@ -32,5 +32,15 @@ async def cooldown(key: str, *, seconds: int) -> None:
         )
 
 
+async def undo(key: str) -> None:
+    """Take back one counted attempt."""
+
+    try:
+        await cache.adecr(f"throttle:{key}")
+    except ValueError:
+        # The window ended in between, so there is nothing to take back.
+        return
+
+
 async def reset(key: str) -> None:
     await cache.adelete(f"throttle:{key}")

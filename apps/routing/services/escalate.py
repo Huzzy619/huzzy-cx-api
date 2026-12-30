@@ -75,7 +75,7 @@ def queue_is_open(queue: Queue, *, now: datetime | None = None) -> bool:
     return start <= local.time() <= end
 
 
-def _step(interaction: Interaction, target: str) -> None:
+def step(interaction: Interaction, target: str) -> None:
     if interaction.status == target:
         return
     if not is_transition_allowed(interaction.status, target):
@@ -101,8 +101,8 @@ def _step(interaction: Interaction, target: str) -> None:
 def _enter_ringing(interaction: Interaction, queue: Queue) -> None:
     interaction.queue_id = queue.id
     interaction.save(update_fields=["queue", "updated_at"])
-    _step(interaction, Interaction.Status.QUEUED)
-    _step(interaction, Interaction.Status.RINGING)
+    step(interaction, Interaction.Status.QUEUED)
+    step(interaction, Interaction.Status.RINGING)
 
 
 async def _eligible(queue: Queue, *, exclude: frozenset) -> list:
@@ -398,6 +398,25 @@ async def escalate_interaction(
         message=_NO_AGENT_FALLBACK,
         handoff_requested=True,
     )
+
+
+async def offer_when_someone_is_free(*, interaction: Interaction, reason: str) -> bool:
+    """Offer a conversation that found nobody before, only if someone can take it.
+
+    Checking first keeps a waiting conversation from logging an overflow, and
+    alerting people, every time it is tried.
+    """
+
+    current = await Interaction.objects.aget(pk=interaction.pk)
+    queue = await _resolve_queue(current, current.queue_id)
+    if queue is None or not queue_is_open(queue):
+        return False
+    if not await _eligible(queue, exclude=frozenset()):
+        return False
+    outcome = await escalate_interaction(
+        interaction=current, queue_id=queue.pk, reason=reason
+    )
+    return outcome.status == AGENT_RESERVED
 
 
 async def _unlock(*, agent_id, queue_id, interaction_id) -> None:

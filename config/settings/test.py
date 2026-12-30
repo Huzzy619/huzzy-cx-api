@@ -48,6 +48,7 @@ CACHE_KEY_PREFIX = "cache-test"
 # The shared test cache is not emptied between tests, so per-IP limits would add
 # up across the suite. Tests of the limits turn them on (MOB-BE-60).
 MOBILE_RATE_LIMITS_ENABLED = False
+AUTH_SIGNUP_ATTEMPT_LIMIT = AUTH_LOGIN_IP_LIMIT = 100_000
 
 # Celery runs eagerly in tests: tasks execute inline and results are returned
 # directly, which keeps the outbox/task boundary testable without a broker.
@@ -112,6 +113,7 @@ LAGO_API_KEY = ""
 AI_MODEL = ""
 AI_GATEWAY_URL = AI_GATEWAY_API_KEY = ""
 OPENAI_API_KEY = ""
+TRANSCRIPTION_API_KEY = ""
 ANTHROPIC_API_KEY = ""
 GOOGLE_API_KEY = ""
 

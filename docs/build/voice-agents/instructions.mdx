@@ -53,6 +53,19 @@ Open the **…** menu above the instructions and select **Start from…**. Choos
 
 Select **Improve**, say what should change, and Kora suggests edits. You see each one next to the current text and choose **Keep** or **Discard**. Changes to rules always need their own decision.
 
+## Remember past conversations
+
+**Remember past conversations**, at the bottom of **Basics**, is on for every agent. When a customer calls or messages again, the agent knows about their last three conversations from the past 90 days, whichever way they reached you.
+
+What it is told depends on your [identity check](/build/voice-agents/identity-check). With **Go by their phone number**, a known number counts as verified here.
+
+- **Before the customer is verified:** the agent knows only when you last spoke, how, and the general topic, such as "card delivery". It may ask whether this is about something they contacted you about before, but it is told not to say what it knows.
+- **After the customer is verified:** it also knows what was agreed, what is still open and their open tickets. If they ask about something older, it can look back up to a year.
+
+The agent keeps this to itself unless the customer mentions an earlier conversation, or today's request is about the same thing. If two customers share a phone number, it is told nothing until one of them is verified.
+
+Turn it off if your agent should treat every conversation as new. The change applies once you publish.
+
 ## Use a contact's details
 
-On a campaign call, you can use a column from your contact list by writing its name in double curly brackets. For example, a `due_date` column becomes <code>{"{" + "{due_date}" + "}"}</code>. If a contact has no value, the text is left empty, so write sentences that still make sense without it.
+On a campaign call, you can use a column from your contact list by writing its name in double curly brackets. For example, a `due_date` column becomes <code>{"{" + "{due_date}" + "}"}</code>. [Callbacks requested through the API](/recipes/call-one-customer) can send details in the same way. If a contact has no value, the text is left empty, so write sentences that still make sense without it.

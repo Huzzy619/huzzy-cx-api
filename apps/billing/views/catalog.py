@@ -49,5 +49,14 @@ async def get_rate_card(request):
                 ),
                 "note": "Flat price per answered WhatsApp call.",
             },
+            {
+                "key": "ai_messaging",
+                "label": "AI messaging, per 1,000 tokens",
+                "unit": "1,000 tokens",
+                "credits": settings.TEXT_AGENT_CREDITS_PER_1K_TOKENS,
+                "note": (
+                    "Plans include monthly credits. Only use beyond them is charged."
+                ),
+            },
         ],
     }

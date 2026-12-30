@@ -113,8 +113,14 @@ async def start_simulation_session(
     version_id=None,
     actor_identity: str = "designer",
     caller_number: str = "",
+    call_name: str = "",
+    demo: dict | None = None,
 ) -> SimulationSessionStart:
-    """Dispatch the voice worker into a browser test room (Murya-style)."""
+    """Dispatch the voice worker into a browser test room (Murya-style).
+
+    The home page demo names its calls (``call_name``) and passes ``demo``: the
+    voices the visitor may switch between and the longest the call may run.
+    """
 
     control = get_livekit_control()
     if control is None:
@@ -128,8 +134,8 @@ async def start_simulation_session(
     version, connection = await _prepare_simulation(
         voice_agent_id=voice_agent.pk, version_id=version_id
     )
-    call_id = f"sim-{uuid.uuid4()}"
-    room_name = f"sim-{voice_agent.id}-{uuid.uuid4().hex[:8]}"
+    call_id = call_name or f"sim-{uuid.uuid4()}"
+    room_name = call_name or f"sim-{voice_agent.id}-{uuid.uuid4().hex[:8]}"
     agent_name = settings.VOICE_AGENT_NAME
 
     metadata = {
@@ -146,6 +152,8 @@ async def start_simulation_session(
     }
     if caller:
         metadata["caller_number"] = caller
+    if demo:
+        metadata["demo"] = demo
     await control.create_agent_dispatch(
         room_name=room_name,
         agent_name=agent_name,

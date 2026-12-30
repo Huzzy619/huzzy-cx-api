@@ -51,6 +51,7 @@ from apps.identity.services.membership import (
     ListOrganisationsService,
     PreviewInvitationService,
     SwitchOrganisationService,
+    has_account,
 )
 from apps.identity.services.recovery import (
     request_password_reset,
@@ -138,7 +139,9 @@ def _require_user(context: SecurityContext) -> str:
 async def register_check_email(request, payload: CheckEmailInput):
     """Used on signup step 1 before collecting the organisation name."""
 
-    data = await CheckEmailAvailabilityService(email=str(payload.email)).process()
+    data = await CheckEmailAvailabilityService(
+        request, email=str(payload.email)
+    ).process()
     return EmailAvailabilityOut(**data)
 
 
@@ -486,4 +489,5 @@ async def preview_invitation(request, token: str):
         email=membership.user.email,
         full_name=membership.user.full_name,
         role=membership.role,
+        has_account=has_account(membership.user),
     )

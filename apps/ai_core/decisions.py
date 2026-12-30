@@ -11,6 +11,7 @@ from typing import Any
 
 from django.conf import settings
 
+from apps.ai_core.transcript import conversation_text
 from apps.common.db import release_db_connection
 
 logger = logging.getLogger(__name__)
@@ -25,11 +26,6 @@ _BEYOND_SCOPE = "query_is_beyond_agent_scope"
 _PAYMENT_DISPUTE = "payment_dispute_raised"
 _LEGAL = "legal_compliance_topic"
 
-_DIGITAL_ROUTE = "digital_route"
-_ESCALATE = "escalate"
-_HITL = "hitl"
-_TOOLS = "tools"
-_REPLY = "reply"
 
 _NOUL_YES = 0.7
 _FRUSTRATION_HANDOFF_SCORE = 1.5
@@ -42,14 +38,6 @@ class ChoiceDecision:
     source: str
     trace: dict
     signals: dict[str, float] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class DigitalRouteDecision:
-    route: str
-    confidence: float
-    source: str
-    trace: dict
 
 
 @dataclass(frozen=True)
@@ -364,88 +352,8 @@ async def decide_choice(*, transcript: str, history: str = "") -> ChoiceDecision
     )
 
 
-async def decide_digital_route(*, body: str) -> DigitalRouteDecision:
-    """Choose escalate / hitl / tools / reply for a digital message."""
-
-    text = (body or "").strip()
-    if not text:
-        return DigitalRouteDecision(
-            route=_REPLY,
-            confidence=0.0,
-            source="empty",
-            trace={"node": _DIGITAL_ROUTE, "source": "empty", "route": _REPLY},
-        )
-    if not _jev_available():
-        return DigitalRouteDecision(
-            route=_REPLY,
-            confidence=0.0,
-            source="disabled",
-            trace={"node": _DIGITAL_ROUTE, "source": "disabled", "route": _REPLY},
-        )
-    from typesafe_sdk import Choice
-
-    answers, source = await run_jev_decision(
-        state={"message": text[:2000]},
-        questions={
-            _DIGITAL_ROUTE: Choice(
-                instructions=(
-                    "Which next step should the digital assistant take for `message`?"
-                ),
-                criteria={
-                    _ESCALATE: ("Caller wants a human, agent, or manager now"),
-                    _HITL: (
-                        "Needs supervisor approval such as a refund "
-                        "or irreversible change"
-                    ),
-                    _TOOLS: ("Needs a lookup such as order or transaction status"),
-                    _REPLY: ("A normal conversational reply is enough for now"),
-                },
-            )
-        },
-        log_label="decide_digital_route",
-    )
-    if source != "ok" or not isinstance(answers, Mapping):
-        return DigitalRouteDecision(
-            route=_REPLY,
-            confidence=0.0,
-            source=source,
-            trace={"node": _DIGITAL_ROUTE, "source": source, "route": _REPLY},
-        )
-    answer = answers[_DIGITAL_ROUTE]
-    choice = str(answer.choice)
-    confidence = float(answer.confidence)
-
-    threshold = _confidence_threshold()
-    if confidence < threshold:
-        return DigitalRouteDecision(
-            route=_REPLY,
-            confidence=confidence,
-            source="jev_low_confidence",
-            trace={
-                "node": _DIGITAL_ROUTE,
-                "source": "jev_low_confidence",
-                "route": _REPLY,
-                "raw_choice": choice,
-                "confidence": confidence,
-            },
-        )
-    if choice not in {_ESCALATE, _HITL, _TOOLS, _REPLY}:
-        choice = _REPLY
-    return DigitalRouteDecision(
-        route=choice,
-        confidence=confidence,
-        source="jev",
-        trace={
-            "node": _DIGITAL_ROUTE,
-            "source": "jev",
-            "route": choice,
-            "confidence": confidence,
-        },
-    )
-
-
 async def decide_content_guardrails(*, body: str) -> GuardrailDecision:
-    """Safety screen for digital content. Fail-open to block on Jev miss."""
+    """Safety screen for digital content. Callers decide what a failed check means."""
 
     text = (body or "").strip()
     if not text:
@@ -577,7 +485,7 @@ _FOLLOWUP_SUPERVISOR = "supervisor_review"
 
 _FOLLOWUP_NOTE_BY_KIND = {
     _FOLLOWUP_NONE: "",
-    _FOLLOWUP_REVIEW: "Review the recorded disposition and confirm next steps.",
+    _FOLLOWUP_REVIEW: "Read the summary and decide the next step.",
     _FOLLOWUP_CALLBACK: "Schedule or confirm a callback with the customer.",
     _FOLLOWUP_SUPERVISOR: "Escalate to a supervisor for review.",
 }
@@ -608,7 +516,7 @@ def _postcall_state(
         "disposition_code": (disposition_code or "")[:120],
         "disposition_notes": (disposition_notes or "")[:1000],
         "has_human_handoff": bool(has_human_handoff),
-        "timeline": (timeline or [])[:40],
+        "timeline": conversation_text(timeline, max_chars=12_000),
     }
 
 
@@ -752,9 +660,10 @@ async def decide_postcall_outcome(
     signals[_FOLLOWUP_KIND] = kind_confidence
     if followup_kind not in _FOLLOWUP_NOTE_BY_KIND:
         followup_kind = _FOLLOWUP_NONE
-    if not needs_followup or kind_confidence < threshold:
+    if not needs_followup:
         followup_kind = _FOLLOWUP_NONE
-    elif followup_kind == _FOLLOWUP_NONE and needs_followup:
+    elif followup_kind == _FOLLOWUP_NONE or kind_confidence < threshold:
+        # Something is still open, so a person should decide what it needs.
         followup_kind = _FOLLOWUP_REVIEW
 
     confidence = max(sentiment_confidence, followup_noul, kind_confidence)

@@ -18,7 +18,11 @@ spec:
         - name: migrate
           image: kora/api:latest
           imagePullPolicy: IfNotPresent
-          args: ["true"]
+          # The home page demo must never hold up a release.
+          args:
+            - sh
+            - -c
+            - python manage.py set_up_public_demo || echo "Home page demo not refreshed"
           envFrom:
             - configMapRef:
                 name: kora-app

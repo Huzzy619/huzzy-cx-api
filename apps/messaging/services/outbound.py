@@ -43,7 +43,7 @@ async def send_outbound(
     ).afirst()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
-    channel = await _channel_for(interaction, organisation_id=organisation_id)
+    channel = await channel_for(interaction, organisation_id=organisation_id)
     await _require_channel_entitlement(channel, organisation_id=organisation_id)
 
     customer_key = interaction.customer_ref or interaction.from_number
@@ -122,7 +122,7 @@ async def send_outbound(
     return _result(message, duplicate=False)
 
 
-async def _channel_for(
+async def channel_for(
     interaction: Interaction, *, organisation_id: UUID
 ) -> MessagingChannel:
     """The channel the conversation came in on, else its connection's newest."""

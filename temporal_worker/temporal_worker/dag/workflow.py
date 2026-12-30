@@ -36,6 +36,7 @@ class VisualDagInterpreterWorkflow:
         self._agent_exit = ""
         self._agent_patch: dict = {}
         self._honest = False
+        self._seen_messages: set[str] = set()
 
     @workflow.run
     async def run(
@@ -56,6 +57,11 @@ class VisualDagInterpreterWorkflow:
         edges = [edge for edge in (dag.get("edges") or []) if isinstance(edge, dict)]
         state = dict(initial_state or {})
         state.setdefault("node", {})
+        # The message that started the run is delivered again by the outbox.
+        first = str(state.get("message_id") or "")
+        if first:
+            self._seen_messages.add(first)
+            self.messages = [m for m in self.messages if m.get("message_id") != first]
         current = self._entry(list(nodes.values()))
         steps = 0
         while current and steps < 100:
@@ -370,6 +376,10 @@ class VisualDagInterpreterWorkflow:
 
     @workflow.signal(name="message.received")
     async def message_received(self, payload: dict | None = None) -> None:
+        message_id = str((payload or {}).get("message_id") or "")
+        if message_id and message_id in self._seen_messages:
+            return
+        self._seen_messages.add(message_id)
         self.messages.append(payload or {})
 
     @workflow.signal(name="agent.session.completed")

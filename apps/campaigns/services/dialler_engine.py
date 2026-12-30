@@ -24,10 +24,12 @@ from apps.campaigns.services.dialler_lifecycle import complete_campaign
 from apps.campaigns.services.dialler_metrics import refresh_campaign_metrics
 from apps.campaigns.services.eligibility import (
     has_consent_evidence,
+    has_live_version,
     is_dialable_phone,
     is_dialling_setup_usable,
     is_number_blocked,
     is_valid_time_zone,
+    next_calling_time,
 )
 from apps.campaigns.state import HELD_STATES, OPEN_STATES, S, validate_transition
 from apps.common.base_service import BaseService
@@ -75,7 +77,7 @@ def _reserve_attempt(
         attempt_number=attempt_number,
         status=S.REQUESTED,
     )
-    version_id = _answering_version_id(campaign)
+    version_id = _answering_version_id(campaign, callback_request)
     return _DialPlan(
         attempt_id=attempt.id,
         connection=connection,
@@ -96,11 +98,16 @@ def _reserve_attempt(
     )
 
 
-def _answering_version_id(campaign):
-    """The attached workflow's opening agent, else the campaign's own."""
+def _answering_version_id(campaign, callback):
+    """The attached workflow's opening agent, else the campaign's own.
+
+    A callback uses the agent it was asked for. ``None`` leaves the call to the
+    contact centre's own agent.
+    """
 
     if campaign is None:
-        return None
+        agent = callback.voice_agent if callback else None
+        return agent.active_version_id if agent else None
     if campaign.workflow_definition_id:
         opening = opening_agent_version(
             organisation_id=campaign.organisation_id,
@@ -350,7 +357,13 @@ async def _drain_callbacks(*, now, budget: int) -> int:
 @atomic_core
 def _reserve_callback_dial(*, callback_id, now) -> _DialPlan | None:
     callback = (
-        CallbackRequest.objects.select_related("channel_connection", "organisation")
+        CallbackRequest.objects.select_related(
+            "channel_connection",
+            "organisation",
+            "contact_centre",
+            "interaction",
+            "voice_agent__active_version",
+        )
         .select_for_update(of=("self",))
         .get(pk=callback_id)
     )
@@ -363,19 +376,7 @@ def _reserve_callback_dial(*, callback_id, now) -> _DialPlan | None:
         if callback.preferred_at is not None and callback.preferred_at > now:
             return None
     if callback.expires_at and callback.expires_at <= now:
-        callback.status = CallbackRequest.Status.FAILED
-        callback.fail_reason = "expired"
-        callback.cancelled_at = now
-        callback.save(
-            update_fields=["status", "fail_reason", "cancelled_at", "updated_at"]
-        )
-        write_outbox_event(
-            organisation=callback.organisation,
-            aggregate_type="callback_request",
-            aggregate_id=callback.id,
-            event_type="callback.failed",
-            payload={"reason": "expired"},
-        )
+        _fail_callback(callback, "expired", now)
         return None
     if is_number_blocked(callback.organisation_id, callback.phone_number, now=now):
         callback.status = CallbackRequest.Status.CANCELLED
@@ -392,6 +393,18 @@ def _reserve_callback_dial(*, callback_id, now) -> _DialPlan | None:
             payload={"reason": "suppressed"},
         )
         return None
+    if callback.voice_agent and not has_live_version(callback.voice_agent):
+        # Never let another agent make a call this one was chosen for.
+        _fail_callback(callback, "agent_unavailable", now)
+        return None
+    if not _customer_asked(callback):
+        call_at = next_calling_time(now, callback.contact_centre.timezone)
+        if call_at > now:
+            # Moving the time keeps waiting callbacks out of the queue.
+            callback.status = CallbackRequest.Status.SCHEDULED
+            callback.preferred_at = call_at
+            callback.save(update_fields=["status", "preferred_at", "updated_at"])
+            return None
 
     backoff = int(_setting("CALLBACK_RETRY_AFTER_SECONDS", 60))
     if callback.last_attempt_at and (
@@ -418,6 +431,34 @@ def _reserve_callback_dial(*, callback_id, now) -> _DialPlan | None:
     callback.last_attempt_at = now
     callback.save(update_fields=["attempt_count", "last_attempt_at", "updated_at"])
     return plan
+
+
+def _customer_asked(callback: CallbackRequest) -> bool:
+    """The number belongs to a conversation, so its customer spoke to us.
+
+    They are called when they asked, at any hour. Any other number waits for
+    calling hours, because nothing shows its owner expects a call.
+    """
+
+    conversation = callback.interaction
+    return conversation is not None and callback.phone_number in (
+        conversation.from_number,
+        conversation.to_number,
+    )
+
+
+def _fail_callback(callback: CallbackRequest, reason: str, now) -> None:
+    callback.status = CallbackRequest.Status.FAILED
+    callback.fail_reason = reason
+    callback.cancelled_at = now
+    callback.save(update_fields=["status", "fail_reason", "cancelled_at", "updated_at"])
+    write_outbox_event(
+        organisation=callback.organisation,
+        aggregate_type="callback_request",
+        aggregate_id=callback.id,
+        event_type="callback.failed",
+        payload={"reason": reason},
+    )
 
 
 async def _drain_campaigns(*, now, budget: int) -> int:

@@ -24,6 +24,23 @@ def graph_api_version() -> str:
     return settings.META_GRAPH_API_VERSION
 
 
+def _other_text(kind: str, data: Any) -> str:
+    """What a tapped button, a list choice or a shared location says."""
+
+    if not isinstance(data, dict):
+        return ""
+    if kind == "button":
+        return str(data.get("text") or "")
+    if kind == "interactive":
+        chosen = data.get("button_reply") or data.get("list_reply") or {}
+        return str(chosen.get("title") or "")
+    if kind == "location":
+        place = [str(data[key]) for key in ("name", "address") if data.get(key)]
+        point = f"{data.get('latitude')}, {data.get('longitude')}"
+        return f"[Shared location] {', '.join([*place, point])}"
+    return ""
+
+
 class MetaCloudMessagingAdapter:
     provider_type = "meta_cloud"
 
@@ -86,6 +103,8 @@ class MetaCloudMessagingAdapter:
                             }
                         )
                         body = str(blob.get("caption") or "")
+                    else:
+                        body = _other_text(mtype, msg.get(mtype) or {})
                     ts = msg.get("timestamp")
                     try:
                         timestamp_ms = int(ts) * 1000 if ts else None

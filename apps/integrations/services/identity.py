@@ -8,7 +8,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
-from apps.common.db import atomic_core
+from apps.common.db import atomic_core, release_db_connection
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.outbox import write_outbox_event
 from apps.interactions.models import Interaction, VerificationChallenge
@@ -16,14 +16,64 @@ from apps.voice_agents.models import VoiceSession
 
 _TTL = timedelta(minutes=5)
 
+# Test conversations never text a real person.
+TEST_CODE = "123456"
+
 
 def _max_attempts() -> int:
     return int(getattr(settings, "IDENTITY_VERIFICATION_MAX_ATTEMPTS", 3) or 3)
 
 
 async def send_challenge(*, organisation_id, interaction_id) -> VerificationChallenge:
+    """Text the customer a code, if the business checks identity that way."""
+
+    from apps.connections.services.recognition import customer_number, recognise
+    from apps.customers.models import IdentityCheck
+    from apps.customers.services.identity_check import identity_method
+
     interaction = await _interaction(organisation_id, interaction_id)
-    return await _open_challenge(interaction=interaction, code=_issue_code())
+    method = await identity_method(interaction.organisation_id)
+    if method != IdentityCheck.Method.CODE:
+        raise ValidationError("This organisation does not check identity with a code.")
+    number = customer_number(interaction)
+    if (await recognise(interaction.organisation_id, number)).customer is None:
+        raise ValidationError("This number is not linked to one customer.")
+    return await text_code(interaction=interaction, number=number)
+
+
+async def text_code(*, interaction: Interaction, number: str) -> VerificationChallenge:
+    """Save a new code and text it. Raises when the text can't be sent."""
+
+    code = TEST_CODE if interaction.is_simulation else _issue_code()
+    challenge = await _open_challenge(interaction=interaction, code=code)
+    if interaction.is_simulation:
+        return challenge
+    from apps.notifications.messaging.sms.factory import SMSProviderFactory
+
+    name = interaction.organisation.name
+    await release_db_connection()
+    try:
+        await SMSProviderFactory.get_sms_provider().send_sms_async(
+            to=number,
+            text=(
+                f"{code} is your {name} code. It works for 5 minutes. "
+                "Only share it in the conversation you are having now."
+            ),
+        )
+    except Exception:
+        challenge.status = VerificationChallenge.Status.FAILED
+        await challenge.asave(update_fields=["status", "updated_at"])
+        raise
+    return challenge
+
+
+async def code_matches(*, interaction: Interaction, code: str) -> bool | None:
+    """Whether this is the code. None when no code is waiting."""
+
+    result = await _compare(interaction=interaction, code_hash=_hash(code))
+    if isinstance(result, ValidationError):
+        return None
+    return result.status == VerificationChallenge.Status.VERIFIED
 
 
 @atomic_core
@@ -51,6 +101,23 @@ async def check_challenge(*, organisation_id, interaction_id, code: str) -> dict
 
 @atomic_core
 def _check(*, interaction: Interaction, code_hash: str) -> dict | ValidationError:
+    challenge = _compare.sync(interaction=interaction, code_hash=code_hash)
+    if isinstance(challenge, ValidationError):
+        return challenge
+    verified = challenge.status == VerificationChallenge.Status.VERIFIED
+    if verified:
+        _mark_verified(interaction)
+    return {
+        "challenge_id": challenge.id,
+        "status": challenge.status,
+        "customer_verified": verified,
+    }
+
+
+@atomic_core
+def _compare(
+    *, interaction: Interaction, code_hash: str
+) -> VerificationChallenge | ValidationError:
     """Returns the refusal instead of raising so the expiry write commits."""
 
     challenge = (
@@ -73,19 +140,10 @@ def _check(*, interaction: Interaction, code_hash: str) -> dict | ValidationErro
         if challenge.attempts >= _max_attempts():
             challenge.status = VerificationChallenge.Status.FAILED
         challenge.save(update_fields=["attempts", "status", "updated_at"])
-        return {
-            "challenge_id": challenge.id,
-            "status": challenge.status,
-            "customer_verified": False,
-        }
+        return challenge
     challenge.status = VerificationChallenge.Status.VERIFIED
     challenge.save(update_fields=["status", "updated_at"])
-    _mark_verified(interaction)
-    return {
-        "challenge_id": challenge.id,
-        "status": VerificationChallenge.Status.VERIFIED,
-        "customer_verified": True,
-    }
+    return challenge
 
 
 def _mark_verified(interaction: Interaction) -> None:

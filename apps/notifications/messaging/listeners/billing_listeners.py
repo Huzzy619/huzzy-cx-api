@@ -10,4 +10,5 @@ def get_routing_actions() -> dict[str, Callable[[dict], Awaitable[None]]]:
         "billing.invoice_ready": billing_actions.send_invoice_ready,
         "billing.credits_topped_up": billing_actions.send_credits_topped_up,
         "billing.low_balance": billing_actions.send_low_balance,
+        "billing.ai_messaging_allowance": billing_actions.send_ai_messaging_allowance,
     }

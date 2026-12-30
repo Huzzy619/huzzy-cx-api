@@ -8,10 +8,22 @@ import logging
 import uuid
 
 from apps.ai_core import chat_model_configured, resolve_model_name
+from apps.ai_core.usage import ai_job
 from apps.common.db import atomic_core, release_db_connection
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.common.phone import require_phone
 from apps.voice_agents.models import ChatTestThread, VoiceAgent
+from apps.voice_agents.services.call_variables import (
+    apply_call_variables,
+    person_details,
+)
+from apps.voice_agents.services.chat_test_files import (
+    SentFile,
+    check_files,
+    keep_photos,
+    read_files,
+    with_photos,
+)
 from apps.voice_agents.services.sessions import resolve_version_for_simulation
 
 logger = logging.getLogger(__name__)
@@ -64,12 +76,29 @@ def _model_history(*, system: str, stored: list[dict]) -> list[dict]:
     return history
 
 
+def _with_person(config: dict, details: dict | None, phone_number: str) -> dict:
+    """The config a call to this person would get, placeholders filled."""
+
+    known = {key: value for key, value in (details or {}).items() if value.strip()}
+    values = person_details(known, phone_number=phone_number) if known else {}
+    return apply_call_variables(config, values)
+
+
+def _opening_section(greeting: str) -> str:
+    """The greeting is shown, not sent, so the model is told it was said."""
+
+    if not greeting.strip():
+        return ""
+    return f"\n\n# Already said\nYou opened this conversation with: {greeting}"
+
+
 async def _llm_reply(
     *,
     organisation_id,
     config: dict,
     stored: list[dict],
     message: str,
+    photos: list[dict] | None = None,
     caller_number: str = "",
 ) -> tuple[str | None, list[dict], str]:
     """The agent's reply, the tool rows it produced, and the model used."""
@@ -77,7 +106,11 @@ async def _llm_reply(
     from apps.voice_agents.prompting import compose_prompt_from_config
     from apps.voice_agents.services import suite_engine
     from apps.voice_agents.services.call_clock import local_now, with_clock
-    from apps.voice_agents.services.text_tools import agent_turn, load_toolbox
+    from apps.voice_agents.services.text_tools import (
+        agent_turn,
+        answer_as,
+        load_toolbox,
+    )
     from apps.voice_agents.tools import compose_subagent
 
     model = suite_engine.agent_model_name(config)
@@ -87,9 +120,10 @@ async def _llm_reply(
 
     config = with_clock(config, await local_now(organisation_id=organisation_id))
     toolbox = await load_toolbox(organisation_id=organisation_id, config=config)
-    toolbox.caller_number = caller_number
+    config = await answer_as(toolbox, caller_number)
     # Chat test is text modality even when the agent is voice-capable.
     system = compose_prompt_from_config(config).for_mode("text")
+    system += _opening_section(config.get("greeting") or "")
     for row in stored:
         if row.get("role") != "tool":
             continue
@@ -109,11 +143,13 @@ async def _llm_reply(
             except ValidationError:
                 pass  # the sub-agent was renamed since; keep the main prompt
     history = _model_history(system=system, stored=stored)
-    history.append({"role": "user", "content": message})
+    said = [{"type": "text", "text": message}, *photos] if photos else message
+    history.append({"role": "user", "content": said})
     try:
         agent = suite_engine.agent_model(config)
         await release_db_connection()  # agent_turn also releases before each model call
-        turn = await agent_turn(agent, history, toolbox)
+        async with ai_job("agent_try_out", organisation_id=organisation_id):
+            turn = await agent_turn(agent, history, toolbox)
     except Exception:  # noqa: BLE001
         logger.exception("Chat test LLM reply failed")
         return None, [], ""
@@ -128,9 +164,12 @@ async def run_chat_test(
     thread_id: str | None = None,
     version_id=None,
     caller_number: str = "",
+    details: dict[str, str] | None = None,
+    files: list[SentFile] | None = None,
 ) -> dict:
-    if not message.strip():
+    if not message.strip() and not files:
         raise ValidationError("message is required.")
+    check_files(files or [])
     caller = ""
     if caller_number.strip():
         caller = require_phone(
@@ -142,12 +181,15 @@ async def run_chat_test(
         thread_key=thread_id or str(uuid.uuid4()),
         version_id=version_id,
     )
-    turn = {"role": "user", "content": message.strip()}
+    read = await read_files(files or [])
+    said = "\n".join(part for part in [message.strip(), *read.words] if part)
+    turn = {"role": "user", "content": said}
     reply, tool_rows, model = await _llm_reply(
         organisation_id=voice_agent.organisation_id,
-        config=version.config,
-        stored=history,
-        message=turn["content"],
+        config=_with_person(version.config, details, caller),
+        stored=await with_photos(voice_agent.pk, thread_key, history),
+        message=said,
+        photos=read.photos,
         caller_number=caller,
     )
     if not reply:
@@ -156,6 +198,7 @@ async def run_chat_test(
             "The AI model did not answer. Check AI_MODEL and its API key."
         )
 
+    await keep_photos(voice_agent.pk, thread_key, len(history), read.photos)
     messages = await _append_turn(
         voice_agent_id=voice_agent.pk,
         thread_key=thread_key,

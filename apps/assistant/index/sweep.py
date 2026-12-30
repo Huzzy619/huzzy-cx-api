@@ -18,6 +18,7 @@ from apps.assistant.index.writer import index_interaction
 from apps.assistant.tools.freshness import PROCESSING
 from apps.interactions.analytics.metrics import FINISHED
 from apps.interactions.models import Interaction
+from apps.public_demo.origin import DEMO_CALL_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,8 @@ def candidates(*, since: datetime | None, organisation_id=None):
     is_sample = Q(metadata__has_key="is_sample") & Q(metadata__is_sample=True)
     qs = (
         Interaction.objects.exclude(is_sample)
+        # What visitors say on the home page is never searched.
+        .exclude(is_simulation=True, provider_call_id__startswith=DEMO_CALL_PREFIX)
         .annotate(
             last_message=Max("messages__created_at"),
             last_summary=Max("summaries__updated_at"),

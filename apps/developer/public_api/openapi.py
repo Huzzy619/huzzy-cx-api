@@ -49,6 +49,17 @@ _BAD_ID = {
 }
 
 
+BAD_REQUESTS: dict[str, dict[str, Any]] = {
+    "Campaigns": {"detail": "Only running campaigns can be paused."},
+    "Callbacks": {"detail": "Choose a voice agent that is active and published."},
+    "Webhook endpoints": {
+        "code": "validation_error",
+        "message": "Enter a full https:// address for the endpoint.",
+        "context": {},
+    },
+}
+
+
 def _forbidden(scope: str) -> dict[str, Any]:
     return {
         "code": "permission_denied",
@@ -87,12 +98,10 @@ def _errors(operation: PublicOperation) -> dict[str, Any]:
             {"code": "rate_limited", "message": "Too many requests.", "context": {}},
         ),
     }
-    if operation.method == "post":
+    if operation.method in ("post", "patch"):
         errors["400"] = _error(
-            "The request is not allowed in the current state.",
-            {"detail": "Only running campaigns can be paused."}
-            if operation.tag == "Campaigns"
-            else {"detail": "Send an interaction or a voice channel."},
+            "The request is not allowed, or not in the current state.",
+            BAD_REQUESTS[operation.tag],
         )
     if operation.path.count("{") > 1:
         errors["404"] = _error(
@@ -125,6 +134,8 @@ def _success(operation: PublicOperation, source: dict) -> dict[str, Any]:
     code = next(code for code in source["responses"] if str(code).startswith("2"))
     content = source["responses"][code].get("content", {})
     schema = content.get("application/json", {}).get("schema")
+    if schema is None and operation.operation_id not in examples.RESPONSES:
+        return {str(code): {"description": "Success. Nothing is returned."}}
     documented = DICT_RESPONSES.get(operation.operation_id)
     if documented:
         schema = {"$ref": f"{SCHEMA_REF}{documented.__name__}"}
@@ -231,7 +242,8 @@ def build_public_openapi() -> dict[str, Any]:
         "info": {
             "title": "Kora API",
             "version": source["info"]["version"],
-            "description": "Read conversations, run campaigns and request callbacks.",
+            "description": "Read conversations, run campaigns, request callbacks "
+            "and manage webhooks.",
         },
         "servers": [{"url": f"{settings.DEVELOPER_DOCS_API_URL}/api/v1"}],
         "tags": [{"name": n, "description": text} for n, text in TAGS.items()],

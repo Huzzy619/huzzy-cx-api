@@ -12,5 +12,6 @@ async def get_support_case(
     return await SupportCase.objects.filter(
         organisation=organisation,
         customer=customer,
-        reference=reference,
+        # People read a reference out in groups: "482 157".
+        reference__in={reference.strip(), "".join(reference.split())},
     ).afirst()

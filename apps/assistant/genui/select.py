@@ -12,7 +12,7 @@ for twelve categories or fewer, tables otherwise.
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from apps.assistant.genui.surfaces import Piece
@@ -441,9 +441,30 @@ def _figures_row(data, args, title, source) -> Piece:
     return Piece("StatRow", {"items": items, "source": source})
 
 
+def every_day(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """The daily groups with the quiet days put back, so a chart's days are
+    evenly spaced. A quiet day has no conversations, and no rate."""
+
+    found = {group["key"]: group for group in data["groups"]}
+    # The lookup keeps the latest days of a very long range.
+    cut = data.get("group_count", 0) > len(found)
+    day = date.fromisoformat(min(found) if cut else data["from"][:10])
+    # The range stops just before "to", which may be midnight.
+    end = datetime.fromisoformat(data["to"]) - timedelta(microseconds=1)
+    quiet = 0 if key == "conversations" else None
+    days = []
+    while day <= end.date():
+        value = found.get(day.isoformat(), {}).get(key, quiet)
+        days.append({"label": f"{day:%-d %b}", key: value})
+        day += timedelta(days=1)
+    return days
+
+
 def _group_chart(key: str):
     def build(data, args, title, source) -> Piece:
         groups = data["groups"]
+        if data["group_by"] == "day":
+            groups = every_day(data, key)
         label = METRICS[key][0]
         return Piece(
             "Chart",

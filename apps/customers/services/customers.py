@@ -7,10 +7,10 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError
 from django.http import Http404
 
-from apps.audit.models import arecord_audit_event
+from apps.audit.models import arecord_audit_event, record_audit_event
 from apps.common.base_service import BaseService
 from apps.common.db import atomic_core
-from apps.common.exceptions import ValidationError
+from apps.common.exceptions import NotFoundError, ValidationError
 from apps.common.pagination import PagedRows
 from apps.common.phone import require_phone
 from apps.customers.models import Customer, CustomerIdentifier
@@ -18,7 +18,7 @@ from apps.customers.repositories import (
     customer_identifier_repository,
     customer_repository,
 )
-from apps.identity.services.otp import mask_phone
+from apps.identity.services.otp import mask_email, mask_phone
 from apps.interactions.repositories import interaction_repository
 from apps.organisations.repositories import organisation_repository
 
@@ -29,28 +29,71 @@ def _create_customer(
     organisation,
     display_name: str = "",
     external_reference: str = "",
+    email: str = "",
     phone: str = "",
 ) -> Customer:
     customer = customer_repository.create(
         organisation=organisation,
         display_name=display_name,
         external_reference=external_reference,
+        email=email,
     )
-    if phone.strip():
-        normalised = require_phone(
-            phone, "Enter a valid phone number, including country code."
+    _add_phone(customer, phone)
+    return customer
+
+
+def _add_phone(customer: Customer, phone: str) -> None:
+    if not phone.strip():
+        return
+    normalised = require_phone(
+        phone, "Enter a valid phone number, including country code."
+    )
+    owner = customer_identifier_repository.filter(
+        organisation_id=customer.organisation_id,
+        identifier_type=CustomerIdentifier.Type.PHONE,
+        normalized_value=normalised,
+    ).first()
+    if owner is not None and owner.customer_id == customer.pk:
+        return
+    try:
+        customer_identifier_repository.create(
+            organisation_id=customer.organisation_id,
+            customer=customer,
+            identifier_type=CustomerIdentifier.Type.PHONE,
+            normalized_value=normalised,
         )
-        try:
-            customer_identifier_repository.create(
-                organisation=organisation,
-                customer=customer,
-                identifier_type=CustomerIdentifier.Type.PHONE,
-                normalized_value=normalised,
-            )
-        except IntegrityError as exc:
-            raise ValidationError(
-                "That phone number is already linked to a customer."
-            ) from exc
+    except IntegrityError as exc:
+        raise ValidationError(
+            "That phone number is already linked to a customer."
+        ) from exc
+
+
+@atomic_core
+def update_customer(
+    *, organisation_id, customer_id, user_id, changes: dict[str, Any]
+) -> Customer:
+    customer = (
+        customer_repository.filter(organisation_id=organisation_id, id=customer_id)
+        .select_for_update()
+        .first()
+    )
+    if customer is None:
+        raise NotFoundError("Customer not found.")
+    phone = changes.pop("phone", "")
+    for name, value in changes.items():
+        setattr(customer, name, value.strip())
+    customer.save()
+    _add_phone(customer, phone)
+    record_audit_event(
+        organisation=customer.organisation,
+        actor_type="user",
+        actor_id=str(user_id),
+        action="customer.updated",
+        resource_type="Customer",
+        resource_id=str(customer.pk),
+        # Which fields, never the values.
+        metadata={"fields": sorted([*changes, *(["phone"] if phone else [])])},
+    )
     return customer
 
 
@@ -75,6 +118,7 @@ async def _with_contact(customers: list[Customer]) -> list[dict]:
             "id": customer.id,
             "display_name": customer.display_name,
             "external_reference": customer.external_reference,
+            "email": mask_email(customer.email),
             "conversation_count": count,
             "last_contact_at": last,
         }
@@ -131,7 +175,11 @@ def _identifier_out(row: CustomerIdentifier) -> dict[str, Any]:
     }
 
 
-async def customer_detail(*, organisation_id, customer_id: UUID) -> dict[str, Any]:
+async def customer_detail(
+    *, organisation_id, customer_id: UUID, full_email: bool = False
+) -> dict[str, Any]:
+    """One customer. ``full_email`` is for people who may edit them."""
+
     customer = await GetCustomerService(
         organisation_id=organisation_id, customer_id=customer_id
     ).process()
@@ -145,8 +193,28 @@ async def customer_detail(*, organisation_id, customer_id: UUID) -> dict[str, An
         "id": customer.id,
         "display_name": customer.display_name,
         "external_reference": customer.external_reference,
+        "email": customer.email if full_email else mask_email(customer.email),
+        "crm": await _crm_person(customer),
         "created_at": customer.created_at,
         "identifiers": identifiers,
+    }
+
+
+async def _crm_person(customer: Customer) -> dict[str, Any] | None:
+    from apps.connections.models import CrmPerson
+
+    person = await (
+        CrmPerson.objects.filter(customer=customer)
+        .select_related("connection")
+        .afirst()
+    )
+    if person is None:
+        return None
+    return {
+        "crm": person.connection.get_provider_display(),
+        "name": person.name,
+        "owner_name": person.owner_name,
+        "url": person.url,
     }
 
 

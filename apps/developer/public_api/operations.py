@@ -14,8 +14,12 @@ INTERACTIONS = f"{WORKSPACE}/interactions"
 CAMPAIGNS = f"{WORKSPACE}/campaigns"
 CALLBACKS = f"{CAMPAIGNS}/callbacks"
 
+VOICE_AGENTS = f"{WORKSPACE}/voice-agents"
+ENDPOINTS = f"{WORKSPACE}/developers/webhook-endpoints"
+
 ONE_INTERACTION = INTERACTIONS + "/{interaction_id}"
 ONE_CAMPAIGN = CAMPAIGNS + "/{campaign_id}"
+ONE_ENDPOINT = ENDPOINTS + "/{endpoint_id}"
 ONE_IMPORT = ONE_CAMPAIGN + "/audience/imports/{import_id}"
 
 
@@ -38,6 +42,9 @@ TAGS: dict[str, str] = {
     "Support cases": "Cases opened during or after a conversation.",
     "Campaigns": "Outbound calling campaigns: progress, results and run control.",
     "Callbacks": "Ask Kora to call a customer back.",
+    "Voice agents": "The AI agents in your workspace.",
+    "Voice channels": "The numbers Kora can call from.",
+    "Webhook endpoints": "Where Kora sends your workspace's events.",
     "Pricing": "Plans and credit rates. These endpoints need no API key.",
 }
 
@@ -151,7 +158,8 @@ OPERATIONS: tuple[PublicOperation, ...] = (
         "getCustomer",
         "Customers",
         "Retrieve a customer",
-        "Returns one customer with their identifiers. Phone numbers are masked.",
+        "Returns one customer with their identifiers. Phone numbers and email "
+        "addresses are masked.",
         Permission.INTERACTIONS_READ,
     ),
     # --- Support cases ------------------------------------------------------
@@ -326,8 +334,10 @@ OPERATIONS: tuple[PublicOperation, ...] = (
         "Asks Kora to call a customer. Send either an `interaction_id`, to use "
         "that conversation's number and voice channel, or both `phone_number` and "
         "`channel_connection_id`. Without a `preferred_at` in the future, the "
-        "call is placed as soon as possible. **This places a real call and uses "
-        "credits.**",
+        "call is placed as soon as possible.\n\nA number that isn't part of the "
+        "conversation you send is only called between 09:00 and 17:00 in the "
+        "contact centre's time zone. Outside those hours, `preferred_at` moves to "
+        "the next opening.\n\n**This places a real call and uses credits.**",
         Permission.CALLBACKS_CREATE,
     ),
     PublicOperation(
@@ -339,6 +349,120 @@ OPERATIONS: tuple[PublicOperation, ...] = (
         "Cancels a callback that has not finished. Cancelling one that is "
         "already completed or cancelled changes nothing and returns it as is.",
         Permission.CALLBACKS_CREATE,
+    ),
+    # --- Voice agents and channels -------------------------------------------
+    PublicOperation(
+        "get",
+        VOICE_AGENTS,
+        "listVoiceAgents",
+        "Voice agents",
+        "List voice agents",
+        "Returns your workspace's voice agents by name. Their instructions and "
+        "settings are never included.",
+        Permission.VOICE_AGENTS_READ,
+    ),
+    PublicOperation(
+        "get",
+        VOICE_AGENTS + "/{agent_id}",
+        "getVoiceAgent",
+        "Voice agents",
+        "Retrieve a voice agent",
+        "Returns one voice agent, without its instructions or settings.",
+        Permission.VOICE_AGENTS_READ,
+    ),
+    PublicOperation(
+        "get",
+        f"{WORKSPACE}/voice-channels",
+        "listVoiceChannels",
+        "Voice channels",
+        "List voice channels",
+        "Returns the numbers Kora can call from. Use the `id` as the "
+        "`channel_connection_id` of a callback.",
+        Permission.CALLBACKS_READ,
+    ),
+    # --- Webhook endpoints ----------------------------------------------------
+    PublicOperation(
+        "get",
+        ENDPOINTS,
+        "listWebhookEndpoints",
+        "Webhook endpoints",
+        "List endpoints",
+        "Returns the addresses that receive your workspace's events.",
+        Permission.WEBHOOKS_MANAGE,
+    ),
+    PublicOperation(
+        "post",
+        ENDPOINTS,
+        "createWebhookEndpoint",
+        "Webhook endpoints",
+        "Add an endpoint",
+        "Starts sending events to an `https` address. **Events carry data about your "
+        "workspace, so only add an address you control.**",
+        Permission.WEBHOOKS_MANAGE,
+    ),
+    PublicOperation(
+        "patch",
+        ONE_ENDPOINT,
+        "updateWebhookEndpoint",
+        "Webhook endpoints",
+        "Change an endpoint",
+        "Changes only the fields you send. Set `disabled` to `true` to pause it.",
+        Permission.WEBHOOKS_MANAGE,
+    ),
+    PublicOperation(
+        "delete",
+        ONE_ENDPOINT,
+        "deleteWebhookEndpoint",
+        "Webhook endpoints",
+        "Delete an endpoint",
+        "Stops sending events to the address, for good.",
+        Permission.WEBHOOKS_MANAGE,
+    ),
+    PublicOperation(
+        "get",
+        f"{ONE_ENDPOINT}/secret",
+        "getWebhookSecret",
+        "Webhook endpoints",
+        "Get the signing secret",
+        "Returns the secret used to check that an event came from Kora.",
+        Permission.WEBHOOKS_MANAGE,
+    ),
+    PublicOperation(
+        "post",
+        f"{ONE_ENDPOINT}/secret/rotate",
+        "rotateWebhookSecret",
+        "Webhook endpoints",
+        "Replace the signing secret",
+        "Returns a new secret. Kora signs with both the old and the new one for 24 "
+        "hours, so you can switch without missing an event.",
+        Permission.WEBHOOKS_MANAGE,
+    ),
+    PublicOperation(
+        "post",
+        f"{ONE_ENDPOINT}/test",
+        "sendWebhookTest",
+        "Webhook endpoints",
+        "Send a test event",
+        "Sends an example of one event to the endpoint.",
+        Permission.WEBHOOKS_MANAGE,
+    ),
+    PublicOperation(
+        "get",
+        f"{ONE_ENDPOINT}/deliveries",
+        "listWebhookDeliveries",
+        "Webhook endpoints",
+        "List deliveries",
+        "Returns the latest 50 deliveries to the endpoint and how your server replied.",
+        Permission.WEBHOOKS_MANAGE,
+    ),
+    PublicOperation(
+        "post",
+        ONE_ENDPOINT + "/deliveries/{message_id}/retry",
+        "retryWebhookDelivery",
+        "Webhook endpoints",
+        "Send a delivery again",
+        "Sends the same event to the endpoint once more.",
+        Permission.WEBHOOKS_MANAGE,
     ),
     # --- Pricing ------------------------------------------------------------
     PublicOperation(
@@ -368,6 +492,9 @@ LEFT_OUT: dict[tuple[str, str], str] = {
     ("get", f"{WORKSPACE}/notifications"): _PERSON,
     ("get", f"{WORKSPACE}/notifications/preferences"): _PERSON,
     ("get", f"{WORKSPACE}/integrations/tool-labels"): _CONSOLE_VIEW,
+    ("get", f"{WORKSPACE}/tickets"): _CONSOLE_VIEW,
+    ("get", f"{WORKSPACE}/crm"): _CONSOLE_VIEW,
+    ("get", f"{WORKSPACE}/customers/identity-check"): _CONSOLE_VIEW,
     ("get", f"{CAMPAIGNS}/board"): _CONSOLE_VIEW,
     ("get", f"{CAMPAIGNS}/audience-template"): _IMPORTER,
     ("get", f"{CAMPAIGNS}/audience-template.csv"): _IMPORTER,

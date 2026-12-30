@@ -5,15 +5,11 @@ fills a fixed schema with LangChain's ``with_structured_output``, so the
 result is validated, not free text. Only the redacted transcript is sent.
 """
 
-import json
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from apps.ai_core.chat import structured_model
-
-_MAX_LINES = 400
-_MAX_CHARS = 24_000
 
 INSTRUCTIONS = (
     "You read a contact-centre call transcript and record only what it says. "
@@ -54,20 +50,6 @@ class DeepExtraction(BaseModel):
     customer_sentiment: Literal["positive", "neutral", "negative", "unclear"] = (
         "unclear"
     )
-
-
-def transcript_text(timeline: list[dict]) -> str:
-    """One line per utterance or event, newest cut first when too long."""
-    lines: list[str] = []
-    for item in timeline[:_MAX_LINES]:
-        payload = item.get("payload") or {}
-        text = payload.get("text") if isinstance(payload, dict) else None
-        if text:
-            lines.append(str(text))
-        else:
-            body = json.dumps(payload, default=str)[:300]
-            lines.append(f"[{item.get('event_type', 'event')}] {body}")
-    return "\n".join(lines)[:_MAX_CHARS]
 
 
 async def extract(model, transcript: str) -> DeepExtraction:

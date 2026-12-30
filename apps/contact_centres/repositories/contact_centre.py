@@ -1,6 +1,9 @@
 from apps.common.base_repository import BaseRepository
 from apps.contact_centres.models import ChannelConnection, ContactCentre, Queue
 
+# Stands in for a number on browser test calls; nobody can be called from it.
+SIMULATION_NUMBER = "simulation"
+
 
 class ContactCentreRepository(BaseRepository[ContactCentre]):
     model = ContactCentre
@@ -48,6 +51,17 @@ class ChannelConnectionRepository(BaseRepository[ChannelConnection]):
 
     async def for_centre(self, centre: ContactCentre) -> list[ChannelConnection]:
         qs = self.filter(contact_centre=centre).order_by("inbound_number")
+        return [connection async for connection in qs]
+
+    async def voice_channels(self, organisation_id) -> list[ChannelConnection]:
+        qs = (
+            self.filter(
+                organisation_id=organisation_id,
+                channel=ChannelConnection.Channel.VOICE,
+            )
+            .exclude(inbound_number=SIMULATION_NUMBER)
+            .order_by("inbound_number")
+        )
         return [connection async for connection in qs]
 
 

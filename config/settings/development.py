@@ -3,6 +3,7 @@
 from .base import *  # noqa: F403
 
 DEBUG = True
+API_DOCS_ENABLED = True
 
 ALLOWED_HOSTS = ["*"]
 
@@ -24,3 +25,7 @@ PUSH_APP_ENVIRONMENT = env.str("PUSH_APP_ENVIRONMENT", default="development")  #
 
 # Local runs and e2e suites submit the contact form many times an hour.
 PUBLIC_LEAD_RATE_LIMIT = env.int("PUBLIC_LEAD_RATE_LIMIT", default=500)  # noqa: F405
+
+# The same suites sign up a new business for almost every test.
+AUTH_SIGNUP_ATTEMPT_LIMIT = env.int("AUTH_SIGNUP_ATTEMPT_LIMIT", default=5000)  # noqa: F405
+AUTH_LOGIN_IP_LIMIT = env.int("AUTH_LOGIN_IP_LIMIT", default=5000)  # noqa: F405

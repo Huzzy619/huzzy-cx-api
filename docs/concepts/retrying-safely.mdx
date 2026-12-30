@@ -11,6 +11,7 @@ If a request times out, you can't tell whether it worked. What to do depends on 
 | Any `GET` | Yes. It changes nothing. |
 | Finish a campaign, or cancel a callback | Yes. Once done, repeating it changes nothing. |
 | Start, pause or resume a campaign | Yes, but the second one returns `400` if the first worked. Read the campaign to check its `status`. |
+| Add a webhook endpoint | **No.** List your endpoints first, or events may arrive twice. |
 | Request a callback | **No.** Each request creates another callback, and another call. |
 
 ## Avoid calling a customer twice
