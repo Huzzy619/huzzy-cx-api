@@ -3367,9 +3367,17 @@
             "title": "Caller Number",
             "type": "string"
           },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 30,
+            "title": "Details",
+            "type": "object"
+          },
           "message": {
+            "default": "",
             "maxLength": 4000,
-            "minLength": 1,
             "title": "Message",
             "type": "string"
           },
@@ -3398,9 +3406,6 @@
             "title": "Version Id"
           }
         },
-        "required": [
-          "message"
-        ],
         "title": "ChatTestInput",
         "type": "object"
       },
@@ -28884,6 +28889,54 @@
         ]
       }
     },
+    "/api/v1/{organisation_id}/integrations/knowledge/sources/{source_id}/documents/{document_id}/retry": {
+      "post": {
+        "operationId": "apps_integrations_views_knowledge_retry_knowledge_document",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocumentRead"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Retry Knowledge Document",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
     "/api/v1/{organisation_id}/integrations/knowledge/status": {
       "get": {
         "operationId": "apps_integrations_views_knowledge_get_knowledge_status",
@@ -36912,6 +36965,74 @@
           }
         ],
         "summary": "Test Chat",
+        "tags": [
+          "voice-agents"
+        ]
+      }
+    },
+    "/api/v1/{organisation_id}/voice-agents/{agent_id}/test-chat/files": {
+      "post": {
+        "description": "A test message with photos or voice notes.\n\nA form holds text only, so ``chat`` is a ``ChatTestInput`` as JSON.",
+        "operationId": "apps_voice_agents_views_agents_test_chat_with_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "chat": {
+                    "title": "Chat",
+                    "type": "string"
+                  },
+                  "files": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "title": "Files",
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "chat",
+                  "files"
+                ],
+                "title": "MultiPartBodyParams",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTestOutput"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Test Chat With Files",
         "tags": [
           "voice-agents"
         ]
