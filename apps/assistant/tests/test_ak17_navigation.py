@@ -1,6 +1,9 @@
 """The page registry Ask Kora navigates by (AK17, ASK-VOICE-50 to 55)."""
 
+from pathlib import Path
+
 import pytest
+from django.conf import settings
 from django.core.management import call_command
 
 from apps.assistant.context.navigation import (
@@ -9,6 +12,7 @@ from apps.assistant.context.navigation import (
     WEB_EXCLUDED,
     navigation_json,
 )
+from apps.assistant.management.commands.export_assistant_pages import CLIENT_COPIES
 
 pytestmark = pytest.mark.unit
 
@@ -51,6 +55,11 @@ def test_navigation_is_part_of_the_exported_registry():
     assert len(exported["pages"]) >= 19
 
 
-def test_the_client_copies_are_up_to_date():
+@pytest.mark.parametrize("copy", CLIENT_COPIES)
+def test_the_client_copies_are_up_to_date(copy):
     # Fails when pages.py or navigation.py changed and the apps lack the new file.
-    call_command("export_assistant_pages", "--check")
+    path = Path(settings.BASE_DIR) / copy
+    repo = Path(settings.BASE_DIR).parent / Path(copy).parts[1]
+    if not repo.is_dir():
+        pytest.skip(f"{repo.name} is not checked out next to this repo")
+    call_command("export_assistant_pages", str(path), "--check")
