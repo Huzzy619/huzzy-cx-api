@@ -390,9 +390,10 @@ PUBLIC_WEBHOOK_BASE_URL = env.str(
     "PUBLIC_WEBHOOK_BASE_URL", default="http://localhost:8000"
 )
 # The API address shown in the developer docs (docs/). Always the live one, so it
-# does not follow PUBLIC_API_BASE_URL.
+# does not follow PUBLIC_API_BASE_URL. Change it to https://api.kora.cx once the
+# API is hosted there, then run: python manage.py export_public_openapi
 DEVELOPER_DOCS_API_URL = env.str(
-    "DEVELOPER_DOCS_API_URL", default="https://api.kora.cx"
+    "DEVELOPER_DOCS_API_URL", default="https://koracx.vercel.app"
 )
 
 TELEPHONY_PROVIDER = env.str("TELEPHONY_PROVIDER", default="livekit")

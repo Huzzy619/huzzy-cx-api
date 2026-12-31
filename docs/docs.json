@@ -4,7 +4,7 @@
   "name": "Kora",
   "description": "Build AI agents for your customers and connect them to your systems.",
   "variables": {
-    "api-url": "https://api.kora.cx"
+    "api-url": "https://koracx.vercel.app"
   },
   "colors": {
     "primary": "#b54318",
