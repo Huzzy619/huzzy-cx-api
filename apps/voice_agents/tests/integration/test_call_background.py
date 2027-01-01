@@ -133,7 +133,7 @@ async def test_a_call_starts_with_the_topic_and_gets_the_rest_once_verified(
     config = started["config"]
     for prompt in (config["system_prompt"], config["sub_agents"][0]["system_prompt"]):
         assert "WhatsApp: card delivery" in prompt
-        assert "Friday" not in prompt
+        assert "new card by" not in prompt
 
     assert "recall_past_conversations" in started["verified_tools"]
     assert "recall_past_conversations" not in started["unverified_tools"]
