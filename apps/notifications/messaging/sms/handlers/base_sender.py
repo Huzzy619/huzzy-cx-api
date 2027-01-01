@@ -1,3 +1,6 @@
+"""What every SMS provider must offer."""
+
+
 class BaseSMSSender:
     name = "base"
 

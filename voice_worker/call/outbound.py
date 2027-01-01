@@ -43,15 +43,19 @@ def dial_options(
     *, ringing_duration: int | None = None, media_encryption: str | None = None
 ) -> dict[str, Any]:
     """Extra CreateSIPParticipantRequest fields from the agent's call config."""
+
     options: dict[str, Any] = {}
+
     if ringing_duration:
         options["ringing_timeout"] = Duration(seconds=int(ringing_duration))
+
     mode = (media_encryption or "").strip().lower()
     if mode:
         if mode in _ENCRYPTION:
             options["media_encryption"] = _ENCRYPTION[mode]
         else:
             logger.warning("Ignoring unknown media_encryption %r", media_encryption)
+
     return options
 
 
@@ -69,6 +73,7 @@ def classify_dial_failure(sip_status_code: int) -> str:
         return "busy"
     if sip_status_code in _NO_ANSWER:
         return "no_answer"
+
     return "failed"
 
 
@@ -120,36 +125,43 @@ async def place_outbound_call(
             logger.info("Outbound call not answered (SIP %s)", code)
             await _report(classify_dial_failure(code), code)
             await _end(job, "call not answered")
+
             return False
         except Exception:
             logger.exception("Could not place the outbound call")
             await _report("failed")
             await _end(job, "dial failed")
+
             return False
 
         if detector is None:
             await _report("answered")
             return True
+
         # "Answered" waits for the verdict: a full mailbox also picks up, and
         # reporting it as answered would use up the contact's remaining attempts.
         if CALLEE_IDENTITY not in job.room.remote_participants:
             await _report("no_answer")
             await _end(job, "callee left")
             return False
+
         try:
             result = await detector.execute()
         except Exception:
             logger.exception("Answering-machine detection failed")
             await _report("failed")
             await _end(job, "answering machine detection failed")
+
             return False
 
     await _record_verdict(client, voice_session_id, result)
     status = _dial_status(result)
     await _report(status)
+
     if status != "answered" or _left_voicemail(result):
         await _end(job, "answering machine or lost call")
         return False
+
     return True
 
 
@@ -165,23 +177,28 @@ def _dial_status(result: Any) -> str:
         return "answered"
     if result.is_error:
         return "failed"
+
     if (
         result.reason == AMDReason.PARTICIPANT_DISCONNECTED
         or result.category == AMDCategory.MACHINE_UNAVAILABLE
     ):
         return "no_answer"
+
     return "answered"
 
 
 def _detector(session: Any, enabled: bool, capabilities: Capabilities) -> Any:
     if not enabled:
         return nullcontext()
+
     options: dict[str, Any] = {"participant_identity": CALLEE_IDENTITY}
+
     if not capabilities.inference_credentials:
         # None means the agent's own LLM and transcripts. Left unset, the SDK
         # reaches for LiveKit Inference, even with only a self-hosted key.
         options["llm"] = None
         options["stt"] = None
+
     return AMD(session, **options)
 
 

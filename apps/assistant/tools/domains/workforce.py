@@ -61,8 +61,10 @@ async def visible_agent(ctx: ToolContext, agent_id: UUID | None):
         if me is None:
             raise NotFoundError("You don't have an agent profile.")
         return me
+
     if ctx.own:
         raise NotFoundError("Agent not found.")
+
     return await GetAgentService(ctx.organisation_id, agent_id).process()
 
 
@@ -84,9 +86,11 @@ async def visible_agent(ctx: ToolContext, agent_id: UUID | None):
 )
 async def list_teams(ctx: ToolContext, args: NoArgs) -> dict:
     teams = await ListTeamsWithCountsService(ctx.organisation_id).process()
+
     if ctx.own:
         me = await my_profile(ctx)
         teams = [team for team in teams if me is not None and team.id == team_of(me)]
+
     return {
         "items": [
             {
@@ -125,15 +129,24 @@ class RosterArgs(BaseModel):
     mirrors=f"{VIEWS}.list_agents",
 )
 async def team_roster(ctx: ToolContext, args: RosterArgs) -> dict:
+    """The people in a team.
+
+    Someone limited to their own work may only see their own team. Another team is
+    reported as not found, so its existence is not given away.
+    """
+
     team_id = args.team_id
     if team_id is None or ctx.own:
         me = await my_profile(ctx)
         own_team = team_of(me) if me else None
         if ctx.own and team_id is not None and team_id != own_team:
             raise NotFoundError("Team not found.")
+
         team_id = own_team
+
     if team_id is None:
         raise ValidationError("Say which team: you aren't in one.")
+
     agents = await TeamRosterService(ctx.organisation_id, team_id).process()
     return {"items": [agent_row(agent) for agent in agents]}
 
@@ -182,6 +195,12 @@ async def agent_profile(ctx: ToolContext, args: AgentArgs) -> dict:
     ),
 )
 async def agent_activity_today(ctx: ToolContext, args: AgentArgs) -> dict:
+    """Minutes an agent has spent in each state since midnight, in the user's time zone.
+
+    A spell that began yesterday counts only from midnight, and one that is still
+    open counts up to now.
+    """
+
     agent = await visible_agent(ctx, args.agent_id)
     now = timezone.now()
     midnight = datetime.combine(
@@ -189,6 +208,7 @@ async def agent_activity_today(ctx: ToolContext, args: AgentArgs) -> dict:
         time.min,
         tzinfo=ZoneInfo(ctx.timezone or "UTC"),
     )
+
     spells = await AgentActivitySinceService(
         ctx.organisation_id, agent.id, midnight
     ).process()
@@ -199,6 +219,7 @@ async def agent_activity_today(ctx: ToolContext, args: AgentArgs) -> dict:
         minutes[spell.state] = (
             minutes.get(spell.state, 0) + (end - start).total_seconds() / 60
         )
+
     current = next(
         (spell for spell in reversed(spells) if spell.ended_at is None), None
     )

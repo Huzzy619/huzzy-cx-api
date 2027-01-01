@@ -31,6 +31,7 @@ class Api:
         async def turn(payload: dict) -> dict:
             if self.fail:
                 raise ApplicationError("down", non_retryable=True)
+
             self.turns.append(payload["turn_key"])
             return self.answers.pop(0) if self.answers else {"action": "replied"}
 
@@ -69,6 +70,7 @@ async def _run(api: Api, script) -> dict:
             start_signal="message.received",
             start_signal_args=[{"message_id": "m1", "body": "hi"}],
         )
+
         await script(handle)
         return await handle.result()
 

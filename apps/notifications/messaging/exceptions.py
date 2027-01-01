@@ -1,3 +1,6 @@
+"""What a provider can report: a failure, a missing setup or a skipped recipient."""
+
+
 class ProviderError(Exception):
     """The provider returned an error or the transport failed."""
 

@@ -45,8 +45,10 @@ def resolve(args: PeriodArgs, zone: str) -> tuple[datetime, datetime]:
     if args.start_date:
         end_day = args.end_date or today
         return midnight(args.start_date), midnight(end_day + timedelta(days=1))
+
     monday = today - timedelta(days=today.weekday())
     first_of_month = today.replace(day=1)
+
     match args.period:
         case Period.TODAY:
             return midnight(today), now

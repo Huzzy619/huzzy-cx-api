@@ -28,11 +28,13 @@ async def _agent_and_queue(organisation_id, agent_id, queue_id):
         .filter(organisation_id=organisation_id, pk=agent_id)
         .afirst()
     )
+
     queue = await Queue.objects.filter(
         organisation_id=organisation_id, pk=queue_id
     ).afirst()
     if agent is None or queue is None:
         raise NotFoundError("Agent or queue not found.")
+
     assert_same_organisation(
         organisation=agent.organisation, objects=[("queue", queue)]
     )

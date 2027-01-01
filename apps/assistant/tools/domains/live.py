@@ -44,6 +44,7 @@ async def _summary_now(interaction_id) -> dict | None:
     state = await asyncio.to_thread(summary.current, interaction_id)
     if state is not None:
         return state
+
     try:
         return await summary.refresh(interaction_id)
     except Exception:  # noqa: BLE001 - the answer still has the facts
@@ -61,8 +62,10 @@ async def _ai_agent(interaction_id) -> dict | None:
     )
     if session is None:
         return None
+
     version = session.voice_agent_version
     tools = VoiceToolInvocation.objects.filter(interaction_id=interaction_id)
+
     return {
         "name": version.voice_agent.name if version else None,
         "version": version.version if version else None,
@@ -102,11 +105,19 @@ class LiveArgs(BaseModel):
     mirrors=f"{FLOOR_VIEWS}.get_floor",
 )
 async def live_interaction(ctx: ToolContext, args: LiveArgs) -> dict:
+    """What is happening right now in one live conversation.
+
+    People limited to their own work can open only what they handle. Without
+    permission to read transcripts, both the lines and the running summary are left
+    out. Lines are fenced, because they are a customer's words.
+    """
+
     from apps.interactions.models import Interaction
 
     interaction_id = str(args.interaction_id)
     if ctx.own and not await handles(ctx.principal, interaction_id):
         raise NotFoundError("Interaction not found.")
+
     interaction = await (
         Interaction.objects.filter(
             id=interaction_id, organisation_id=ctx.organisation_id
@@ -116,6 +127,7 @@ async def live_interaction(ctx: ToolContext, args: LiveArgs) -> dict:
     )
     if interaction is None:
         raise NotFoundError("Interaction not found.")
+
     if interaction.status not in LIVE_STATUSES:
         return {
             "interaction_id": interaction_id,
@@ -126,6 +138,7 @@ async def live_interaction(ctx: ToolContext, args: LiveArgs) -> dict:
             "get_transcript.",
             "as_of": as_of(),
         }
+
     row = await live_row(interaction)
     ai_agent = await _ai_agent(interaction_id)
     ranked = await attention.with_signals(
@@ -134,7 +147,9 @@ async def live_interaction(ctx: ToolContext, args: LiveArgs) -> dict:
         typical=await attention.typical_seconds(ctx.organisation_id),
         wait_limit=interaction.queue.max_wait_seconds if interaction.queue else None,
     )
+
     result = ranked | {"live": True, "ai_agent": ai_agent, "as_of": as_of()}
+
     if may_read_lines(ctx):
         recent = await asyncio.to_thread(lines.recent, interaction_id, LINES_SHOWN)
         result["lines"] = fence(
@@ -144,6 +159,7 @@ async def live_interaction(ctx: ToolContext, args: LiveArgs) -> dict:
         result["summary"] = await _summary_now(interaction_id)
     else:
         result.pop("summary", None)
+
     return result
 
 
@@ -161,9 +177,12 @@ def _floor_row(row: dict, *, with_summary: bool) -> dict:
         "signals",
         "attention",
     )
+
     shaped = {key: row.get(key) for key in keep}
+
     if with_summary and row.get("summary"):
         shaped["summary"] = row["summary"]
+
     return shaped
 
 
@@ -192,6 +211,7 @@ async def floor_snapshot_tool(ctx: ToolContext, args: NoArgs) -> dict:
     floor = await floor_snapshot(organisation_id=ctx.organisation_id)
     ranked = await attention.rank(ctx.organisation_id, floor["live"], floor["queues"])
     with_summary = ctx.principal.has_permission(TRANSCRIPTS_READ)
+
     return {
         "kpis": floor["kpis"],
         "live": [_floor_row(row, with_summary=with_summary) for row in ranked][
@@ -231,6 +251,7 @@ async def queue_status(ctx: ToolContext, args: QueueArgs) -> dict:
     )
     if queue is None:
         raise NotFoundError("Queue not found.")
+
     return queue | {"as_of": floor.get("generated_at") or as_of()}
 
 
@@ -261,10 +282,12 @@ class PresenceArgs(BaseModel):
 async def agent_presence(ctx: ToolContext, args: PresenceArgs) -> dict:
     floor = await floor_snapshot(organisation_id=ctx.organisation_id)
     people = floor["people"]
+
     if args.agent_id is not None:
         people = [row for row in people if row["agent_id"] == str(args.agent_id)]
         if not people:
             raise NotFoundError("Agent not found.")
+
     return {
         "items": [
             {

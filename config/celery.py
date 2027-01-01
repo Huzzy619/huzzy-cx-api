@@ -35,6 +35,7 @@ app.autodiscover_tasks()
 @worker_process_init.connect
 def _configure_logfire_in_worker(**_kwargs) -> None:
     """Re-configure Logfire inside each prefork worker process."""
+
     from config.observability import configure_observability
 
     configure_observability(role="celery", force=True)

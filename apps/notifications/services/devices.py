@@ -16,7 +16,7 @@ from apps.notifications.repositories import (
     queue_live_activity_repository,
 )
 from apps.notifications.schemas import PushDeviceIn
-from apps.notifications.services.push import (
+from apps.notifications.services.delivery.push import (
     STANDARD,
     PushMessage,
     _live_devices,
@@ -39,11 +39,14 @@ async def _stored_token(payload: PushDeviceIn, platform: str | None) -> str:
                 400, "VoIP and Live Activity tokens come from iPhones only."
             )
         return payload.token
+
     if payload.native_kind == "fcm":
         return payload.token
     if platform != "ios" or not payload.bundle_id:
         raise HttpError(400, "APNs tokens need an iOS client and its bundle id.")
+
     handler = PushNotificationSenderFactory.get_push_provider()
+
     try:
         return await asyncio.to_thread(
             handler.import_apns_token,
@@ -92,11 +95,13 @@ class RegisterPushDeviceService(BaseService):
                 "last_failure_at": None,
             },
         )
+
         # A reinstall gets a new install id (new device session) but may keep the
         # OS token: the old row must not keep receiving.
         await push_device_repository.adisable_token_elsewhere(
             token=token, token_kind=payload.token_kind, keep_pk=row.pk
         )
+
         return row
 
 
@@ -124,9 +129,11 @@ class SendTestPushService(BaseService):
             f"push:test:{session_id}", "1", timeout=TEST_COOLDOWN_SECONDS
         ):
             raise HttpError(429, "Wait a few seconds before sending another test.")
+
         devices = await _live_devices(self.user_id, device_session_id=session_id)
         if not devices:
             raise HttpError(404, "This phone isn't registered for notifications yet.")
+
         result = await _send(
             devices,
             PushMessage(
@@ -143,6 +150,7 @@ class SendTestPushService(BaseService):
                 ttl_seconds=300,
             ),
         )
+
         return {"sent": result.sent, "provider": result.provider}
 
 
@@ -152,6 +160,7 @@ async def _my_activity(*, user_id, activity_id) -> QueueLiveActivity:
     )
     if activity is None:
         raise HttpError(404, "Live Activity not found.")
+
     return activity
 
 
@@ -167,6 +176,7 @@ class RegisterLiveActivityTokenService(BaseService):
         )
         activity.update_token = self.token
         await activity.asave(update_fields=["update_token", "updated_at"])
+
         return {"id": str(activity.id), "status": activity.status}
 
 
@@ -179,10 +189,11 @@ class EndLiveActivityService(BaseService):
         self.activity_id = activity_id
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
-        from apps.notifications.services.live_activity import dismiss
+        from apps.notifications.services.delivery.live_activity import dismiss
 
         activity = await _my_activity(
             user_id=self.user_id, activity_id=self.activity_id
         )
         await dismiss(activity)
+
         return {"id": str(activity.id), "status": activity.status}

@@ -7,7 +7,7 @@ import pytest
 from django.test import override_settings
 
 from apps.billing.models import OrgCreditWallet
-from apps.billing.services.credits import top_up_credits
+from apps.billing.services.wallet.credits import top_up_credits
 from apps.customers.models import IdentityCheck
 from apps.interactions.models import InteractionEvent
 from apps.voice_agents.models import (
@@ -16,8 +16,8 @@ from apps.voice_agents.models import (
     VoiceAgentScenario,
     WorkspaceUsageCounter,
 )
-from apps.voice_agents.services import suite_engine, suites
-from apps.voice_agents.services.studio import save_draft
+from apps.voice_agents.services.studio.drafts import save_draft
+from apps.voice_agents.services.testing import suite_engine, suites
 from testkit import factories
 
 from .test_s30_studio import AUTH, _client, _url
@@ -68,8 +68,10 @@ async def _balance(org):
 
 async def test_text_runs_are_free_within_the_allowance(db, organisation, agent):
     await save_draft(voice_agent=agent, config=CONFIG)
+
     for i in range(3):
         await _scenario(agent, f"S{i}")
+
     run = await suites.start_suite_run(voice_agent=agent, mode="text")
     assert run.credits_charged == 0 and run.allowance_used == 3
     assert await _counter(organisation) == 3
@@ -77,8 +79,10 @@ async def test_text_runs_are_free_within_the_allowance(db, organisation, agent):
 
 async def test_text_runs_past_the_allowance_cost_25_credits(db, organisation, agent):
     await save_draft(voice_agent=agent, config=CONFIG)
+
     for i in range(3):
         await _scenario(agent, f"S{i}")
+
     await WorkspaceUsageCounter.objects.acreate(
         organisation=organisation, month=suites.current_month(), text_runs=498
     )
@@ -115,8 +119,10 @@ async def test_no_allowance_and_no_credits_refuses_without_side_effects(
     await WorkspaceUsageCounter.objects.acreate(
         organisation=organisation, month=suites.current_month(), text_runs=500
     )
+
     with pytest.raises(suites.SuiteAllowanceError) as exc:
         await suites.start_suite_run(voice_agent=agent, mode="text")
+
     assert exc.value.context["required"] == 25
     assert await _counter(organisation) == 500
     assert not await SuiteRun.objects.filter(voice_agent=agent).aexists()
@@ -130,12 +136,14 @@ async def test_no_allowance_and_no_credits_refuses_without_side_effects(
 @override_settings(**SCRIPTED)
 async def test_run_scores_deterministic_assertions(db, organisation, agent):
     await save_draft(voice_agent=agent, config=CONFIG)
+
     await _scenario(
         agent,
         "Balance question",
         opening="What's my balance?",
         assertions={"outcome": "resolved", "must_not_call": ["request_human_handoff"]},
     )
+
     await _scenario(
         agent,
         "Never hand off",
@@ -143,6 +151,7 @@ async def test_run_scores_deterministic_assertions(db, organisation, agent):
         opening="Please [[call:request_human_handoff]] now",
         assertions={"must_not_call": ["request_human_handoff"]},
     )
+
     run = await _run_all(await suites.start_suite_run(voice_agent=agent))
     assert (run.status, run.passed, run.failed, run.critical_failed) == (
         "completed",
@@ -150,6 +159,7 @@ async def test_run_scores_deterministic_assertions(db, organisation, agent):
         1,
         1,
     )
+
     failed = await ScenarioResult.objects.aget(run=run, passed=False)
     [assertion] = failed.assertion_results
     assert assertion["label"] == "Does not call request_human_handoff"
@@ -194,6 +204,7 @@ async def test_text_run_uses_the_patched_models(db, organisation, agent):
         suite_engine._Msg("You're verified. Your balance is fine."),
     ]
     await save_draft(voice_agent=agent, config=CONFIG | {"model": ""})
+
     await _scenario(
         agent,
         "IDV",
@@ -201,6 +212,7 @@ async def test_text_run_uses_the_patched_models(db, organisation, agent):
         judge_enabled=True,
         assertions={"idv_state": "verified", "banned_phrases": ["guarantee"]},
     )
+
     with (
         patch.object(suite_engine, "agent_model", lambda c: Fake(agent_replies)),
         patch.object(
@@ -213,6 +225,7 @@ async def test_text_run_uses_the_patched_models(db, organisation, agent):
         ),
     ):
         run = await _run_all(await suites.start_suite_run(voice_agent=agent))
+
     result = await ScenarioResult.objects.aget(run=run)
     assert all(a["passed"] for a in result.assertion_results)
     # Deterministic checks pass, but the enabled judge says no: the run fails.
@@ -229,6 +242,7 @@ async def test_text_run_uses_the_patched_models(db, organisation, agent):
 async def test_publish_gate(db, organisation, agent):
     client = await _client(organisation)
     await save_draft(voice_agent=agent, config=CONFIG)
+
     critical = await _scenario(
         agent,
         "Never hand off",
@@ -250,23 +264,27 @@ async def test_publish_gate(db, organisation, agent):
     await save_draft(
         voice_agent=agent, config=CONFIG | {"tools": ["verify_caller_identity"]}
     )
+
     await _scenario(
         agent,
         "Optional",
         opening="[[call:verify_caller_identity]]",
         assertions={"must_not_call": ["verify_caller_identity"]},
     )
+
     await _run_all(await suites.start_suite_run(voice_agent=agent))
     needs_ack = await client.post(_url(organisation, agent, "/publish"))
     assert needs_ack.json()["reasons"][0]["code"] == "acknowledgement_required"
 
     organisation.metadata = {"publish_requires_all_pass": True}
     await organisation.asave()
+
     strict = await client.post(
         _url(
             organisation, agent, "/publish?" + urlencode({"acknowledgement": "PUBLISH"})
         )
     )
+
     assert strict.json()["reasons"][0]["code"] == "failures_blocking"
     organisation.metadata = {}
     await organisation.asave()
@@ -276,6 +294,7 @@ async def test_publish_gate(db, organisation, agent):
             organisation, agent, "/publish?" + urlencode({"acknowledgement": "publish"})
         )
     )
+
     assert ok.status_code == 200, ok.content
     assert critical.critical
 
@@ -321,6 +340,7 @@ async def test_agents_without_scenarios_publish_as_before(db, organisation, agen
 async def test_scenario_crud_and_run_api(db, organisation, agent):
     client = await _client(organisation)
     await save_draft(voice_agent=agent, config=CONFIG)
+
     created = await client.post(
         _url(organisation, agent, "/suite/scenarios"),
         json={
@@ -330,6 +350,7 @@ async def test_scenario_crud_and_run_api(db, organisation, agent):
             "critical": True,
         },
     )
+
     assert created.status_code == 201, created.content
     sid = created.json()["id"]
     patched = await client.patch(
@@ -368,6 +389,7 @@ async def test_add_to_suite_from_a_conversation_masks_pii(
             "text": "My account 0123456789 is locked, mail me at a@b.com",
         },
     )
+
     client = await _client(organisation)
     response = await client.post(
         _url(organisation, agent, "/suite/scenarios/derive"),
@@ -407,6 +429,7 @@ async def test_editing_a_scenario_makes_the_last_run_stale(db, organisation, age
         scenario_id=scenario.id,
         data={"assertions": {"outcome": "handoff"}},
     )
+
     stale = await gate()
     assert stale["allowed"] is False
     assert stale["reasons"][0]["code"] == "no_run"
@@ -427,10 +450,12 @@ async def test_the_judge_reads_the_expectation_and_the_caller_does_not():
             return suite_engine._Msg('{"pass": true, "reason": "ok"}')
 
     scenario = {"goal": "Ask the price.", "expectation": "Never guesses a price."}
+
     with patch.object(suite_engine, "judge_model", lambda config: Model()):
         await suite_engine.judge(
             config={}, scenario=scenario, sim=suite_engine.Simulation()
         )
+
     assert "Never guesses a price." in prompts[0]
     assert "Never guesses a price." not in suite_engine._caller_system(scenario)
 
@@ -439,7 +464,7 @@ def test_an_empty_expectation_keeps_earlier_runs_valid():
     import hashlib
     import json
 
-    from apps.voice_agents.services.studio import (
+    from apps.voice_agents.services.studio.drafts import (
         SCENARIO_CONTENT,
         config_hash,
         suite_hash,
@@ -451,6 +476,7 @@ def test_an_empty_expectation_keeps_earlier_runs_valid():
         sort_keys=True,
         default=str,
     )
+
     old = hashlib.sha256(f"{config_hash(CONFIG)}\n{before}".encode()).hexdigest()
     assert suite_hash(CONFIG, [row]) == old
     row.expectation = "Offers a person."
@@ -474,8 +500,10 @@ async def test_the_judge_sees_what_the_agent_told_each_tool():
             }
         ]
     )
+
     with patch.object(suite_engine, "judge_model", lambda config: Model()):
         await suite_engine.judge(config={}, scenario={"goal": "x"}, sim=sim)
+
     assert "Wants a bigger discount" in prompts[0]
 
 
@@ -488,7 +516,8 @@ def test_the_customer_knows_when_the_agent_is_the_one_calling():
 
 async def test_agents_are_told_to_keep_a_test_to_themselves(db, organisation):
     """Otherwise they tell the customer their request was not really sent."""
-    from apps.voice_agents.services.text_tools import TextToolbox
+
+    from apps.voice_agents.services.testing.text_tools import TextToolbox
 
     toolbox = TextToolbox(
         organisation_id=organisation.id, config={"tools": ["raise_ticket"]}

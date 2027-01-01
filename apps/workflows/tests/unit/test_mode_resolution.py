@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from apps.workflows.models import WorkflowDefinition, WorkflowDefinitionVersion
-from apps.workflows.services.mode import resolve_workflow_bind
+from apps.workflows.services.binding.mode import resolve_workflow_bind
 
 
 @pytest.mark.django_db
@@ -36,19 +36,23 @@ def test_orchestrated_when_published_workflow_bound(organisation):
         status=WorkflowDefinition.Status.ACTIVE,
         draft_json={"schema_version": 1, "nodes": [], "edges": []},
     )
+
     version = WorkflowDefinitionVersion.objects.create(
         definition=definition,
         version_int=1,
         dag_json={"schema_version": 1, "nodes": [], "edges": []},
         published_at=definition.created_at,
     )
+
     definition.active_version = version
     definition.save(update_fields=["active_version"])
+
     result = resolve_workflow_bind(
         organisation_id=organisation.id,
         workflow_definition_id=definition.id,
         has_simple_agent=True,
     )
+
     assert result.mode == "orchestrated"
     assert result.workflow_version_id == version.id
 
@@ -61,11 +65,13 @@ def test_falls_back_to_simple_when_bound_workflow_unpublished(organisation):
         status=WorkflowDefinition.Status.DRAFT,
         draft_json={"schema_version": 1, "nodes": [], "edges": []},
     )
+
     result = resolve_workflow_bind(
         organisation_id=organisation.id,
         workflow_definition_id=definition.id,
         has_simple_agent=True,
     )
+
     assert result.mode == "simple"
 
 

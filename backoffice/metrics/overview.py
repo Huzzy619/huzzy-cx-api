@@ -34,6 +34,8 @@ from .helpers import (
 
 
 def build_overview(days: int) -> dict:
+    """Figures, charts and health for the backoffice front page."""
+
     today = start_of_today()
     yesterday = today - timedelta(days=1)
     window_start = start_of_window(days)
@@ -57,6 +59,7 @@ def build_overview(days: int) -> dict:
         .distinct()
         .count()
     )
+
     agents_available = (
         AgentActivity.objects.filter(
             ended_at__isnull=True, state=AgentActivity.State.AVAILABLE
@@ -197,6 +200,7 @@ def agent_start_kpis(days: int) -> list[dict]:
     ways = breakdown(made, "method")
     templates = template_usage(starts)
     window = f"last {days} days"
+
     return [
         kpi(
             "Voice agents created",
@@ -230,6 +234,7 @@ def agent_start_kpis(days: int) -> list[dict]:
 
 def build_health() -> list[dict]:
     """Platform problems that need a human; each links to its console."""
+
     outbox_failed = OutboxEvent.objects.filter(
         status__in=[OutboxEvent.Status.FAILED, OutboxEvent.Status.DEAD]
     ).count()
@@ -259,6 +264,7 @@ def build_health() -> list[dict]:
         }
 
     health_url = reverse("dcr_platform_health:index")
+
     return [
         item("Failed / dead outbox", outbox_failed, "outbox", health_url),
         item(

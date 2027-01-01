@@ -12,10 +12,17 @@ MIN_EXTRA = 10
 
 
 async def detect(window: Window) -> list[Candidate]:
+    """Reasons for handing over to a person that came up more than usual.
+
+    A reason that never appeared before counts as zero in the past, so new ones are
+    found.
+    """
+
     flags = window.flags()
     today = await metrics.escalation_reasons(
         window.organisation_id, window.frm, window.to, **flags
     )
+
     past = [
         {
             row["key"]: row["count"]
@@ -25,6 +32,7 @@ async def detect(window: Window) -> list[Candidate]:
         }
         for frm, to in same_weekdays(window)
     ]
+
     found = []
     for row in today:
         baseline = [float(day.get(row["key"], 0)) for day in past]
@@ -33,6 +41,7 @@ async def detect(window: Window) -> list[Candidate]:
         z = robust_z(row["count"], baseline, 2.0)
         if extra < MIN_EXTRA or z < window.threshold("reason_spike"):
             continue
+
         found.append(
             Candidate(
                 kind="reason_spike",
@@ -75,4 +84,5 @@ async def detect(window: Window) -> list[Candidate]:
                 z=round(z, 2),
             )
         )
+
     return found

@@ -17,6 +17,7 @@ async def _caller(organisation):
         user=user,
         role=OrganisationMembership.Role.OWNER,
     )
+
     client = AuthenticatedTestAsyncClient()
 
     async def call(method: str, path: str = "", **params):
@@ -120,6 +121,7 @@ async def test_detail_masks_identifiers_and_reveal_is_audited():
         f"/{customer_id}/identifiers/{identifier['id']}/reveal",
         headers={"X-Kora-Client": "mobile/1.0.0 (ios)"},
     )
+
     assert revealed.status_code == 200, revealed.content
     assert revealed.json()["value"] == "+2348011112222"
     assert revealed.headers["Cache-Control"] == "no-store"

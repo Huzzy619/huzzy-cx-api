@@ -21,7 +21,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from pydantic import ValidationError
 
-from apps.assistant.services.start_run import StartRunService
+from apps.assistant.services.runs.start import StartRunService
 from apps.assistant.utils import (
     authenticate_bearer,
     json_error,
@@ -38,15 +38,18 @@ from apps.common.permissions import Permission
 async def agui_view(request: HttpRequest):
     if not settings.ASSISTANT_RUNTIME_KEY:
         return json_error(404, "Ask Kora is not enabled.")
+
     if not runtime_key_valid(request):
         return json_error(
             403, "This endpoint only accepts calls from the Kora runtime."
         )
+
     principal = await authenticate_bearer(request)
     if principal is None:
         return json_error(401, "Sign in again.")
     if not principal.has_permission(Permission.ASSISTANT_USE):
         return json_error(403, f"Missing permission: {Permission.ASSISTANT_USE}")
+
     try:
         run_input = RunAgentInput.model_validate_json(request.body)
         thread_id = uuid.UUID(run_input.thread_id)
@@ -61,7 +64,7 @@ async def agui_view(request: HttpRequest):
         return kora_json_error(error)
 
     # Imported here: it loads LangChain (apps/common/tests/test_startup_imports.py).
-    from apps.assistant.services.runs import stream_events
+    from apps.assistant.services.runs.run import stream_events
 
     encoder = EventEncoder(accept=request.headers.get("Accept") or "")
     # The response streams for as long as the run lasts; don't hold a pooled
@@ -72,4 +75,5 @@ async def agui_view(request: HttpRequest):
     )
     response["Cache-Control"] = "no-cache"
     response["X-Accel-Buffering"] = "no"
+
     return response

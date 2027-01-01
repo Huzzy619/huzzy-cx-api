@@ -23,8 +23,10 @@ def pytest_pyfunc_call(pyfuncitem):
 
     if not inspect.iscoroutinefunction(pyfuncitem.obj):
         return None
+
     names = pyfuncitem._fixtureinfo.argnames
     async_to_sync(pyfuncitem.obj)(**{n: pyfuncitem.funcargs[n] for n in names})
+
     return True
 
 
@@ -39,6 +41,7 @@ def _empty_cache_layer():
     metrics.breaker.reset()
     yield
     metrics.breaker.reset()
+
     with contextlib.suppress(redis.RedisError):  # a test may point Redis elsewhere
         invalidation.purge_pattern("cache-test:*")
 

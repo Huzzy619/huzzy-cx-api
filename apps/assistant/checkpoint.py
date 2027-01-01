@@ -21,6 +21,7 @@ def conninfo(settings_dict: dict[str, Any] | None = None) -> dict[str, Any]:
 
     db = settings_dict or settings.DATABASES["default"]
     options = db.get("OPTIONS", {})
+
     params: dict[str, Any] = {
         "dbname": db["NAME"],
         "user": db.get("USER") or None,
@@ -29,7 +30,9 @@ def conninfo(settings_dict: dict[str, Any] | None = None) -> dict[str, Any]:
         "port": db.get("PORT") or None,
         "options": f"-c search_path={settings.ASSISTANT_CHECKPOINT_SCHEMA}",
     }
+
     params.update({key: options[key] for key in _PSYCOPG_OPTIONS if key in options})
+
     return {key: value for key, value in params.items() if value is not None}
 
 

@@ -22,13 +22,16 @@ def search_organisations(query: str = "", *, limit: int = 50) -> QuerySet[Organi
     query = (query or "").strip()
     if not query:
         return qs[:limit]
+
     filters = Q(slug__icontains=query) | Q(name__icontains=query)
+
     try:
         from uuid import UUID
 
         filters |= Q(pk=UUID(query))
     except ValueError, TypeError:
         pass
+
     return qs.filter(filters)[:limit]
 
 
@@ -38,21 +41,25 @@ def organisation_snapshot(organisation: Organisation) -> dict:
         .select_related("user")
         .order_by("role", "user__email")[:50]
     )
+
     wallet = OrgCreditWallet.objects.filter(organisation=organisation).first()
     billing_link = BillingCustomerLink.objects.filter(organisation=organisation).first()
     trunks = list(
         SipTrunk.objects.filter(organisation=organisation).order_by("-updated_at")[:20]
     )
+
     dids = list(
         InboundDid.objects.filter(organisation=organisation)
         .select_related("trunk")
         .order_by("e164")[:50]
     )
+
     interactions = list(
         Interaction.objects.filter(organisation=organisation).order_by("-created_at")[
             :20
         ]
     )
+
     return {
         "organisation": organisation,
         "memberships": memberships,
@@ -78,6 +85,7 @@ def find_interaction(query: str) -> Interaction | None:
     query = (query or "").strip()
     if not query:
         return None
+
     try:
         from uuid import UUID
 
@@ -96,31 +104,37 @@ def interaction_investigation(interaction: Interaction) -> dict:
         .select_related("voice_agent_version")
         .order_by("-created_at")[:10]
     )
+
     routing = list(
         RoutingAttempt.objects.filter(interaction=interaction)
         .select_related("queue", "selected_agent")
         .order_by("-created_at")[:30]
     )
+
     tools = list(
         ToolInvocation.objects.filter(interaction=interaction)
         .select_related("tool")
         .order_by("-created_at")[:50]
     )
+
     events = list(
         InteractionEvent.objects.filter(interaction=interaction).order_by(
             "-received_at"
         )[:50]
     )
+
     recordings = list(
         CallRecording.objects.filter(interaction=interaction).order_by("-created_at")[
             :20
         ]
     )
+
     transcripts = list(
         CallTranscript.objects.filter(interaction=interaction).order_by("-created_at")[
             :20
         ]
     )
+
     return {
         "interaction": interaction,
         "organisation": interaction.organisation,

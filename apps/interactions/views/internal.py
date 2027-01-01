@@ -11,7 +11,7 @@ from apps.interactions.schemas import (
     InteractionEventIn,
     InteractionStatusIn,
 )
-from apps.interactions.services.foundation import (
+from apps.interactions.services.lifecycle.foundation import (
     AppendInteractionEventService,
     CreateInitiatedInteractionService,
     TransitionInteractionStatusService,
@@ -23,6 +23,11 @@ router = Router(tags=["internal-interactions"], auth=UniversalAuthBearer())
 
 @router.post("", response=InteractionCreatedOut)
 async def create_interaction(request, payload: InteractionCreateIn):
+    """Open a conversation record for work that began outside the console.
+
+    Used by: services with a service token. Nothing in this repository calls it now.
+    """
+
     context = require_service(request)
     interaction = await CreateInitiatedInteractionService(
         context=context,
@@ -37,6 +42,11 @@ async def create_interaction(request, payload: InteractionCreateIn):
 
 @router.post("/{interaction_id}/events", response=InteractionCreatedOut)
 async def post_event(request, interaction_id: UUID, payload: InteractionEventIn):
+    """Add an event to a conversation's history.
+
+    Used by: services with a service token. Nothing in this repository calls it now.
+    """
+
     context = require_service(request)
     event = await AppendInteractionEventService(
         context=context,
@@ -50,6 +60,13 @@ async def post_event(request, interaction_id: UUID, payload: InteractionEventIn)
 
 @router.patch("/{interaction_id}/status", response=InteractionCreatedOut)
 async def patch_status(request, interaction_id: UUID, payload: InteractionStatusIn):
+    """Move a conversation to its next status.
+
+    A change the lifecycle doesn't allow is refused.
+
+    Used by: services with a service token. Nothing in this repository calls it now.
+    """
+
     context = require_service(request)
     interaction = await TransitionInteractionStatusService(
         context=context,

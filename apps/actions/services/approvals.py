@@ -21,7 +21,7 @@ from apps.common.base_service import BaseService
 from apps.common.exceptions import KoraError
 from apps.common.http import kora_http
 from apps.common.pagination import PagedRows
-from apps.identity.services.step_up import use_step_up
+from apps.identity.services.factors.step_up import use_step_up
 
 DECIDED = (
     ActionRequest.Status.APPROVED,
@@ -51,10 +51,12 @@ class SubmitHighRiskActionService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
         payload = self.payload
+
         try:
             amount = Decimal(payload.amount)
         except Exception as exc:
             raise HttpError(400, "Amount is not a decimal.") from exc
+
         row = await submit_action(
             organisation_id=self.organisation_id,
             interaction_id=payload.interaction_id,
@@ -65,9 +67,11 @@ class SubmitHighRiskActionService(BaseService):
             initiated_by=payload.initiated_by,
             is_service=self.is_service,
         )
+
         row = await load_request(
             request_id=row.id, organisation_id=self.organisation_id
         )
+
         return await action_detail(row, self.viewer)
 
 
@@ -81,10 +85,12 @@ class ListActionsService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> PagedRows:
         statuses = None
+
         if self.status == "pending":
             statuses = (ActionRequest.Status.PENDING_APPROVAL,)
         elif self.status == "decided":
             statuses = DECIDED
+
         return PagedRows(
             action_request_repository.for_organisation(
                 self.organisation_id, statuses=statuses
@@ -113,8 +119,10 @@ async def _audit(
     """The web decides as before. The phone must spend a step-up token."""
 
     reason = body.reason.strip()
+
     if not client.is_mobile:
         return DecisionAudit(reason=reason)
+
     step_up = await use_step_up(
         client.step_up_token,
         user_id=client.user_id,
@@ -122,11 +130,13 @@ async def _audit(
         device_session_id=client.device_session_id,
         decision=decision,
     )
+
     channel = (
         ApprovalDecision.Channel.NOTIFICATION
         if body.from_notification
         else ApprovalDecision.Channel.APP
     )
+
     return DecisionAudit(
         channel=channel,
         step_up_method=step_up.method,
@@ -158,6 +168,7 @@ class DecideActionService(BaseService):
     async def process(self, *args: Any, **kwargs: Any):
         audit = await _audit(self.client, self.decision, self.body)
         decide = approve_action if self.decision == "approve" else reject_action
+
         try:
             return await decide(
                 request_id=self.request_id,

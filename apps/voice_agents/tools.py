@@ -24,7 +24,7 @@ from apps.routing.services import request_human_handoff
 from apps.voice_agents.models import VoiceSession, VoiceToolInvocation
 from apps.voice_agents.providers import get_knowledge_provider
 from apps.voice_agents.schemas import VERIFICATION_REQUIRED_TOOLS, VoiceAgentConfig
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     allowed_tools_for_session,
     end_voice_session,
     verify_caller_identity,
@@ -52,16 +52,26 @@ async def execute_voice_tool(
     idempotency_key: str,
     payload: dict,
 ) -> VoiceToolResult:
+    """Run a built-in or connected tool for a live conversation.
+
+    The call is recorded first, so a repeated key gets the first answer. Whether
+    the tool is allowed is checked again even for a repeat, because the caller's
+    identity may have changed since. A known error becomes a result the agent can
+    talk about. Anything else is recorded and raised.
+    """
+
     session = await VoiceSession.objects.select_related(
         "organisation", "interaction", "voice_agent_version", "verified_customer"
     ).aget(pk=session.pk)
     denial = _denial_reason(session, tool_name)
+
     invocation, created = await _record_invocation(
         session=session,
         tool_name=tool_name,
         idempotency_key=idempotency_key,
         payload=payload,
     )
+
     if denial is not None:
         return await _deny(invocation, denial)
     if not created:
@@ -70,9 +80,11 @@ async def execute_voice_tool(
     version = session.voice_agent_version
     if version is None:
         return await _fail(invocation, "missing_agent_version")
+
     handler = _resolve_handler(tool_name, version.config or {})
     if handler is None:
         return await _fail(invocation, "unknown_tool")
+
     try:
         output = await handler(session=session, payload=payload)
     except KoraError as exc:
@@ -95,6 +107,7 @@ def _denial_reason(session: VoiceSession, tool_name: str) -> str | None:
         return "tool_not_enabled"
     if tool_name in VERIFICATION_REQUIRED_TOOLS and not session.knows_customer():
         return "identity_not_verified"
+
     return None
 
 
@@ -105,6 +118,7 @@ async def _deny(invocation: VoiceToolInvocation, reason: str) -> VoiceToolResult
             status=VoiceToolInvocation.Status.DENIED,
             error_code=reason,
         )
+
     return VoiceToolResult(
         status="denied", output={"error": reason}, invocation_id=invocation.id
     )
@@ -130,6 +144,7 @@ def _replayed_result(invocation: VoiceToolInvocation) -> VoiceToolResult:
             output=invocation.result,
             invocation_id=invocation.id,
         )
+
     if invocation.status in {
         VoiceToolInvocation.Status.DENIED,
         VoiceToolInvocation.Status.FAILED,
@@ -139,6 +154,7 @@ def _replayed_result(invocation: VoiceToolInvocation) -> VoiceToolResult:
             output=invocation.result or {"error": invocation.error_code},
             invocation_id=invocation.id,
         )
+
     return VoiceToolResult(
         status="failed",
         output={"error": "tool_in_progress"},
@@ -152,6 +168,7 @@ def _resolve_handler(
     handler = _HANDLERS.get(tool_name)
     if handler is None and tool_name in (config.get("integration_tools") or []):
         return partial(_handle_integration_tool, tool_name=tool_name)
+
     return handler
 
 
@@ -237,12 +254,15 @@ async def _afinish(
 
 def find_sub_agent(config: dict, name: str) -> dict | None:
     """The configured sub-agent with this name, matched without case."""
+
     wanted = (name or "").strip().casefold()
     if not wanted:
         return None
+
     for sub in config.get("sub_agents") or []:
         if str(sub.get("name") or "").strip().casefold() == wanted:
             return sub
+
     return None
 
 
@@ -253,11 +273,13 @@ def knowledge_sources_for(config: dict, sub_agent: str = "") -> list[str]:
     The name comes from the caller of the tool, but the sources always come
     from the published config, so a search can never reach other sources.
     """
+
     sub = find_sub_agent(config, sub_agent)
     if sub and sub.get("knowledge_source_ids"):
         chosen = sub["knowledge_source_ids"]
     else:
         chosen = config.get("knowledge_source_ids") or []
+
     return [str(sid) for sid in chosen if sid]
 
 
@@ -273,6 +295,7 @@ async def _handle_knowledge(*, session: VoiceSession, payload: dict) -> dict:
         limit=3,
         source_ids=source_ids or None,
     )
+
     return {
         "query": query,
         "matches": [
@@ -290,7 +313,7 @@ async def _handle_knowledge(*, session: VoiceSession, payload: dict) -> dict:
 async def _handle_integration_tool(
     *, session: VoiceSession, payload: dict, tool_name: str
 ) -> dict:
-    from apps.integrations.services.execute import execute_tool
+    from apps.integrations.services.tools.execute import execute_tool
 
     parameters = {k: v for k, v in payload.items() if not str(k).startswith("_")}
     key = str(payload.get("idempotency_key") or "").strip() or (
@@ -303,6 +326,7 @@ async def _handle_integration_tool(
         parameters=parameters,
         idempotency_key=key,
     )
+
     return {
         "status": result.status,
         # The agent reads out ``reference``; the internal ID is not for callers.
@@ -342,6 +366,7 @@ def compose_subagent(config: dict, name: str) -> dict:
             security.sensitive_data_masking if security else False
         ),
     )
+
     return {
         "status": "transferred",
         "sub_agent": match.name,
@@ -360,6 +385,7 @@ async def _handle_transfer_subagent(*, session: VoiceSession, payload: dict) -> 
     version = session.voice_agent_version
     if version is None:
         raise ValidationError("Voice session missing agent version.")
+
     return compose_subagent(version.config, str(payload.get("name") or ""))
 
 
@@ -407,14 +433,17 @@ async def _handle_verify_identity(*, session: VoiceSession, payload: dict) -> di
         factor=str(payload.get("factor", "")),
         method=str(payload.get("method", "factor")),
     )
+
     messages = {
         "verified": "Identity verified.",
         "failed": "I couldn't verify those details.",
         **UNCHECKED_MESSAGES,
         **FIRST_STEP_MESSAGES,
     }
+
     if session.interaction.is_simulation:
         messages["code_sent"] = TEST_CODE_SENT
+
     return {
         "status": result.status,
         "attempts_remaining": result.attempts_remaining,
@@ -431,19 +460,20 @@ async def _handle_get_support_case(*, session: VoiceSession, payload: dict) -> d
     )
     if case is None:
         return {"found": False}
+
     from apps.tickets.services.following import describe_ticket
 
     return await describe_ticket(case, live=not session.interaction.is_simulation)
 
 
 async def _handle_recall(*, session: VoiceSession, payload: dict) -> dict:
-    from apps.voice_agents.services.background import recall
+    from apps.voice_agents.services.sessions.background import recall
 
     return await recall(session)
 
 
 async def _handle_raise_ticket(*, session: VoiceSession, payload: dict) -> dict:
-    from apps.voice_agents.services.ticket_tool import raise_from_call
+    from apps.voice_agents.services.tools.ticket_tool import raise_from_call
 
     return await raise_from_call(session=session, payload=payload)
 
@@ -452,6 +482,7 @@ async def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
     version = session.voice_agent_version
     if version is None:
         raise ValidationError("Voice session missing agent version.")
+
     outcome = await request_human_handoff(
         interaction=session.interaction,
         queue_id=payload.get("queue_id"),
@@ -460,6 +491,7 @@ async def _handle_handoff(*, session: VoiceSession, payload: dict) -> dict:
     )
     if outcome.status != "rejected":
         await on_handoff(session=session, reason=str(payload.get("reason", "")))
+
     return {
         "status": outcome.status,
         "queue_id": str(outcome.queue_id) if outcome.queue_id else None,
@@ -483,9 +515,11 @@ async def _handle_end_interaction(*, session: VoiceSession, payload: dict) -> di
 
 def default_queue_for(session: VoiceSession):
     """The agent's default handoff queue, or None."""
+
     version = session.voice_agent_version
     if version is None:
         return None
+
     return VoiceAgentConfig.model_validate(version.config).default_queue_id
 
 
@@ -495,7 +529,10 @@ async def on_handoff(*, session: VoiceSession, reason: str) -> None:
     A workflow takes its handoff edge, and the agent's escalation contacts
     get an email.
     """
-    from apps.voice_agents.services.escalation_email import queue_escalation_email
+
+    from apps.voice_agents.services.handoff.escalation_email import (
+        queue_escalation_email,
+    )
 
     await complete_workflow_agent(session=session, exit_reason="handoff")
     await queue_escalation_email(session=session, reason=reason)
@@ -504,7 +541,8 @@ async def on_handoff(*, session: VoiceSession, reason: str) -> None:
 async def complete_workflow_agent(*, session: VoiceSession, exit_reason: str) -> None:
     if not session.workflow_run_id:
         return
-    from apps.workflows.services.agent_session import complete_agent_session
+
+    from apps.workflows.services.execution.agent_session import complete_agent_session
 
     try:
         await complete_agent_session(

@@ -29,6 +29,7 @@ def merge(candidates: list[Candidate]) -> list[Candidate]:
     )
     if shift is None:
         return candidates
+
     kept = []
     for candidate in candidates:
         if candidate.kind == "reason_spike":
@@ -43,8 +44,11 @@ def merge(candidates: list[Candidate]) -> list[Candidate]:
                     | (candidate.drivers[0]["evidence"] if candidate.drivers else {}),
                 }
             )
+
             continue
+
         kept.append(candidate)
+
     return kept
 
 
@@ -60,4 +64,5 @@ def rank(
     allowed_good = max(1, len(problems[:max_items]) // 2) if problems else 1
     picked = problems[:max_items] + good[:allowed_good]
     picked = sorted(picked, key=lambda c: -score(c, yesterday))[:max_items]
+
     return picked

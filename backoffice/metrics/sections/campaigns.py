@@ -1,3 +1,5 @@
+"""Campaign and callback figures for the backoffice dashboard."""
+
 from django.db.models import Count, Q
 from django.urls import reverse
 
@@ -24,6 +26,8 @@ _CONNECTED = [DialAttempt.Status.CONNECTED, DialAttempt.Status.COMPLETED]
 
 
 def build(days: int) -> dict:
+    """Dial results, open callbacks and the busiest campaigns."""
+
     start = start_of_window(days)
     dials = DialAttempt.objects.filter(created_at__gte=start)
     dial_total = dials.count()
@@ -91,6 +95,7 @@ def build(days: int) -> dict:
     ]
 
     dial_status = breakdown(dials, "status")
+
     by_campaign = list(
         dials.exclude(campaign__isnull=True)
         .values(
@@ -169,4 +174,5 @@ def build(days: int) -> dict:
             "wide": True,
         },
     ]
+
     return {"kpis": kpis, "panels": panels}

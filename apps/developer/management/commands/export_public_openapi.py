@@ -42,9 +42,11 @@ class Command(BaseCommand):
             docs_dir / "openapi.json": _render(build_public_openapi()),
             config_path: _render(config),
         }
+
         if options["check"]:
             self._check(files)
             return
+
         for path, content in files.items():
             path.write_text(content, encoding="utf-8")
             self.stdout.write(f"Wrote {path}")
@@ -60,4 +62,5 @@ class Command(BaseCommand):
                 f"docs/{', docs/'.join(stale)} out of date. "
                 "Run: python manage.py export_public_openapi"
             )
+
         self.stdout.write("The developer docs match the API.")

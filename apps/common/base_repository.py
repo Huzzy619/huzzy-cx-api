@@ -37,6 +37,7 @@ def retry_on_connection_error():
                     except OperationalError:
                         if attempt == _RETRY_ATTEMPTS - 1:
                             raise
+
                         logger.warning("db_retry attempt=%s fn=%s", attempt + 1, fn)
                         await asyncio.sleep(_RETRY_BACKOFF_SECONDS[attempt])
 
@@ -50,6 +51,7 @@ def retry_on_connection_error():
                 except OperationalError:
                     if attempt == _RETRY_ATTEMPTS - 1:
                         raise
+
                     logger.warning("db_retry attempt=%s fn=%s", attempt + 1, fn)
                     time.sleep(_RETRY_BACKOFF_SECONDS[attempt])
 
@@ -74,6 +76,7 @@ class BaseRepository[T: Model]:
         obj = obj_or_id if isinstance(obj_or_id, self.model) else self.get(id=obj_or_id)
         for key, value in data.items():
             setattr(obj, key, value)
+
         obj.save(update_fields=list(data.keys()))
         return obj
 
@@ -83,8 +86,10 @@ class BaseRepository[T: Model]:
             obj = obj_or_id
         else:
             obj = await self.aget(id=obj_or_id)
+
         for key, value in data.items():
             setattr(obj, key, value)
+
         await obj.asave(update_fields=list(data.keys()))
         return obj
 
@@ -96,8 +101,10 @@ class BaseRepository[T: Model]:
         **kwargs: Any,
     ) -> T:
         queryset = self.model.objects
+
         if related_objects:
             queryset = queryset.select_related(*related_objects)
+
         return queryset.get(*args, **kwargs)
 
     @retry_on_connection_error()
@@ -108,8 +115,10 @@ class BaseRepository[T: Model]:
         **kwargs: Any,
     ) -> T:
         queryset = self.model.objects
+
         if related_objects:
             queryset = queryset.select_related(*related_objects)
+
         return await queryset.aget(*args, **kwargs)
 
     @retry_on_connection_error()
@@ -138,11 +147,14 @@ class BaseRepository[T: Model]:
     ) -> QuerySet[T]:
         if q_objects is None:
             q_objects = Q()
+
         qs = self.model.objects.filter(q_objects, **kwargs)
+
         if related_objects:
             qs = qs.select_related(*related_objects)
         if prefetch_related_objects:
             qs = qs.prefetch_related(*prefetch_related_objects)
+
         return qs
 
     def afilter(
@@ -174,10 +186,12 @@ class BaseRepository[T: Model]:
         **kwargs: Any,
     ) -> T | None:
         qs = self.filter(q_objects=q_objects, **kwargs)
+
         if related_objects:
             qs = qs.select_related(*related_objects)
         if prefetch_related_objects:
             qs = qs.prefetch_related(*prefetch_related_objects)
+
         return qs.first()
 
     @retry_on_connection_error()
@@ -189,10 +203,12 @@ class BaseRepository[T: Model]:
         **kwargs: Any,
     ) -> T | None:
         qs = self.filter(q_objects=q_objects, **kwargs)
+
         if related_objects:
             qs = qs.select_related(*related_objects)
         if prefetch_related_objects:
             qs = qs.prefetch_related(*prefetch_related_objects)
+
         return await qs.afirst()
 
     @retry_on_connection_error()
@@ -243,9 +259,11 @@ class BaseRepository[T: Model]:
         updated = self.model.objects.filter(pk__in=[row.pk for row in rows]).update(
             **data
         )
+
         for row in rows:
             for key, value in data.items():
                 setattr(row, key, value)
+
         notify_changed(self.model, rows)
         return updated
 
@@ -255,6 +273,7 @@ class BaseRepository[T: Model]:
 
         updated = self.model.objects.bulk_update(objs, fields)
         notify_changed(self.model, objs)
+
         return updated
 
     @retry_on_connection_error()

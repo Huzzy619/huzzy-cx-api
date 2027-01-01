@@ -10,12 +10,14 @@ async def open_socket(
 
     The next frame on the returned communicator is the consumer's hello.
     """
+
     socket = WebsocketCommunicator(application, path)
     connected, _ = await socket.connect(timeout=timeout)
     assert connected is True
     await socket.send_json_to({"type": "auth", "token": token})
     ok = await socket.receive_json_from(timeout=timeout)
     assert ok["type"] == "auth.ok", ok
+
     return socket
 
 

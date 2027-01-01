@@ -31,13 +31,16 @@ def _other_text(kind: str, data: Any) -> str:
         return ""
     if kind == "button":
         return str(data.get("text") or "")
+
     if kind == "interactive":
         chosen = data.get("button_reply") or data.get("list_reply") or {}
         return str(chosen.get("title") or "")
+
     if kind == "location":
         place = [str(data[key]) for key in ("name", "address") if data.get(key)]
         point = f"{data.get('latitude')}, {data.get('longitude')}"
         return f"[Shared location] {', '.join([*place, point])}"
+
     return ""
 
 
@@ -68,8 +71,10 @@ class MetaCloudMessagingAdapter:
             return settings.DEBUG
         if not signature_header:
             return False
+
         expected = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
         provided = signature_header.removeprefix("sha256=")
+
         return hmac.compare_digest(provided, expected)
 
     def parse_inbound(
@@ -78,6 +83,12 @@ class MetaCloudMessagingAdapter:
         payload: dict[str, Any],
         path_map: dict[str, str] | None = None,
     ) -> list[CanonicalInboundMessage]:
+        """Read WhatsApp messages from Meta's nested webhook.
+
+        Media arrives as an id and is downloaded later. Kinds with no plain text, such
+        as a location or a button, are put into words so the agent can read them.
+        """
+
         del path_map  # Meta uses a fixed envelope.
         out: list[CanonicalInboundMessage] = []
         for entry in payload.get("entry") or []:
@@ -87,6 +98,7 @@ class MetaCloudMessagingAdapter:
                     mid = str(msg.get("id") or "")
                     if not mid:
                         continue
+
                     body = ""
                     media: list[dict[str, Any]] = []
                     mtype = str(msg.get("type") or "text")
@@ -102,14 +114,18 @@ class MetaCloudMessagingAdapter:
                                 "caption": str(blob.get("caption") or ""),
                             }
                         )
+
                         body = str(blob.get("caption") or "")
                     else:
                         body = _other_text(mtype, msg.get(mtype) or {})
+
                     ts = msg.get("timestamp")
+
                     try:
                         timestamp_ms = int(ts) * 1000 if ts else None
                     except TypeError, ValueError:
                         timestamp_ms = None
+
                     out.append(
                         CanonicalInboundMessage(
                             provider_message_id=mid,
@@ -120,6 +136,7 @@ class MetaCloudMessagingAdapter:
                             raw=msg,
                         )
                     )
+
         return out
 
     async def send_outbound(
@@ -129,9 +146,16 @@ class MetaCloudMessagingAdapter:
         channel_config: dict[str, Any],
         access_token: str,
     ) -> OutboundResult:
+        """Send a WhatsApp message as a template, a file or text.
+
+        A template is used first when there is one, since it is the only kind Meta
+        allows after 24 hours.
+        """
+
         phone_number_id = str(channel_config.get("phone_number_id") or "")
         version = str(channel_config.get("api_version") or graph_api_version())
         url = f"{graph_base_url()}/{version}/{phone_number_id}/messages"
+
         if message.template_name:
             payload: dict[str, Any] = {
                 "messaging_product": "whatsapp",
@@ -149,10 +173,12 @@ class MetaCloudMessagingAdapter:
                 if message.media_id
                 else {"link": message.media_url}
             )
+
             if message.body:
                 media["caption"] = message.body
             if message.media_kind == "document" and message.media_filename:
                 media["filename"] = message.media_filename
+
             payload = {
                 "messaging_product": "whatsapp",
                 "to": message.to,
@@ -166,23 +192,30 @@ class MetaCloudMessagingAdapter:
                 "type": "text",
                 "text": {"body": message.body},
             }
+
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Content-Type": "application/json",
         }
+
         if message.idempotency_key:
             headers["X-Idempotency-Key"] = message.idempotency_key
+
         await release_db_connection()
+
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 url, headers=headers, content=json.dumps(payload)
             )
+
         response.raise_for_status()
         data = response.json()
         messages = data.get("messages") or []
         provider_id = ""
+
         if messages:
             provider_id = str(messages[0].get("id") or "")
+
         return OutboundResult(
             provider_message_id=provider_id or message.idempotency_key,
             status="sent",
@@ -199,16 +232,20 @@ class MetaCloudMessagingAdapter:
         meta_url = f"{graph_base_url()}/{api_version or graph_api_version()}/{media_id}"
         headers = {"Authorization": f"Bearer {access_token}"}
         await release_db_connection()
+
         async with httpx.AsyncClient(timeout=60.0) as client:
             meta = await client.get(meta_url, headers=headers)
             meta.raise_for_status()
             info = meta.json()
             download_url = str(info.get("url") or "")
             mime = str(info.get("mime_type") or "application/octet-stream")
+
             if not download_url:
                 return b"", mime
+
             blob = await client.get(download_url, headers=headers)
             blob.raise_for_status()
+
             return blob.content, mime
 
     async def upload_media(
@@ -226,6 +263,7 @@ class MetaCloudMessagingAdapter:
         version = str(channel_config.get("api_version") or graph_api_version())
         url = f"{graph_base_url()}/{version}/{phone_number_id}/media"
         await release_db_connection()
+
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(
                 url,
@@ -233,5 +271,6 @@ class MetaCloudMessagingAdapter:
                 data={"messaging_product": "whatsapp", "type": mime_type},
                 files={"file": (filename, content, mime_type)},
             )
+
         response.raise_for_status()
         return str(response.json().get("id") or "")

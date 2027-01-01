@@ -1,3 +1,5 @@
+"""Database access for campaigns, their audiences, contacts and dial attempts."""
+
 from apps.campaigns.models import (
     CallbackRequest,
     CampaignAudience,
@@ -16,8 +18,10 @@ class OutboundCampaignRepository(BaseRepository[OutboundCampaign]):
 
     async def for_organisation(self, organisation_id, *, status: str | None = None):
         qs = self.filter(organisation_id=organisation_id).order_by("-created_at")
+
         if status:
             qs = qs.filter(status=status)
+
         return [campaign async for campaign in qs]
 
     async def in_organisation(self, *, organisation_id, campaign_id):
@@ -48,8 +52,10 @@ class CampaignContactRepository(BaseRepository[CampaignContact]):
         self, campaign, *, status: str | None = None, limit: int = 200
     ):
         qs = self.filter(campaign=campaign).order_by("priority", "created_at")
+
         if status:
             qs = qs.filter(status=status)
+
         return [contact async for contact in qs[: min(limit, 1000)]]
 
 
@@ -60,8 +66,10 @@ class DialAttemptRepository(BaseRepository[DialAttempt]):
         self, campaign, *, status: str | None = None, limit: int = 200
     ):
         qs = self.filter(campaign=campaign).order_by("-created_at")
+
         if status:
             qs = qs.filter(status=status)
+
         return [attempt async for attempt in qs[: min(limit, 1000)]]
 
 
@@ -75,8 +83,10 @@ class CallbackRequestRepository(BaseRepository[CallbackRequest]):
             organisation_id=organisation_id,
             related_objects=["interaction", "contact_centre", "queue", "voice_agent"],
         )
+
         if status:
             qs = qs.filter(status=status)
+
         qs = qs.order_by("-created_at")[: min(limit, 1000)]
         return [callback async for callback in qs]
 

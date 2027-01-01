@@ -17,7 +17,7 @@ from apps.billing.models import (
     OrgCreditWallet,
 )
 from apps.billing.payment_gateways.base import CheckoutSession
-from apps.billing.services.credits import hold_credits, top_up_credits
+from apps.billing.services.wallet.credits import hold_credits, top_up_credits
 from apps.common.exceptions import InsufficientCreditsError
 from apps.identity.models import OrganisationMembership
 from testkit import factories
@@ -68,6 +68,7 @@ async def test_owner_reads_credit_ledger(organisation):
     await top_up_credits(
         organisation=organisation, amount=100, idempotency_key="ledger-top"
     )
+
     await hold_credits(
         reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
         organisation=organisation,
@@ -76,6 +77,7 @@ async def test_owner_reads_credit_ledger(organisation):
         ref_type="cloud_sim",
         ref_id="run-1",
     )
+
     call = await _member(organisation, OrganisationMembership.Role.OWNER)
 
     response = await call("GET", "/credits/ledger")
@@ -125,6 +127,7 @@ async def test_top_up_returns_gateway_checkout_after_auto_provision(organisation
             }
         },
     )
+
     call = await _member(organisation, OrganisationMembership.Role.OWNER)
     gateway = MagicMock()
     gateway.name = "paystack"
@@ -135,10 +138,12 @@ async def test_top_up_returns_gateway_checkout_after_auto_provision(organisation
         )
     )
     with (
-        patch("apps.billing.services.provision.LagoClient", return_value=lago),
-        patch("apps.billing.services.topup.LagoClient", return_value=lago),
-        patch("apps.billing.services.checkout.LagoClient", return_value=lago),
-        patch("apps.billing.services.checkout.get_gateway", return_value=gateway),
+        patch("apps.billing.services.lago.provision.LagoClient", return_value=lago),
+        patch("apps.billing.services.wallet.topup.LagoClient", return_value=lago),
+        patch("apps.billing.services.paystack.checkout.LagoClient", return_value=lago),
+        patch(
+            "apps.billing.services.paystack.checkout.get_gateway", return_value=gateway
+        ),
     ):
         response = await call(
             "POST", "/credits/top-up", json={"amount": 40, "idempotency_key": "auto-1"}
@@ -173,15 +178,18 @@ async def test_top_up_maps_lago_outage_to_503(organisation):
         lago_wallet_id="wallet-1",
         currency="NGN",
     )
+
     lago = fake_lago_client()
     lago.create_wallet_transaction.side_effect = LagoUnavailableError(
         "Billing service is unreachable. Try again shortly."
     )
     call = await _member(organisation, OrganisationMembership.Role.OWNER)
-    with patch("apps.billing.services.topup.LagoClient", return_value=lago):
+
+    with patch("apps.billing.services.wallet.topup.LagoClient", return_value=lago):
         response = await call(
             "POST", "/credits/top-up", json={"amount": 40, "idempotency_key": "down-1"}
         )
+
     assert response.status_code == 503
     assert "unreachable" in response.json()["detail"].lower()
 
@@ -205,6 +213,7 @@ async def test_manual_lago_provisioning_endpoint_is_gone(organisation):
         data="{}",
         content_type="application/json",
     )
+
     assert response.status_code == 404
 
 
@@ -226,11 +235,13 @@ async def test_roles_without_billing_permissions_are_refused(organisation):
 async def test_finance_can_read_and_reach_top_up_billing_logic(organisation):
     finance = await _member(organisation, OrganisationMembership.Role.FINANCE_APPROVER)
     assert (await finance("GET", "/credits")).status_code == 200
+
     response = await finance(
         "POST",
         "/credits/top-up",
         json={"amount": 5, "idempotency_key": "finance-top-up"},
     )
+
     assert response.status_code == 400
     assert "not configured" in response.json()["detail"].lower()
 
@@ -250,6 +261,7 @@ async def test_payment_status_is_limited_to_the_current_organisation(organisatio
             }
         },
     )
+
     other = await factories.OrganisationFactory.create()
     foreign_intent = await BillingPaymentIntent.objects.acreate(
         organisation=other,
@@ -258,6 +270,7 @@ async def test_payment_status_is_limited_to_the_current_organisation(organisatio
         amount_cents=1000,
         currency="NGN",
     )
+
     owner = await _member(organisation, OrganisationMembership.Role.OWNER)
 
     own_status = await owner("GET", f"/payments/{own_intent.reference}")
@@ -283,6 +296,7 @@ async def test_foreign_organisation_path_is_hidden(organisation):
         role=OrganisationMembership.Role.OWNER,
         membership_id=membership.pk,
     )
+
     assert response.status_code == 404
 
 

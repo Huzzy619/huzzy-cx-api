@@ -36,23 +36,35 @@ async def resolve_provider_log(
     result: dict[str, Any] | None = None,
     exception: BaseException | str | None = None,
 ) -> None:
+    """Record how handling a provider's webhook went.
+
+    With an exception the log stays unresolved, which is how staff find webhooks to
+    retry.
+    """
+
     if not provider_log_id:
         return
+
     log = await ProviderLog.objects.filter(pk=provider_log_id).afirst()
     if log is None:
         logger.warning("ProviderLog %s not found when resolving", provider_log_id)
         return
+
     if exception is not None:
         log.exception = str(exception)
         log.resolved = False
+
         if result is not None:
             payload = log.data if isinstance(log.data, dict) else {}
             merged: dict = {**payload, "processing_result": result}
             log.data = merged  # pyright: ignore[reportAttributeAccessIssue]
+
         await log.asave(update_fields=["exception", "resolved", "data", "updated_at"])
         return
+
     log.resolved = True
     log.exception = ""
+
     if result is not None:
         payload = log.data if isinstance(log.data, dict) else {}
         merged: dict = {**payload, "processing_result": result}

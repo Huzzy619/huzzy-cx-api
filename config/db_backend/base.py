@@ -16,6 +16,7 @@ transaction before reusing it.
 
 import logging
 import weakref
+from typing import Any
 
 from django.db.backends.postgresql import base
 
@@ -31,18 +32,24 @@ def _return_abandoned(pool, conn) -> None:
 
 
 class DatabaseWrapper(base.DatabaseWrapper):
+    # Defined by Django, but missing from the type stubs.
+    pool: Any
+
     _pool_finalizer: weakref.finalize | None = None
 
     def get_new_connection(self, conn_params):
         connection = super().get_new_connection(conn_params)
+
         if self.pool:
             self._pool_finalizer = weakref.finalize(
                 self, _return_abandoned, self.pool, connection
             )
+
         return connection
 
     def _close(self):
         finalizer, self._pool_finalizer = self._pool_finalizer, None
         if finalizer is not None:
             finalizer.detach()
-        super()._close()
+
+        super()._close()  # pyright: ignore[reportAttributeAccessIssue]

@@ -30,7 +30,9 @@ async def start(
 
     if not await can_follow(principal, interaction_id):
         return None
+
     await asyncio.to_thread(watchers.watch, interaction_id, viewer)
+
     return {
         "interaction_id": interaction_id,
         "lines": await asyncio.to_thread(lines.recent, interaction_id, CATCH_UP_LINES),

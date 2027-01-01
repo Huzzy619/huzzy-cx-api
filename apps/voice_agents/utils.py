@@ -5,7 +5,7 @@ from django.http import JsonResponse
 from apps.common.exceptions import KoraError
 from apps.voice_agents.models import VoiceAgentVersion
 from apps.voice_agents.schemas import ScenarioIn
-from apps.voice_agents.services.studio_operations import GetStudioAgentService
+from apps.voice_agents.services.studio.operations import GetStudioAgentService
 
 
 def studio_error(exc: KoraError):
@@ -13,6 +13,7 @@ def studio_error(exc: KoraError):
     for key in ("reasons", "gate", "draft_hash", "required", "balance"):
         if key in exc.context:
             body[key] = exc.context[key]
+
     return JsonResponse(body, status=exc.http_status)
 
 
@@ -54,6 +55,8 @@ def studio_state_out(state: dict) -> dict:
 
 def scenario_data(payload: ScenarioIn) -> dict:
     data = payload.dict(exclude_unset=True)
+
     if payload.assertions is not None:
         data["assertions"] = payload.assertions.dict(exclude_none=True)
+
     return data

@@ -26,6 +26,7 @@ class Command(BaseCommand):
                 "https://dashboard.svix.com/api-access and set it in .env, "
                 "then re-run: python manage.py setup_svix"
             )
+
         try:
             synced = sync_public_event_types()
         except SvixNotConfiguredError as exc:
@@ -34,8 +35,10 @@ class Command(BaseCommand):
             raise CommandError(f"Svix catalog sync failed: {exc}") from exc
 
         self.stdout.write(self.style.SUCCESS(f"Synced {len(synced)} event types:"))
+
         for name in synced:
             self.stdout.write(f"  - {name}")
+
         self.stdout.write(
             "Next: point Svix operational webhooks at "
             "/api/v1/internal/svix/operational and set "

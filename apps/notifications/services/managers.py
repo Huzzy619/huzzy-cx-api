@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.identity.models import OrganisationMembership
 from apps.notifications.models import NotificationInboxItem
-from apps.notifications.services.dispatch import deliver_notification
+from apps.notifications.services.delivery.dispatch import deliver_notification
 
 logger = logging.getLogger(__name__)
 

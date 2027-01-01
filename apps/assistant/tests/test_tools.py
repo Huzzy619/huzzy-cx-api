@@ -32,6 +32,7 @@ def level(role: str, tool: str) -> str:
     item = registry.permitted(principal(role)).get(tool)
     if item is None:
         return "✕"
+
     return "✔" if item.scope == Scope.ORGANISATION else "◐"
 
 
@@ -132,6 +133,7 @@ async def test_tool_selection_finds_the_right_tool_for_its_example_questions():
                 found += 1
             else:
                 misses.append((spec.name, question))
+
     assert found / asked >= 0.95, misses
 
 
@@ -177,8 +179,10 @@ def test_redaction_masks_contact_details_and_removes_secrets():
     text = json.dumps(redacted.value)
     for secret in ("2348031234567", "803 123 4567", "ada.obi@", "Okafor", "4321"):
         assert secret not in text, secret
+
     for key in ("cvv", "security_answers", "code_hash", "pin"):
         assert f'"{key}"' not in text
+
     # Not contact details: names, dates, ids and short numbers stay.
     assert redacted.value["customer"] == "Ada Obi"
     assert redacted.value["started_at"] == PLANTED["started_at"]
@@ -218,6 +222,7 @@ def test_figures_from_tool_results_are_grounded_with_rounding_and_counts():
             }
         )
     ]
+
     answer = (
         "1,284 conversations; 12.5% escalated (12%); 14 reasons; 37.5% share; 3 queues."
     )
@@ -234,6 +239,7 @@ async def test_an_unsupported_figure_is_regenerated_under_the_same_message_id(
     monkeypatch,
 ):
     stub_agent_figures(monkeypatch)
+
     agent, model = _graph_agent(
         tool_call("analytics_by_agent", {"period": "last_30_days"}),
         AIMessage(
@@ -241,6 +247,7 @@ async def test_an_unsupported_figure_is_regenerated_under_the_same_message_id(
         ),
         AIMessage(content="The billing agent handled 40 conversations."),
     )
+
     with running_as("owner") as run:
         events = await collect(
             agent.clone(), run_input("busiest agent?", thread_id="g-1")
@@ -259,11 +266,13 @@ async def test_an_unsupported_figure_is_regenerated_under_the_same_message_id(
 
 async def test_an_answer_still_unsupported_after_one_retry_is_flagged(monkeypatch):
     stub_agent_figures(monkeypatch)
+
     agent, _ = _graph_agent(
         tool_call("analytics_by_agent", {"period": "last_30_days"}),
         AIMessage(content="The billing agent handled 9,999 conversations."),
         AIMessage(content="The billing agent handled 8,888 conversations."),
     )
+
     with running_as("owner") as run:
         events = await collect(
             agent.clone(), run_input("busiest agent?", thread_id="g-2")

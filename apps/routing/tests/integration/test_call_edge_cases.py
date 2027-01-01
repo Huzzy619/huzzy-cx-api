@@ -11,8 +11,8 @@ from django.utils import timezone
 
 from apps.agents.presence import PresenceStatus, set_presence
 from apps.campaigns.models import DialAttempt
-from apps.campaigns.services.dial_outcome import report_dial_outcome
-from apps.campaigns.services.dialler_engine import _record_dial_result
+from apps.campaigns.services.dialling.engine import _record_dial_result
+from apps.campaigns.services.dialling.outcome import report_dial_outcome
 from apps.campaigns.tests.integration.test_outbound_livekit import (
     CALLEE,
     _attempt,
@@ -21,11 +21,11 @@ from apps.campaigns.tests.integration.test_outbound_livekit import (
 from apps.common.exceptions import ValidationError
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction, InteractionSummary
-from apps.interactions.services.postcall import extract_core_wrapup
+from apps.interactions.services.postcall.enrichment import extract_core_wrapup
 from apps.routing.services import request_human_handoff
 from apps.routing.services.desk import accept_offer, wrap_up_interaction
 from apps.telephony.ports import CanonicalVoiceEvent, OutboundCallResult
-from apps.telephony.services.ingress import ingest_livekit_events, open_sip_call
+from apps.telephony.services.ingress.livekit import ingest_livekit_events, open_sip_call
 from apps.telephony.services.whatsapp import _attach_cloud_hooks
 from apps.telephony.tests.integration.test_livekit_ingress import (
     CALL_ID,
@@ -36,14 +36,14 @@ from apps.telephony.tests.integration.test_livekit_ingress import (
     _did,
 )
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.hangup import hang_up_call
-from apps.voice_agents.services.outbound_session import initialize_outbound_session
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     end_worker_leg,
     issue_session_worker_credential,
 )
+from apps.voice_agents.services.sessions.hangup import hang_up_call
+from apps.voice_agents.services.sessions.outbound import initialize_outbound_session
 from apps.workflows.models import WorkflowDefinition
-from apps.workflows.services.ingress_bind import maybe_start_bound_run
+from apps.workflows.services.binding.ingress_bind import maybe_start_bound_run
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from workers.outbox_tasks import handle_domain_event
@@ -63,7 +63,7 @@ def _livekit(settings):
 @pytest.fixture(autouse=True)
 def _no_object_storage():
     with patch(
-        "apps.voice_agents.services.session_events._after_hangup",
+        "apps.voice_agents.services.sessions.events._after_hangup",
         new_callable=AsyncMock,
     ):
         yield
@@ -76,6 +76,7 @@ async def _outbound_call(organisation, contact_centre, *, result="accepted"):
     """
 
     connection = await _outbound_number(organisation, contact_centre)
+
     version = await factories.VoiceAgentVersionFactory.create(
         voice_agent=await factories.VoiceAgentFactory.create(
             organisation=organisation, contact_centre=contact_centre
@@ -83,6 +84,7 @@ async def _outbound_call(organisation, contact_centre, *, result="accepted"):
         status="published",
         config={"greeting": "Hello", "tools": []},
     )
+
     attempt = await _attempt(organisation)
     room = f"out-{attempt.id}"
 
@@ -99,6 +101,7 @@ async def _outbound_call(organisation, contact_centre, *, result="accepted"):
 
     if result:
         await record(result)
+
     session = await initialize_outbound_session(
         attempt_id=attempt.id,
         channel_connection_id=connection.id,
@@ -107,6 +110,7 @@ async def _outbound_call(organisation, contact_centre, *, result="accepted"):
         room_name=room,
         voice_agent_version_id=str(version.id),
     )
+
     return attempt, session, record
 
 
@@ -118,15 +122,18 @@ async def _handoff(organisation, contact_centre, interaction_id):
     await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
+
     await set_presence(
         organisation_id=organisation.id,
         agent_id=agent.id,
         status=PresenceStatus.AVAILABLE,
     )
+
     interaction = await Interaction.objects.select_related("organisation").aget(
         pk=interaction_id
     )
     outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+
     with patch(_DROP, new_callable=AsyncMock, return_value=["agent-job"]):
         await accept_offer(assignment_id=outcome.assignment_id, agent=agent)
 
@@ -175,7 +182,9 @@ async def test_outbound_call_can_be_handed_off_and_wrapped_up(
             interaction_id=interaction.id,
             code="resolved",
         )
+
     assert done.status == Interaction.Status.COMPLETED
+
     # A finished call must stop holding a dialling slot. Deliver the events as
     # the outbox does, oldest first.
     with patch("workers.outbox_tasks.ack_outbox_delivered.delay"):
@@ -183,6 +192,7 @@ async def test_outbound_call_can_be_handed_off_and_wrapped_up(
             aggregate_id=interaction.id
         ).order_by("created_at"):
             await sync_to_async(handle_domain_event)(event.envelope())
+
     await attempt.arefresh_from_db()
     assert attempt.status == DialAttempt.Status.COMPLETED
 
@@ -316,14 +326,15 @@ async def test_failed_workflow_start_does_not_cost_the_caller_their_agent(
     )
     await did.asave(update_fields=["workflow_definition"])
     monkeypatch.setattr(
-        "apps.telephony.services.ingress.get_livekit_control",
+        "apps.telephony.services.ingress.livekit.get_livekit_control",
         lambda: RecordingControl(),
     )
     error = asyncio.CancelledError() if failure == "cancelled" else failure
     start = AsyncMock(side_effect=[error, None])
     monkeypatch.setattr(
-        "apps.workflows.services.ingress_bind.maybe_start_bound_run", start
+        "apps.workflows.services.binding.ingress_bind.maybe_start_bound_run", start
     )
+
     event = CanonicalVoiceEvent(
         provider_connection_id="ST_1",
         provider_call_id=CALL_ID,
@@ -379,7 +390,8 @@ async def test_failed_hang_up_is_recorded_on_the_session(organisation, interacti
     control = AsyncMock()
     control.delete_room.side_effect = ConnectionError("down")
     with patch(
-        "apps.telephony.services.media_plane.MediaPlane.control", return_value=control
+        "apps.telephony.services.livekit.media_plane.MediaPlane.control",
+        return_value=control,
     ):
         result = await hang_up_call(session)
 
@@ -397,12 +409,13 @@ async def test_assistant_cannot_hang_up_a_call_a_person_has_taken_over(
         ended_at=None,
         ai_leg_ended_at=timezone.now(),
     )
+
     token = (
         await issue_session_worker_credential(session_id=session.id, principal=None)
     )["token"]
 
     with patch(
-        "apps.voice_agents.services.hangup.hang_up_call",
+        "apps.voice_agents.services.sessions.hangup.hang_up_call",
         new=AsyncMock(return_value={"hung_up": True}),
     ) as hang_up:
         response = await AuthenticatedTestAsyncClient().post(

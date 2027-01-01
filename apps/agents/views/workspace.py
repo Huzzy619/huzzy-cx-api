@@ -45,11 +45,18 @@ router = Router(tags=["workspace"], auth=UniversalAuthBearer(allow_api_keys=Fals
 
 @router.post("/presence", response={200: dict})
 async def renew_presence(request, payload: PresenceInput):
+    """Renew the person's availability for the desk and return its current state.
+
+    Used by: web availability control in the header and Omnichannel.
+    """
+
     organisation_id, user_id = principal_ids(request)
+
     try:
         agent = await agent_for_principal(
             organisation_id=organisation_id, user_id=user_id
         )
+
         from apps.agents.presence import PresenceStatus, get_presence
         from apps.agents.surfaces import record_surface
 
@@ -62,6 +69,7 @@ async def renew_presence(request, payload: PresenceInput):
                 agent_id=agent.id,
                 device_session_id=request.auth.device_session_id,
             )
+
         await touch_presence(
             organisation_id=organisation_id,
             agent_id=agent.id,
@@ -69,13 +77,18 @@ async def renew_presence(request, payload: PresenceInput):
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return {"status": "renewed", "agent_id": str(agent.id)}
 
 
 @router.get("/floor", response=FloorOut)
 @require_permission(Permission.FLOOR_READ)
 async def get_floor(request):
-    """Live supervisor floor: queues, people and conversations (S19)."""
+    """Live supervisor floor: queues, people and conversations (S19).
+
+    Used by: web Floor (/app/supervisor); mobile Floor.
+    """
+
     from apps.routing.services.floor import floor_snapshot
 
     return await floor_snapshot(organisation_id=request.auth.organisation_id)
@@ -83,20 +96,37 @@ async def get_floor(request):
 
 @router.get("/dispositions", response=list[DispositionOut])
 async def list_dispositions(request):
-    """Wrap-up outcomes for this workspace (INT-71)."""
+    """Wrap-up outcomes for this workspace (INT-71).
+
+    Used by: web Omnichannel, Intervene and the call dock; mobile Wrap-up.
+    """
+
     return DISPOSITIONS
 
 
 @router.get("/offers", response=list[OfferOut])
 @paginate(PageEnvelope)
 async def list_workspace_offers(request):
+    """Conversations waiting for this person to accept.
+
+    Used by: web Omnichannel (/app/workspace/omnichannel); mobile Desk.
+    """
+
     organisation_id, user_id = principal_ids(request)
     return await list_offers(organisation_id=organisation_id, user_id=user_id)
 
 
 @router.post("/offers/{assignment_id}/accept", response={200: AcceptOut})
 async def accept_workspace_offer(request, assignment_id: UUID):
+    """Accept a conversation that was offered.
+
+    For a call, this also returns how to join it.
+
+    Used by: web Omnichannel; mobile Desk and the incoming call screen.
+    """
+
     organisation_id, user_id = principal_ids(request)
+
     try:
         agent = await agent_for_principal(
             organisation_id=organisation_id, user_id=user_id
@@ -108,6 +138,7 @@ async def accept_workspace_offer(request, assignment_id: UUID):
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return {
         "assignment_id": str(result["assignment_id"]),
         "interaction_id": str(result["interaction_id"]),
@@ -121,7 +152,13 @@ async def accept_workspace_offer(request, assignment_id: UUID):
 
 @router.post("/offers/{assignment_id}/reject", response={200: RejectOut})
 async def reject_workspace_offer(request, assignment_id: UUID, payload: RejectInput):
+    """Decline a conversation, so it goes to someone else.
+
+    Used by: web Omnichannel; mobile Desk and the incoming call screen.
+    """
+
     organisation_id, user_id = principal_ids(request)
+
     try:
         agent = await agent_for_principal(
             organisation_id=organisation_id, user_id=user_id
@@ -131,6 +168,7 @@ async def reject_workspace_offer(request, assignment_id: UUID, payload: RejectIn
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return {
         "assignment_id": str(result["assignment_id"]),
         "status": result["status"],
@@ -139,6 +177,12 @@ async def reject_workspace_offer(request, assignment_id: UUID, payload: RejectIn
 
 @router.get("/interactions/{interaction_id}/screen-pop", response={200: ScreenPopOut})
 async def get_screen_pop(request, interaction_id: UUID):
+    """What a person should know as they pick up: the customer, the reason and the
+    story so far.
+
+    Used by: web Omnichannel and Intervene; mobile Desk.
+    """
+
     organisation_id, _user_id = principal_ids(request)
     try:
         return await screen_pop_for(
@@ -150,7 +194,13 @@ async def get_screen_pop(request, interaction_id: UUID):
 
 @router.post("/interactions/{interaction_id}/wrap-up", response={200: WrapUpOut})
 async def post_wrap_up(request, interaction_id: UUID, payload: WrapUpInput):
+    """Save the outcome and notes, and finish the conversation.
+
+    Used by: web Omnichannel and Intervene; mobile Wrap-up.
+    """
+
     organisation_id, _user_id = principal_ids(request)
+
     try:
         interaction = await wrap_up_interaction(
             organisation_id=organisation_id,
@@ -160,14 +210,23 @@ async def post_wrap_up(request, interaction_id: UUID, payload: WrapUpInput):
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return {"interaction_id": str(interaction.id), "status": interaction.status}
 
 
 @router.post("/interactions/{interaction_id}/listen", response={200: dict})
 async def post_listen(request, interaction_id: UUID):
+    """Listen to a live call without being heard. Supervisors only.
+
+    Used by: no app calls it now; both use ``POST
+    /interactions/{id}/interventions``.
+    """
+
     if request.auth.role != "supervisor":
         raise kora_http(PermissionDeniedError("Only a supervisor can listen."))
+
     organisation_id, user_id = principal_ids(request)
+
     try:
         return await listen_to_interaction(
             organisation_id=organisation_id,

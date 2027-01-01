@@ -1,7 +1,7 @@
 import pytest
 
 from apps.common.exceptions import ValidationError
-from apps.integrations.services.dispatch import parse_document
+from apps.integrations.services.tools.transports import parse_document
 
 
 def test_parse_document_rejects_empty():

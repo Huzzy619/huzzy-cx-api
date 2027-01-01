@@ -17,15 +17,23 @@ async def _by_queue(window: Window, frm, to) -> dict[str, dict]:
 
 
 async def detect(window: Window) -> list[Candidate]:
+    """Queues where more callers gave up than usual for this weekday.
+
+    Quiet queues are skipped, since one lost caller would look like a crisis. The
+    worst hour is added when there is one, so the reader knows where to look.
+    """
+
     today = await _by_queue(window, window.frm, window.to)
     past = [await _by_queue(window, frm, to) for frm, to in same_weekdays(window)]
     found = []
     for queue_id, row in today.items():
         if window.queue_ids and queue_id not in window.queue_ids:
             continue
+
         value = row["abandoned_rate"]
         if value is None or row["finished"] < MIN_VOLUME:
             continue
+
         baseline = [
             day[queue_id]["abandoned_rate"]
             for day in past
@@ -33,13 +41,16 @@ async def detect(window: Window) -> list[Candidate]:
         ]
         if len(baseline) < 2:
             continue
+
         normal = usual(baseline)
         change = value - normal
         z = robust_z(value, baseline, 2.0)
         if change < MIN_POINTS or z < window.threshold("queue_health"):
             continue
+
         peak = await _worst_hour(window, queue_id)
         drivers = []
+
         if peak:
             drivers.append(
                 {
@@ -50,6 +61,7 @@ async def detect(window: Window) -> list[Candidate]:
                     "evidence": {"queue_id": queue_id, "hour": peak["label"]},
                 }
             )
+
         found.append(
             Candidate(
                 kind="queue_health",
@@ -82,6 +94,7 @@ async def detect(window: Window) -> list[Candidate]:
                 z=round(z, 2),
             )
         )
+
     return found
 
 
@@ -99,5 +112,6 @@ async def _worst_hour(window: Window, queue_id: str) -> dict | None:
         timezone=window.zone,
         queue_id=queue_id,
     )
+
     busy = [row for row in hours if row["finished"] >= 5 and row["abandoned_rate"]]
     return max(busy, key=lambda row: row["abandoned_rate"], default=None)

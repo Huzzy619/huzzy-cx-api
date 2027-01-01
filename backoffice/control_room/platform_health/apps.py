@@ -13,10 +13,12 @@ class DcrPlatformHealthConfig(AppConfig):
         Unpackaged apps have no entry point. List this app before
         ``dj_control_room`` in INSTALLED_APPS so the hub sidebar picks it up.
         """
+
         try:
             from dj_control_room.registry import registry
         except ImportError:
             return
+
         from .panel import DcrPlatformHealthPanel
 
         registry.register(

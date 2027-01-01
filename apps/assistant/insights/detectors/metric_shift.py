@@ -17,6 +17,12 @@ METRICS = {
 
 
 async def detect(window: Window) -> list[Candidate]:
+    """Metrics that got worse than on the same weekday in recent weeks.
+
+    Comparing like weekdays avoids a false alarm every Monday. A change must be big
+    enough to matter and unusual enough to trust. Improvements are skipped here.
+    """
+
     flags = window.flags()
     today = await metrics.summary(
         window.organisation_id, window.frm, window.to, **flags
@@ -26,25 +32,30 @@ async def detect(window: Window) -> list[Candidate]:
         for frm, to in same_weekdays(window)
     ]
     found: list[Candidate] = []
+
     if today["finished"] >= MIN_VOLUME:
         for key, (label, worse, minimum, floor, unit) in METRICS.items():
             value = today.get(key)
             baseline = [day[key] for day in past if day.get(key) is not None]
             if value is None or len(baseline) < 2:
                 continue
+
             normal = usual(baseline)
             change = value - normal
             z = robust_z(value, baseline, floor)
             if abs(change) < minimum or abs(z) < window.threshold("metric_shift"):
                 continue
+
             bad = (change > 0) == (worse == "up")
             if not bad:
                 continue  # good news is best_day's job, so it stays under half
+
             found.append(
                 _candidate(
                     window, key, label, value, normal, change, z, unit, today, past
                 )
             )
+
     found.extend(_volume(window, today, past))
     return found
 
@@ -94,15 +105,22 @@ def _candidate(
 
 
 def _volume(window: Window, today: dict, past: list[dict]) -> list[Candidate]:
+    """Many more or fewer conversations than on the same weekday in recent weeks.
+
+    Both directions are reported, since a sudden drop can mean the lines are down.
+    """
+
     baseline = [day["conversations"] for day in past]
     value = today["conversations"]
     if len(baseline) < 2 or max(value, max(baseline)) < MIN_VOLUME:
         return []
+
     normal = usual(baseline)
     change = value - normal
     z = robust_z(value, baseline, max(5.0, normal * 0.1))
     if abs(change) < max(20, normal * 0.2) or abs(z) < window.threshold("metric_shift"):
         return []
+
     word = "more" if change > 0 else "fewer"
     return [
         Candidate(

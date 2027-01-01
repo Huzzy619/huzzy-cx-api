@@ -30,8 +30,8 @@ from apps.messaging.services.text_agent.turn import (
     GiveUpTurnService,
 )
 from apps.voice_agents.models import VoiceAgent, VoiceSession, WorkspaceUsageCounter
-from apps.voice_agents.services import suite_engine
-from apps.voice_agents.services.suites import current_month
+from apps.voice_agents.services.testing import suite_engine
+from apps.voice_agents.services.testing.suites import current_month
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -60,6 +60,7 @@ class PlannedModel:
             step = await step()
         if isinstance(step, str):
             return suite_engine._Msg(step, input_tokens=900, output_tokens=100)
+
         name, args = step
         return suite_engine._Msg(
             "",
@@ -74,12 +75,14 @@ def model(monkeypatch) -> PlannedModel:
     planned = PlannedModel()
     monkeypatch.setattr(suite_engine, "agent_model", lambda config: planned)
     monkeypatch.setattr(suite_engine, "small_model", lambda config: planned)
+
     return planned
 
 
 @pytest.fixture
 def sent():
     """Replies the customer's chat system received."""
+
     with respx.mock(assert_all_called=False) as router:
         route = router.post(OUT).mock(
             side_effect=lambda request: httpx.Response(200, json={})
@@ -106,6 +109,7 @@ async def _agent(organisation, contact_centre, **config) -> VoiceAgent:
         contact_centre=contact_centre,
         status=VoiceAgent.Status.ACTIVE,
     )
+
     version = await factories.VoiceAgentVersionFactory.create(
         voice_agent=row, status="published"
     )
@@ -122,15 +126,18 @@ async def _agent(organisation, contact_centre, **config) -> VoiceAgent:
         ],
         **config,
     }
+
     await version.asave()
     row.active_version = version
     await row.asave()
+
     return row
 
 
 @pytest.fixture
 def chat(organisation, contact_centre):
     """An open conversation on a Custom chat channel, Business plan."""
+
     return async_to_sync(_chat)(organisation, contact_centre)
 
 
@@ -138,12 +145,14 @@ async def _chat(organisation, contact_centre) -> Interaction:
     await factories.BillingCustomerLinkFactory.create(
         organisation=organisation, plan_code="kora_business_monthly"
     )
+
     connection = await factories.ChannelConnectionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
         channel=ChannelConnection.Channel.WEBCHAT,
         provider_account_id="gw",
     )
+
     channel = await MessagingChannel.objects.acreate(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -154,6 +163,7 @@ async def _chat(organisation, contact_centre) -> Interaction:
         outbound_url=OUT,
         channel_connection=connection,
     )
+
     return await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -213,6 +223,7 @@ async def test_it_answers_and_remembers(chat, agent, model, sent):
         ("assistant", "Hello! How can I help?"),
         ("user", "When do you open?"),
     ]
+
     assert "switch_language" not in model.tools[0]
     session = await VoiceSession.objects.aget(interaction=chat)
     assert session.voice_agent_version_id == agent.active_version_id
@@ -244,8 +255,10 @@ async def test_a_retried_turn_does_not_repeat_its_tools(chat, agent, model, sent
     ticket = {"ticket_type": kind, "subject": "Lost card", "description": "Lost it."}
     model.plan = [("raise_ticket", ticket), RuntimeError("model down")]
     message = await _says(chat, "I lost my card")
+
     with pytest.raises(RuntimeError):
         await _turn(chat, message)
+
     assert sent.bodies == []
 
     model.plan = ["Your ticket is raised."]
@@ -304,11 +317,13 @@ async def test_handover_with_nobody_free_keeps_helping(
     await factories.QueueFactory.create(
         organisation=chat.organisation, contact_centre=contact_centre
     )
+
     model.plan = [
         ("request_human_handoff", {"reason": "asked"}),
         "Nobody is free now, but I can still help.",
         "Here is more help.",
     ]
+
     result = await _turn(chat, await _says(chat, "Get me a person"))
     assert result == {"action": "replied", "waiting_for_person": True}
     assert "nobody_free" in model.seen[1][-1]["content"]
@@ -320,6 +335,7 @@ async def test_handover_with_nobody_free_keeps_helping(
         organisation_id=chat.organisation_id, interaction_id=chat.pk
     )
     assert offered == {"with_people": False}
+
     # Trying again must not alert people every time.
     assert (
         await OutboxEvent.objects.filter(
@@ -349,6 +365,7 @@ async def test_no_agent_goes_to_people_and_says_so_once(chat, model, sent):
     for body in ("Hi", "Anyone?"):
         result = await _turn(chat, await _says(chat, body))
         assert result == {"action": "with_people", "waiting_for_person": True}
+
     assert sent.bodies == [people.NOBODY_FREE_TEXT]
     assert model.seen == []
 
@@ -360,6 +377,7 @@ async def test_giving_up_apologises_and_hands_over(chat, agent, sent):
         interaction_id=chat.pk,
         turn_key=str(message.pk),
     )
+
     assert result["action"] == "with_people"
     assert sent.bodies == [people.NOBODY_FREE_TEXT]
 
@@ -367,6 +385,7 @@ async def test_giving_up_apologises_and_hands_over(chat, agent, sent):
 async def test_another_organisation_cannot_run_a_turn(chat, agent, model):
     other = await factories.OrganisationFactory.create()
     message = await _says(chat, "Hi")
+
     with pytest.raises(NotFoundError):
         await AnswerCustomerService().process(
             organisation_id=other.pk, interaction_id=chat.pk, turn_key=str(message.pk)
@@ -381,6 +400,7 @@ async def test_a_running_turn_is_not_run_twice(chat, agent, model):
         turn_key=str(message.pk),
         claimed_at=timezone.now(),
     )
+
     with pytest.raises(ServiceUnavailableError):
         await _turn(chat, message)
 
@@ -450,14 +470,17 @@ async def test_notices_are_sent_once(
 ):
     await _used(organisation, before)
     await OrgCreditWallet.objects.acreate(organisation=organisation, balance=10)
+
     for body in ("Hi", "Again"):
         await _turn(chat, await _says(chat, body))
+
     events = [
         row.payload["percent"]
         async for row in OutboxEvent.objects.filter(
             event_type="billing.ai_messaging_allowance"
         )
     ]
+
     assert events == [percent]
 
 
@@ -524,10 +547,12 @@ async def test_a_photo_is_shown_to_the_model(chat, agent, model, sent, stored):
 
 async def test_a_photo_can_be_asked_about_later(chat, agent, model, sent, stored):
     """Without the photo the agent denies what it correctly said about it."""
+
     for words in ("First", "Second", "Third"):
         message = await _says(chat, words)
         await _attach(message, "image/jpeg")
         await _turn(chat, message)
+
     await _turn(chat, await _says(chat, "What did the last one say?"))
 
     first, second, third = [
@@ -535,7 +560,9 @@ async def test_a_photo_can_be_asked_about_later(chat, agent, model, sent, stored
         for row in model.seen[-1]
         if row["role"] == "user" and "[Photo" in str(row["content"])
     ]
+
     assert "Trust what you said" in first  # only the newest two are shown again
+
     for content in (second, third):
         assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
@@ -602,8 +629,11 @@ async def test_the_transcript_has_everyone(chat, agent, model, sent, monkeypatch
         stored.update(payload)
         return "key"
 
-    monkeypatch.setattr("apps.interactions.services.artifacts.put_transcript_json", put)
+    monkeypatch.setattr(
+        "apps.interactions.services.transcripts.artifacts.put_transcript_json", put
+    )
     await _turn(chat, await _says(chat, "Hi"))
+
     await Message.objects.acreate(
         organisation=chat.organisation,
         interaction=chat,
@@ -611,6 +641,7 @@ async def test_the_transcript_has_everyone(chat, agent, model, sent, monkeypatch
         direction="outbound",
         body="Ada here, sorted.",
     )
+
     await ensure_chat_transcript(chat)
     await ensure_chat_transcript(chat)
 
@@ -619,6 +650,7 @@ async def test_the_transcript_has_everyone(chat, agent, model, sent, monkeypatch
         "assistant: Happy to help.",
         "agent: Ada here, sorted.",
     ]
+
     assert await CallTranscript.objects.filter(interaction=chat).acount() == 1
 
 
@@ -654,12 +686,14 @@ async def _spoke_before(chat: Interaction, **fields) -> Interaction:
         customer_ref=chat.customer_ref,
         **fields,
     )
+
     await InteractionSummary.objects.acreate(
         organisation=chat.organisation,
         interaction=earlier,
         memory_topic="card delivery",
         memory_note="Promised a new card by Friday.",
     )
+
     return earlier
 
 

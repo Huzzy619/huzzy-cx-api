@@ -41,8 +41,16 @@ class WorkspaceConsumer(SecureConsumer):
         self._watching: set[str] = set()
 
     async def on_authenticated(self) -> None:
+        """Join the live channels this person may hear, then send their presence.
+
+        Which channels depends on role: people who only approve do not get the
+        organisation's conversation updates, and only floor watchers and approvers get
+        theirs.
+        """
+
         principal = self.require_principal
         self._agent = await self._load_agent()
+
         # Groups stay scoped: owners and admins join only the org and user
         # groups, never another agent's offers.
         if principal.role not in APPROVALS_ONLY_ROLES:
@@ -57,6 +65,7 @@ class WorkspaceConsumer(SecureConsumer):
         if can_decide(principal.role) and principal.role:
             # approval.created / approval.decided for this role (M10).
             await self.join(approvals_group(principal.organisation_id, principal.role))
+
         self._session_id = await self._open_session()
         await self.send_json(
             {
@@ -71,19 +80,24 @@ class WorkspaceConsumer(SecureConsumer):
     async def on_disconnected(self, code) -> None:  # noqa: ARG002
         for interaction_id in self._watching:
             await watching.stop(interaction_id, self.channel_name)
+
         self._watching.clear()
+
         if self._session_id:
             await self._close_session()
 
     async def handle_frame(self, frame: ClientFrame) -> None:
         if frame.type in SERVER_ONLY_FRAMES:
             return
+
         if frame.type == "resume":
             await self._resume(frame)
             return
+
         if frame.type in ("watch", "unwatch"):
             await self._follow(frame)
             return
+
         await super().handle_frame(frame)
 
     async def _follow(self, frame: ClientFrame) -> None:
@@ -95,15 +109,18 @@ class WorkspaceConsumer(SecureConsumer):
                 "invalid_frame", "Needs an interaction_id.", request_id=frame.request_id
             )
             return
+
         if frame.type == "unwatch":
             if interaction_id in self._watching:
                 self._watching.discard(interaction_id)
                 await self.leave(live_group(interaction_id))
                 await watching.stop(interaction_id, self.channel_name)
             return
+
         if interaction_id in self._watching:
             await watching.keep(interaction_id, self.channel_name)
             return
+
         caught_up = await watching.start(
             self.require_principal, interaction_id, self.channel_name
         )
@@ -114,6 +131,7 @@ class WorkspaceConsumer(SecureConsumer):
                 request_id=frame.request_id,
             )
             return
+
         self._watching.add(interaction_id)
         await self.join(live_group(interaction_id))
         await self.send_json({"type": "watch.ok", "payload": caught_up})
@@ -130,6 +148,7 @@ class WorkspaceConsumer(SecureConsumer):
                 request_id=frame.request_id,
             )
             return
+
         last_id = frame.payload.get("last_id")
         frames = await asyncio.to_thread(
             buffer.replay,
@@ -141,23 +160,28 @@ class WorkspaceConsumer(SecureConsumer):
         if frames is None:
             await self.send_json({"type": "resume.gap", "payload": {}})
             return
+
         for wire in frames:
             await self.send_json(wire)
+
         await self.send_json(
             {"type": "resume.ok", "payload": {"replayed": len(frames)}}
         )
 
     async def workspace_frame(self, event: dict) -> None:
         wire = {"type": event.get("frame"), "payload": event.get("payload", {})}
+
         if event.get("id"):
             wire["id"] = event["id"]
             wire["ts"] = event.get("ts")
+
         await self.send_json(wire)
 
     async def _load_agent(self) -> AgentProfile | None:
         principal = self.require_principal
         if principal.role != "agent":
             return None
+
         return await AgentProfile.objects.filter(
             organisation_id=principal.organisation_id,
             membership__user_id=principal.user_id,
@@ -170,12 +194,14 @@ class WorkspaceConsumer(SecureConsumer):
             if principal.role == "supervisor"
             else WorkspaceClientSession.ClientType.AGENT_DESKTOP
         )
+
         row = await WorkspaceClientSession.objects.acreate(
             organisation_id=principal.organisation_id,
             user_id=principal.user_id,
             connection_id=self.channel_name,
             client_type=client_type,
         )
+
         return row.id
 
     async def _close_session(self) -> None:

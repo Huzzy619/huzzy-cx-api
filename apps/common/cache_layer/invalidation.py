@@ -65,9 +65,11 @@ def invalidates_on(
     def register(handler: Handler) -> Handler:
         if skip_created:
             _skips_created.add(handler)
+
         for model in models:
             if handler not in _handlers[model]:
                 _handlers[model].append(handler)
+
         return handler
 
     return register

@@ -1,3 +1,5 @@
+"""Staff pages for platform health and events that failed to send."""
+
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -28,6 +30,7 @@ def index(request):
         webhook_send_failures=list(services.recent_webhook_send_failures(org=org)),
         failure_chart=services.failure_trend_chart(org=org),
     )
+
     return render(request, "admin/dcr_platform_health/index.html", context)
 
 
@@ -44,10 +47,12 @@ def outbox_redrive(request):
             organisation=None,
             metadata={"count": count},
         )
+
         messages.success(
             request,
             f"Returned {count} FAILED outbox event(s) to PENDING.",
         )
     except Exception as exc:  # noqa: BLE001
         messages.error(request, f"Redrive failed: {exc}")
+
     return redirect(reverse("dcr_platform_health:index"))

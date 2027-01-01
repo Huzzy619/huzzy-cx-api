@@ -16,7 +16,7 @@ from apps.activation.catalog import DESCRIBED
 from apps.activation.services import templates
 from apps.activation.services.starts import Via, record_start
 from apps.assistant.plans.references import pending_step
-from apps.assistant.services import building
+from apps.assistant.services.changes import building
 from apps.assistant.tools import effects
 from apps.assistant.tools.domains.studio_write import agent_for, blocked_by, observe
 from apps.assistant.tools.registry import register_write_tool
@@ -28,7 +28,7 @@ from apps.contact_centres.repositories import (
     queue_repository,
 )
 from apps.voice_agents.repositories import voice_agent_repository
-from apps.voice_agents.services import studio
+from apps.voice_agents.services.studio import drafts as studio
 
 VoiceTool = Literal[
     "search_approved_knowledge",
@@ -123,6 +123,7 @@ def with_settings(config: dict, settings: AgentSettings) -> dict:
     """The config with the settings given applied; the rest unchanged."""
 
     changed = dict(config)
+
     simple = {
         "greeting": settings.greeting,
         "system_prompt": settings.instructions,
@@ -131,46 +132,59 @@ def with_settings(config: dict, settings: AgentSettings) -> dict:
         "tools": settings.tools,
         "max_call_seconds": settings.max_call_seconds,
     }
+
     changed |= {key: value for key, value in simple.items() if value is not None}
+
     if settings.default_queue_id is not None:
         changed["default_queue_id"] = str(settings.default_queue_id)
+
     if settings.escalate_when is not None or settings.handoff_message is not None:
         escalation = dict(changed.get("escalation_config") or {})
+
         if settings.escalate_when is not None:
             escalation["enable_escalation"] = bool(settings.escalate_when)
             escalation["trigger_conditions"] = {
                 reason: True for reason in settings.escalate_when
             }
+
         if settings.handoff_message is not None:
             escalation["handoff_message"] = settings.handoff_message
+
         changed["escalation_config"] = escalation
+
     return changed
 
 
 async def _queue_name(ctx: ToolContext, queue_id: UUID | None) -> str | None:
     if queue_id is None:
         return None
+
     queue = await queue_repository.afilter_first(
         organisation_id=ctx.organisation_id, id=queue_id
     )
     if queue is None:
         raise StepBlocked("That queue isn't in your organisation.")
+
     return queue.name
 
 
 def _summary(settings: AgentSettings, queue: str | None) -> str:
     parts = []
+
     if settings.greeting:
         parts.append(f'Greets with "{settings.greeting[:80]}"')
     if settings.instructions:
         parts.append(f"{len(settings.instructions.split())} words of instructions")
     if settings.tools:
         parts.append(f"{len(settings.tools)} tools")
+
     if settings.escalate_when:
         reasons = ", ".join(ESCALATE_WORDS[each] for each in settings.escalate_when)
         parts.append(f"hands over when {reasons}")
+
     if queue:
         parts.append(f"to the {queue} queue")
+
     return "; ".join(parts)
 
 
@@ -231,12 +245,15 @@ async def _centre(ctx: ToolContext, centre_id: UUID | None):
         )
         if centre is None:
             raise StepBlocked("That contact centre isn't in your organisation.")
+
         return centre
+
     centres = await contact_centre_repository.alist(
         organisation_id=ctx.organisation_id, is_active=True
     )
     if not centres:
         raise StepBlocked("Your organisation has no contact centre yet. Add one first.")
+
     # Where most of its AI agents already work; the preview names it.
     agents = await voice_agent_repository.for_organisation(ctx.organisation_id)
     used = Counter(agent.contact_centre_id for agent in agents)
@@ -246,6 +263,7 @@ async def _centre(ctx: ToolContext, centre_id: UUID | None):
     )
     if centre is None:
         raise StepBlocked("Your organisation has no contact centre yet. Add one first.")
+
     return centre
 
 
@@ -254,6 +272,7 @@ async def create_preview(ctx: ToolContext, args: CreateAgentArgs) -> Preview:
     queue = await _queue_name(ctx, args.default_queue_id)
     template = await _template(args.template_key)
     start = f"Starts from the {template.name} template. " if template else ""
+
     return Preview(
         description=f"Create the AI agent '{args.name}' in {centre.name}",
         before="",
@@ -266,10 +285,11 @@ async def create_preview(ctx: ToolContext, args: CreateAgentArgs) -> Preview:
 async def _new_agent(ctx: ToolContext, args: CreateAgentArgs, centre):
     """The agent, with the config and draft hash it starts from."""
 
-    from apps.voice_agents.services.session_init import create_voice_agent
+    from apps.voice_agents.services.sessions.initialisation import create_voice_agent
 
     if args.template_key:
         await _template(args.template_key)
+
         agent, _version, _binding = await templates.create_agent(
             organisation_id=ctx.organisation_id,
             template_key=args.template_key,
@@ -278,6 +298,7 @@ async def _new_agent(ctx: ToolContext, args: CreateAgentArgs, centre):
             via=Via.ASK_KORA,
         )
         return agent, *await _draft_base(agent)
+
     agent = await create_voice_agent(
         organisation=centre.organisation, contact_centre=centre, name=args.name
     )
@@ -287,19 +308,30 @@ async def _new_agent(ctx: ToolContext, args: CreateAgentArgs, centre):
         key=DESCRIBED,
         via=Via.ASK_KORA,
     )
+
     return agent, {}, None
 
 
 async def create_execute(ctx: ToolContext, args: CreateAgentArgs, key: str):
+    """Create a draft agent and fill it in, one section at a time.
+
+    Saving in stages lets the user watch the studio fill up. Each save passes the
+    hash of the one before, so an edit made by the user meanwhile is not
+    overwritten.
+    """
+
     centre = await _centre(ctx, args.contact_centre_id)
     await _queue_name(ctx, args.default_queue_id)
     agent, config, draft_hash = await _new_agent(ctx, args, centre)
+
     if args.template_key and args.tools:
         kept = config.get("tools") or []
         args = args.model_copy(
             update={"tools": list(dict.fromkeys([*kept, *args.tools]))}
         )
+
     link = f"/app/designer/voice-agents/{agent.id}"
+
     # The first save makes the draft, so the studio has something to show.
     stages = [
         args.model_dump(include={"greeting", "language", "locale"}),
@@ -314,7 +346,9 @@ async def create_execute(ctx: ToolContext, args: CreateAgentArgs, key: str):
             }
         ),
     ]
+
     state: dict = {}
+
     try:
         for number, stage in enumerate(stages):
             config = with_settings(config, AgentSettings.model_validate(stage))
@@ -322,6 +356,7 @@ async def create_execute(ctx: ToolContext, args: CreateAgentArgs, key: str):
                 voice_agent=agent, config=config, base_hash=draft_hash
             )
             draft_hash = state["draft_hash"]
+
             if number == 0:
                 await building.show_building(
                     ctx,
@@ -334,6 +369,7 @@ async def create_execute(ctx: ToolContext, args: CreateAgentArgs, key: str):
                 await building.voice_agent_changed(ctx, agent.id)
     except KoraError as error:
         raise blocked_by(error, "Couldn't fill in the agent's settings.") from None
+
     draft = state.get("draft")
     result = {
         "voice_agent_id": str(agent.id),
@@ -342,6 +378,7 @@ async def create_execute(ctx: ToolContext, args: CreateAgentArgs, key: str):
         "published": False,
         "link": link,
     }
+
     return await effects.record(ctx, key, "create_voice_agent_draft", result)
 
 
@@ -403,7 +440,9 @@ def _change_words(changes: list[dict]) -> tuple[str, str]:
         for row in changes
         if row["before"] not in (None, "", [])
     )
+
     after = "; ".join(f"{row['label']}: {shown(row['after'])}" for row in changes)
+
     return before, after
 
 
@@ -416,16 +455,19 @@ async def _draft_base(agent) -> tuple[dict, str | None]:
 async def update_preview(ctx: ToolContext, args: UpdateAgentArgs) -> Preview:
     step = pending_step(args.voice_agent_id)
     queue = await _queue_name(ctx, args.default_queue_id)
+
     if step is not None:
         return Preview(
             description=f"Change the settings of the AI agent from step {step}",
             after=_summary(args, queue) or "No changes",
         )
+
     agent = await agent_for(ctx, args.voice_agent_id)
     config, _hash = await _draft_base(agent)
     changes = studio.diff_configs(config, with_settings(config, args))
     if not changes:
         raise StepBlocked(f"{agent.name} already has these settings.")
+
     before, after = _change_words(changes)
     return Preview(
         description=f"Change {agent.name}'s draft: "
@@ -443,12 +485,14 @@ async def update_execute(ctx: ToolContext, args: UpdateAgentArgs, key: str):
     await building.show_building(
         ctx, kind="voice_agent", record_id=str(agent.id), label=agent.name, link=link
     )
+
     try:
         state = await studio.save_draft(
             voice_agent=agent, config=with_settings(config, args), base_hash=draft_hash
         )
     except KoraError as error:
         raise blocked_by(error, "Couldn't change the draft.") from None
+
     await building.voice_agent_changed(ctx, agent.id)
     draft = state["draft"]
     result = {
@@ -458,6 +502,7 @@ async def update_execute(ctx: ToolContext, args: UpdateAgentArgs, key: str):
         "published": False,
         "link": link,
     }
+
     return await effects.record(ctx, key, "update_voice_agent_draft", result)
 
 

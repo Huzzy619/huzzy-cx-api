@@ -6,7 +6,7 @@ This module knows nothing about MCP itself, so the console can use it too.
 
 from typing import Any
 
-from apps.assistant.services.writes import writes_allowed
+from apps.assistant.services.changes.writes import writes_allowed
 from apps.assistant.tools.registry import all_tools
 from apps.assistant.tools.spec import Scope, ToolKind, ToolSpec
 from apps.common.security import SecurityContext
@@ -117,6 +117,7 @@ async def scope_for(spec: ToolSpec, principal: SecurityContext) -> Scope | None:
     scope = spec.scope_for(principal)
     if scope is not None and is_draft(spec) and not await writes_allowed(principal):
         return None
+
     return scope
 
 
@@ -129,12 +130,14 @@ async def what_apps_can_do(principal: SecurityContext) -> dict[str, Any]:
         scope = await scope_for(spec, principal)
         if scope is None:
             continue
+
         if is_draft(spec):
             if spec.name in DRAFT_AREAS:
                 can_draft.append(DRAFT_AREAS[spec.name])
         elif area := TOOL_AREAS.get(spec.name, AREAS[spec.domain]):
             only_own = scope == Scope.OWN and can_read.get(area, True)
             can_read[area] = only_own
+
     return {
         "can_read": sorted(
             f"{area} (only yours)" if only_own else area

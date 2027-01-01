@@ -90,6 +90,7 @@ class WhatsAppObserver:
         gateway = WhatsAppSenderFactory.get_whatsapp_provider()
         text = render_text(self.config.message, data)
         message_id = gateway.send_message(text, contact)
+
         return gateway.name, message_id
 
 
@@ -104,12 +105,15 @@ class PushObserver:
     def notify(self, contact: str, data: dict[str, Any]) -> tuple[str, str]:
         gateway = PushNotificationSenderFactory.get_push_provider()
         tokens = [token for token in contact.split(",") if token]
+
         rendered = PushConfig(
             title=render_text(self.config.title, data),
             text=render_text(self.config.text, data),
             extra_data=self.config.extra_data,
         )
+
         ids = gateway.send_push_notification(tokens, rendered)
+
         return gateway.name, ",".join(ids)
 
 

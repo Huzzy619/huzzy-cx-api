@@ -588,6 +588,7 @@ class SuiteRun(BaseModel):
     if TYPE_CHECKING:
         voice_agent_id: UUID
         voice_agent_version_id: UUID
+        organisation_id: UUID
 
     class Mode(models.TextChoices):
         TEXT = "text", "Text"

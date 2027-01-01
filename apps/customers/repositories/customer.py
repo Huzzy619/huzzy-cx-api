@@ -1,3 +1,5 @@
+"""Database access for customers and the identifiers that find them."""
+
 from django.db.models import Q
 
 from apps.common.base_repository import BaseRepository
@@ -18,10 +20,13 @@ class CustomerRepository(BaseRepository[Customer]):
                 | Q(external_reference__iexact=q)
                 | Q(identifiers__normalized_value__iexact=q)
             )
+
             phone = normalise_phone(q)
             if phone:
                 match |= Q(identifiers__normalized_value=phone)
+
             qs = qs.filter(match).distinct()
+
         # A queryset, not a sliced list: the page envelope counts and pages it.
         # Slicing here capped `count` at 100.
         return qs.order_by("-created_at", "-id")

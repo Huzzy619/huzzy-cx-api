@@ -273,7 +273,7 @@ class AssistantUserSettings(BaseModel):
     # Null until the person has pressed OK on the first-time welcome.
     voice_welcome_seen_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         constraints = [
             models.UniqueConstraint(
                 fields=["organisation", "user"],
@@ -791,7 +791,7 @@ class AssistantVoiceSession(BaseModel):
     seconds = models.PositiveIntegerField(default=0)
     credits = models.PositiveIntegerField(default=0)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [
             models.Index(fields=["user", "ended_at"]),
             models.Index(fields=["organisation", "created_at"]),

@@ -64,9 +64,11 @@ def _normalise_model_name(model_name: str) -> str:
 
     if ":" in model_name:
         return model_name
+
     provider, slash, model = model_name.partition("/")
     if slash and provider in {"openai", "anthropic"}:
         return f"{provider}:{model}"
+
     return f"openai:{model_name}"
 
 
@@ -101,9 +103,12 @@ def model_credentials_available(model: str | None = None) -> bool:
     name = resolve_model_name(model)
     if not name:
         return False
+
     provider = _normalise_model_name(name).partition(":")[0]
+
     if _gateway_key():
         return True
+
     key = _PROVIDER_KEY.get(provider)
     return bool(_setting(key)) if key else provider_credentials_available()
 
@@ -122,9 +127,11 @@ def _connection_kwargs(provider: str) -> dict[str, Any]:
     api_key = _gateway_key() or (_setting(key_setting) if key_setting else "")
     if api_key:
         kwargs["api_key"] = api_key
+
     base_url = _setting("AI_GATEWAY_URL")
     if base_url:
         kwargs["base_url"] = base_url
+
     return kwargs
 
 
@@ -147,6 +154,7 @@ def build_chat_model(
     model_name = resolve_model_name(model)
     if not model_name:
         raise LlmUnavailable("No AI model configured (set AI_MODEL).")
+
     if not provider_credentials_available():
         raise LlmUnavailable(
             "No AI provider key configured. Set OPENAI_API_KEY, "
@@ -160,8 +168,10 @@ def build_chat_model(
         "max_retries": max_retries,
         **_connection_kwargs(provider),
     }
+
     if effort and _takes_effort(model_id):
         kwargs["reasoning_effort"] = effort
+
     from langchain.chat_models import init_chat_model
 
     if temperature is not None and _may_take_temperature(model_id):
@@ -169,6 +179,7 @@ def build_chat_model(
         # LangChain's model profile knows of refusals our catalogue doesn't list.
         if (getattr(chat, "profile", None) or {}).get("temperature") is not False:
             return chat
+
     return init_chat_model(model_id, **kwargs)
 
 
@@ -176,6 +187,7 @@ def _may_take_temperature(model_id: str) -> bool:
     # Current Claude models reject it, including ones newer than any list.
     if model_id.startswith("anthropic:"):
         return False
+
     from apps.voice_agents.provider_catalog import takes_temperature
 
     return takes_temperature(model_id)
@@ -199,6 +211,7 @@ def structured_model(model: Any, schema: type, **kwargs: Any) -> Any:
     profile = getattr(model, "profile", None) or {}
     if is_claude and profile.get("structured_output") is not False:
         kwargs["method"] = "json_schema"
+
     return model.with_structured_output(schema, **kwargs)
 
 
@@ -210,6 +223,7 @@ def _join_parts(parts: list[str]) -> str:
         if text.endswith((".", "!", "?")) and part[:1].isupper():
             text += " "
         text += part
+
     return text
 
 
@@ -228,7 +242,9 @@ def message_text(response: Any) -> str:
                 text = getattr(block, "text", None)
                 if text:
                     parts.append(str(text))
+
         return _join_parts(parts).strip()
+
     return str(content or "").strip()
 
 
@@ -242,17 +258,21 @@ def to_langchain_messages(
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
     out: list[BaseMessage] = []
+
     if system:
         out.append(SystemMessage(content=system))
+
     for row in messages:
         role = str(row.get("role") or "")
         content = str(row.get("content") or "")
         if not content:
             continue
+
         if role == "system":
             out.append(SystemMessage(content=content))
         elif role == "assistant":
             out.append(AIMessage(content=content))
         else:
             out.append(HumanMessage(content=content))
+
     return out

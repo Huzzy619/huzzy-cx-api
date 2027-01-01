@@ -20,7 +20,7 @@ from apps.notifications.models import (
     PushDevice,
     QueueLiveActivity,
 )
-from apps.notifications.services import live_activity
+from apps.notifications.services.delivery import live_activity
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 
@@ -60,10 +60,12 @@ async def _supervisor(organisation, *, opted_in=True):
         user=user,
         role=OrganisationMembership.Role.SUPERVISOR,
     )
+
     if opted_in:
         await NotificationPreference.objects.acreate(
             organisation=organisation, user=user, queue_live_activity=True
         )
+
     return user
 
 
@@ -74,6 +76,7 @@ async def _signed_in_iphone(user, platform="ios"):
         json={"email": user.email, "password": PASSWORD},
         headers=_iphone(platform=platform),
     )
+
     assert login.status_code == 200, login.content
     access = login.json()["access_token"]
     response = await client.put(
@@ -87,6 +90,7 @@ async def _signed_in_iphone(user, platform="ios"):
         headers=_iphone(platform=platform),
         token=access,
     )
+
     return access, response
 
 
@@ -97,20 +101,24 @@ async def _breaching_queue(organisation, contact_centre, channel_connection):
         name="Billing",
         max_wait_seconds=30,
     )
+
     interaction = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
         channel_connection=channel_connection,
         queue=queue,
     )
+
     offer = await InteractionAssignment.objects.acreate(
         interaction=interaction,
         queue=queue,
         status=InteractionAssignment.Status.OFFERED,
     )
+
     await InteractionAssignment.objects.filter(pk=offer.pk).aupdate(
         created_at=timezone.now() - timedelta(minutes=2)
     )
+
     return queue, offer
 
 
@@ -132,7 +140,7 @@ class Sent:
 def _recording():
     sent = Sent()
     return sent, patch(
-        "apps.notifications.services.live_activity.apns_live_activity.get_handler",
+        "apps.notifications.services.delivery.live_activity.apns_live_activity.get_handler",
         return_value=sent,
     )
 
@@ -170,6 +178,7 @@ def test_payloads_carry_only_aggregate_numbers():
         "service_level": 71,
         "abandoned_today": 2,
     }
+
     state = live_activity.content_state(row, breaching=True)
     assert state == {
         "waiting": 9,
@@ -178,6 +187,7 @@ def test_payloads_carry_only_aggregate_numbers():
         "serviceLevel": 71,
         "breaching": True,
     }
+
     start = live_activity.start_payload("a1", "Billing", state, now=1000)["aps"]
     assert start["event"] == "start"
     assert start["attributes-type"] == "QueueActivityAttributes"
@@ -268,6 +278,7 @@ async def test_a_breach_starts_updates_and_ends_the_activity(
         headers=_iphone(),
         token=access,
     )
+
     assert response.status_code == 200, response.content
 
     # A second customer waits: the numbers change, so one update goes out.
@@ -277,14 +288,17 @@ async def test_a_breach_starts_updates_and_ends_the_activity(
         channel_connection=channel_connection,
         queue=queue,
     )
+
     await InteractionAssignment.objects.acreate(
         interaction=second, queue=queue, status=InteractionAssignment.Status.OFFERED
     )
     await QueueLiveActivity.objects.filter(pk=activity.pk).aupdate(
         last_pushed_at=timezone.now() - timedelta(minutes=1)
     )
+
     with recording:
         assert (await live_activity.sync_queue_activities())["updated"] == 1
+
     update = sent.pushes[-1]
     assert update["body"]["aps"]["event"] == "update"
     assert update["body"]["aps"]["content-state"]["waiting"] == 2
@@ -294,8 +308,10 @@ async def test_a_breach_starts_updates_and_ends_the_activity(
     await InteractionAssignment.objects.filter(queue=queue).aupdate(
         status=InteractionAssignment.Status.ACCEPTED, assigned_at=timezone.now()
     )
+
     with recording:
         assert (await live_activity.sync_queue_activities())["ended"] == 1
+
     end = sent.pushes[-1]["body"]["aps"]
     assert end["event"] == "end"
     assert end["content-state"]["breaching"] is False
@@ -317,6 +333,7 @@ async def test_an_activity_ends_after_eight_hours(
             created_at=timezone.now() - timedelta(hours=8, minutes=1)
         )
         assert (await live_activity.sync_queue_activities())["ended"] == 1
+
     activity = await QueueLiveActivity.objects.aget(queue=queue)
     assert activity.end_reason == "timeout"
 
@@ -333,6 +350,7 @@ async def test_signing_out_ends_the_activity(
         await live_activity.sync_queue_activities()
         await DeviceSession.objects.filter(user=user).aupdate(revoked_at=timezone.now())
         assert (await live_activity.sync_queue_activities())["ended"] == 1
+
     activity = await QueueLiveActivity.objects.aget(queue=queue)
     assert activity.end_reason == "signed_out"
 
@@ -347,6 +365,7 @@ async def test_only_opted_in_supervisors_get_one(
     sent, recording = _recording()
     with recording:
         assert (await live_activity.sync_queue_activities())["started"] == 0
+
     assert sent.pushes == []
 
 
@@ -360,6 +379,7 @@ async def test_a_dismissed_activity_does_not_restart_for_the_same_breach(
     sent, recording = _recording()
     with recording:
         await live_activity.sync_queue_activities()
+
     activity = await QueueLiveActivity.objects.aget(queue=queue)
 
     response = await AuthenticatedTestAsyncClient().post(
@@ -367,10 +387,13 @@ async def test_a_dismissed_activity_does_not_restart_for_the_same_breach(
         headers=_iphone(),
         token=access,
     )
+
     assert response.status_code == 200, response.content
     assert response.json()["status"] == "ended"
+
     with recording:
         assert (await live_activity.sync_queue_activities())["started"] == 0
+
     assert sent.events == ["start"]
 
 
@@ -384,6 +407,7 @@ async def test_another_person_cannot_touch_my_activity(
     _, recording = _recording()
     with recording:
         await live_activity.sync_queue_activities()
+
     activity = await QueueLiveActivity.objects.aget(queue=queue)
 
     someone_else = await factories.UserFactory.create(password=PASSWORD)
@@ -392,14 +416,17 @@ async def test_another_person_cannot_touch_my_activity(
         user=someone_else,
         role=OrganisationMembership.Role.SUPERVISOR,
     )
+
     login = await AuthenticatedTestAsyncClient().post(
         "/api/v1/auth/login",
         json={"email": someone_else.email, "password": PASSWORD},
         headers=_iphone(device_id="0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"),
     )
+
     response = await AuthenticatedTestAsyncClient().post(
         f"/api/v1/notifications/live-activities/{activity.id}/end",
         headers=_iphone(device_id="0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"),
         token=login.json()["access_token"],
     )
+
     assert response.status_code == 404

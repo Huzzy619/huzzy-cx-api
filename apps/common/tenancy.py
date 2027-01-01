@@ -21,9 +21,11 @@ def assert_same_organisation(
     for label, obj in objects:
         if obj is None:
             continue
+
         obj_org_id = getattr(obj, "organisation_id", None)
         if obj_org_id is None:
             continue
+
         if obj_org_id != organisation.id:
             raise TenantIsolationError(
                 f"{label} does not belong to organisation {organisation.id}.",

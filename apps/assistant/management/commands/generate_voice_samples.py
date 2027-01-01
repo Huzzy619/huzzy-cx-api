@@ -42,6 +42,7 @@ def _render(key: str, text: str, voice_id: str) -> bytes:
         },
         timeout=60,
     )
+
     reply.raise_for_status()
     return reply.content
 
@@ -59,15 +60,18 @@ class Command(BaseCommand):
         speech_key = os.environ.get("CARTESIA_API_KEY")
         if not speech_key:
             raise CommandError("Set CARTESIA_API_KEY.")
+
         manifest: dict[str, dict[str, str]] = {"voices": {}, "intros": {}}
         for voice in VOICES:
             audio = _render(speech_key, SAMPLE_TEXT, voice.provider_id)
             manifest["voices"][voice.slug] = _store(voice.slug, audio)
             self.stdout.write(f"{voice.slug}: {manifest['voices'][voice.slug]}")
+
         default = voice_for(None).provider_id
         for name, text in INTROS.items():
             audio = _render(speech_key, text, default)
             manifest["intros"][name] = _store(f"intro-{name}", audio)
             self.stdout.write(f"intro {name}: {manifest['intros'][name]}")
+
         MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
         self.stdout.write(f"Wrote {MANIFEST}")

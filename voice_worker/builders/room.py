@@ -22,15 +22,18 @@ logger = logging.getLogger(__name__)
 
 def noise_selector(params: Any) -> Any:
     """LiveKit's telephony model is for phone audio only."""
+
     from livekit.plugins import krisp
 
     if params.participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP:
         return krisp.voice_isolation_telephony()
+
     return krisp.voice_isolation()
 
 
 def ai_coustics_selector(license_key: str) -> Any:
     """Voice Focus for people; other agents in the room are left untouched."""
+
     from livekit.plugins import ai_coustics
 
     def select(params: Any) -> Any:
@@ -61,6 +64,7 @@ class RoomOptionsBuilder:
         wanted = bool(transcription and transcription.background_noise_denoising)
         if not wanted:
             return room_io.RoomOptions()
+
         # Plugins register themselves on import and must be imported on the
         # job's main thread, before the selector runs.
         if self._capabilities.cloud_transport:
@@ -77,6 +81,7 @@ class RoomOptionsBuilder:
                 "transport needs AI_COUSTICS_API_KEY (or LiveKit Cloud)."
             )
             return room_io.RoomOptions()
+
         return room_io.RoomOptions(
             audio_input=room_io.AudioInputOptions(noise_cancellation=selector)
         )

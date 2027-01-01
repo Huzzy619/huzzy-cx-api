@@ -21,6 +21,7 @@ def require_list_permission(auth: SecurityContext) -> None:
         or auth.has_permission(Permission.AUDIT_READ)
     ):
         return
+
     auth.require(Permission.APPROVALS_DECIDE)
 
 
@@ -41,6 +42,7 @@ def spoken_reference(request_id) -> str:
 
     It is for people to quote and search by; the ID stays the key.
     """
+
     digits = f"{UUID(str(request_id)).int % 10**8:08d}"
     return f"{digits[:4]}-{digits[4:]}"
 

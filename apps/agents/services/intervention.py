@@ -29,7 +29,11 @@ from apps.interactions.models import Interaction, InteractionAssignment
 from apps.notifications.models import NotificationInboxItem
 from apps.organisations.models import Organisation
 from apps.routing.screen_pop import publish_workspace_frame
-from apps.telephony.services.media_plane import SELF_HOSTED, MediaPlane, media_plane
+from apps.telephony.services.livekit.media_plane import (
+    SELF_HOSTED,
+    MediaPlane,
+    media_plane,
+)
 from apps.voice_agents.models import VoiceSession
 
 logger = logging.getLogger(__name__)
@@ -82,14 +86,17 @@ def mode_durations(history: list[dict], ended_at: datetime | None) -> dict[str, 
     totals: dict[str, int] = {}
     for index, entry in enumerate(history):
         start = datetime.fromisoformat(entry["at"])
+
         end = (
             datetime.fromisoformat(history[index + 1]["at"])
             if index + 1 < len(history)
             else (ended_at or timezone.now())
         )
+
         totals[entry["mode"]] = totals.get(entry["mode"], 0) + max(
             0, int((end - start).total_seconds())
         )
+
     return totals
 
 
@@ -104,11 +111,14 @@ async def _live_agent(interaction_id) -> tuple[str | None, str]:
         .order_by("-assigned_at", "-created_at")
         .afirst()
     )
+
     agent = assignment.agent if assignment else None
     if assignment is None or agent is None:
         return None, ""
+
     user = agent.membership.user if agent.membership_id else None
     name = (user.full_name or user.email) if user else "the agent"
+
     return str(assignment.agent_id), name
 
 
@@ -123,14 +133,23 @@ async def _session(interaction_id) -> VoiceSession | None:
 async def check_intervention_scope(
     *, organisation_id, user_id, role: str, interaction: Interaction, mode: str
 ) -> None:
+    """Whether this person may act on this conversation in this way.
+
+    Any intervening role may listen, whisper or join. Taking over is for
+    supervisors and owners. A supervisor assigned to queues may take over only from
+    those; one with no queues may take over from any.
+    """
+
     if role not in INTERVENING_ROLES:
         raise PermissionDeniedError(
             "Only a supervisor, QA reviewer or owner can intervene."
         )
+
     if mode != "takeover" or role == "owner":
         return
     if role != "supervisor":
         raise PermissionDeniedError("Only a supervisor or owner can take over a call.")
+
     queues = [
         queue_id
         async for queue_id in AgentQueueMembership.objects.filter(
@@ -178,13 +197,16 @@ async def _notify(
         "ended_reason": row.ended_reason or None,
         "supervisor_id": str(row.supervisor_id),
     }
+
     await publish_workspace_frame(
         organisation_id=row.organisation_id,
         frame=frame,
         payload=payload,
         user_id=row.supervisor_id,
     )
+
     agent_notified = False
+
     silent = (
         row.mode == "monitor"
         and (previous in (None, "monitor"))
@@ -198,6 +220,7 @@ async def _notify(
             agent_id=agent_id,
         )
         agent_notified = True
+
     return agent_notified
 
 
@@ -245,13 +268,25 @@ async def _enforce(row: SupervisorIntervention, plane: MediaPlane) -> dict:
 async def start_intervention(
     *, organisation_id, user_id, role: str, interaction_id, mode: str
 ) -> dict:
+    """Let a supervisor listen to, whisper on, join or take over a live call.
+
+    A supervisor who already has an open intervention on the call has its mode
+    changed instead of getting a second one. Whispering needs a person on the call,
+    since the AI agent cannot hear it.
+
+    ``enforced`` says whether the media server accepted who may hear and speak. It
+    is recorded with the audit event.
+    """
+
     if mode not in MODES:
         raise ValidationError(f"Unknown intervention mode: {mode}.")
+
     interaction = await Interaction.objects.filter(
         pk=interaction_id, organisation_id=organisation_id
     ).afirst()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
+
     await check_intervention_scope(
         organisation_id=organisation_id,
         user_id=user_id,
@@ -259,17 +294,21 @@ async def start_intervention(
         interaction=interaction,
         mode=mode,
     )
+
     if interaction.status in ENDED_STATUSES or interaction.ended_at:
         raise ValidationError("This conversation has ended; there is nothing to join.")
+
     agent_id, agent_name = await _live_agent(interaction.id)
     if mode == "whisper" and not agent_id:
         raise ValidationError(
             "Whisper needs a person on the call. The AI agent can’t hear a whisper."
         )
+
     session = await _session(interaction.id)
     room_name = session.room_name if session else ""
     if not room_name:
         raise ValidationError("This conversation has no live audio to join.")
+
     plane = media_plane(session.media_plane if session else SELF_HOSTED)
     identity = supervisor_identity(user_id)
 
@@ -285,6 +324,7 @@ async def start_intervention(
             intervention_id=existing.id,
             mode=mode,
         )
+
         token = (
             mint_intervention_token(
                 plane=plane, room_name=room_name, identity=identity, mode=mode
@@ -301,10 +341,12 @@ async def start_intervention(
         if room_name
         else ""
     )
+
     # Before the row: if the media server refuses, nothing is left open.
     enforced = await _enforce_room(
         plane=plane, room=room_name, identity=identity, mode=mode
     )
+
     row = await SupervisorIntervention.objects.acreate(
         organisation_id=organisation_id,
         interaction=interaction,
@@ -315,6 +357,7 @@ async def start_intervention(
         room_name=room_name,
         identity=identity,
     )
+
     await _start_live_transcript(plane, interaction)
     organisation = await Organisation.objects.aget(pk=organisation_id)
     notified = await _notify(
@@ -327,7 +370,9 @@ async def start_intervention(
         agent_notified=notified,
         enforced=enforced,
     )
+
     logger.info("intervention started mode=%s interaction=%s", mode, interaction.id)
+
     return _serialise(
         row,
         agent_name=agent_name,
@@ -353,10 +398,12 @@ async def _start_live_transcript(plane: MediaPlane, interaction: Interaction) ->
     control = plane.control()
     if session is None or not session.room_name or control is None:
         return
+
     try:
         participants = await media_for(plane).participants(session.room_name)
         if any(person.is_ai or person.is_scribe for person in participants):
             return
+
         await control.create_agent_dispatch(
             room_name=session.room_name,
             agent_name=settings.VOICE_AGENT_NAME,
@@ -377,14 +424,23 @@ async def _open_row(*, organisation_id, intervention_id) -> SupervisorInterventi
     ).afirst()
     if row is None:
         raise NotFoundError("Intervention not found.")
+
     return row
 
 
 async def change_intervention(
     *, organisation_id, user_id, role: str, intervention_id, mode: str
 ) -> dict:
+    """Switch an open intervention to another mode.
+
+    Only the supervisor who started it may do this. Asking for the current mode
+    adds nothing to the history, but the room permissions are applied again in case
+    an earlier attempt failed.
+    """
+
     if mode not in MODES:
         raise ValidationError(f"Unknown intervention mode: {mode}.")
+
     row = await _open_row(
         organisation_id=organisation_id, intervention_id=intervention_id
     )
@@ -392,8 +448,10 @@ async def change_intervention(
         raise PermissionDeniedError(
             "Only the supervisor who started this intervention can change it."
         )
+
     if row.ended_at:
         raise ValidationError("This intervention has ended.")
+
     interaction = await Interaction.objects.aget(pk=row.interaction_id)
     await check_intervention_scope(
         organisation_id=organisation_id,
@@ -402,21 +460,26 @@ async def change_intervention(
         interaction=interaction,
         mode=mode,
     )
+
     agent_id, agent_name = await _live_agent(row.interaction_id)
     if mode == "whisper" and not agent_id:
         raise ValidationError(
             "Whisper needs a person on the call. The AI agent can’t hear a whisper."
         )
+
     previous = row.mode
     session = await _session(row.interaction_id)
     plane = media_plane(session.media_plane if session else SELF_HOSTED)
+
     if previous != mode:
         row.mode = mode
         row.action = mode
         history = [*(row.mode_history or []), {"mode": mode, "at": _now_iso()}]
         row.mode_history = history  # pyright: ignore[reportAttributeAccessIssue]
         await row.asave(update_fields=["mode", "action", "mode_history", "updated_at"])
+
     enforced = await _enforce(row, plane)
+
     if previous != mode:
         organisation = await Organisation.objects.aget(pk=organisation_id)
         notified = await _notify(
@@ -426,6 +489,7 @@ async def change_intervention(
             organisation=organisation,
             previous=previous,
         )
+
         await _audit(
             row,
             "intervention.changed",
@@ -434,6 +498,7 @@ async def change_intervention(
             agent_notified=notified,
             enforced=enforced,
         )
+
     return _serialise(
         row, agent_name=agent_name, can_publish=mode != "monitor", enforced=enforced
     )
@@ -449,12 +514,15 @@ async def sync_intervention(*, organisation_id, user_id, intervention_id) -> dic
         raise PermissionDeniedError(
             "Only the supervisor who started this intervention can change it."
         )
+
     if row.ended_at:
         raise ValidationError("This intervention has ended.")
+
     session = await _session(row.interaction_id)
     plane = media_plane(session.media_plane if session else SELF_HOSTED)
     enforced = await _enforce(row, plane)
     _agent_id, agent_name = await _live_agent(row.interaction_id)
+
     return _serialise(
         row, agent_name=agent_name, can_publish=row.mode != "monitor", enforced=enforced
     )
@@ -468,12 +536,14 @@ async def _close(
     await row.asave(update_fields=["ended_at", "ended_reason", "updated_at"])
     durations = mode_durations(row.mode_history or [], row.ended_at)
     session = await _session(row.interaction_id)
+
     if row.room_name and reason != "orphaned":
         plane = media_plane(session.media_plane if session else SELF_HOSTED)
         try:
             await media_for(plane).remove(row.room_name, row.identity)
         except Exception:  # noqa: BLE001 - the browser leaves on its own too
             logger.warning("Could not remove %s from %s", row.identity, row.room_name)
+
     agent_id, _ = await _live_agent(row.interaction_id)
     organisation = await Organisation.objects.aget(pk=row.organisation_id)
     notified = await _notify(
@@ -483,6 +553,7 @@ async def _close(
         organisation=organisation,
         previous=row.mode,
     )
+
     action = (
         "intervention.orphan_closed" if reason == "orphaned" else "intervention.ended"
     )
@@ -495,7 +566,9 @@ async def _close(
         durations=durations,
         agent_notified=notified,
     )
+
     logger.info("intervention ended reason=%s durations=%s", reason, durations)
+
     return row
 
 
@@ -507,8 +580,10 @@ async def stop_intervention(*, organisation_id, user_id, intervention_id) -> dic
         raise PermissionDeniedError(
             "Only the supervisor who started this intervention can stop it."
         )
+
     if row.ended_at is None:
         row = await _close(row, reason="stopped", actor_id=str(user_id))
+
     return _serialise(row)
 
 
@@ -526,6 +601,7 @@ async def close_orphaned_interventions() -> int:
 
     now = timezone.now()
     closed = 0
+
     # Legacy /listen rows (no identity) were never closable; leave them alone.
     rows = (
         SupervisorIntervention.objects.filter(ended_at__isnull=True)
@@ -547,9 +623,11 @@ async def close_orphaned_interventions() -> int:
         )
         if not media_over:
             continue
+
         await _close(
             row, reason="orphaned", actor_id="orphan-sweep", actor_type="system"
         )
+
         await NotificationInboxItem.objects.acreate(
             organisation_id=row.organisation_id,
             user_id=row.supervisor_id,
@@ -565,10 +643,13 @@ async def close_orphaned_interventions() -> int:
             },
             expires_at=now + timedelta(days=7),
         )
+
         logger.warning(
             "intervention orphan closed id=%s interaction=%s",
             row.id,
             row.interaction_id,
         )
+
         closed += 1
+
     return closed

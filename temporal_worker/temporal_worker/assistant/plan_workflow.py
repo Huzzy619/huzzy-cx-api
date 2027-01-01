@@ -44,19 +44,26 @@ class AssistantPlanWorkflow:
             start_to_close_timeout=_TIMEOUT,
             retry_policy=_RETRY,
         )
+
         open_steps = [_step(item) for item in outline.get("steps") or []]
         wait = FIRST_CHECK
+
         while open_steps:
             open_steps = await self._pass(payload, open_steps)
             if not open_steps:
                 break
+
             self.nudged = False
+
             try:
                 await workflow.wait_condition(lambda: self.nudged, timeout=wait)
             except TimeoutError:
                 pass
+
             wait = min(wait * 2, LONGEST_WAIT)
+
         self.current = None
+
         return await workflow.execute_activity(
             plan_finish,
             payload,
@@ -73,7 +80,9 @@ class AssistantPlanWorkflow:
             if waiting_on & set(step["depends_on"]):
                 still_open.append(step)
                 continue
+
             self.current = step["index"]
+
             result = await workflow.execute_activity(
                 plan_run_step,
                 {**payload, "index": step["index"]},
@@ -82,6 +91,7 @@ class AssistantPlanWorkflow:
             )
             if (result or {}).get("status") not in SETTLED:
                 still_open.append(step)
+
         return still_open
 
     @workflow.signal(name="step_decided")

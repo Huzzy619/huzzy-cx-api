@@ -15,7 +15,7 @@ from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 from pydantic import BaseModel, Field
 
 from apps.assistant.models import AssistantMemory
-from apps.assistant.services import memory
+from apps.assistant.services.personal import memory
 from apps.common.security import SecurityContext
 
 REMEMBER_TOOL = "remember"
@@ -74,6 +74,7 @@ def consented(turn: list[AnyMessage], question: str) -> bool:
 
     if _ASKED.search(question) and not _QUESTION.search(question):
         return True
+
     confirm_ids = {
         call["id"]
         for message in turn
@@ -88,6 +89,7 @@ def consented(turn: list[AnyMessage], question: str) -> bool:
                     return True
             except ValueError, AttributeError:
                 continue
+
     return False
 
 
@@ -113,10 +115,12 @@ async def run(
             {"text": item["text"], "kind": item["kind"]} for item in listed["items"]
         ]
         return json.dumps({"items": items}, default=str)
+
     try:
         parsed = RememberArgs.model_validate(args)
     except ValueError as error:
         return json.dumps({"saved": False, "reason": str(error)[:300]})
+
     result = await memory.remember(
         principal,
         text=parsed.text,
@@ -125,4 +129,5 @@ async def run(
         consented=consented(turn, question),
         untrusted=untrusted(messages),
     )
+
     return json.dumps(result, default=str)

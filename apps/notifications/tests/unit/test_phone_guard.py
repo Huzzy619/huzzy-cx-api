@@ -95,6 +95,7 @@ def test_termii_is_not_called_for_a_sandboxed_number():
         route = respx.post(TermiiSMS.API_URL).mock(return_value=httpx.Response(200))
         with pytest.raises(RecipientSuppressed) as exc:
             TermiiSMS().send_sms(to=NG, text="Code 123456")
+
     assert exc.value.reason == REASON_SANDBOX
     assert not route.called
 
@@ -106,6 +107,7 @@ def test_termii_sends_to_an_allowlisted_number():
             return_value=httpx.Response(200, json={"message_id": "tm-1"})
         )
         assert TermiiSMS().send_sms(to=NG, text="Code") == "tm-1"
+
     assert route.called
 
 
@@ -117,6 +119,7 @@ def test_twilio_sms_refuses_a_fictional_number_even_outside_the_sandbox():
         )
         with pytest.raises(RecipientSuppressed) as exc:
             TwilioSMS().send_sms(to="+12125550142", text="x")
+
     assert exc.value.reason == REASON_TEST_NUMBER
     assert not route.called
 
@@ -129,6 +132,7 @@ def test_twilio_whatsapp_async_path_is_guarded():
         )
         with pytest.raises(RecipientSuppressed):
             asyncio.run(TwilioWhatsAppSender().asend_message("hi", NG))
+
     assert not route.called
 
 
@@ -143,6 +147,7 @@ def test_console_sms_is_never_guarded():
 @override_settings(**SANDBOX, **TERMII)
 def test_deliver_now_records_a_sandboxed_sms_as_skipped_and_never_retries():
     log = MessageLog.objects.create(channel="sms", recipient=NG)
+
     with respx.mock:
         route = respx.post(TermiiSMS.API_URL).mock(return_value=httpx.Response(200))
         result = deliver_now(
@@ -152,6 +157,7 @@ def test_deliver_now_records_a_sandboxed_sms_as_skipped_and_never_retries():
             config={"message": "Your code is {{ code }}"},
             data={"code": "123456"},
         )
+
     assert not route.called
     assert result.status == MessageLog.Status.SKIPPED
     assert result.provider == REASON_SANDBOX
@@ -161,6 +167,7 @@ def test_deliver_now_records_a_sandboxed_sms_as_skipped_and_never_retries():
 @override_settings(**SANDBOX)
 def test_deliver_now_with_console_sms_still_sends_in_the_sandbox():
     log = MessageLog.objects.create(channel="sms", recipient=NG)
+
     with override_settings(SMS_PROVIDER="console"):
         result = deliver_now(
             log_id=str(log.id),
@@ -169,5 +176,6 @@ def test_deliver_now_with_console_sms_still_sends_in_the_sandbox():
             config={"message": "Your code is {{ code }}"},
             data={"code": "123456"},
         )
+
     assert result.status == MessageLog.Status.SENT
     assert result.provider == "console"

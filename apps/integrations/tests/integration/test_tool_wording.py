@@ -4,8 +4,8 @@ import pytest
 
 from apps.identity.models import OrganisationMembership
 from apps.integrations.models import IntegrationSource, ToolDefinition
-from apps.integrations.services import wording
-from apps.integrations.services.assistant import DiscoveredTool, sync_catalog
+from apps.integrations.services.sources import wording
+from apps.integrations.services.sources.discovery import DiscoveredTool, sync_catalog
 from apps.integrations.tests.integration.test_integrations_api import _member
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -32,6 +32,7 @@ async def test_wording_is_saved_without_touching_what_the_agent_uses(organisatio
         f"/sources/{tool.source_id}/tools/{tool.id}",
         json={"display_name": " Freeze a card ", "summary": "Stops a lost card."},
     )
+
     assert saved.status_code == 200, saved.content
     body = saved.json()
     assert body["display_name"] == "Freeze a card"
@@ -50,6 +51,7 @@ async def test_wording_too_long_is_refused(organisation):
         f"/sources/{tool.source_id}/tools/{tool.id}",
         json={"display_name": "x" * 81},
     )
+
     assert refused.status_code == 422
 
 
@@ -74,6 +76,7 @@ def test_rediscovery_keeps_wording(db):
             )
         ],
     )
+
     tool.refresh_from_db()
     assert tool.description == "New text"
     assert tool.display_name == "Freeze a card"

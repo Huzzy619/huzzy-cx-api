@@ -30,11 +30,13 @@ def _signing_key() -> str:
     private = getattr(settings, "AUTH_JWT_PRIVATE_KEY", "") or ""
     if private:
         return private
+
     secret = getattr(settings, "AUTH_JWT_SECRET", "") or getattr(
         settings, "AUTH_TOKEN_SECRET", ""
     )
     if not secret:
         raise TokenError("AUTH_JWT_SECRET is not configured.")
+
     return str(secret)
 
 
@@ -42,6 +44,7 @@ def _verify_key() -> str:
     public = getattr(settings, "AUTH_JWT_PUBLIC_KEY", "") or ""
     if public:
         return public
+
     return _signing_key()
 
 
@@ -67,6 +70,12 @@ def issue_access_token(
     now: datetime | None = None,
     signing_key: str | None = None,
 ) -> str:
+    """Sign an access token.
+
+    ``extra_claims`` is applied last and can replace any standard claim, so never
+    fill it from user input.
+    """
+
     issued = now or datetime.now(tz=UTC)
     lifetime = ttl_seconds if ttl_seconds is not None else _access_ttl()
     expires = issued + timedelta(seconds=lifetime)
@@ -79,6 +88,7 @@ def issue_access_token(
         "is_service": is_service,
         "scopes": list(scopes or []),
     }
+
     if role:
         payload["role"] = role
     if membership_id:
@@ -87,6 +97,7 @@ def issue_access_token(
         payload["service_type"] = service_type
     if extra_claims:
         payload.update(extra_claims)
+
     key = signing_key or _signing_key()
     return jwt.encode(payload, key, algorithm=_algorithm())
 

@@ -48,9 +48,11 @@ def _read_message(sock: socket.socket, buf: bytearray) -> tuple[str, str]:
                 body = buf[head_end + 4 : total].decode(errors="replace")
                 del buf[:total]
                 return head, body
+
         chunk = sock.recv(65535)
         if not chunk:
             raise ConnectionError("SIP connection closed")
+
         buf.extend(chunk)
 
 
@@ -78,14 +80,23 @@ def _rtp_socket() -> tuple[socket.socket, int]:
     rtp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     rtp.bind(("0.0.0.0", 0))
     rtp.settimeout(0.02)
+
     return rtp, rtp.getsockname()[1]
+
+
+def _sdp_value(pattern: str, sdp: str) -> str:
+    match = re.search(pattern, sdp)
+    if match is None:
+        raise SystemExit(f"The SDP answer has nothing matching {pattern!r}:\n{sdp}")
+
+    return match.group(1)
 
 
 def _exchange_media(
     rtp: socket.socket, sdp: str, seconds: float
 ) -> tuple[int, int, int]:
-    remote_ip = re.search(r"c=IN IP4 (\S+)", sdp).group(1)
-    remote_port = int(re.search(r"m=audio (\d+)", sdp).group(1))
+    remote_ip = _sdp_value(r"c=IN IP4 (\S+)", sdp)
+    remote_port = int(_sdp_value(r"m=audio (\d+)", sdp))
     print(
         f"Agent media at {remote_ip}:{remote_port}; "
         f"ours at 127.0.0.1:{rtp.getsockname()[1]}"
@@ -95,21 +106,25 @@ def _exchange_media(
     sent = received = loud = 0
     deadline = time.monotonic() + seconds
     next_send = time.monotonic()
+
     while time.monotonic() < deadline:
         if time.monotonic() >= next_send:
             header = struct.pack("!BBHII", 0x80, 0, seq & 0xFFFF, ts & 0xFFFFFFFF, ssrc)
             rtp.sendto(header + b"\xff" * 160, (remote_ip, remote_port))
             seq, ts, sent = seq + 1, ts + 160, sent + 1
             next_send += 0.02
+
         try:
             data, _ = rtp.recvfrom(2048)
         except TimeoutError:
             continue
+
         if len(data) > 12 and (data[1] & 0x7F) == 0:
             received += 1
             # PCMU silence is 0xFF/0x7F; anything else is sound.
             if any(b not in (0xFF, 0x7F) for b in data[12:]):
                 loud += 1
+
     return sent, received, loud
 
 
@@ -140,15 +155,20 @@ def call(args: argparse.Namespace) -> int:
             f"Content-Length: {len(sdp)}\r\n\r\n{sdp}"
         ).encode()
     )
+
     buf = bytearray()
+
     while True:
         status, head, body = _read_response(sip, buf)
         print(f"<- {status}")
+
         if status >= 200:
             break
+
     if status != 200:
         print(f"Call failed with {status}")
         return 2
+
     to = _header(head, "To")
     dialog = (
         f"From: <sip:{args.caller}@127.0.0.1>;tag={tag}\r\n"
@@ -160,13 +180,16 @@ def call(args: argparse.Namespace) -> int:
             "CSeq: 1 ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n"
         ).encode()
     )
+
     result = _exchange_media(rtp, body, args.seconds)
+
     sip.sendall(
         (
             f"BYE {target} SIP/2.0\r\n{via.format(b=uuid.uuid4().hex[:10])}\r\n{dialog}"
             "CSeq: 2 BYE\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n"
         ).encode()
     )
+
     return _report(*result)
 
 
@@ -186,14 +209,17 @@ def answer(args: argparse.Namespace) -> int:
             "Max-Forwards: 70\r\nContent-Length: 0\r\n\r\n"
         ).encode()
     )
+
     buf = bytearray()
     sip.settimeout(args.wait)
     status, _, _ = _read_response(sip, buf)
     print(f"Registered: {status}. Waiting up to {args.wait:.0f}s for a call")
+
     while True:
         head, body = _read_message(sip, buf)
         if head.startswith("INVITE"):
             break
+
     print(f"<- {head.splitlines()[0]}")
     dialog = _headers(
         head, {"via", "v", "from", "f", "call-id", "i", "cseq", "record-route"}
@@ -211,8 +237,10 @@ def answer(args: argparse.Namespace) -> int:
             f"Content-Length: {len(sdp)}\r\n\r\n{sdp}"
         ).encode()
     )
+
     print("-> 200 OK")
     result = _exchange_media(rtp, body, args.seconds)
+
     return _report(*result)
 
 
@@ -231,6 +259,7 @@ def main() -> int:
     a.add_argument("--wait", type=float, default=60.0)
     a.add_argument("--seconds", type=float, default=8.0)
     args = parser.parse_args()
+
     return call(args) if args.mode == "call" else answer(args)
 
 

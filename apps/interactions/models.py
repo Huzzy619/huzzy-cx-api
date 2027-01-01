@@ -6,7 +6,7 @@ translated into a stable state machine (see ``apps.interactions.state``).
 """
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.conf import settings
@@ -16,6 +16,8 @@ from apps.common.models import BaseModel, UUIDModel
 from apps.organisations.models import Organisation
 
 if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
+
     pass
 
 
@@ -27,6 +29,8 @@ class Interaction(BaseModel):
         channel_connection_id: UUID | None
         queue_id: UUID | None
         assigned_agent_id: UUID | None
+        assigned_user_id: UUID | None
+        assignments: RelatedManager[InteractionAssignment]
 
     class Channel(models.TextChoices):
         VOICE = "voice", "Voice"
@@ -441,7 +445,7 @@ class QualityEvaluation(BaseModel):
         max_length=20, choices=Status.choices, default=Status.DRAFT
     )
     # [{dimension, turn, start_ms, end_ms, note}] on the timeline's time axis.
-    evidence = models.JSONField(null=True, blank=True)
+    evidence: models.JSONField[Any] = models.JSONField(null=True, blank=True)
     failure_reason = models.CharField(max_length=200, blank=True, db_default="")
     attempts = models.PositiveSmallIntegerField(db_default=0)
     graded_at = models.DateTimeField(null=True, blank=True)
@@ -454,7 +458,7 @@ class QualityEvaluation(BaseModel):
         max_digits=12, decimal_places=6, null=True, blank=True
     )
     # [{author_user_id, author_name, body, created_at}]
-    reviewer_notes = models.JSONField(null=True, blank=True)
+    reviewer_notes: models.JSONField[Any] = models.JSONField(null=True, blank=True)
     agent_ack = models.CharField(
         max_length=20, choices=AgentAck.choices, db_default=AgentAck.NONE
     )

@@ -59,6 +59,7 @@ async def set_presence(
 
     ttl = ttl_seconds or settings.AGENT_PRESENCE_TTL_SECONDS
     key = _presence_key(organisation_id, agent_id)
+
     if status is PresenceStatus.OFFLINE:
         await cache.adelete(key)
         # Offline is for the person, not one device: no surface keeps ringing.
@@ -71,17 +72,21 @@ async def set_presence(
             ),
         )
         await cache.aset(key, status.value, timeout=ttl)
+
     await _sync_routing_presence(agent_id=agent_id, status=status, ttl_seconds=ttl)
+
     await _record_activity(
         organisation_id=organisation_id,
         agent_id=agent_id,
         status=status,
     )
+
     await _tell_floor(organisation_id, agent_id)
 
 
 async def _tell_floor(organisation_id, agent_id) -> None:
     """Supervisors see presence and load change live (M09). Never blocks presence."""
+
     from apps.routing.floor_live import publish_presence
 
     try:
@@ -96,6 +101,7 @@ async def get_presence_records(*, organisation_id, agent_ids) -> dict:
     status_keys = {id_: _presence_key(organisation_id, id_) for id_ in agent_ids}
     call_keys = {id_: _active_calls_key(organisation_id, id_) for id_ in agent_ids}
     found = await cache.aget_many([*status_keys.values(), *call_keys.values()])
+
     return {
         id_: PresenceRecord(
             status=_as_status(found.get(status_keys[id_])),
@@ -126,6 +132,7 @@ async def touch_presence(
     status = await get_presence(organisation_id=organisation_id, agent_id=agent_id)
     if status is PresenceStatus.OFFLINE:
         return
+
     from apps.agents.surfaces import phone_lease_seconds
 
     ttl = ttl_seconds or settings.AGENT_PRESENCE_TTL_SECONDS
@@ -138,6 +145,7 @@ async def touch_presence(
         status.value,
         timeout=ttl,
     )
+
     from apps.routing.locks import renew_lease, safe
 
     # A browser renews every few seconds, so its routing lease stays short; a
@@ -155,6 +163,7 @@ async def increment_active_interactions(*, organisation_id, agent_id) -> int:
     value = await cache.aincr(key)
     await cache.atouch(key, timeout=_active_calls_ttl())
     await _tell_floor(organisation_id, agent_id)
+
     return value
 
 
@@ -167,6 +176,7 @@ async def decrement_active_interactions(*, organisation_id, agent_id) -> int:
         await cache.aset(key, value, timeout=_active_calls_ttl())
     else:
         await cache.atouch(key, timeout=_active_calls_ttl())
+
     await _tell_floor(organisation_id, agent_id)
     return value
 
@@ -200,6 +210,7 @@ async def _sync_routing_presence(*, agent_id, status, ttl_seconds) -> None:
     from apps.routing.locks import safe, write_available, write_unavailable
 
     queue_ids = await _queue_ids(agent_id)
+
     if status is PresenceStatus.AVAILABLE:
         await safe(
             write_available(
@@ -210,6 +221,7 @@ async def _sync_routing_presence(*, agent_id, status, ttl_seconds) -> None:
             )
         )
         return
+
     await safe(
         write_unavailable(
             agent_id=agent_id,
@@ -231,6 +243,7 @@ def _record_activity(*, organisation_id, agent_id, status) -> None:
     state = status.value
     if state not in AgentActivity.State.values:
         state = AgentActivity.State.AWAY
+
     AgentActivity.objects.create(
         organisation_id=organisation_id,
         agent_id=agent_id,

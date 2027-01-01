@@ -1,3 +1,5 @@
+"""SMS sender for development. It logs the text instead of sending it."""
+
 import logging
 import uuid
 from collections import deque

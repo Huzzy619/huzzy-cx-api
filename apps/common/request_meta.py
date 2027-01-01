@@ -52,9 +52,11 @@ def client_ip(meta) -> str | None:
     proxies = settings.TRUSTED_PROXY_COUNT
     if proxies < 1:
         return connected_from
+
     hops = (meta.get("HTTP_X_FORWARDED_FOR") or "").split(",")
     if len(hops) < proxies:
         return connected_from
+
     return _plain_address(hops[-proxies]) or connected_from
 
 
@@ -66,6 +68,7 @@ def _plain_address(value: str) -> str | None:
         text = text[1:].partition("]")[0]
     elif text.count(":") == 1:
         text = text.partition(":")[0]
+
     try:
         return str(ip_address(text))
     except ValueError:
@@ -76,8 +79,11 @@ def _correlation_id(request) -> str:
     existing = getattr(request, "correlation_id", None)
     if existing:
         return str(existing)
+
     headers = getattr(request, "headers", None)
     header = ""
+
     if headers is not None:
         header = headers.get("X-Correlation-Id", "") or ""
+
     return header or str(uuid.uuid4())

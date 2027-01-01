@@ -3,7 +3,7 @@
 from asgiref.sync import async_to_sync
 
 from apps.common.tasks import shared_task
-from apps.integrations.services import knowledge_conversion
+from apps.integrations.services.knowledge import conversion as knowledge_conversion
 
 _MAX_RETRIES = 5
 _FIRST_POLL_SECONDS = 5
@@ -24,10 +24,12 @@ def convert_knowledge_document(document_id: str, attempt: int = 0) -> None:
         if attempt >= _MAX_RETRIES:
             async_to_sync(knowledge_conversion.fail_conversion)(document_id, exc.code)
             return
+
         convert_knowledge_document.apply_async(
             args=[document_id, attempt + 1], countdown=_retry_delay(attempt)
         )
         return
+
     if task_id:
         poll_knowledge_conversion.apply_async(
             args=[document_id, task_id, _FIRST_POLL_SECONDS, 0],
@@ -50,11 +52,13 @@ def poll_knowledge_conversion(
         if attempt >= _MAX_RETRIES:
             async_to_sync(knowledge_conversion.fail_conversion)(document_id, exc.code)
             return
+
         poll_knowledge_conversion.apply_async(
             args=[document_id, task_id, delay, attempt + 1],
             countdown=_retry_delay(attempt),
         )
         return
+
     if again:
         wait = min(delay + _POLL_STEP_SECONDS, _MAX_POLL_SECONDS)
         # A good answer resets the count of consecutive failures.

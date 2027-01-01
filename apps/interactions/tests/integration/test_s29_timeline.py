@@ -37,6 +37,7 @@ async def test_timeline_orders_lifecycle_ai_tools_and_people(
         answered_at=start + timedelta(seconds=2),
         ended_at=start + timedelta(minutes=6),
     )
+
     await factories.VoiceSessionFactory.create(
         organisation=organisation,
         interaction=interaction,
@@ -47,6 +48,7 @@ async def test_timeline_orders_lifecycle_ai_tools_and_people(
         ],
         started_at=start + timedelta(seconds=2),
     )
+
     tool = await ToolInvocation.objects.acreate(
         organisation=organisation,
         interaction=interaction,
@@ -55,6 +57,7 @@ async def test_timeline_orders_lifecycle_ai_tools_and_people(
         idempotency_key="s29-tool",
         result_summary={"status": "blocked", "access_token": "do-not-leak"},
     )
+
     await ToolInvocation.objects.filter(pk=tool.pk).aupdate(
         created_at=start + timedelta(seconds=30)
     )
@@ -67,9 +70,11 @@ async def test_timeline_orders_lifecycle_ai_tools_and_people(
         assigned_at=start + timedelta(seconds=70),
         ended_at=start + timedelta(minutes=6),
     )
+
     await InteractionAssignment.objects.filter(pk=assignment.pk).aupdate(
         created_at=start + timedelta(seconds=65)
     )
+
     await InteractionEvent.objects.acreate(
         organisation=organisation,
         interaction=interaction,
@@ -95,6 +100,7 @@ async def test_timeline_orders_lifecycle_ai_tools_and_people(
     items = response.json()["items"]
     kinds = [item["kind"] for item in items]
     assert kinds[0] == "started"
+
     assert (
         kinds.index("tool")
         < kinds.index("offered")
@@ -102,6 +108,7 @@ async def test_timeline_orders_lifecycle_ai_tools_and_people(
         < kinds.index("event")
         < kinds.index("ended")
     )
+
     assert [item["text"] for item in items if item["kind"] == "ai"] == [
         "Card dispute",
         "refund over ai limit",
@@ -123,8 +130,10 @@ def _route_check(route, at=None, scope=0.1):
         "source": "jev",
         "signals": {"route": 0.9, "query_is_beyond_agent_scope": scope},
     }
+
     if at is not None:
         step["at"] = at.isoformat()
+
     return step
 
 
@@ -140,6 +149,7 @@ async def _timeline(organisation, interaction):
         f"/api/v1/{organisation.id}/interactions/{interaction.id}/timeline"
     )
     assert response.status_code == 200, response.content
+
     return response.json()["items"]
 
 
@@ -157,6 +167,7 @@ async def test_handover_checks_are_named_timed_and_grouped(
         started_at=start,
         ended_at=start + timedelta(minutes=3),
     )
+
     session = await factories.VoiceSessionFactory.create(
         organisation=organisation,
         interaction=interaction,
@@ -173,6 +184,7 @@ async def test_handover_checks_are_named_timed_and_grouped(
             | {"outcome": "AGENT_RESERVED"},
         ],
     )
+
     verify = await VoiceToolInvocation.objects.acreate(
         organisation=organisation,
         voice_session=session,
@@ -182,6 +194,7 @@ async def test_handover_checks_are_named_timed_and_grouped(
         status="succeeded",
         result={"status": "verified"},
     )
+
     await VoiceToolInvocation.objects.filter(pk=verify.pk).aupdate(
         created_at=start + timedelta(seconds=30)
     )
@@ -199,6 +212,7 @@ async def test_handover_checks_are_named_timed_and_grouped(
         ("ai", "Handover check: handed over to a person"),
         ("ended", "Conversation ended"),
     ]
+
     grouped = items[1]
     assert grouped["at_ms"] == 10_000
     assert [check["at"] for check in grouped["payload"]["checks"]] == [
@@ -212,7 +226,7 @@ async def test_handover_checks_are_named_timed_and_grouped(
 async def test_an_agent_tool_call_is_not_listed_twice(
     db, organisation, contact_centre, channel_connection
 ):
-    from apps.interactions.services.access import ListInteractionToolsService
+    from apps.interactions.services.reading.access import ListInteractionToolsService
     from apps.voice_agents.models import VoiceToolInvocation
 
     start = timezone.now() - timedelta(minutes=5)
@@ -222,6 +236,7 @@ async def test_an_agent_tool_call_is_not_listed_twice(
         channel_connection=channel_connection,
         started_at=start,
     )
+
     session = await factories.VoiceSessionFactory.create(
         organisation=organisation, interaction=interaction, room_name="s29-dupes"
     )
@@ -234,6 +249,7 @@ async def test_an_agent_tool_call_is_not_listed_twice(
         status="succeeded",
         result={"result": {"balance": 10}},
     )
+
     # The HTTP call the agent's tool made, recorded by the integration layer.
     await ToolInvocation.objects.acreate(
         organisation=organisation,
@@ -243,6 +259,7 @@ async def test_an_agent_tool_call_is_not_listed_twice(
         idempotency_key="s29-http-summary",
         result_summary={"balance": 10},
     )
+
     # A desk agent's own lookup has no agent tool call behind it and stays.
     await ToolInvocation.objects.acreate(
         organisation=organisation,

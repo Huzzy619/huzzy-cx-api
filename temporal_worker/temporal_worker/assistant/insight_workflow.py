@@ -27,6 +27,7 @@ class DailyInsightWorkflow:
         )
         if (built or {}).get("status") != "ready":
             return built
+
         return await workflow.execute_activity(
             insight_deliver,
             payload,

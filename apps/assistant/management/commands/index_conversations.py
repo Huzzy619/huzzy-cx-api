@@ -29,6 +29,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--limit", type=int, default=0, help="Stop after this many (0: all)."
         )
+
         parser.add_argument(
             "--again",
             action="store_true",
@@ -38,11 +39,13 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         since = timezone.now() - timedelta(days=options["days"])
         limit = options["limit"]
+
         if options["again"]:
             marked = async_to_sync(mark_for_reindex)(
                 since=since, organisation_id=options["organisation"]
             )
             self.stdout.write(f"{marked} conversations to index again")
+
         total = failed = 0
         while not limit or total < limit:
             batch = BATCH if not limit else min(BATCH, limit - total)
@@ -52,9 +55,11 @@ class Command(BaseCommand):
             total += result["indexed"]
             failed += result["failed"]
             self.stdout.write(f"indexed {total}, failed {failed}")
+
             # A failed conversation stays pending; stop instead of looping on it.
             if result["indexed"] == 0:
                 break
+
         self.stdout.write(
             self.style.SUCCESS(f"Done: {total} indexed, {failed} failed.")
         )

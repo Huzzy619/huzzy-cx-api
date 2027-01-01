@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from apps.common.exceptions import ValidationError
-from apps.voice_agents.services import refine
-from apps.voice_agents.services.refine import refine_prompt
+from apps.voice_agents.services.studio import refine
+from apps.voice_agents.services.studio.refine import refine_prompt
 
 pytestmark = pytest.mark.unit
 
@@ -33,6 +33,7 @@ def model(monkeypatch):
     monkeypatch.setattr(refine, "chat_model_configured", lambda: True)
     monkeypatch.setattr(refine, "build_chat_model", lambda **_: fake)
     monkeypatch.setattr(refine, "release_db_connection", nothing)
+
     return fake
 
 
@@ -67,9 +68,12 @@ async def test_the_model_is_told_to_keep_rules_and_which_tools_are_on(model):
 
 async def test_a_suggestion_that_would_not_fit_is_refused_not_cut(model):
     model.reply = "x" * 8001
+
     with pytest.raises(ValidationError, match="too long"):
         await refine_prompt(current_prompt=PROMPT, instruction="Longer")
+
     model.reply = "x" * 7990
+
     with pytest.raises(ValidationError, match="too long"):
         await refine_prompt(
             current_prompt=PROMPT, instruction="Longer", passage="- Say goodbye"

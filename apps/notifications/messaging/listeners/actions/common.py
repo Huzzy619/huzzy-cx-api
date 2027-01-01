@@ -34,12 +34,14 @@ def first_name(full_name: str | None) -> str:
 
 def format_when(value: Any = None) -> str:
     moment: datetime | None
+
     if isinstance(value, datetime):
         moment = value
     elif isinstance(value, str) and value:
         moment = parse_datetime(value)
     else:
         moment = None
+
     moment = timezone.localtime(moment or timezone.now())
     return moment.strftime("%d %b %Y, %H:%M %Z").lstrip("0")
 
@@ -49,13 +51,17 @@ def format_date(value: Any) -> str:
         parsed = parse_datetime(value)
         if parsed is None:
             return value
+
         value = parsed
+
     if isinstance(value, datetime):
         if timezone.is_aware(value):
             value = timezone.localtime(value)
         return value.strftime("%d %b %Y").lstrip("0")
+
     if isinstance(value, date):
         return value.strftime("%d %b %Y").lstrip("0")
+
     return ""
 
 

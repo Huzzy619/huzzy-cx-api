@@ -10,7 +10,7 @@ which approval spends.
 from apps.actions.utils import DecisionClient
 from apps.common.cache import cache
 from apps.common.exceptions import KoraError, PermissionDeniedError, ValidationError
-from apps.identity.services.step_up import use_step_up
+from apps.identity.services.factors.step_up import use_step_up
 
 PROOF_SECONDS = 300
 
@@ -43,10 +43,13 @@ async def confirm(plan_id, client: DecisionClient, *, password: str = "") -> str
     else:
         if not password:
             raise ValidationError("Enter your password to confirm it's you.")
+
         user = await User.objects.filter(pk=client.user_id, is_active=True).afirst()
         if user is None or not await user.acheck_password(password):
             raise PermissionDeniedError("That password isn't right.")
+
         method = "password"
+
     await cache.aset(_key(client.user_id, plan_id), method, timeout=PROOF_SECONDS)
     return method
 
@@ -57,6 +60,7 @@ async def require(plan_id, user_id) -> str:
     method = await cache.aget(_key(user_id, plan_id))
     if not method:
         raise StepUpRequired("Confirm it's you to approve this plan.")
+
     return str(method)
 
 

@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 def process_paystack_webhook(
     self, payload: dict[str, Any], provider_log_id: str | None = None
 ) -> dict[str, Any]:
-    from apps.billing.services.paystack_webhooks import handle_paystack_webhook
+    from apps.billing.services.paystack.webhooks import handle_paystack_webhook
     from apps.common.provider_logs import resolve_provider_log
 
     try:
@@ -52,7 +52,7 @@ def provision_billing_link(self, organisation_id: str) -> dict[str, Any]:
     """
 
     from apps.billing.lago_client import LagoUnavailableError, lago_configured
-    from apps.billing.services.provision import provision_organisation_billing
+    from apps.billing.services.lago.provision import provision_organisation_billing
     from apps.organisations.models import Organisation
 
     if not lago_configured():
@@ -78,6 +78,7 @@ def provision_billing_link(self, organisation_id: str) -> dict[str, Any]:
             "organisation_id": organisation_id,
             "error": exc.__class__.__name__,
         }
+
     return {
         "ok": True,
         "organisation_id": organisation_id,
@@ -94,7 +95,7 @@ def provision_billing_link(self, organisation_id: str) -> dict[str, Any]:
 def process_lago_webhook(
     self, payload: dict[str, Any], provider_log_id: str | None = None
 ) -> dict[str, Any]:
-    from apps.billing.services.webhooks import handle_lago_webhook
+    from apps.billing.services.lago.webhooks import handle_lago_webhook
     from apps.common.provider_logs import resolve_provider_log
 
     try:

@@ -12,7 +12,7 @@ from typing import Any
 from asgiref.sync import sync_to_async
 
 from apps.billing.models import BillingCustomerLink
-from apps.billing.services.entitlements import plan_allows
+from apps.billing.services.plans.entitlements import plan_allows
 from apps.common.db import release_db_connection
 from apps.developer.catalog import public_event_type, public_payload
 from apps.developer.models import WebhookSendAudit
@@ -32,6 +32,7 @@ def ensure_org_application(
         provider.ensure_application(uid=uid, name=organisation.name)
         organisation.svix_app_uid = uid
         organisation.save(update_fields=["svix_app_uid", "updated_at"])
+
     return uid
 
 
@@ -48,6 +49,7 @@ async def aensure_org_application(
         )
         organisation.svix_app_uid = uid
         await organisation.asave(update_fields=["svix_app_uid", "updated_at"])
+
     return uid
 
 
@@ -66,6 +68,7 @@ def dispatch_envelope(
         return None
 
     event_id = str(envelope["event_id"])
+
     plan_code = (
         BillingCustomerLink.objects.filter(organisation_id=envelope["organisation_id"])
         .values_list("plan_code", flat=True)
@@ -83,6 +86,7 @@ def dispatch_envelope(
         return existing
 
     organisation = Organisation.objects.get(pk=envelope["organisation_id"])
+
     try:
         app_uid = ensure_org_application(organisation, provider)
         sent = provider.create_message(
@@ -103,11 +107,13 @@ def dispatch_envelope(
                 "last_error": f"{type(exc).__name__}: {exc}"[:2000],
             },
         )
+
         if not created:
             audit.attempts += 1
             audit.status = WebhookSendAudit.Status.FAILED
             audit.last_error = f"{type(exc).__name__}: {exc}"[:2000]
             audit.save(update_fields=["attempts", "status", "last_error", "updated_at"])
+
         raise
 
     audit, created = WebhookSendAudit.objects.update_or_create(
@@ -121,4 +127,5 @@ def dispatch_envelope(
             "last_error": "",
         },
     )
+
     return audit

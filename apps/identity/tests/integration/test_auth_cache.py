@@ -48,8 +48,10 @@ def test_warm_jwt_authentication_needs_no_queries():
     # work still runs on this thread (thread-sensitive), so it is counted.
     _, token = async_to_sync(_member)()
     async_to_sync(_authenticate)(token)  # warms the snapshot and revocation answer
+
     with CaptureQueriesContext(connection) as queries:
         context = async_to_sync(_authenticate)(token)
+
     assert context is not None
     assert len(queries) == 0
 
@@ -107,6 +109,7 @@ async def _api_key(organisation) -> tuple[str, APIKey]:
         external_subscription_id=f"org:{organisation.id}:default",
         plan_code="kora_business_monthly",
     )
+
     raw = f"kora_test_{organisation.id.hex[:8]}_cache"
     api_key = await APIKey.objects.acreate(
         organisation=organisation,
@@ -115,6 +118,7 @@ async def _api_key(organisation) -> tuple[str, APIKey]:
         key_hash=hashlib.sha256(raw.encode()).hexdigest(),
         scopes=["interactions:read"],
     )
+
     return raw, api_key
 
 
@@ -142,7 +146,7 @@ async def test_deactivated_api_key_is_rejected_at_once():
 
 
 async def test_plan_change_applies_to_entitlement_checks_at_once():
-    from apps.billing.services.entitlements import plan_code_for_organisation
+    from apps.billing.services.plans.entitlements import plan_code_for_organisation
 
     organisation = await factories.OrganisationFactory.create()
     await _api_key(organisation)

@@ -42,6 +42,7 @@ def normalize(number: str) -> str:
         return ""
     if raw.startswith("00"):
         digits = digits[2:]
+
     return f"+{digits}"
 
 
@@ -58,6 +59,7 @@ def sandbox_allowlist() -> set[str]:
     raw = getattr(settings, "PHONE_SANDBOX_ALLOWLIST", []) or []
     if isinstance(raw, str):
         raw = raw.split(",")
+
     return {normalize(n) for n in raw if normalize(n)}
 
 
@@ -68,6 +70,7 @@ def blocked_reason(number: str) -> str | None:
         return REASON_TEST_NUMBER
     if sandbox_enabled() and normalize(number) not in sandbox_allowlist():
         return REASON_SANDBOX
+
     return None
 
 

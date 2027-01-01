@@ -11,8 +11,10 @@ def robust_z(value: float, baseline: list[float], floor: float) -> float:
 
     if not baseline:
         return 0.0
+
     middle = median(baseline)
     mad = median(abs(item - middle) for item in baseline) * 1.4826
+
     return (value - middle) / max(mad, floor)
 
 

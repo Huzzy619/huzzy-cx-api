@@ -34,6 +34,7 @@ async def test_floor_reports_queues_people_and_live_conversations(
         name="Cards",
         max_wait_seconds=30,
     )
+
     agent = await factories.AgentProfileFactory.create(organisation=organisation)
     await set_presence(
         organisation_id=organisation.id,
@@ -63,6 +64,7 @@ async def test_floor_reports_queues_people_and_live_conversations(
         await InteractionAssignment.objects.filter(pk=offer.pk).aupdate(
             created_at=now - timedelta(seconds=age)
         )
+
     # Decided today: one answered within 30s (in SLA), one timed out (out of SLA).
     live = await conversation(
         status=Interaction.Status.IN_PROGRESS, started_at=now - timedelta(minutes=4)
@@ -73,6 +75,7 @@ async def test_floor_reports_queues_people_and_live_conversations(
         queue=queue,
         status=InteractionAssignment.Status.ACCEPTED,
     )
+
     await InteractionAssignment.objects.filter(pk=fast.pk).aupdate(
         created_at=now - timedelta(seconds=40), assigned_at=now - timedelta(seconds=30)
     )
@@ -85,6 +88,7 @@ async def test_floor_reports_queues_people_and_live_conversations(
         queue=queue,
         status=InteractionAssignment.Status.TIMED_OUT,
     )
+
     ai_only = await conversation(
         status=Interaction.Status.ACTIVE, started_at=now - timedelta(minutes=1)
     )
@@ -149,8 +153,10 @@ async def _busy_floor(queues: int):
             name=f"Queue {n}",
             max_wait_seconds=10 * n,
         )
+
         first = await factories.AgentProfileFactory.create(organisation=organisation)
         second = await factories.AgentProfileFactory.create(organisation=organisation)
+
         interaction = await factories.InteractionFactory.create(
             organisation=organisation,
             contact_centre=centre,
@@ -167,6 +173,7 @@ async def _busy_floor(queues: int):
             await InteractionAssignment.objects.filter(pk=taken.pk).aupdate(
                 created_at=created, assigned_at=created + timedelta(seconds=15)
             )
+
     return organisation, second
 
 
@@ -176,12 +183,15 @@ def test_the_floor_costs_the_same_for_any_number_of_queues():
     counts = []
     for queues in (2, 6):
         organisation, last_agent = async_to_sync(_busy_floor)(queues)
+
         with CaptureQueriesContext(connection) as queries:
             floor = async_to_sync(floor_metrics)(organisation_id=organisation.id)
+
         counts.append(len(queries))
         # Each queue has its own target: 0 s and 10 s are missed, 20 s is met.
         levels = [row["service_level"] for row in floor["queues"]]
         assert levels == [0, 0, 100, 100, 100, 100][:queues]
         newest = last_agent.membership.user
         assert floor["live"][0]["agent_name"] == (newest.full_name or newest.email)
+
     assert counts == [5, 5]

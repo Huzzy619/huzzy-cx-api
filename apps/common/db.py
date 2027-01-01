@@ -61,6 +61,7 @@ def atomic_core[**P, R](fn: Callable[P, R]) -> AtomicCore[P, R]:
         return await sync_to_async(atomic_fn, thread_sensitive=True)(*args, **kwargs)
 
     runner.sync = atomic_fn  # type: ignore[attr-defined]
+
     return cast(AtomicCore[P, R], runner)
 
 

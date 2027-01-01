@@ -18,10 +18,12 @@ def device_session(request: Any) -> str:
 def parse_quiet_clock(value: str | None) -> time | None:
     if not value:
         return None
+
     try:
         parsed = datetime.strptime(value, "%H:%M")
     except ValueError as exc:
         raise HttpError(400, "Quiet hours use HH:MM.") from exc
+
     return parsed.time()
 
 
@@ -39,6 +41,7 @@ def preference_out(
             "quiet_start": None,
             "quiet_end": None,
         }
+
     return {
         "sms_opt_out": row.sms_opt_out,
         "email_opt_out": row.email_opt_out,

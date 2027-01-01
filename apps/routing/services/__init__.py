@@ -89,6 +89,7 @@ def _accept(
     interaction.assigned_agent_id = locked.agent_id
     if is_transition_allowed(interaction.status, Interaction.Status.IN_PROGRESS):
         interaction.status = Interaction.Status.IN_PROGRESS
+
     interaction.save(update_fields=["assigned_agent", "status", "updated_at"])
 
     write_outbox_event(
@@ -102,6 +103,7 @@ def _accept(
         },
         correlation_id=interaction.correlation_id,
     )
+
     return locked, interaction, True
 
 
@@ -117,12 +119,15 @@ async def accept_assignment(
     )
     if not fresh:
         return accepted
+
     await _broadcast_assignment(
         interaction=interaction,
         assignment=accepted,
         event_type="interaction.assignment_accepted",
     )
+
     await _increment_agent_calls(interaction, accepted.agent_id, delta=1)
+
     # The agent's other screens drop the offer card and banner (M06).
     await publish_workspace_frame(
         organisation_id=interaction.organisation_id,
@@ -134,12 +139,14 @@ async def accept_assignment(
             "reason": "accepted",
         },
     )
+
     await notify_offer_closed(
         accepted,
         organisation_id=interaction.organisation_id,
         reason="accepted",
         except_session=device_session_id,
     )
+
     return accepted
 
 
@@ -152,12 +159,15 @@ def _close_offer(
     locked = InteractionAssignment.objects.select_for_update().get(pk=assignment_id)
     if locked.status != InteractionAssignment.Status.OFFERED:
         return locked, None
+
     locked.status = status
     locked.ended_at = timezone.now()
     fields = ["status", "ended_at", "updated_at"]
+
     if reason is not None:
         locked.reason = reason or locked.reason
         fields.append("reason")
+
     locked.save(update_fields=fields)
     return locked, Interaction.objects.get(pk=locked.interaction_id)
 
@@ -186,11 +196,13 @@ async def _after_offer_closed(
             "reason": reason,
         },
     )
+
     await notify_offer_closed(
         assignment,
         organisation_id=interaction.organisation_id,
         reason="expired" if timed_out else "declined",
     )
+
     await release_reservation(assignment=assignment)
     await _retry_next(assignment)
 
@@ -212,6 +224,7 @@ async def reject_assignment(
             event_type="interaction.assignment_rejected",
             reason=reason,
         )
+
     return locked
 
 
@@ -232,6 +245,7 @@ async def timeout_assignment(
             event_type="interaction.assignment_timed_out",
             reason="timeout",
         )
+
     return locked
 
 
@@ -241,6 +255,7 @@ async def _retry_next(previous: InteractionAssignment) -> None:
     interaction = await Interaction.objects.aget(pk=previous.interaction_id)
     if interaction.is_terminal or previous.queue_id is None:
         return
+
     declined = frozenset(
         [
             agent_id
@@ -250,6 +265,7 @@ async def _retry_next(previous: InteractionAssignment) -> None:
             ).values_list("agent_id", flat=True)
         ]
     )
+
     await escalate_interaction(
         interaction=interaction,
         queue_id=previous.queue_id,

@@ -86,6 +86,7 @@ async def test_routes_a_scope_opens_when_called(client, owner, fake_svix, scope)
     for method, path, *_ in _operations():
         if method != "GET" or "{organisation_id}" not in path:
             continue
+
         values = {"organisation_id": owner.organisation.id, "version": 1}
         url = "/api/v1" + re.sub(
             r"\{(\w+)\}", lambda m, v=values: str(v.get(m[1], uuid4())), path
@@ -95,6 +96,7 @@ async def test_routes_a_scope_opens_when_called(client, owner, fake_svix, scope)
             continue  # open to every key, so not opened by this scope
         if (await client.get(url, headers=with_scope)).status_code not in (401, 403):
             opened.add((method, path))
+
     assert opened == {route for route in REACH[scope] if route[0] == "GET"}
 
 
@@ -107,8 +109,10 @@ def agent(db, owner):
         status="published",
         config={"system_prompt": SECRET_PROMPT, "greeting": "Hello"},
     )
+
     agent.active_version = version
     agent.save(update_fields=["active_version"])
+
     return agent
 
 
@@ -117,10 +121,12 @@ async def test_a_key_sees_an_agent_without_its_instructions(
     client, owner, agent, console_first
 ):
     url = f"/api/v1/{owner.organisation.id}/voice-agents"
+
     if console_first:  # fills the console's cached copy, which has instructions
         listed = await client.get(url, headers=owner.headers)
         assert SECRET_PROMPT in listed.content.decode()
         await client.get(f"{url}/{agent.id}", headers=owner.headers)
+
     headers = await _key(owner.organisation, "voice_agents:read")
 
     expected = {
@@ -129,6 +135,7 @@ async def test_a_key_sees_an_agent_without_its_instructions(
         "status": agent.status,
         "live_version": 3,
     }
+
     assert (await client.get(url, headers=headers)).json()["items"] == [expected]
     one = await client.get(f"{url}/{agent.id}", headers=headers)
     assert one.json() == expected
@@ -173,11 +180,13 @@ async def test_a_key_can_never_manage_keys(client, owner, scopes):
     for path in ("api-keys", "api-scopes"):
         response = await client.get(f"{owner.base}/{path}", headers=headers)
         assert response.status_code == 403, response.content
+
     created = await client.post(
         f"{owner.base}/api-keys",
         json={"name": "More", "scopes": ["interactions:read"]},
         headers=headers,
     )
+
     assert created.status_code == 403
 
 
@@ -213,6 +222,7 @@ async def test_a_webhook_key_works_only_in_its_own_workspace(
         await client.patch(one, json={"disabled": True}, headers=headers),
         await client.delete(one, headers=headers),
     ]
+
     assert [response.status_code for response in refused] == [404] * 6
 
 

@@ -44,11 +44,13 @@ async def _agent(organisation, queue):
     await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
+
     await set_presence(
         organisation_id=organisation.id,
         agent_id=agent.id,
         status=PresenceStatus.AVAILABLE,
     )
+
     return agent
 
 
@@ -62,10 +64,12 @@ def queue(db, organisation, contact_centre):
 async def test_concurrent_lua_reserves_one_agent():
     agent_id = "s06-race-agent"
     queue_id = "s06-race-queue"
+
     async with redis_client() as client:
         await client.delete(presence_key(agent_id), queue_key(queue_id))
         await client.hset(presence_key(agent_id), mapping={"state": "available"})
         await client.zadd(queue_key(queue_id), {agent_id: 1})
+
     results = await asyncio.gather(
         *(
             reserve_agent(
@@ -76,6 +80,7 @@ async def test_concurrent_lua_reserves_one_agent():
             for interaction_id in ("call-a", "call-b")
         )
     )
+
     assert sum(1 for ok, _reason in results if ok) == 1
 
 
@@ -84,11 +89,13 @@ async def test_accept_token_joins_the_same_room(db, organisation, queue, interac
     agent = await _agent(organisation, queue)
     interaction.customer_verified = True
     await interaction.asave(update_fields=["customer_verified"])
+
     await factories.VoiceSessionFactory.create(
         organisation=organisation,
         interaction=interaction,
         room_name="call-s06-room",
     )
+
     await ToolInvocation.objects.acreate(
         organisation=organisation,
         interaction=interaction,
@@ -97,12 +104,14 @@ async def test_accept_token_joins_the_same_room(db, organisation, queue, interac
         result_summary={"status": "REVERSED", "password": "nope"},
         idempotency_key="s06-tool-1",
     )
+
     with patch(
         "apps.routing.screen_pop.publish_workspace_frame", new_callable=AsyncMock
     ) as published:
         outcome = await request_human_handoff(
             interaction=interaction, queue_id=queue.id
         )
+
     offer = published.call_args.kwargs
     assert offer["frame"] == "offer.created"
     pop_payload = offer["payload"]["screen_pop"]
@@ -112,29 +121,34 @@ async def test_accept_token_joins_the_same_room(db, organisation, queue, interac
     attempt = await RoutingAttempt.objects.aget(interaction=interaction)
     assert attempt.outcome == RoutingAttempt.Outcome.RESERVED
     assert attempt.correlation_id == interaction.correlation_id
+
     token = await aissue_hs256_token(
         subject=str(agent.user_id),
         organisation_id=str(organisation.id),
         secret=SECRET,
     )
+
     pop = await AuthenticatedTestAsyncClient(token=token).get(
         f"/api/v1/{organisation.id}/workspace/interactions/{interaction.id}/screen-pop"
     )
     assert pop.status_code == 200
     assert pop.json()["customer_verified"] is True
     assert pop.json()["tools"][0]["tool_name"] == "getTransaction"
+
     with patch(
         "apps.routing.services.desk.drop_ai_from_live_room",
         new_callable=AsyncMock,
         return_value=["agent-job"],
     ) as drop:
         result = await accept_offer(assignment_id=outcome.assignment_id, agent=agent)
+
     claims = jwt.decode(
         result["token"],
         AUTH["LIVEKIT_API_SECRET"],
         algorithms=["HS256"],
         options={"verify_aud": False},
     )
+
     assert claims["video"]["room"] == "call-s06-room"
     assert claims["video"]["canPublish"] is True
     assert drop.await_args.args[1] == "call-s06-room"
@@ -149,6 +163,7 @@ async def test_reject_offers_the_next_agent_and_clears_the_lock(
     second = await _agent(organisation, queue)
     outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
     assignment = await InteractionAssignment.objects.aget(pk=outcome.assignment_id)
+
     from apps.routing.services import reject_assignment
 
     await reject_assignment(assignment=assignment, reason="busy")
@@ -167,16 +182,19 @@ async def test_wrap_up_completes_and_writes_outbox(
 ):
     agent = await _agent(organisation, queue)
     outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+
     with patch(
         "apps.routing.services.desk.drop_ai_from_live_room", new_callable=AsyncMock
     ):
         await accept_offer(assignment_id=outcome.assignment_id, agent=agent)
+
     finished = await wrap_up_interaction(
         organisation_id=organisation.id,
         interaction_id=interaction.id,
         code="resolved",
         notes="customer confirmed",
     )
+
     assert finished.status == Interaction.Status.COMPLETED
     assert await OutboxEvent.objects.filter(
         event_type="interaction.wrap_up", aggregate_id=interaction.id
@@ -200,10 +218,12 @@ async def test_other_organisation_cannot_read_the_desk(
         organisation_id=str(other.id),
         secret=SECRET,
     )
+
     response = await AuthenticatedTestAsyncClient(token=token).get(
         f"/api/v1/{organisation.id}/workspace/interactions/{interaction.id}/screen-pop"
     )
     assert response.status_code == 404
+
     own = await aissue_hs256_token(
         subject=str(agent.user_id),
         organisation_id=str(organisation.id),
@@ -216,6 +236,7 @@ async def test_other_organisation_cannot_read_the_desk(
     stranger = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await desk.receive_json_from()
     await stranger.receive_json_from()
+
     from channels.layers import get_channel_layer
 
     layer = get_channel_layer()
@@ -227,6 +248,7 @@ async def test_other_organisation_cannot_read_the_desk(
             "payload": {"interaction_id": str(interaction.id)},
         },
     )
+
     offer = await desk.receive_json_from()
     assert offer["type"] == "offer.created"
     assert await stranger.receive_nothing(timeout=0.2)

@@ -1,3 +1,5 @@
+"""Database access for conversations, their events, assignments and summaries."""
+
 from datetime import datetime
 from uuid import UUID
 
@@ -32,10 +34,18 @@ class InteractionRepository(BaseRepository[Interaction]):
         started_from=None,
         started_to=None,
     ):
+        """The conversation list with its filters.
+
+        Search matches a customer's name or reference, or an exact identifier such as a
+        phone number. ``mine`` and ``escalated`` count only assignments a person
+        accepted, not ones merely offered.
+        """
+
         qs = self.filter(
             organisation_id=organisation_id,
             related_objects=["queue", "customer"],
         )
+
         if status:
             qs = qs.filter(status=status)
         if customer_id:
@@ -46,6 +56,7 @@ class InteractionRepository(BaseRepository[Interaction]):
             qs = qs.filter(created_at__gte=started_from)
         if started_to:
             qs = qs.filter(created_at__lt=started_to)
+
         if q and q.strip():
             # Customer name or reference, or the exact phone (mobile search, M05).
             # Find the customers first: joining them to every conversation and
@@ -61,11 +72,13 @@ class InteractionRepository(BaseRepository[Interaction]):
             qs = qs.filter(
                 customer_id__in=named.values("pk").union(known_as.values("customer_id"))
             )
+
         # A person took the conversation: an accepted (or since ended) assignment.
         handled = (
             InteractionAssignment.Status.ACCEPTED,
             InteractionAssignment.Status.ENDED,
         )
+
         if view == "mine":
             qs = qs.filter(
                 assignments__agent__membership_id=membership_id,
@@ -78,6 +91,7 @@ class InteractionRepository(BaseRepository[Interaction]):
             qs = qs.filter(assignments__status__in=handled).exclude(direct).distinct()
         elif view == "simulations":
             qs = qs.filter(is_simulation=True)
+
         # Return the queryset, not a sliced list: the page envelope counts and pages it.
         # Slicing here capped `count` at 100 and made page 2 unreachable.
         return qs.order_by("-created_at")

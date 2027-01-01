@@ -50,6 +50,7 @@ def accepted_languages(
     layer: str, provider: str, model: str, *, endpoint_id: str | None = None
 ) -> list[str] | None:
     """Codes this model accepts; None when nothing restricts them."""
+
     if provider == CUSTOM_PROVIDER:
         endpoint = _custom_endpoint(endpoint_id or model)
         return endpoint.languages if endpoint else None
@@ -80,6 +81,7 @@ def check_language(
 ) -> None:
     if not language:
         return
+
     if (
         language == "multi"
         and layer == "tts"
@@ -88,9 +90,11 @@ def check_language(
         )
     ):
         return  # the voice reads the language from the text it is given
+
     allowed = accepted_languages(layer, provider, model, endpoint_id=endpoint_id)
     if allowed is None or language in allowed:
         return
+
     raise PipelineConfigError(
         f"{layer.upper()} {provider}/{model or endpoint_id} does not accept "
         f"language {language!r}. Set the agent language to one of: "
@@ -156,6 +160,8 @@ class ResolvedPipeline:
 
 
 def resolve_llm(config: AgentConfig) -> ResolvedLlm:
+    """Settle the language model: new settings, then old ones, then the default."""
+
     sel: LlmSelection | None = config.pipeline.llm if config.pipeline else None
     provider = sel.provider if sel else None
     model = sel.model if sel else None
@@ -168,6 +174,7 @@ def resolve_llm(config: AgentConfig) -> ResolvedLlm:
 
     if not provider:
         provider = DEFAULT_LLM_PROVIDER
+
     if provider == "custom_openai":
         return ResolvedLlm(
             provider=provider,
@@ -175,8 +182,10 @@ def resolve_llm(config: AgentConfig) -> ResolvedLlm:
             custom_endpoint_id=endpoint,
             temperature=config.temperature,
         )
+
     if not model:
         model = provider_default_model("llm", provider) or DEFAULT_LLM_MODEL
+
     return ResolvedLlm(
         provider=provider,
         model=model,
@@ -186,6 +195,12 @@ def resolve_llm(config: AgentConfig) -> ResolvedLlm:
 
 
 def resolve_stt(config: AgentConfig) -> ResolvedStt:
+    """Settle speech-to-text: new settings, then old ones, then the default.
+
+    The language is checked now, so a wrong pair fails before the call starts.
+    Telling speakers apart is dropped with a log line when the model cannot do it.
+    """
+
     sel: SttSelection | None = config.pipeline.stt if config.pipeline else None
     provider = sel.provider if sel else None
     model = sel.model if sel else None
@@ -199,6 +214,7 @@ def resolve_stt(config: AgentConfig) -> ResolvedStt:
 
     if not provider:
         provider = DEFAULT_STT_PROVIDER
+
     if provider == CUSTOM_PROVIDER:
         model = model or ""
     else:
@@ -217,6 +233,7 @@ def resolve_stt(config: AgentConfig) -> ResolvedStt:
             provider,
             model or endpoint,
         )
+
     return ResolvedStt(
         provider=provider,
         model=model,
@@ -227,6 +244,8 @@ def resolve_stt(config: AgentConfig) -> ResolvedStt:
 
 
 def resolve_tts(config: AgentConfig) -> ResolvedTts:
+    """Settle the voice: new settings, then old ones, then the default."""
+
     sel: TtsSelection | None = config.pipeline.tts if config.pipeline else None
     provider = sel.provider if sel else None
     model = sel.model if sel else None
@@ -241,7 +260,9 @@ def resolve_tts(config: AgentConfig) -> ResolvedTts:
 
     if not provider:
         provider = DEFAULT_TTS_PROVIDER
+
     language = config.language or None
+
     if provider == CUSTOM_PROVIDER:
         check_language("tts", provider, model or "", language, endpoint_id=endpoint)
         return ResolvedTts(
@@ -251,11 +272,14 @@ def resolve_tts(config: AgentConfig) -> ResolvedTts:
             custom_endpoint_id=endpoint,
             language=language,
         )
+
     if not model:
         model = provider_default_model("tts", provider) or DEFAULT_TTS_MODEL
     if not voice:
         voice = config.voice or provider_default_voice(provider) or DEFAULT_TTS_VOICE
+
     check_language("tts", provider, model, language)
+
     return ResolvedTts(
         provider=provider,
         model=model,

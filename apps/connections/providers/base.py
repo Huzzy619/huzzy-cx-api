@@ -65,6 +65,8 @@ class CrmProvider(Protocol):
     def is_ready(self) -> bool:
         """Whether Kora is registered with this CRM, so people can sign in."""
 
+        ...
+
     def sign_in_url(self, *, state: str, return_to: str) -> str: ...
 
     async def finish_sign_in(self, *, answer: dict, return_to: str) -> SignIn: ...
@@ -76,12 +78,16 @@ class CrmProvider(Protocol):
     ) -> PeoplePage:
         """One page of people, all of them or those changed ``since``."""
 
+        ...
+
     async def add_person(self, secret: dict, *, name: str, phone: str) -> Person: ...
 
     async def find_conversation(
         self, secret: dict, *, person_id: str, conversation: Conversation
     ) -> str:
         """The ID of an entry added earlier, or ""."""
+
+        ...
 
     async def add_conversation(
         self, secret: dict, *, person_id: str, conversation: Conversation

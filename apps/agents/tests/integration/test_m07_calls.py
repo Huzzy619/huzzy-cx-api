@@ -54,7 +54,7 @@ def _env():
             return_value=[],
         ),
         mock.patch(
-            "apps.voice_agents.services.session_events._after_hangup",
+            "apps.voice_agents.services.sessions.events._after_hangup",
             new_callable=AsyncMock,
         ),
     ):
@@ -87,11 +87,13 @@ async def _agent(organisation, queue):
     await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
+
     await set_presence(
         organisation_id=organisation.id,
         agent_id=agent.id,
         status=PresenceStatus.AVAILABLE,
     )
+
     return user, agent
 
 
@@ -101,6 +103,7 @@ async def _client(user, *, mobile: bool) -> AuthenticatedTestAsyncClient:
         json={"email": user.email, "password": PASSWORD},
         headers=_mobile() if mobile else {},
     )
+
     assert response.status_code == 200, response.content
     return AuthenticatedTestAsyncClient(token=response.json()["access_token"])
 
@@ -112,6 +115,7 @@ async def _accepted_call(organisation, queue, interaction, *, mobile=True):
         room_name=f"call-{interaction.id}",
         status=VoiceSession.Status.ACTIVE,
     )
+
     user, agent = await _agent(organisation, queue)
     outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
     client = await _client(user, mobile=mobile)
@@ -120,13 +124,16 @@ async def _accepted_call(organisation, queue, interaction, *, mobile=True):
         headers={**(_mobile() if mobile else {}), "Idempotency-Key": "k-accept"},
     )
     assert accepted.status_code == 200, accepted.content
+
     return client, agent, session, accepted.json()
 
 
 def _webhook(event: str, room: str, identity: str, reason: str = "") -> bytes:
     participant = {"identity": identity, "kind": "STANDARD"}
+
     if reason:
         participant["disconnectReason"] = reason
+
     return json.dumps(
         {"event": event, "room": {"name": room}, "participant": participant}
     ).encode()
@@ -188,6 +195,7 @@ async def test_a_dropped_phone_is_requeued_after_the_grace(
         await _observe_desk_agent(
             _webhook("participant_left", session.room_name, identity, "SIGNAL_CLOSE")
         )
+
     [call] = later.call_args_list
     room, agent_id, left_at = call.kwargs["args"]
     assert call.kwargs["countdown"] == 30
@@ -209,12 +217,14 @@ async def test_rejoining_inside_the_grace_keeps_the_call(
 ):
     client, agent, session, _ = await _accepted_call(organisation, queue, interaction)
     identity = f"softphone-{agent.id}"
+
     with mock.patch(
         "workers.interaction_tasks.requeue_dropped_call.apply_async"
     ) as later:
         await _observe_desk_agent(
             _webhook("participant_left", session.room_name, identity, "SIGNAL_CLOSE")
         )
+
     left_at = later.call_args.kwargs["args"][2]
 
     with mock.patch(
@@ -225,6 +235,7 @@ async def test_rejoining_inside_the_grace_keeps_the_call(
             f"/api/v1/{organisation.id}/workspace/calls/{interaction.id}/rejoin",
             headers=_mobile(),
         )
+
     assert rejoined.status_code == 200, rejoined.content
     assert rejoined.json()["token"] == "fresh-token"
     await _observe_desk_agent(
@@ -263,7 +274,7 @@ async def test_end_hangs_up_and_skips_the_grace(db, organisation, queue, interac
     client, agent, session, _ = await _accepted_call(organisation, queue, interaction)
 
     with mock.patch(
-        "apps.voice_agents.services.hangup.hang_up_call",
+        "apps.voice_agents.services.sessions.hangup.hang_up_call",
         new_callable=AsyncMock,
         return_value={"hung_up": True},
     ) as hang_up:
@@ -271,6 +282,7 @@ async def test_end_hangs_up_and_skips_the_grace(db, organisation, queue, interac
             f"/api/v1/{organisation.id}/workspace/calls/{interaction.id}/end",
             headers=_mobile(),
         )
+
     assert ended.status_code == 200, ended.content
     hang_up.assert_awaited_once()
 
@@ -285,6 +297,7 @@ async def test_end_hangs_up_and_skips_the_grace(db, organisation, queue, interac
                 "SIGNAL_CLOSE",
             )
         )
+
     later.assert_not_called()
 
 
@@ -301,20 +314,25 @@ async def test_hold_plays_music_and_resume_removes_it(
     ):
         held = await client.post(f"{base}/hold", headers=_mobile())
         again = await client.post(f"{base}/hold", headers=_mobile())
+
     assert held.status_code == 200, held.content
+
     assert held.json() == {
         "interaction_id": str(interaction.id),
         "status": "on_hold",
         "hold_audio": True,
     }
+
     assert again.json()["status"] == "on_hold"
     control.create_agent_dispatch.assert_awaited_once()
     assert control.create_agent_dispatch.call_args.kwargs["metadata"]["mode"] == "hold"
+
     [active] = (
         await client.get(
             f"/api/v1/{organisation.id}/workspace/calls/active", headers=_mobile()
         )
     ).json()
+
     assert active["on_hold"] is True
 
     with mock.patch(
@@ -323,6 +341,7 @@ async def test_hold_plays_music_and_resume_removes_it(
         return_value=["agent-hold"],
     ) as drop:
         resumed = await client.post(f"{base}/resume", headers=_mobile())
+
     assert resumed.json()["status"] == "active"
     drop.assert_awaited_once()
 
@@ -332,13 +351,16 @@ async def test_hold_plays_music_and_resume_removes_it(
             interaction=interaction, source_scope="call_controls"
         ).order_by("received_at")
     ]
+
     assert kinds == ["call.hold_started", "call.hold_ended"]
+
     actions = [
         a.action
         async for a in AuditEvent.objects.filter(
             resource_id=str(interaction.id)
         ).order_by("occurred_at")
     ]
+
     assert actions == ["interaction.hold", "interaction.resume"]
     await interaction.arefresh_from_db()
     assert interaction.status == "in_progress"

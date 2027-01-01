@@ -349,8 +349,10 @@ AMBIENT_IDS: frozenset[str] = frozenset(
 
 def provider_default_model(layer: str, provider: str) -> str | None:
     entry = PROVIDER_CATALOG.get(layer, {}).get(provider) or {}
+
     if layer == "tts":
         return entry.get("default_model")
+
     return entry.get("default")
 
 
@@ -364,25 +366,31 @@ def inference_id_for(layer: str, provider: str, model: str) -> str | None:
     for row in entry.get("models") or []:
         if row["id"] == model:
             return row.get("inference_id")
+
     return None
 
 
 def model_spec(layer: str, provider: str, model: str | None) -> dict[str, Any] | None:
     """The catalog row for a model, or None for unknown and custom models."""
+
     if not model:
         return None
+
     entry = PROVIDER_CATALOG.get(layer, {}).get(provider) or {}
     for row in entry.get("models") or []:
         if row["id"] == model:
             return row
+
     return None
 
 
 def model_languages(layer: str, provider: str, model: str | None) -> list[str] | None:
     """Codes the model accepts, or None when the catalog does not restrict it."""
+
     row = model_spec(layer, provider, model)
     if row is None:
         return None
+
     return row.get("languages")
 
 
@@ -392,38 +400,47 @@ def supports_feature(
     row = model_spec(layer, provider, model)
     if row is None:
         return False
+
     return bool((row.get("features") or {}).get(feature, False))
 
 
 def normalize_ambient_id(value: str | None) -> str | None:
     if not value:
         return None
+
     mapped = AMBIENT_ALIASES.get(value, value)
     return mapped if mapped in AMBIENT_IDS else None
 
 
 def ambient_clip_name(ambient_id: str | None) -> str | None:
     """Return BuiltinAudioClip attribute name (e.g. OFFICE_AMBIENCE)."""
+
     normalized = normalize_ambient_id(ambient_id)
     if not normalized:
         return None
+
     for row in PROVIDER_CATALOG["ambient"]:
         if row["id"] == normalized:
             return row["clip"]
+
     return None
 
 
 def parse_legacy_model_string(value: str | None) -> tuple[str | None, str | None]:
     """Split Inference-style ``provider/model`` or bare model ids."""
+
     if not value:
         return None, None
+
     text = value.strip()
     if not text:
         return None, None
     # Strip language suffix used by Inference STT (e.g. deepgram/nova-3:en).
     if ":" in text and "/" in text:
         text = text.split(":", 1)[0]
+
     if "/" in text:
         provider, model = text.split("/", 1)
         return provider.lower() or None, model or None
+
     return None, text

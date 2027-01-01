@@ -19,7 +19,7 @@ from apps.common.db import atomic_core
 from apps.common.exceptions import KoraError, ValidationError
 from apps.contact_centres.models import ContactCentre
 from apps.integrations.models import KnowledgeDocument, KnowledgeSource
-from apps.integrations.services.knowledge_ingest import (
+from apps.integrations.services.knowledge.ingest import (
     create_source,
     delete_document,
     ingest_document,
@@ -30,7 +30,7 @@ from apps.public_demo.repositories.demo import DEMO_WORKSPACE_SLUG
 from apps.public_demo.services.safety import VOICE_PROVIDER
 from apps.voice_agents.models import VoiceAgent
 from apps.voice_agents.provider_catalog import DEFAULT_TTS_MODEL
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     create_voice_agent,
     create_voice_agent_version,
     publish_voice_agent_version,
@@ -60,6 +60,7 @@ class PublishDemoAgentService(BaseService):
         await DemoAgent.objects.filter(pk=self.agent.pk).aupdate(
             problem=" ".join(self.problems)
         )
+
         return self.problems
 
     async def _source(self, organisation) -> KnowledgeSource:
@@ -73,8 +74,10 @@ class PublishDemoAgentService(BaseService):
         """Make its knowledge match: add, replace what changed, drop the rest."""
 
         wanted = {fact.title: fact.content async for fact in self.agent.facts.all()}
+
         if self.agent.knows_kora:
             wanted |= await self._about_kora()
+
         existing = {
             row.title: row
             async for row in KnowledgeDocument.objects.filter(source_id=source.id)
@@ -87,6 +90,7 @@ class PublishDemoAgentService(BaseService):
                 and old.content == content.strip()
             ):
                 continue
+
             added = await ingest_document(
                 organisation_id=source.organisation_id,
                 source_id=source.id,
@@ -97,6 +101,7 @@ class PublishDemoAgentService(BaseService):
                 self.problems.append(f'It can\'t search "{title}" yet.')
             if old:
                 await _forget(source, old)
+
         for title, old in existing.items():
             if title not in wanted and not self._keeps(title):
                 await _forget(source, old)
@@ -111,11 +116,13 @@ class PublishDemoAgentService(BaseService):
         pages = await sync_to_async(read_docs, thread_sensitive=False)(self.docs)
         if not pages:
             self.problems.append("Our documentation was not found.")
+
         try:
             pages[PLANS_TITLE] = await _plans_text()
         except (KoraError, OSError) as exc:
             logger.warning("Plans not added to the demo: %s", exc)
             self.problems.append("Plans could not be read from billing.")
+
         return pages
 
     async def _go_live(self, organisation, centre, source) -> None:
@@ -125,6 +132,7 @@ class PublishDemoAgentService(BaseService):
             voice=self.agent.voice,
             source_id=source.id,
         )
+
         voice_agent = await (
             VoiceAgent.objects.select_related("active_version")
             .filter(pk=self.agent.voice_agent_id)
@@ -143,6 +151,7 @@ class PublishDemoAgentService(BaseService):
             voice_agent.active_version.config, wanted
         ):
             return
+
         version = await create_voice_agent_version(
             voice_agent=voice_agent, config=wanted
         )
@@ -206,11 +215,12 @@ def read_docs(folder: Path) -> dict[str, str]:
             if body:
                 name = title.group(1) if title else path.stem
                 pages[f"{DOCS_PREFIX}{name}"] = body
+
     return pages
 
 
 async def _plans_text() -> str:
-    from apps.billing.services.subscriptions import public_plan_catalog
+    from apps.billing.services.plans.subscriptions import public_plan_catalog
 
     lines = []
     for plan in await public_plan_catalog():
@@ -222,8 +232,10 @@ async def _plans_text() -> str:
             f"{workspace:,.0f} a month for the workspace, plus {plan['currency']} "
             f"{seat:,.0f} for each seat. Includes: {', '.join(plan['features'])}."
         )
+
     if not lines:
         raise ValidationError("No public plans.")
+
     return "Kora's current plans.\n\n" + "\n".join(lines)
 
 
@@ -236,6 +248,7 @@ def _hidden_workspace() -> tuple[Organisation, ContactCentre]:
             "status": Organisation.Status.ACTIVE,
         },
     )
+
     centre, _ = ContactCentre.objects.get_or_create(
         organisation=organisation,
         name="Home page demo",

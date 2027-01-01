@@ -47,6 +47,7 @@ def _cors_headers(scope) -> list[tuple[bytes, bytes]]:
     )
     if not allowed:
         return []
+
     return [
         (b"access-control-allow-origin", origin.encode("latin-1")),
         (b"access-control-allow-credentials", b"true"),
@@ -73,6 +74,7 @@ class OverloadGuard:
         if self._refuses(scope):
             await self._refuse(scope, send)
             return
+
         self.waiting += 1
         counted = True
 
@@ -98,5 +100,6 @@ class OverloadGuard:
             (b"retry-after", str(RETRY_AFTER_SECONDS).encode()),
             *_cors_headers(scope),
         ]
+
         await send({"type": "http.response.start", "status": 503, "headers": headers})
         await send({"type": "http.response.body", "body": json.dumps(BUSY).encode()})

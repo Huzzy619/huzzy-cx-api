@@ -1,3 +1,5 @@
+"""Picks the push and incoming-call push providers from the settings."""
+
 from django.conf import settings
 
 from apps.notifications.messaging.push.handlers import apns_voip
@@ -14,6 +16,7 @@ class PushNotificationSenderFactory:
         if provider == "auto":
             configured = bool(getattr(settings, "FCM_JSON_STR", ""))
             provider = "firebase" if configured else "console"
+
         match provider:
             case "firebase":
                 return FirebasePushHandler()

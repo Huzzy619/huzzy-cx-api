@@ -18,6 +18,9 @@ class HelpDeskConnection(BaseModel):
     if TYPE_CHECKING:
         organisation_id: UUID
         tool_id: UUID | None
+        connected_by_id: UUID | None
+
+        def get_provider_display(self) -> str: ...
 
     class Provider(models.TextChoices):
         FRESHDESK = "freshdesk", "Freshdesk"

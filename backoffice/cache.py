@@ -32,19 +32,23 @@ def remember_json(
     ttl: int | None = None,
 ) -> Any:
     ttl = ttl if ttl is not None else settings.BACKOFFICE_CACHE_TTL_SECONDS
+
     if not force:
         try:
             cached = cache.get(key)
         except Exception:  # noqa: BLE001
             logger.warning("backoffice cache read failed", exc_info=True)
             cached = None
+
         if cached is not None:
             return json.loads(cached)
 
     payload = builder()
     encoded = json.dumps(payload, cls=DjangoJSONEncoder)
+
     try:
         cache.set(key, encoded, ttl)
     except Exception:  # noqa: BLE001
         logger.warning("backoffice cache write failed", exc_info=True)
+
     return json.loads(encoded)

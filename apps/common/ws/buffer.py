@@ -133,6 +133,7 @@ def replay(
     now = now if now is not None else now_ms()
     if since < now - WINDOW_MS:
         return None
+
     try:
         client = _client()
         frames: list[dict] = []
@@ -140,12 +141,14 @@ def replay(
             mark = client.get(_mark(group))
             if mark is not None and float(mark) > since:
                 return None
+
             # decode_responses=True: members come back as str.
             members = cast(list[str], client.zrangebyscore(_key(group), since, "+inf"))
             frames.extend(json.loads(raw[SEQ_WIDTH:]) for raw in members)
     except Exception:  # noqa: BLE001 - unknown state is a gap
         logger.warning("Could not read the workspace frame buffer", exc_info=True)
         return None
+
     seen: set[str] = set()
     unique = []
     # Stable sort: within a group the sequence order survives ties on ts.
@@ -153,6 +156,7 @@ def replay(
         if frame["id"] not in seen:
             seen.add(frame["id"])
             unique.append(frame)
+
     return _after(unique, last_id)
 
 
@@ -162,8 +166,10 @@ def _after(frames: list[dict], last_id: str | None) -> list[dict]:
 
     if not last_id:
         return frames
+
     index = next((i for i, f in enumerate(frames) if f["id"] == last_id), None)
     if index is None:
         return frames
+
     # Everything up to last_id was delivered live, in this order.
     return frames[index + 1 :]

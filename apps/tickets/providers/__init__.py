@@ -1,4 +1,4 @@
-from apps.integrations.services.vault import aload_secret
+from apps.integrations.services.security.vault import aload_secret
 from apps.tickets.models import HelpDeskConnection
 from apps.tickets.providers.base import HelpDeskProvider
 from apps.tickets.providers.email import EmailProvider
@@ -24,10 +24,12 @@ def followed_providers() -> list[str]:
 
 async def provider_for(connection: HelpDeskConnection) -> HelpDeskProvider:
     secret = None
+
     if connection.vault_secret_ref:
         secret = await aload_secret(
             organisation_id=connection.organisation_id, ref=connection.vault_secret_ref
         )
+
     return _PROVIDERS[connection.provider](connection, secret)
 
 

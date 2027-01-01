@@ -114,6 +114,7 @@ class WorkerSettings(BaseSettings):
             return "plugins"
         if text in {"inference", "livekit_inference", "lk_inference"}:
             return "inference"
+
         raise ValueError(
             f"VOICE_PIPELINE_MODE must be 'plugins' or 'inference', not {value!r}"
         )
@@ -124,21 +125,34 @@ class WorkerSettings(BaseSettings):
         Raises ``ValueError`` on anything that cannot be used, so a typo stops
         the worker at startup instead of failing a call later.
         """
+
         endpoints: dict[str, CustomEndpoint] = {}
 
         def _ingest(raw_json: str, *, source: str) -> None:
+            """Add custom model endpoints from a JSON setting.
+
+            Errors name the bad entry.
+
+            The original error is hidden because it could print the entry's values, API
+            key included.
+            """
+
             try:
                 parsed = json.loads(raw_json or "{}")
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{source} is not valid JSON: {exc.msg}") from exc
+
             if not isinstance(parsed, dict):
                 raise ValueError(f"{source} must be a JSON object keyed by id")
+
             for endpoint_id, raw in parsed.items():
                 if not isinstance(raw, dict) or not raw.get("base_url"):
                     raise ValueError(f"{source}[{endpoint_id!r}] needs a base_url")
+
                 payload = {**raw}
                 if not payload.get("model"):
                     payload["model"] = str(payload.get("default_model") or endpoint_id)
+
                 try:
                     endpoints[str(endpoint_id)] = CustomEndpoint.model_validate(payload)
                 except ValidationError as exc:
@@ -163,10 +177,12 @@ class WorkerSettings(BaseSettings):
                     default_model=self.custom_llm_model,
                 ),
             )
+
         return endpoints
 
     def speech_endpoints(self) -> dict[str, CustomEndpoint]:
         """Legacy helper: STT/TTS (or untyped) endpoints keyed by id."""
+
         return {
             key: ep
             for key, ep in self.endpoints().items()
@@ -185,12 +201,15 @@ _settings: WorkerSettings | None = None
 
 def get_settings() -> WorkerSettings:
     global _settings
+
     if _settings is None:
         _settings = WorkerSettings()
+
     return _settings
 
 
 def reset_settings() -> None:
     """Test helper to clear the cached settings singleton."""
+
     global _settings
     _settings = None

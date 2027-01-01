@@ -25,7 +25,10 @@ async def list_security_audit_events(
     page: int = 1,
     page_size: int = 20,
 ):
-    """Paginated security / IAM audit trail for the organisation."""
+    """Paginated security / IAM audit trail for the organisation.
+
+    Used by: web Settings > Compliance.
+    """
 
     return await ListSecurityAuditEventsService(
         organisation_id=request.auth.organisation_id,
@@ -41,7 +44,10 @@ async def list_audit_events(
     page: int = 1,
     page_size: int = 20,
 ):
-    """Paginated operational audit events (campaigns, config changes, etc.)."""
+    """Paginated operational audit events (campaigns, config changes, etc.).
+
+    Used by: web Settings > Compliance and Settings.
+    """
 
     return await ListAuditEventsService(
         organisation_id=request.auth.organisation_id,
@@ -53,7 +59,10 @@ async def list_audit_events(
 @router.get("/security/export", response=list[SecurityAuditEventRead])
 @require_permission(Permission.AUDIT_READ)
 async def export_security_audit_events(request):
-    """Full security audit export for compliance download (capped)."""
+    """Full security audit export for compliance download (capped).
+
+    Used by: web Settings > Compliance, Export.
+    """
 
     return await ExportSecurityAuditEventsService(
         organisation_id=request.auth.organisation_id

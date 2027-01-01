@@ -16,6 +16,7 @@ async def _admin_caller(organisation):
         user=user,
         role=OrganisationMembership.Role.ADMIN,
     )
+
     client = AuthenticatedTestAsyncClient()
     base = f"/api/v1/{organisation.id}/contact-centres"
 
@@ -71,12 +72,15 @@ async def test_queues_and_channels_under_a_centre():
             "max_wait_seconds": 30,
         },
     )
+
     assert queue.status_code == 201, queue.content
+
     bad_strategy = await call(
         "POST",
         f"/{centre.id}/queues",
         json={"name": "Other", "routing_strategy": "nope", "max_wait_seconds": 30},
     )
+
     assert bad_strategy.status_code == 400
     queues = await call("GET", f"/{centre.id}/queues")
     assert [q["name"] for q in queues.json()["items"]] == ["Billing"]
@@ -92,6 +96,7 @@ async def test_queues_and_channels_under_a_centre():
             "credential_reference": "secret://kora/telephony/livekit",
         },
     )
+
     assert channel.status_code == 201, channel.content
     channels = await call("GET", f"/{centre.id}/channels")
     assert [c["inbound_number"] for c in channels.json()["items"]] == ["+2348000000099"]

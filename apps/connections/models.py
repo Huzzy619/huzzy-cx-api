@@ -14,12 +14,20 @@ from django.db import models
 
 from apps.common.models import BaseModel
 
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
+
 
 class CrmConnection(BaseModel):
     """The one CRM an organisation is signed in to."""
 
     if TYPE_CHECKING:
         organisation_id: UUID
+        connected_by_id: UUID | None
+        people: RelatedManager[CrmPerson]
+        records: RelatedManager[CrmRecord]
+
+        def get_provider_display(self) -> str: ...
 
     class Provider(models.TextChoices):
         HUBSPOT = "hubspot", "HubSpot"
@@ -125,6 +133,7 @@ class CrmRecord(BaseModel):
         organisation_id: UUID
         interaction_id: UUID
         person_id: UUID | None
+        connection_id: UUID
 
     class Status(models.TextChoices):
         SENDING = "sending", "Sending"

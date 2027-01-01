@@ -7,7 +7,7 @@ from asgiref.sync import sync_to_async
 from ninja import Router
 from ninja.errors import HttpError
 
-from apps.billing.services.webhooks import verify_lago_signature
+from apps.billing.services.lago.webhooks import verify_lago_signature
 from apps.common.models import ProviderLog
 from apps.common.provider_logs import create_provider_log
 
@@ -18,7 +18,15 @@ router = Router(tags=["lago-webhooks"])
 
 @router.post("", response={200: dict}, auth=None, include_in_schema=False)
 async def receive_lago_webhook(request):
+    """Receive invoice and subscription changes from Lago, the billing engine.
+
+    Unsigned requests are refused.
+
+    Used by: Lago. Results show in Settings > Billing.
+    """
+
     body = request.body
+
     signature = (
         request.headers.get("X-Lago-Signature")
         or request.headers.get("X-Lago-Signature-V2")
@@ -43,6 +51,7 @@ async def receive_lago_webhook(request):
         or payload.get("object_type")
         or ""
     )
+
     provider_log = await create_provider_log(
         provider=ProviderLog.Providers.LAGO,
         data=payload,
@@ -52,11 +61,13 @@ async def receive_lago_webhook(request):
     from workers.billing_tasks import process_lago_webhook
 
     await sync_to_async(process_lago_webhook.delay)(payload, str(provider_log.id))
+
     logger.info(
         "Lago webhook queued provider_log_id=%s type=%s",
         provider_log.id,
         kind,
     )
+
     return {
         "ok": True,
         "queued": True,

@@ -27,6 +27,7 @@ def _client() -> httpx.AsyncClient:
     if client is None or client.is_closed:
         client = _make_client()
         _clients[loop] = client
+
     return client
 
 
@@ -48,7 +49,9 @@ async def post(path: str, body: dict, *, token: str, timeout: float) -> dict:
         },
         timeout=timeout,
     )
+
     response.raise_for_status()
+
     return response.json()
 
 

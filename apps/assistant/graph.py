@@ -77,7 +77,7 @@ from apps.assistant.notes import (
 )
 from apps.assistant.plans import decisions, drafting, events
 from apps.assistant.run_context import NOTICE_EVENT, TURN_EVENT, RunContext, current_run
-from apps.assistant.services import memory
+from apps.assistant.services.personal import memory
 from apps.assistant.tools import areas, grounding, registry, retrieval, runner
 from apps.assistant.tools.access import access_note
 from apps.assistant.tools.areas import AreaName
@@ -123,6 +123,7 @@ def merge_provenance(
     merged = dict(old or {})
     for question, entries in (new or {}).items():
         merged[question] = [*merged.get(question, []), *entries]
+
     return merged
 
 
@@ -234,8 +235,10 @@ def router_transcript(messages: list[AnyMessage]) -> str:
         text = message_text(message)
         if not text or isinstance(message, ToolMessage):
             continue
+
         speaker = "User" if isinstance(message, HumanMessage) else "Assistant"
         lines.append(f"{speaker}: {text[:ROUTER_MESSAGE_LIMIT]}")
+
     return "\n".join(lines)
 
 
@@ -249,8 +252,10 @@ def usable_tools(run: RunContext) -> dict[str, Permitted]:
     lets Ask Kora make changes for their role (ASK-PLAN-52)."""
 
     allowed = registry.permitted(run.principal)
+
     if run.writes_allowed:
         return allowed
+
     return {
         name: item for name, item in allowed.items() if item.spec.kind != ToolKind.WRITE
     }
@@ -262,6 +267,7 @@ def offered_tools(state: AskKoraState, run: RunContext | None) -> dict[str, Perm
 
     if run is None:
         return {}
+
     allowed = usable_tools(run)
     return {name: allowed[name] for name in state.get("offered", []) if name in allowed}
 
@@ -316,18 +322,23 @@ def opened_reply(state: AskKoraState) -> AIMessage | None:
     """The answer to "open …" once the app has opened it. It needs no model."""
 
     messages = state.get("messages") or []
+
     if state.get("route") != "open" or state.get("modality") == "voice":
         return None
+
     asked = messages[-2] if len(messages) > 1 else None
     done = messages[-1] if messages else None
     if not isinstance(asked, AIMessage) or not isinstance(done, ToolMessage):
         return None
+
     [call, *others] = asked.tool_calls or [None]
     text = str(done.content)
+
     if call is None or others or call["name"] not in OPENERS:
         return None
     if call["id"] != done.tool_call_id or not text.startswith("Opened "):
         return None
+
     # A record's result has its id, which means nothing to the user.
     return AIMessage(content=text if call["name"] == "navigate" else "It's open.")
 
@@ -356,6 +367,7 @@ async def announce_turn(messages: list[AnyMessage], config: RunnableConfig) -> N
     question = latest_question_id(messages)
     if question is None:
         return
+
     await adispatch_custom_event(
         TURN_EVENT,
         {
@@ -376,6 +388,7 @@ def frontend_tools(state: AskKoraState) -> list[dict[str, Any]]:
         # shows server-built ones only (ASK-AGUI-22).
         if name is None or name == RENDER_TOOL:
             continue
+
         tools.append(
             {
                 "type": "function",
@@ -386,6 +399,7 @@ def frontend_tools(state: AskKoraState) -> list[dict[str, Any]]:
                 },
             }
         )
+
     return tools
 
 
@@ -445,9 +459,12 @@ def offer(
             "about": candidate.about,
             "title": candidate.title,
         }
+
         lines.append(f"{candidate_id}: {candidate.about}")
+
     if not lines:
         return ""
+
     return "\nSurfaces you can show with `show`: " + "; ".join(lines) + "."
 
 
@@ -481,6 +498,7 @@ def build_shown_with_recipe(
             "Nothing was shown: no usable candidate ids. Answer in text.",
             [],
         )
+
     pieces: list[surfaces.Piece] = []
     shown: list[str] = []
     recipe: list[dict[str, Any]] = []
@@ -489,19 +507,24 @@ def build_shown_with_recipe(
         lookup = lookups.get(entry["call"])
         if lookup is None:
             continue
+
         found = select.find(
             lookup["tool"], lookup["data"], lookup["args"], entry["kind"]
         )
         if found is None:
             continue
+
         title = title or found.title
+
         try:
             piece = found.build(lookup["data"], lookup["args"], title, entry["call"])
         except KeyError, TypeError, ValueError:
             logger.warning("Ask Kora surface builder failed", exc_info=True)
             continue
+
         pieces.append(piece)
         shown.append(entry["about"])
+
         recipe.append(
             {
                 "tool": lookup["tool"],
@@ -510,15 +533,18 @@ def build_shown_with_recipe(
                 "title": title,
             }
         )
+
     if not pieces:
         return (
             None,
             "Nothing was shown: those lookups are gone. Answer in text.",
             [],
         )
+
     if request.note:
         tone, text = request.note
         pieces.append(surfaces.Piece("Callout", {"tone": tone, "text": text}))
+
     try:
         operations = surfaces.surface(pieces)
     except CatalogError:
@@ -528,6 +554,7 @@ def build_shown_with_recipe(
             "Nothing was shown: the surface couldn't be built. Answer in text.",
             [],
         )
+
     return (
         operations,
         (
@@ -574,11 +601,14 @@ def model_messages(messages: list[AnyMessage]) -> list[AnyMessage]:
                 for call_id in waiting
             ]
             waiting = []
+
         if isinstance(message, AIMessage):
             ids = [call["id"] or "" for call in message.tool_calls]
             called.update(ids)
             waiting = ids
+
         kept.append(message)
+
     return kept
 
 
@@ -672,7 +702,9 @@ def hold_feedback(calls: list[ToolCall], held: list[ToolCall]) -> list[AnyMessag
         else:
             number += 1
             content = HELD.format(number=number) + HOLD_NOTE
+
         messages.append(ToolMessage(content=content, tool_call_id=call["id"]))
+
     return messages
 
 
@@ -703,6 +735,7 @@ def plan_outcome(
         )
     else:
         result = f"The plan was {status}. Nothing was changed."
+
     write_ids = {call["id"] for call in writes}
     messages: list[AnyMessage] = [
         ToolMessage(
@@ -713,8 +746,10 @@ def plan_outcome(
         )
         for call in calls
     ]
+
     reply = PLAN_REPLIES.get(status, "Nothing was changed.")
     messages.append(AIMessage(content=reply))
+
     return messages
 
 
@@ -738,6 +773,7 @@ def noting_failures(
             run = current_run()
             if run is not None:
                 run.failure = error
+
             raise
 
     return wrapped
@@ -756,6 +792,7 @@ def build_graph(
     async def default_router(messages: list[AnyMessage]) -> RouteDecision:
         model = model_factory(ModelTier.FAST)
         _record_model(model)
+
         return await structured_model(model, RouteDecision).ainvoke(  # type: ignore[return-value]
             [
                 SystemMessage(content=ROUTER_PROMPT),
@@ -767,11 +804,13 @@ def build_graph(
     async def default_summariser(previous: str, messages: list[AnyMessage]) -> str:
         model = model_factory(ModelTier.FAST)
         _record_model(model)
+
         transcript = "\n".join(
             f"{message.type}: {message_text(message)}"
             for message in messages
             if message_text(message)
         )
+
         reply = await model.ainvoke(
             [
                 SystemMessage(
@@ -787,6 +826,7 @@ def build_graph(
             ],
             QUIET,
         )
+
         return message_text(reply)
 
     route_question = router or default_router
@@ -794,6 +834,14 @@ def build_graph(
 
     @noting_failures
     async def ingest(state: AskKoraState, config: RunnableConfig):
+        """Prepare the turn: page context, remembered facts and what is on screen.
+
+        Without a run there is no user to check permissions for, so the raw context is
+        only cut to length. With one, the page is resolved with that user's access. A
+        failed memory lookup is logged and skipped, since the question can still be
+        answered.
+        """
+
         raw = notes.context_entry(state, PAGE_CONTEXT_DESCRIPTION)
         screen = notes.context_entry(state, SCREEN_DESCRIPTION) or ""
         screen = screen[:SCREEN_LIMIT]
@@ -805,6 +853,7 @@ def build_graph(
                 "page_context": page,
                 **notes.write(state, page=page, screen=screen, timezone="UTC"),
             }
+
         await announce_turn(state.get("messages") or [], config)
         parsed = envelope.parse(raw)
         modality = parsed.modality if parsed else "text"
@@ -818,15 +867,18 @@ def build_graph(
                 "modality": modality,
                 **notes.write(state, page=page, screen=screen),
             }
+
         try:
             remembered = await memory.relevant(run.principal, str(latest.content))
         except Exception:
             # Memory helps an answer; it never stops one (AK11).
             logger.warning("Memory lookup failed", exc_info=True)
             remembered = []
+
         earlier = list((state.get("contexts") or {}).values())
         previous = earlier[-1]["label"] if earlier else None
         moved = context_note.changed_line(previous, resolved.label)
+
         return {
             # A new question: earlier answers' lookups can't be shown again.
             "lookups": {},
@@ -857,14 +909,17 @@ def build_graph(
         messages = state.get("messages") or []
         if not messages or not isinstance(messages[-1], HumanMessage):
             return {}
+
         try:
             decision = await route_question(model_messages(messages))
         except Exception:
             # Routing is an optimisation; answer with tools rather than fail.
             logger.warning("Ask Kora routing failed", exc_info=True)
             decision = "data"
+
         if isinstance(decision, str):
             return {"route": decision, "route_areas": None}
+
         return {"route": decision.kind, "route_areas": list(decision.areas)}
 
     async def question_areas(
@@ -878,36 +933,54 @@ def build_graph(
         if held and named == []:
             # "Yes, do that": about what is already being talked about.
             return held
+
         specs = [item.spec for item in allowed.values()]
+
         page = [
             areas.area_of(allowed[name].spec) or ""
             for name in state.get("page_tools") or []
             if name in allowed
         ]
+
         found = await retrieval.areas_for(
             latest_question(state.get("messages") or []), specs, named or []
         )
+
         return areas.widen(held, [*found, *page])
 
     @noting_failures
     async def select_tools(state: AskKoraState):
+        """Choose which tools the model is offered for this question.
+
+        Returning nothing keeps the last choice, which is what a turn that is still
+        running tools needs. A small-talk turn gets no tools unless earlier questions
+        already opened some areas. Once the user has asked for a change, change tools
+        stay available.
+        """
+
         run = current_run()
         messages = state.get("messages") or []
+
         if run is None or run.degraded:
             return {"offered": []}
         if not messages or not isinstance(messages[-1], HumanMessage):
             return {}  # the app ran a tool: the same answer goes on
+
         needs_tools = state.get("route", "data") in NEEDS_TOOLS
         if not needs_tools and not state.get("areas"):
             return {"offered": []}
+
         allowed = usable_tools(run)
         chosen = areas.ordered(state.get("areas") or [])
+
         if needs_tools:
             chosen = await question_areas(state, allowed)
+
         changes = bool(state.get("changes")) or state.get("route") == "action"
         specs = areas.tools_in(
             chosen, [item.spec for item in allowed.values()], changes=changes
         )
+
         return {
             "areas": chosen,
             "changes": changes,
@@ -917,16 +990,27 @@ def build_graph(
     def system_prompt(
         state: AskKoraState, *, offered: dict[str, Permitted], capped: bool
     ):
+        """Build the instructions for this step.
+
+        ``tools_mode`` tells the model whether it has data tools, should have had them
+        but has none, or does not need any. That is what stops it inventing figures
+        when no tool is available.
+        """
+
         run = current_run()
         degraded = bool(run and run.degraded)
         needs_tools = state.get("route", "data") in NEEDS_TOOLS
+
         if offered:
             tools_mode = "data"
         else:
             tools_mode = "none" if needs_tools else ""
+
         access = ""
+
         if run is not None and (needs_tools or offered) and not degraded:
             access = access_note(usable_tools(run))
+
         return prompts.compose(
             role=run.principal.role if run else None,
             organisation_name=run.organisation_name if run else "",
@@ -957,16 +1041,20 @@ def build_graph(
         degraded = bool(run and run.degraded)
         offered = {} if degraded or capped else offered_tools(state, run)
         prompt = system_prompt(state, offered=offered, capped=capped)
+
         if run is not None:
             run.prompt_hash = prompt.hash
+
         model = model_factory(ModelTier.MAIN)
         _record_model(model)
+
         ours = [
             *(item.spec.model_schema() for item in offered.values()),
             *([sanitize.show_tool_schema()] if offered else []),
             # Remembering needs no data, so any route may use it (AK11).
             *(memory_chat.schemas() if run is not None and not degraded else []),
         ]
+
         tools = [*caching.shared_tools(model, ours), *frontend_tools(state)]
         system = caching.system_message(model, prompt.shared, prompt.personal)
         extra = caching.conversation_cache(model)
@@ -977,8 +1065,10 @@ def build_graph(
             state.get("messages") or [],
             pictures=bool(run and run.frames),
         )
+
         if tools:
             model = model.bind_tools(tools)
+
         return (model.bind(**extra) if extra else model), system, reasoning
 
     def visible_history(
@@ -987,14 +1077,17 @@ def build_graph(
         history = model_messages(
             thinking.usable(state.get("messages", []), reasoning["upto"])
         )
+
         if state.get("summary"):
             history = history[state.get("summary_upto", 0) :]
+
         return notes.with_notes(history, state.get("notes") or {})
 
     @noting_failures
     async def agent(state: AskKoraState, config: RunnableConfig):
         if reply := opened_reply(state):
             return {"messages": [reply]}
+
         run = current_run()
         capped = tool_rounds(state.get("messages", [])) >= MAX_TOOL_ROUNDS
         model, system, reasoning = main_model(state, capped=capped)
@@ -1003,10 +1096,22 @@ def build_graph(
             visible_history(state, reasoning), run.frames if run else []
         )
         response = await model.ainvoke([system, *history], config)
+
         return {"messages": [response], "thinking": reasoning}
 
     @noting_failures
     async def run_tools(state: AskKoraState, config: RunnableConfig):
+        """Run the model's tool calls and answer each one in order.
+
+        Lookups run together first. Memory calls and "show" calls are then handled one
+        at a time, because showing something needs the lookups to be finished. Every
+        call gets a ``ToolMessage``, even one for an unknown tool: the model's API
+        rejects a conversation with an unanswered call.
+
+        What was looked up is saved against the question, so the answer can say where
+        its figures came from.
+        """
+
         run = current_run()
         calls = last_tool_calls(state)
         offered = offered_tools(state, run)
@@ -1014,6 +1119,7 @@ def build_graph(
         candidates = dict(state.get("candidates") or {})
         looked_up: list[dict[str, Any]] = []
         ran: dict[str, ToolMessage] = {}
+
         registry_calls = [
             call
             for call in calls
@@ -1023,6 +1129,7 @@ def build_graph(
         if registry_calls and run is not None:
             for outcome in await runner.run_calls(registry_calls, offered, run, config):
                 message = outcome.message
+
                 if outcome.ok:
                     tool = message.name or ""
                     lookups[message.tool_call_id] = {
@@ -1030,6 +1137,7 @@ def build_graph(
                         "args": outcome.args,
                         "data": outcome.data,
                     }
+
                     message.content = str(message.content) + offer(
                         tool,
                         message.tool_call_id,
@@ -1037,14 +1145,18 @@ def build_graph(
                         outcome.args,
                         candidates,
                     )
+
                     looked_up.append(outcome.provenance or {})
+
                 ran[message.tool_call_id] = message
+
         results: list[ToolMessage] = []
         shown: list[dict[str, Any]] = []
         for call in calls:
             if call["id"] in ran:
                 results.append(ran[call["id"]])
                 continue
+
             if call["name"] in memory_chat.NAMES and run is not None:
                 messages = state.get("messages") or []
                 content = await memory_chat.run(
@@ -1055,6 +1167,7 @@ def build_graph(
                     current_turn(messages),
                     latest_question(messages),
                 )
+
                 run.tool_calls.append({"tool": call["name"], "status": "ok"})
             elif call["name"] == sanitize.SHOW_TOOL:
                 operations, content, recipe = build_shown_with_recipe(
@@ -1069,6 +1182,7 @@ def build_graph(
                             "recipe": recipe,
                         }
                     )
+
                 if run is not None:
                     run.tool_calls.append(
                         {
@@ -1081,16 +1195,20 @@ def build_graph(
                     f"Tool {call['name']} was not run: there is no such tool for "
                     "this user."
                 )
+
             results.append(ToolMessage(content=content, tool_call_id=call["id"]))
+
         update: dict[str, Any] = {
             "messages": results,
             "surfaces": shown,
             "lookups": lookups,
             "candidates": candidates,
         }
+
         question = latest_question_id(state.get("messages") or [])
         if looked_up and question:
             update["provenance"] = {question: looked_up}
+
         return update
 
     @noting_failures
@@ -1102,6 +1220,7 @@ def build_graph(
         answer = messages[-1] if messages else None
         if not isinstance(answer, AIMessage) or answer.tool_calls:
             return {}
+
         results = [
             str(message.content)
             for message in current_turn(messages)
@@ -1109,10 +1228,12 @@ def build_graph(
         ]
         if not results:
             return {}  # nothing was looked up, so nothing to check against
+
         known_text = latest_question(messages) + "\n" + state.get("page_context", "")
         missing = grounding.ungrounded(message_text(answer), results, known_text)
         if not missing:
             return {}
+
         model, system, reasoning = main_model(state, capped=False)
         reply = await model.ainvoke(
             [system, *visible_history(state, reasoning), correction(missing)], QUIET
@@ -1124,6 +1245,7 @@ def build_graph(
             run = current_run()
             if run is not None:
                 run.ungrounded = True
+
             await adispatch_custom_event(
                 NOTICE_EVENT,
                 {
@@ -1133,6 +1255,7 @@ def build_graph(
                 },
                 config=config,
             )
+
         return {"messages": [fixed]}
 
     @noting_failures
@@ -1151,12 +1274,14 @@ def build_graph(
         held = held_calls(messages)
         if run is None or not (writes or held):
             return {"messages": not_run(calls, "Not run: no changes are allowed.")}
+
         rounds_left = tool_rounds(messages) < MAX_TOOL_ROUNDS
         if len(writes) < len(calls) and rounds_left:
             # Lookups and changes in one message: the changes can't use what
             # the lookups find. Look up first, then propose every change.
             told = {str(call["id"]): LOOK_UP_FIRST for call in calls}
             return {"messages": args_feedback(calls, told)}
+
         new = [
             call for call in writes if not any(same_change(call, done) for done in held)
         ]
@@ -1173,7 +1298,9 @@ def build_graph(
         if new and rounds_left:
             # Held: the model may add the rest before the user sees the plan.
             return {"messages": hold_feedback(calls, held)}
+
         last = messages[-1]
+
         try:
             plan = await drafting.draft_plan(
                 principal=run.principal,
@@ -1186,10 +1313,12 @@ def build_graph(
             return {"messages": not_run(calls, f"Not proposed: {error}")}
 
         error = ""
+
         while True:
             view = await events.load_view(plan.id)
             if view["status"] != "awaiting_user":
                 break
+
             answer = interrupt(
                 {
                     "kind": "plan",
@@ -1200,7 +1329,9 @@ def build_graph(
                     "error": error,
                 }
             )
+
             decision = answer.get("decision") if isinstance(answer, dict) else None
+
             try:
                 if decision == "approve":
                     await decisions.approve(
@@ -1212,6 +1343,7 @@ def build_graph(
                     error = "Approve or reject the plan."
             except KoraError as failure:
                 error = failure.message
+
         return {"messages": plan_outcome(calls, writes, view)}
 
     @noting_failures
@@ -1220,27 +1352,40 @@ def build_graph(
         start = state.get("summary_upto", 0) if state.get("summary") else 0
         if estimate_tokens(history[start:]) <= settings.ASSISTANT_COMPACT_AFTER_TOKENS:
             return {}
+
         cut = compact_cut(history)
         if cut <= start:
             return {}
+
         summary = await summarise(state.get("summary", ""), history[start:cut])
         # The notes went with the older turns, so the next one says it all again.
         return {"summary": summary, "summary_upto": cut, "noted": {}}
 
     def after_agent(state: AskKoraState) -> str:
+        """Where the graph goes after the model has answered.
+
+        Changes always become a plan for the user to approve, never a direct run,
+        including ones held back earlier in the turn. Server tools go to ``tools``.
+        When only browser tools were called the server has nothing left to run. A plain
+        answer goes to the checks.
+        """
+
         calls = last_tool_calls(state)
         names = {call["name"] for call in calls}
+
         if write_calls(calls, offered_tools(state, current_run())):
             return "draft_plan"
         if not calls and held_calls(state.get("messages") or []):
             # The model has proposed every change: show the plan.
             return "draft_plan"
+
         frontend = {tool["function"]["name"] for tool in frontend_tools(state)}
         if names - frontend:
             # Server tools, or a name no tool has: the tools node answers it.
             return "tools"
         if names:
             return "compact"  # a frontend tool, which the client runs
+
         return "check"
 
     def after_plan(state: AskKoraState) -> str:
@@ -1270,4 +1415,5 @@ def build_graph(
     builder.add_conditional_edges("draft_plan", after_plan, ["agent", "compact"])
     builder.add_edge("check", "compact")
     builder.add_edge("compact", END)
+
     return builder.compile(checkpointer=checkpointer)

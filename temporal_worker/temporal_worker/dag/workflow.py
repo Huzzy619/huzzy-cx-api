@@ -47,13 +47,27 @@ class VisualDagInterpreterWorkflow:
         dag: dict,
         initial_state: dict | None = None,
     ) -> dict:
+        """Walk a canvas workflow from its trigger to an end step.
+
+        The drawing is passed in, so a run keeps the version it started with. Each
+        output is saved under ``state['node'][step id]`` for later conditions. A run
+        stops after 100 steps, in case the drawing loops.
+
+        ``workflow.patched('honest-steps')`` keeps runs that began before that change
+        on their old behaviour, because Temporal replays history and must make the same
+        choices. Under the new rules a step that cannot continue ends the run as failed
+        instead of quietly succeeding.
+        """
+
         # Runs can wait a day, so ones already going finish by the rules they began with.
         self._honest = workflow.patched("honest-steps")
+
         nodes = {
             str(node.get("id")): node
             for node in (dag.get("nodes") or [])
             if isinstance(node, dict) and node.get("id")
         }
+
         edges = [edge for edge in (dag.get("edges") or []) if isinstance(edge, dict)]
         state = dict(initial_state or {})
         state.setdefault("node", {})
@@ -62,6 +76,7 @@ class VisualDagInterpreterWorkflow:
         if first:
             self._seen_messages.add(first)
             self.messages = [m for m in self.messages if m.get("message_id") != first]
+
         current = self._entry(list(nodes.values()))
         steps = 0
         while current and steps < 100:
@@ -69,8 +84,10 @@ class VisualDagInterpreterWorkflow:
             node = nodes.get(current)
             if node is None:
                 break
+
             kind = self._kind(node)
             self.stage = {"node_id": current, "phase": "running", "kind": kind}
+
             try:
                 output, label = await self._step(
                     run_id=run_id,
@@ -91,9 +108,11 @@ class VisualDagInterpreterWorkflow:
                     "failed",
                     error="step_unavailable",
                 )
+
             node_state = dict(state.get("node") or {})
             node_state[current] = output
             state["node"] = node_state
+
             if kind == "end":
                 outcome = str(output.get("outcome") or "")
                 status = "rejected" if outcome == "rejected" else "succeeded"
@@ -106,17 +125,22 @@ class VisualDagInterpreterWorkflow:
                     "finalize",
                     {"status": status, "outcome": outcome},
                 )
+
                 self.stage = {"node_id": current, "phase": status, "kind": kind}
+
                 return {"status": status, "node_id": current}
+
             if label in {"rejected", "error", "fallback"}:
                 # "Declined" or a failed hand-over must not carry on as if it had worked.
                 exact = self._honest and (
                     label == "rejected"
                     or (label == "error" and kind in {"human", "approval"})
                 )
+
                 if self._honest and kind == "action" and label == "error":
                     # Either problem line beats the unnamed "it worked" one.
                     label = self._problem_label(edges, current)
+
                 nxt = self._next(edges, current, label, exact=exact)
                 if nxt is None and label == "rejected":
                     return await self._stop(
@@ -127,6 +151,7 @@ class VisualDagInterpreterWorkflow:
                         state,
                         "rejected",
                     )
+
                 if nxt is None:
                     return await self._stop(
                         run_id,
@@ -137,8 +162,10 @@ class VisualDagInterpreterWorkflow:
                         "failed",
                         error="no_next_step",
                     )
+
                 current = nxt
                 continue
+
             nxt = self._next(edges, current, label)
             if nxt is None and self._honest and not label:
                 return await self._stop(
@@ -150,8 +177,10 @@ class VisualDagInterpreterWorkflow:
                     "failed",
                     error="no_next_step",
                 )
+
             if nxt is None and label and kind == "agent":
                 nxt = self._next(edges, current, "fallback")
+
             if nxt is None and label:
                 return await self._stop(
                     run_id,
@@ -162,7 +191,9 @@ class VisualDagInterpreterWorkflow:
                     "failed",
                     error="no_next_step",
                 )
+
             current = nxt
+
         return await self._stop(
             run_id,
             organisation_id,
@@ -178,18 +209,22 @@ class VisualDagInterpreterWorkflow:
             return await self._step_timer(
                 run_id, organisation_id, correlation_id, node, state
             )
+
         if kind == "question":
             return await self._step_question(
                 run_id, organisation_id, correlation_id, node, state
             )
+
         if kind == "approval":
             return await self._step_approval(
                 run_id, organisation_id, correlation_id, node, state
             )
+
         if kind == "agent":
             return await self._step_agent(
                 run_id, organisation_id, correlation_id, node, state
             )
+
         return await self._step_execute(
             run_id, organisation_id, correlation_id, node, state, kind
         )
@@ -202,6 +237,7 @@ class VisualDagInterpreterWorkflow:
         await self._call(
             run_id, organisation_id, correlation_id, node, state, "mirror", output
         )
+
         return output, None
 
     async def _step_question(
@@ -211,6 +247,7 @@ class VisualDagInterpreterWorkflow:
         output = await self._execute(
             run_id, organisation_id, correlation_id, node, state
         )
+
         try:
             await workflow.wait_condition(
                 self._message_ready,
@@ -220,6 +257,7 @@ class VisualDagInterpreterWorkflow:
             output = {**output, "answer": None, "timed_out": True}
         else:
             output = {**output, "answer": self.messages[-1]}
+
         await self._call(
             run_id, organisation_id, correlation_id, node, state, "mirror", output
         )
@@ -228,13 +266,20 @@ class VisualDagInterpreterWorkflow:
     async def _step_approval(
         self, run_id, organisation_id, correlation_id, node, state
     ):
+        """Ask for approval and wait for the answer, for up to a day.
+
+        No answer is treated as a rejection.
+        """
+
         self._approval_token += 1
         output = await self._execute(
             run_id, organisation_id, correlation_id, node, state
         )
         if self._honest and not output.get("ok", True):
             return output, "error"
+
         timed_out = False
+
         try:
             await workflow.wait_condition(
                 self._approval_ready,
@@ -242,17 +287,27 @@ class VisualDagInterpreterWorkflow:
             )
         except TimeoutError:
             timed_out = True
+
         if self._honest:
             decision = "no_answer" if timed_out else self._decision
             output = {**output, "decision": decision}
             await self._call(
                 run_id, organisation_id, correlation_id, node, state, "mirror", output
             )
+
         if timed_out or self._decision == "rejected":
             return output, "rejected"
+
         return output, None
 
     async def _step_agent(self, run_id, organisation_id, correlation_id, node, state):
+        """Hand over to an AI agent and wait until it is done, for up to a day.
+
+        Whatever the agent learned is merged into the run's state, for later
+        conditions. Its exit reason picks the path. If it never finishes, that is
+        ``fallback``.
+        """
+
         self._agent_token += 1
         self._agent_exit = ""
         self._agent_patch = {}
@@ -261,7 +316,9 @@ class VisualDagInterpreterWorkflow:
         )
         if not output.get("ok", True):
             return output, "fallback"
+
         timed_out = False
+
         try:
             await workflow.wait_condition(
                 self._agent_ready,
@@ -269,8 +326,10 @@ class VisualDagInterpreterWorkflow:
             )
         except TimeoutError:
             timed_out = True
+
         if timed_out:
             output = {**output, "exit_reason": "fallback", "timed_out": True}
+
             if self._honest:
                 await self._call(
                     run_id,
@@ -281,36 +340,47 @@ class VisualDagInterpreterWorkflow:
                     "mirror",
                     output,
                 )
+
             return output, "fallback"
+
         patch = dict(self._agent_patch or {})
         if patch:
             state.update(patch)
+
         exit_reason = str(self._agent_exit or "fallback")
         output = {**output, "exit_reason": exit_reason, "state_patch": patch}
         await self._call(
             run_id, organisation_id, correlation_id, node, state, "mirror", output
         )
+
         return output, exit_reason
 
     async def _step_execute(
         self, run_id, organisation_id, correlation_id, node, state, kind
     ):
+        """Run a step in the API and choose which labelled path to take next."""
+
         output = await self._execute(
             run_id, organisation_id, correlation_id, node, state
         )
+
         if kind == "condition":
             return output, "true" if output.get("value") else "false"
+
         if kind == "jev":
             source = str(output.get("source") or "")
             if source in _MISS:
                 return output, "fallback"
+
             return output, str(output.get("route") or "fallback")
+
         if kind == "subgraph":
             return output, "fallback"
         if kind == "human" and self._honest and not output.get("ok", True):
             return output, "error"
         if kind == "action" and output.get("error_code"):
             return output, "error"
+
         return output, None
 
     async def _execute(self, run_id, organisation_id, correlation_id, node, state):
@@ -357,6 +427,7 @@ class VisualDagInterpreterWorkflow:
             "finalize",
             {"status": status, **({"error": error} if error else {})},
         )
+
         self.stage = {
             "node_id": node.get("id"),
             "phase": status,
@@ -379,6 +450,7 @@ class VisualDagInterpreterWorkflow:
         message_id = str((payload or {}).get("message_id") or "")
         if message_id and message_id in self._seen_messages:
             return
+
         self._seen_messages.add(message_id)
         self.messages.append(payload or {})
 
@@ -414,6 +486,7 @@ class VisualDagInterpreterWorkflow:
         data_raw = node.get("data")
         data = data_raw if isinstance(data_raw, dict) else {}
         config = data.get("config")
+
         return config if isinstance(config, dict) else {}
 
     @staticmethod
@@ -426,6 +499,7 @@ class VisualDagInterpreterWorkflow:
     @staticmethod
     def _problem_label(edges: list[dict], source: str) -> str:
         """The name of the line a failed action should take."""
+
         labels = {edge.get("label") for edge in edges if edge.get("source") == source}
         return "fallback" if "fallback" in labels and "error" not in labels else "error"
 
@@ -433,11 +507,14 @@ class VisualDagInterpreterWorkflow:
         self, edges: list[dict], source: str, label: str | None, *, exact: bool = False
     ) -> str | None:
         """Where a result leads. ``exact`` refuses to fall back to an unnamed line."""
+
         outgoing = [edge for edge in edges if edge.get("source") == source]
+
         if label is None and self._honest:
             outgoing = [
                 edge for edge in outgoing if edge.get("label") not in _PROBLEM_LABELS
             ]
+
         if label is not None:
             matched = [
                 edge for edge in outgoing if str(edge.get("label") or "") == label
@@ -446,15 +523,20 @@ class VisualDagInterpreterWorkflow:
                 return matched[0].get("target")
             if exact:
                 return None
+
             blank = [edge for edge in outgoing if not edge.get("label")]
             if blank:
                 return blank[0].get("target")
+
             return None
+
         if len(outgoing) == 1:
             return outgoing[0].get("target")
+
         blank = [edge for edge in outgoing if not edge.get("label")]
         if blank:
             return blank[0].get("target")
+
         return outgoing[0].get("target") if outgoing else None
 
     @staticmethod

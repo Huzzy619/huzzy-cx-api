@@ -1,5 +1,7 @@
 """Staff add to the agent template gallery here (ACT-11)."""
 
+from typing import Any
+
 from django import forms
 from django.contrib import admin
 from django.db.models import Count, OuterRef, Subquery
@@ -39,6 +41,7 @@ def _unused_key(name: str) -> str:
     key, number = base, 2
     while key in taken:
         key, number = f"{base}_{number}", number + 1
+
     return key
 
 
@@ -112,6 +115,7 @@ class AgentTemplateForm(forms.ModelForm):
         chosen = {*self.cleaned_data["tools"], *ALWAYS_ON}
         if "get_support_case" in chosen:
             chosen.add(VERIFY)  # cases are private, so the caller comes first
+
         return [name for name in STARTING_ABILITIES if name in chosen]
 
     def clean_connect_later(self) -> list[str]:
@@ -124,6 +128,7 @@ class AgentTemplateForm(forms.ModelForm):
         if text and "tools" in cleaned:
             for problem in instruction_problems(text, cleaned["tools"]):
                 self.add_error("system_prompt", problem)
+
         return cleaned
 
 
@@ -194,7 +199,7 @@ class AgentTemplateAdmin(BaseAdmin):
     def times_used(self, obj):
         return obj.uses
 
-    def save_model(self, request, obj, form, change):
+    def save_model(self, request, obj: Any, form, change):
         if not obj.key:
             obj.key = _unused_key(obj.name)
         super().save_model(request, obj, form, change)

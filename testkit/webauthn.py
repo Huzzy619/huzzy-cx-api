@@ -55,14 +55,17 @@ class SoftAuthenticator:
         """Answer ``navigator.credentials.create`` for the given options JSON."""
 
         client_data = self._client_data("webauthn.create", options["challenge"])
+
         attested = (
             b"\x00" * 16
             + struct.pack(">H", len(self.credential_id))
             + self.credential_id
             + self._cose_key()
         )
+
         auth_data = self._auth_data(FLAG_UP | FLAG_UV | FLAG_AT, attested)
         attestation = cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": auth_data})
+
         return {
             "id": self.credential_b64,
             "rawId": self.credential_b64,
@@ -90,8 +93,10 @@ class SoftAuthenticator:
             "authenticatorData": bytes_to_base64url(auth_data),
             "signature": bytes_to_base64url(signature),
         }
+
         if user_handle:
             response["userHandle"] = bytes_to_base64url(user_handle)
+
         return {
             "id": self.credential_b64,
             "rawId": self.credential_b64,

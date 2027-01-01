@@ -1,3 +1,5 @@
+"""Clears cached calling setup when a trunk, number or organisation changes."""
+
 from apps.common.cache_layer import invalidates_on
 from apps.organisations.models import Organisation
 from apps.telephony.cache import trunks_cache, whatsapp_connections_cache

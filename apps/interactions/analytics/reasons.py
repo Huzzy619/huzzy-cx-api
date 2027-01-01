@@ -61,8 +61,10 @@ LABELS = {key: label for key, label, _ in REASONS} | {"other": "Other"}
 def classify_reason(text: str | None) -> str | None:
     if not text or not text.strip():
         return None
+
     words = text.replace("_", " ")
     for key, _label, pattern in REASONS:
         if pattern.search(words):
             return key
+
     return "other"

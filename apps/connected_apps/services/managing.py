@@ -30,6 +30,7 @@ class ListConnectedAppsService(BaseService):
         rows = connected_app_repository.connected(
             organisation_id, None if can_manage else self.principal.membership_id
         )
+
         return {
             "enabled": await connected_apps_setting_repository.aenabled(
                 organisation_id
@@ -59,6 +60,7 @@ class SwitchConnectedAppsService(BaseService):
     async def process(self, *args: Any, **kwargs: Any) -> None:
         if self.principal.role not in MANAGER_ROLES:
             raise PermissionDeniedError("Only owners and admins can change this.")
+
         await connected_apps_setting_repository.aset_enabled(
             self.principal.organisation_id, self.enabled
         )
@@ -83,6 +85,7 @@ class DisconnectAppService(BaseService):
         )
         if not await rows.filter(pk=self.app_id).aupdate(revoked_at=timezone.now()):
             raise NotFoundError("That app is not connected.")
+
         await _audit(self.principal, "connected_app.disconnected", str(self.app_id))
 
 

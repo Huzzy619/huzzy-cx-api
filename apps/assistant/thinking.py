@@ -56,6 +56,7 @@ def usable(messages: list[AnyMessage], upto: str | None) -> list[AnyMessage]:
 def _without_thinking(message: AnyMessage) -> AnyMessage:
     if not isinstance(message, AIMessage) or not isinstance(message.content, list):
         return message
+
     kept = [
         block
         for block in message.content

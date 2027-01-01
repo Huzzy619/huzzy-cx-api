@@ -46,6 +46,7 @@ async def test_owner_connects_and_gets_org_frames_but_not_agent_frames(
             "payload": {"interaction_id": "x"},
         },
     )
+
     frame = await owner.receive_json_from()
     assert frame == {"type": "interaction.updated", "payload": {"interaction_id": "x"}}
 
@@ -80,6 +81,7 @@ async def test_saving_an_interaction_publishes_interaction_updated(
         contact_centre=contact_centre,
         channel_connection=channel_connection,
     )
+
     frame = await owner.receive_json_from(timeout=5)
     assert frame["type"] == "interaction.updated"
     assert frame["payload"]["interaction_id"] == str(interaction.id)

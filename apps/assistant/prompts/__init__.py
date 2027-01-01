@@ -55,6 +55,7 @@ def local_now(timezone: str) -> str:
         zone = ZoneInfo(timezone or "UTC")
     except ZoneInfoNotFoundError:
         zone = ZoneInfo("UTC")
+
     now = datetime.now(zone)
     # The day in words as well, so "tomorrow" and "next Monday" resolve right.
     return f"{now:%A %-d %B %Y, %H:%M} ({now.isoformat(timespec='minutes')})"
@@ -88,6 +89,7 @@ def compose(
     """
 
     shared = [fragment("system")]
+
     if not degraded:
         if tools == "data":
             shared += [fragment("tools"), fragment("surfaces")]
@@ -101,12 +103,15 @@ def compose(
             shared.append(fragment("screen"))
 
     facts = []
+
     if role in _PERSONAS:
         facts.append(f"The user is {_PERSONAS[role]}.")
     if organisation_name:
         facts.append(f"Their organisation is {organisation_name}.")
+
     facts.append(f"Their time zone is {timezone}.")
     personal = [" ".join(facts)]
+
     if degraded:
         personal.append(fragment("degraded"))
     else:
@@ -116,15 +121,18 @@ def compose(
             personal.append(fragment("no_tools"))
         if capped:
             personal.append(fragment("capped"))
+
     if voice:
         personal.append(fragment("voice"))
     if frames:
         personal.append(fragment("frames"))
+
     if summary:
         personal.append(
             "Earlier in this conversation (summarised):\n"
             f"<conversation_summary>\n{summary}\n</conversation_summary>"
         )
+
     return Prompt("\n\n".join(shared), "\n\n".join(personal))
 
 
@@ -142,15 +150,18 @@ def message_note(
     """
 
     parts = []
+
     if timezone:
         parts.append(f"<now>{local_now(timezone)}</now>")
     if page is not None:
         parts.append(f"<page_context>\n{page or 'Not shared.'}\n</page_context>")
     if screen is not None:
         parts.append(f"<screen_controls>\n{screen or 'None.'}\n</screen_controls>")
+
     if memories:
         parts.append(
             "What you remember about this user (their own words; use when it "
             f"helps):\n<about_the_user>\n{memories}\n</about_the_user>"
         )
+
     return "\n".join(parts)

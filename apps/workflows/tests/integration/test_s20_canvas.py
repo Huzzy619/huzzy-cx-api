@@ -13,7 +13,7 @@ from apps.workflows.models import (
     WorkflowRun,
     WorkflowRunNode,
 )
-from apps.workflows.services.graph import issues_for
+from apps.workflows.services.checks.graph import issues_for
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
@@ -43,8 +43,10 @@ def _node(node_id, kind, label=None, **config):
 
 def _edge(edge_id, source, target, label=""):
     edge = {"id": edge_id, "source": source, "target": target}
+
     if label:
         edge["label"] = label
+
     return edge
 
 
@@ -90,6 +92,7 @@ def test_unlabelled_condition_branch_is_an_error():
             _edge("e3", "c", "b"),
         ],
     }
+
     errors = [i for i in issues_for(document) if i["severity"] == "error"]
     assert any("Big refund" in i["message"] and "label" in i["message"] for i in errors)
     document["edges"][2]["label"] = "false"
@@ -106,6 +109,7 @@ async def test_create_with_template_draft_then_publish_closes_the_draft(
         json={"name": "Refunds", "channel_scope": "any", "draft": _line()},
         token=token,
     )
+
     assert created.status_code == 200
     body = created.json()
     assert len(body["draft"]["nodes"]) == 2
@@ -140,6 +144,7 @@ async def test_draft_from_version_and_version_document(db, organisation):
             token=token,
         )
     ).json()
+
     path = f"{_base(organisation)}/definitions/{created['id']}"
     await client.post(f"{path}/publish", token=token)
 
@@ -186,6 +191,7 @@ async def test_run_path_returns_version_graph_and_step_states(db, organisation):
             token=token,
         )
     ).json()
+
     path = f"{_base(organisation)}/definitions/{created['id']}"
     await client.post(f"{path}/publish", token=token)
     definition = await WorkflowDefinition.objects.select_related("active_version").aget(
@@ -201,6 +207,7 @@ async def test_run_path_returns_version_graph_and_step_states(db, organisation):
         snapshot={"node_id": "end", "phase": "waiting_agent"},
         correlation_id="22222222-2222-2222-2222-222222222222",
     )
+
     now = timezone.now()
     await WorkflowRunNode.objects.acreate(
         run=run,
@@ -209,6 +216,7 @@ async def test_run_path_returns_version_graph_and_step_states(db, organisation):
         started_at=now - timedelta(seconds=5),
         finished_at=now - timedelta(seconds=4),
     )
+
     await WorkflowRunNode.objects.acreate(
         run=run, node_id="end", status="running", started_at=now
     )

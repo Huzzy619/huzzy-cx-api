@@ -1,0 +1,526 @@
+"""LiveKit SIP webhook ingress.
+
+LiveKit has already created the room and the SIP participant. This service
+records one Interaction per ``sip.callID`` and stores the room name LiveKit
+assigned. It does not rename the room.
+"""
+
+import logging
+from dataclasses import dataclass
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from apps.common.cache import cache
+from apps.common.db import atomic_core
+from apps.common.exceptions import NotFoundError
+from apps.contact_centres.models import ChannelConnection
+from apps.interactions.models import Interaction
+from apps.interactions.services.lifecycle.events import (
+    ApplyOutcome,
+    DomainEventInput,
+    apply_interaction_event,
+)
+from apps.telephony.models import InboundDid, SipTrunk
+from apps.telephony.ports import CanonicalVoiceEvent
+from apps.telephony.services.ingress.events import (
+    IngestOutcome,
+    IngestSummary,
+    mark_session_ended,
+    open_inbound_interaction,
+)
+from apps.telephony.services.livekit.control import get_livekit_control
+from apps.voice_agents.models import VoiceSession
+from apps.workflows.services.binding.opening_agent import opening_agent_version
+
+logger = logging.getLogger(__name__)
+
+
+async def ingest_livekit_events(*, events: list[CanonicalVoiceEvent]) -> IngestSummary:
+    accepted = 0
+    duplicates = 0
+    outcomes: list[IngestOutcome] = []
+    for event in events:
+        if not await _claim_event(event.provider_event_id):
+            duplicates += 1
+            continue
+
+        try:
+            outcome = await _ingest_one(event)
+        except Exception:
+            await _release_event(event.provider_event_id)
+            raise
+
+        outcomes.append(outcome)
+
+        if outcome.duplicate:
+            duplicates += 1
+        else:
+            accepted += 1
+
+    return IngestSummary(
+        accepted=accepted, duplicates=duplicates, outcomes=tuple(outcomes)
+    )
+
+
+async def _ingest_one(event: CanonicalVoiceEvent) -> IngestOutcome:
+    if event.event_type == "call.initiated":
+        return await open_sip_call(event)
+
+    if event.event_type == "call.ended":
+        from apps.telephony.services.direct_calls.calls import close_ringing_call
+
+        ringing = await close_ringing_call(event)
+        if ringing is not None:
+            return IngestOutcome(interaction=ringing, outcome=ApplyOutcome.APPLIED)
+
+        outcome = await _end_call(event)
+        await _finish_handed_off_call(outcome.interaction.id)
+        await _signal_workflow_agent_on_end(event)
+
+        return outcome
+
+    if event.event_type == "recording.ready":
+        return await _recording_ready(event)
+
+    raise NotFoundError("Unsupported LiveKit telephony event.")
+
+
+async def _finish_handed_off_call(interaction_id) -> None:
+    from apps.voice_agents.services.sessions.facade import end_human_leg
+
+    async for session in VoiceSession.objects.filter(
+        interaction_id=interaction_id, ai_leg_ended_at__isnull=False
+    ):
+        await end_human_leg(session=session, reason="caller_left")
+
+
+async def _signal_workflow_agent_on_end(event: CanonicalVoiceEvent) -> None:
+    session = await (
+        VoiceSession.objects.filter(
+            engine_provider="livekit",
+            room_name=event.room_name,
+            workflow_run_id__isnull=False,
+        )
+        .order_by("-created_at")
+        .afirst()
+    )
+    if session is None:
+        return
+
+    from apps.workflows.services.execution.agent_session import complete_agent_session
+
+    try:
+        await complete_agent_session(
+            organisation_id=session.organisation_id,
+            interaction_id=session.interaction_id,
+            workflow_run_id=session.workflow_run_id,
+            exit_reason="end_interaction",
+        )
+    except Exception:
+        # Hangup must still succeed if Temporal is down; outbox/reconcile later.
+        pass
+
+
+async def _recording_ready(event: CanonicalVoiceEvent) -> IngestOutcome:
+    """Mark CallRecording available once LiveKit egress finishes uploading.
+
+    Not a transaction: confirming the upload is an object-store request.
+    """
+
+    from apps.interactions.services.transcripts.artifacts import (
+        mark_recording_available,
+        recording_object_key,
+    )
+
+    raw = event.raw_event or {}
+    egress = raw.get("egressInfo") or raw.get("egress_info") or {}
+    filepath = ""
+
+    if isinstance(egress, dict):
+        from apps.telephony.providers.livekit import _egress_filepath
+
+        filepath = _egress_filepath(egress)
+
+    interaction = None
+
+    egress_id = str(
+        (egress or {}).get("egressId")
+        or (egress or {}).get("egress_id")
+        or event.provider_call_id
+        or ""
+    )
+    if egress_id:
+        session = await (
+            VoiceSession.objects.select_related("interaction")
+            .filter(egress_id=egress_id)
+            .order_by("-created_at")
+            .afirst()
+        )
+        if session is not None:
+            interaction = session.interaction
+
+    if interaction is None and filepath:
+        # filepath like recordings/<interaction_id>.ogg
+        name = filepath.rsplit("/", 1)[-1]
+        stem = name.rsplit(".", 1)[0]
+        interaction = await Interaction.objects.filter(id=stem).afirst()
+
+    if interaction is None and event.room_name:
+        session = await (
+            VoiceSession.objects.select_related("interaction")
+            .filter(room_name=event.room_name)
+            .order_by("-created_at")
+            .afirst()
+        )
+        if session is not None:
+            interaction = session.interaction
+
+    if interaction is None:
+        raise NotFoundError(
+            "recording.ready: interaction not found",
+            egress_id=egress_id,
+            room_name=event.room_name,
+            filepath=filepath,
+        )
+
+    duration = None
+
+    if isinstance(egress, dict):
+        for key in ("duration", "durationNs", "duration_ns"):
+            if egress.get(key) is not None:
+                try:
+                    raw_dur = float(egress[key])
+                    duration = (
+                        int(raw_dur / 1_000_000_000)
+                        if key.endswith("Ns") or key.endswith("_ns")
+                        else int(raw_dur)
+                    )
+                except TypeError, ValueError:
+                    duration = None
+
+                break
+
+    # Ensure object_key matches our convention even if filepath differs slightly.
+    expected = recording_object_key(interaction.id)
+
+    recording = await mark_recording_available(
+        interaction=interaction,
+        duration_seconds=duration,
+        verify_object=True,
+    )
+    if recording is not None and not recording.object_key:
+        recording.object_key = expected
+        await recording.asave(update_fields=["object_key", "updated_at"])
+
+    return IngestOutcome(
+        interaction=interaction,
+        outcome=ApplyOutcome.APPLIED,
+        interaction_created=False,
+    )
+
+
+@dataclass(frozen=True)
+class _OpenedCall:
+    outcome: IngestOutcome
+    session: VoiceSession
+    connection: ChannelConnection
+    voice_agent_version_id: str
+    did_id: object | None = None
+    workflow_definition_id: object | None = None
+    organisation_id: object | None = None
+
+
+async def open_sip_call(event: CanonicalVoiceEvent) -> IngestOutcome:
+    """Record an inbound SIP call. Safe to run more than once per call."""
+
+    opened = await _record_open_call(event)
+    if not await _claim_ingress_hooks(opened.session):
+        return opened.outcome
+
+    errors: list[str] = []
+
+    try:
+        await _start_ingress_workflow(opened)
+    except BaseException as exc:
+        # Nothing started, so the other reporter or a redelivery may try again.
+        await _release_ingress_hooks(opened.session)
+
+        if not isinstance(exc, Exception):
+            raise
+
+        # The caller's agent matters more than the workflow.
+        logger.exception("Workflow start failed for session %s", opened.session.pk)
+        errors.append(f"workflow: {type(exc).__name__}: {exc}")
+
+    await _attach_hooks(opened=opened, room_name=event.room_name, errors=errors)
+    return opened.outcome
+
+
+async def _start_ingress_workflow(opened: _OpenedCall) -> None:
+    if not (opened.workflow_definition_id and opened.organisation_id):
+        return
+
+    from uuid import UUID
+
+    from apps.workflows.services.binding.ingress_bind import maybe_start_bound_run
+
+    wf_id = opened.workflow_definition_id
+    await maybe_start_bound_run(
+        organisation_id=opened.organisation_id,
+        workflow_definition_id=wf_id if isinstance(wf_id, UUID) else UUID(str(wf_id)),
+        has_simple_agent=bool(opened.voice_agent_version_id),
+        interaction_id=opened.outcome.interaction.id,
+        trigger_event="inbound.voice",
+        extra_state={"channel": "voice"},
+    )
+
+
+async def _release_ingress_hooks(session: VoiceSession) -> None:
+    await VoiceSession.objects.filter(pk=session.pk).aupdate(ingress_hooks_at=None)
+
+
+async def _claim_ingress_hooks(session: VoiceSession) -> bool:
+    return bool(
+        await VoiceSession.objects.filter(
+            pk=session.pk, ingress_hooks_at__isnull=True
+        ).aupdate(ingress_hooks_at=timezone.now())
+    )
+
+
+@atomic_core
+def _record_open_call(event: CanonicalVoiceEvent) -> _OpenedCall:
+    """Open the conversation for an incoming call, in one transaction.
+
+    The dialled number decides the organisation. The agent comes from the number's
+    workflow when it has one, otherwise from the number itself. A repeated webhook
+    finds the same conversation.
+    """
+
+    did = (
+        InboundDid.objects.select_related(
+            "organisation",
+            "trunk",
+            "channel_connection",
+            "channel_connection__contact_centre",
+            "voice_agent_version",
+            "workflow_definition",
+        )
+        .filter(
+            e164=event.to_number or "",
+            status=InboundDid.Status.ACTIVE,
+            trunk__status=SipTrunk.Status.ACTIVE,
+        )
+        .first()
+    )
+
+    if did is None:
+        raise NotFoundError(
+            "Unknown DID.",
+            to_number=event.to_number or "",
+        )
+
+    connection = did.channel_connection
+    occurred_at = parse_datetime(event.occurred_at) if event.occurred_at else None
+
+    interaction, created = open_inbound_interaction(
+        connection=connection,
+        provider_call_id=event.provider_call_id,
+        channel=Interaction.Channel.VOICE,
+        from_number=event.from_number or "",
+        to_number=event.to_number or "",
+        causation_id=event.provider_event_id,
+    )
+
+    # The run reaches its agent step only after the caller is answered, so the
+    # attached workflow's opening agent has to be picked now.
+    opening = (
+        opening_agent_version(
+            organisation_id=did.organisation_id,
+            workflow_definition_id=did.workflow_definition_id,
+        )
+        if did.workflow_definition_id
+        else None
+    )
+
+    answering = opening or did.voice_agent_version
+    session = _get_or_create_session(
+        did=did,
+        voice_agent_version=answering,
+        interaction=interaction,
+        room_name=event.room_name,
+        started_at=occurred_at,
+    )
+
+    result = apply_interaction_event.sync(
+        interaction_id=interaction.id,
+        event=DomainEventInput(
+            source="provider",
+            source_scope=str(connection.id),
+            source_event_id=event.provider_event_id,
+            event_type=event.event_type,
+            occurred_at=occurred_at,
+            payload=event.raw_event,
+            correlation_id=interaction.correlation_id,
+        ),
+    )
+
+    version_id = answering.id if answering else session.voice_agent_version_id
+
+    return _OpenedCall(
+        outcome=IngestOutcome(
+            interaction=interaction,
+            outcome=result.outcome if not created else ApplyOutcome.APPLIED,
+            interaction_created=created,
+        ),
+        session=session,
+        connection=connection,
+        voice_agent_version_id=str(version_id) if version_id else "",
+        did_id=did.id,
+        workflow_definition_id=did.workflow_definition_id,
+        organisation_id=did.organisation_id,
+    )
+
+
+@atomic_core
+def _end_call(event: CanonicalVoiceEvent) -> IngestOutcome:
+    """Close the conversation and its voice session when the call is over.
+
+    Found by room name first, then by the provider's call id.
+    """
+
+    session = (
+        VoiceSession.objects.select_for_update(of=("self",))
+        .select_related("interaction")
+        .filter(engine_provider="livekit", room_name=event.room_name)
+        .first()
+    )
+
+    interaction = session.interaction if session is not None else None
+    if interaction is None and event.provider_call_id:
+        interaction = Interaction.objects.filter(
+            provider_call_id=event.provider_call_id,
+            channel=Interaction.Channel.VOICE,
+        ).first()
+
+    if interaction is None:
+        raise NotFoundError(
+            "No interaction for this LiveKit room.",
+            room_name=event.room_name,
+        )
+
+    occurred_at = parse_datetime(event.occurred_at) if event.occurred_at else None
+    result = apply_interaction_event.sync(
+        interaction_id=interaction.id,
+        event=DomainEventInput(
+            source="provider",
+            source_scope=str(interaction.channel_connection_id or ""),
+            source_event_id=event.provider_event_id,
+            event_type="call.ended",
+            occurred_at=occurred_at,
+            payload=event.raw_event,
+            correlation_id=interaction.correlation_id,
+        ),
+    )
+
+    if session is not None:
+        mark_session_ended(session, ended_at=occurred_at or timezone.now())
+
+    return IngestOutcome(
+        interaction=result.interaction,
+        outcome=result.outcome,
+        interaction_created=False,
+    )
+
+
+def _get_or_create_session(
+    *,
+    did: InboundDid,
+    voice_agent_version,
+    interaction: Interaction,
+    room_name: str,
+    started_at,
+) -> VoiceSession:
+    existing = VoiceSession.objects.filter(
+        engine_provider="livekit",
+        room_name=room_name,
+    ).first()
+    if existing is not None:
+        return existing
+
+    try:
+        with transaction.atomic():
+            return VoiceSession.objects.create(
+                organisation=did.organisation,
+                interaction=interaction,
+                voice_agent_version=voice_agent_version,
+                status=VoiceSession.Status.INITIALIZING,
+                engine_provider="livekit",
+                room_name=room_name,
+                started_at=started_at or timezone.now(),
+                noise_cancellation="BVCTelephony",
+            )
+    except IntegrityError:
+        return VoiceSession.objects.get(
+            engine_provider="livekit",
+            room_name=room_name,
+        )
+
+
+async def _attach_hooks(
+    *, opened: _OpenedCall, room_name: str, errors: list[str]
+) -> None:
+    session = opened.session
+    interaction = opened.outcome.interaction
+    control = get_livekit_control()
+    if control is None:
+        errors.append("Calling is not set up for this workspace yet.")
+    else:
+        metadata = {
+            "interaction_id": str(interaction.id),
+            "correlation_id": str(interaction.correlation_id),
+            "provider_connection_id": opened.connection.provider_account_id,
+            "provider_call_id": interaction.provider_call_id,
+            "organisation_id": str(interaction.organisation_id),
+            "channel": "voice",
+            "room_name": room_name,
+        }
+
+        if opened.voice_agent_version_id:
+            metadata["voice_agent_version_id"] = opened.voice_agent_version_id
+
+        try:
+            await control.set_room_metadata(room_name=room_name, metadata=metadata)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"metadata: {exc}")
+
+    session.hook_error = " ".join(errors)[:2000]
+    # egress_id is written by the recording service; saving this copy of the
+    # row could undo it or the session state a faster worker has set.
+    await VoiceSession.objects.filter(pk=session.pk).aupdate(
+        hook_error=session.hook_error
+    )
+
+
+async def _claim_event(event_id: str) -> bool:
+    if not event_id:
+        return True
+
+    timeout = int(settings_ttl())
+    return await cache.aadd(_key(event_id), "1", timeout=timeout)
+
+
+async def _release_event(event_id: str) -> None:
+    if event_id:
+        await cache.adelete(_key(event_id))
+
+
+def _key(event_id: str) -> str:
+    return f"telephony:webhook:livekit:{event_id}"
+
+
+def settings_ttl() -> int:
+
+    return int(settings.TELEPHONY_WEBHOOK_IDEMPOTENCY_TTL_SECONDS)

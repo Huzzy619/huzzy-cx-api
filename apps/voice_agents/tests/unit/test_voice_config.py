@@ -15,6 +15,7 @@ def test_valid_config_parses():
             "tools": ["search_approved_knowledge"],
         }
     )
+
     config.validate_tools()
     # A code speech providers accept as-is; en-NG lives on as the locale.
     assert config.language == "en"
@@ -73,6 +74,7 @@ def test_nested_pipeline_config_parses():
             "read_recording_disclosure": True,
         }
     )
+
     config.validate_tools()
     assert config.transcription_config.speaker_diarization is True
     assert config.escalation_config.trigger_conditions.customer_asks_for_human

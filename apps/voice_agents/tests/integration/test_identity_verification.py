@@ -10,7 +10,7 @@ from django.test import override_settings
 
 from apps.customers.models import Customer, CustomerIdentifier
 from apps.voice_agents.models import IdentityVerificationAttempt, VoiceSession
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     initialize_voice_session,
     publish_voice_agent_version,
     verify_caller_identity,
@@ -36,6 +36,7 @@ def published_agent(db, organisation, contact_centre):
     version = factories.VoiceAgentVersionFactory(voice_agent=agent, version=1)
     publish_voice_agent_version.sync(version=version)
     agent.refresh_from_db()
+
     return agent
 
 
@@ -46,6 +47,7 @@ def session_with_customer(db, published_agent, channel_connection, organisation)
         provider_call_id="call-verify-1",
         room_name="room-verify-1",
     )
+
     interaction = session.interaction
     interaction.from_number = PHONE
     interaction.save(update_fields=["from_number", "updated_at"])
@@ -57,6 +59,7 @@ def session_with_customer(db, published_agent, channel_connection, organisation)
         identifier_type=CustomerIdentifier.Type.PHONE,
         normalized_value=PHONE,
     )
+
     return session, customer
 
 
@@ -71,6 +74,7 @@ async def test_correct_factor_verifies_and_binds_customer(session_with_customer)
     await session.arefresh_from_db()
     assert session.is_verified()
     assert session.verified_customer_id == customer.id
+
     assert (
         await IdentityVerificationAttempt.objects.filter(
             voice_session=session,
@@ -117,6 +121,7 @@ async def test_verification_required_tool_denied_until_verified(session_with_cus
         idempotency_key="idem-pre-verify",
         payload={"reference": "CASE-1"},
     )
+
     assert denied.status == "denied"
 
     await verify_caller_identity(session=session, factor=DEMO_CODE)
@@ -128,6 +133,7 @@ async def test_verification_required_tool_denied_until_verified(session_with_cus
         idempotency_key="idem-post-verify",
         payload={"reference": "CASE-1"},
     )
+
     assert allowed.status == "succeeded"
 
 
@@ -142,6 +148,7 @@ async def test_verification_fails_closed_without_provider(session_with_customer)
         assert result.status == "unavailable"
         assert result.reason == "verification_unavailable"
         assert result.attempts_remaining == 3
+
     await session.arefresh_from_db()
     assert not session.is_verified()
 
@@ -179,9 +186,11 @@ def session_unknown_caller(db, published_agent, channel_connection):
         provider_call_id="call-verify-unknown",
         room_name="room-verify-unknown",
     )
+
     interaction = session.interaction
     interaction.from_number = "simulation"
     interaction.save(update_fields=["from_number", "updated_at"])
+
     return session
 
 
@@ -197,6 +206,7 @@ async def test_unknown_caller_does_not_use_up_attempts(session_unknown_caller):
 
     await session.arefresh_from_db()
     assert session.authentication_status == VoiceSession.AuthenticationStatus.PENDING
+
     # Each try is still recorded for the audit trail.
     assert (
         await IdentityVerificationAttempt.objects.filter(

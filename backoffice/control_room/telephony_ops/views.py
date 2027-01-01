@@ -1,3 +1,5 @@
+"""Staff pages for customers' phone setup."""
+
 from django.shortcuts import get_object_or_404, render
 
 from apps.telephony.models import SipTrunk
@@ -26,6 +28,7 @@ def index(request):
         dids=list(services.search_dids(search_query, org=org)),
         whatsapp=list(services.whatsapp_problems(org=org)),
     )
+
     return render(request, "admin/dcr_telephony_ops/index.html", context)
 
 
@@ -42,4 +45,5 @@ def trunk_detail(request, trunk_id):
         trunk=trunk,
         dids=dids,
     )
+
     return render(request, "admin/dcr_telephony_ops/trunk_detail.html", context)

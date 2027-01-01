@@ -57,7 +57,9 @@ class UpdatePreferencesService(BaseService):
                 "quiet_end": parse_quiet_clock(payload.quiet_end),
             },
         )
+
         push_devices = await push_device_repository.acount_live_for_user(self.user_id)
+
         return preference_out(row, push_devices)
 
 
@@ -100,9 +102,11 @@ class MarkReadService(BaseService):
         )
         if row is None:
             raise kora_http(NotFoundError("Notification not found."))
+
         if row.read_at is None:
             row.read_at = timezone.now()
             await row.asave(update_fields=["read_at", "updated_at"])
+
         return {
             "id": row.id,
             "title": row.title,

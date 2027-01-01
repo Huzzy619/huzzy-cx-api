@@ -53,6 +53,7 @@ def accepts_keys(router, operation) -> bool:
     auth = operation.auth_param
     if auth is NOT_SET:
         auth = router.auth
+
     callbacks = auth if isinstance(auth, list | tuple) else [auth]
     return any(
         isinstance(a, UniversalAuthBearer) and a.allow_api_keys for a in callbacks
@@ -78,6 +79,7 @@ def make_member(role=OrganisationMembership.Role.OWNER, organisation=None):
     token = issue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return OrgUser(organisation, user, token)
 
 
@@ -90,6 +92,7 @@ async def amake_member(role=OrganisationMembership.Role.OWNER, organisation=None
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return OrgUser(organisation, user, token)
 
 

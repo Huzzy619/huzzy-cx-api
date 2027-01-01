@@ -37,6 +37,7 @@ async def _call(auth: SecurityContext, method: str, **kwargs: Any) -> Any:
     app_uid = await aensure_org_application(organisation, provider)
     await release_db_connection()
     action: Callable[..., Any] = getattr(provider, method)
+
     return await sync_to_async(action, thread_sensitive=False)(
         app_uid=app_uid, **kwargs
     )
@@ -48,6 +49,7 @@ def _clean_url(url: str) -> str:
     allowed = {"https", "http"} if settings.DEBUG else {"https"}
     if parsed.scheme not in allowed or not parsed.netloc:
         raise ValidationError("Enter a full https:// address for the endpoint.")
+
     return cleaned
 
 
@@ -55,6 +57,7 @@ def _clean_events(event_types: list[str]) -> list[str]:
     unknown = sorted(set(event_types) - PUBLIC_EVENT_NAMES)
     if unknown:
         raise ValidationError(f"Unknown event: {', '.join(unknown)}.")
+
     return sorted(set(event_types))
 
 
@@ -106,6 +109,7 @@ class UpdateWebhookEndpointService(BaseService):
             changes["event_types"] = _clean_events(changes["event_types"] or [])
         if "description" in changes:
             changes["description"] = (changes["description"] or "").strip()
+
         return await _call(
             self.auth, "update_endpoint", endpoint_id=self.endpoint_id, changes=changes
         )
@@ -135,8 +139,10 @@ class GetWebhookHealthService(BaseService):
     async def process(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         health = await webhook_health_repository.for_organisation(self.organisation_id)
         configured = webhooks_configured()
+
         if health is None:
             return {"status": WebhookHealth.Status.HEALTHY, "configured": configured}
+
         return {
             "status": health.status,
             "configured": configured,

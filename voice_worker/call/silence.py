@@ -54,19 +54,28 @@ class SilenceMonitor:
             pass
 
     async def _follow_up(self) -> None:
+        """Remind a silent caller, then hang up at the limit.
+
+        With no hang-up limit the reminders stop after a few, so a forgotten call is
+        not talked to for ever. The caller speaking cancels this task.
+        """
+
         # "away" fires after the first interval of silence, or after the whole
         # limit when the agent sends no reminders.
         silent = self._interval or self._end_after or 0
         reminders = 0
+
         try:
             while not self._is_paused():
                 if self._end_after is not None and silent >= self._end_after:
                     await self._hang_up()
                     return
+
                 if not self._interval:
                     return
                 if self._end_after is None and reminders >= _REMINDERS_WITHOUT_LIMIT:
                     return
+
                 await self._remind()
                 reminders += 1
                 await self._sleep(self._interval)
@@ -83,6 +92,7 @@ def silence_settings(config: AgentConfig) -> tuple[float | None, float | None]:
     speech, call = config.speech_config, config.call_config
     interval = float(speech.silence_reminder_interval) if speech else None
     limit = call.end_call_after_silence if call else None
+
     return interval, float(limit) if limit is not None else None
 
 
@@ -95,6 +105,7 @@ def build_silence_monitor(
     interval, limit = silence_settings(config)
     if interval is None and limit is None:
         return None
+
     return SilenceMonitor(
         interval=interval,
         end_after=limit,

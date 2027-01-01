@@ -31,8 +31,10 @@ async def apublish(group: str, frame: str, payload: dict[str, Any]) -> None:
     layer = get_channel_layer()
     if layer is None:
         return
+
     wire = buffer.stamp(frame, payload)
     await asyncio.to_thread(buffer.append, group, wire)
+
     try:
         await layer.group_send(group, _message(wire))
     except Exception:  # noqa: BLE001 - live updates are best effort
@@ -43,8 +45,10 @@ def publish(group: str, frame: str, payload: dict[str, Any]) -> None:
     layer = get_channel_layer()
     if layer is None:
         return
+
     wire = buffer.stamp(frame, payload)
     buffer.append(group, wire)
+
     try:
         async_to_sync(layer.group_send)(group, _message(wire))
     except Exception:  # noqa: BLE001 - live updates are best effort

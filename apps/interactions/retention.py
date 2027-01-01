@@ -53,6 +53,7 @@ def purge_expired_recordings(*, limit: int = 500) -> int:
             update_fields=["status", "purged_at", "object_key", "updated_at"]
         )
         purged += 1
+
     return purged
 
 
@@ -75,10 +76,13 @@ def purge_expired_transcripts(*, limit: int = 500) -> int:
         transcript.save(
             update_fields=["status", "purged_at", "storage_key", "updated_at"]
         )
+
         for callback in _transcript_purged:
             callback(
                 organisation_id=transcript.organisation_id,
                 interaction_id=transcript.interaction_id,
             )
+
         purged += 1
+
     return purged

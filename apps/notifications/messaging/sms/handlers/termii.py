@@ -1,3 +1,5 @@
+"""Sends SMS through Termii."""
+
 from django.conf import settings
 
 from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
@@ -14,6 +16,7 @@ class TermiiSMS(BaseSMSSender):
         api_key = str(getattr(settings, "TERMII_API_KEY", "") or "")
         if not api_key:
             raise ProviderNotConfiguredError("TERMII_API_KEY is not set.")
+
         return {
             "api_key": api_key,
             "to": to,
@@ -25,6 +28,7 @@ class TermiiSMS(BaseSMSSender):
 
     def send_sms(self, *, to: str, text: str) -> str:
         guard_recipient(to)
+
         response = post(
             self.name,
             provider_url("TERMII_API_URL", self.API_URL),
@@ -34,6 +38,7 @@ class TermiiSMS(BaseSMSSender):
 
     async def send_sms_async(self, *, to: str, text: str) -> str:
         guard_recipient(to)
+
         response = await apost(
             self.name,
             provider_url("TERMII_API_URL", self.API_URL),

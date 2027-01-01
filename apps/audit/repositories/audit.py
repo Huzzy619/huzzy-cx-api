@@ -1,3 +1,5 @@
+"""Database access for the audit log and the security audit log."""
+
 from apps.audit.models import AuditEvent, SecurityAuditEvent
 from apps.common.base_repository import BaseRepository
 
@@ -13,6 +15,7 @@ class AuditEventRepository(BaseRepository[AuditEvent]):
         )
         count = await qs.acount()
         rows = [row async for row in qs[offset : offset + size]]
+
         return count, rows
 
     async def search(
@@ -34,12 +37,14 @@ class AuditEventRepository(BaseRepository[AuditEvent]):
             occurred_at__gte=since,
             occurred_at__lt=until,
         )
+
         if action:
             qs = qs.filter(action__icontains=action)
         if resource_type:
             qs = qs.filter(resource_type=resource_type)
         if actor_id:
             qs = qs.filter(actor_id=actor_id)
+
         return [row async for row in qs.order_by("-occurred_at", "-id")[:limit]]
 
 
@@ -57,6 +62,7 @@ class SecurityAuditEventRepository(BaseRepository[SecurityAuditEvent]):
         qs = self._for_organisation(organisation_id)
         count = await qs.acount()
         rows = [row async for row in qs[offset : offset + size]]
+
         return count, rows
 
     async def alatest_for_organisation(

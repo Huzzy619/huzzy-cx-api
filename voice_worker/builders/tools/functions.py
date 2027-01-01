@@ -67,7 +67,14 @@ class FunctionToolsBuilder:
         self._allowed = set(names)
 
     def build(self) -> list[Any]:
+        """The tools this agent may call.
+
+        The API's allowed list decides, and anything not on it is never shown to the
+        model. A connected tool must also be switched on for this agent.
+        """
+
         tools: list[Any] = []
+
         if TOOL_KNOWLEDGE in self._allowed:
             tools.append(build_knowledge_tool(self._ctx))
         if TOOL_VERIFY_IDENTITY in self._allowed:
@@ -82,6 +89,7 @@ class FunctionToolsBuilder:
             tools.append(self._build_transfer_subagent_tool())
         if TOOL_SWITCH_LANGUAGE in self._allowed:
             tools.append(build_switch_language_tool(self._ctx))
+
         # Raising a ticket is built in, but its ticket types are the business's
         # own, so the platform describes it the way it describes integrations.
         # It also describes looking up earlier conversations.
@@ -89,6 +97,7 @@ class FunctionToolsBuilder:
         for spec in self._ctx.integration_tool_specs:
             if spec["name"] in bound and spec["name"] in self._allowed:
                 tools.append(self._build_integration_tool(spec))
+
         return tools
 
     def _build_end_call_tool(self) -> Any:
@@ -98,6 +107,7 @@ class FunctionToolsBuilder:
         platform's ``end_interaction`` runs, so the call is recorded as ended
         by the agent and a workflow's agent step is completed.
         """
+
         ctx = self._ctx
 
         async def _record_end(_event: Any) -> None:
@@ -153,6 +163,7 @@ class FunctionToolsBuilder:
             Args:
                 name: The configured sub-agent name to transfer to.
             """
+
             result = await ctx.client.run_voice_tool(
                 voice_session_id=ctx.voice_session_id,
                 tool_name=TOOL_TRANSFER_SUBAGENT,
@@ -161,6 +172,7 @@ class FunctionToolsBuilder:
             )
             if not isinstance(result, dict):
                 return result
+
             sub = find_sub_agent(ctx, str(result.get("sub_agent") or name))
             if result.get("status") != "transferred" or sub is None:
                 return result
@@ -169,6 +181,7 @@ class FunctionToolsBuilder:
             ctx.scope.sub_agent = sub.name
             agent = getattr(run_context.session, "current_agent", None)
             await apply_scope(ctx, agent)
+
             return {
                 "status": "transferred",
                 "sub_agent": sub.name,
@@ -224,6 +237,7 @@ class FunctionToolsBuilder:
                 factor: The one-time code or customer number the caller gave.
                     Leave it out to begin.
             """
+
             result = await ctx.client.verify_identity(
                 voice_session_id=ctx.voice_session_id,
                 factor=factor,
@@ -233,6 +247,7 @@ class FunctionToolsBuilder:
                 ctx.scope.verified = True
                 agent = getattr(run_context.session, "current_agent", None)
                 await apply_scope(ctx, agent)
+
             return result
 
         return verify_caller_identity
@@ -249,6 +264,7 @@ class FunctionToolsBuilder:
             Args:
                 reference: The support case reference to look up.
             """
+
             return await ctx.client.support_case(
                 voice_session_id=ctx.voice_session_id,
                 reference=reference,
@@ -265,11 +281,13 @@ class FunctionToolsBuilder:
             if escalation and escalation.handoff_message
             else "Please hold while I connect you with a colleague."
         )
+
         busy_message = (
             "I'm sorry, all our specialists are busy right now. "
             "Please try again shortly."
         )
         transfer_number = escalation.call_transfer_number if escalation else None
+
         offer_ticket = (
             "Offer to raise a ticket so the team follows up, and raise it if they "
             "agree. "
@@ -286,6 +304,7 @@ class FunctionToolsBuilder:
             Args:
                 reason: A short summary of why the caller needs a human.
             """
+
             # A configured transfer number is the human destination: move the
             # caller there with SIP REFER first. Reserving a Kora agent before
             # that would leave the reservation offered to nobody.
@@ -293,6 +312,7 @@ class FunctionToolsBuilder:
                 await run_context.session.say(
                     handoff_message, allow_interruptions=False
                 )
+
                 if await FunctionToolsBuilder._sip_transfer(
                     run_context, transfer_number
                 ):
@@ -300,6 +320,7 @@ class FunctionToolsBuilder:
                         ctx, transfer_number, reason
                     )
                     return f"Transferred the caller to {transfer_number}."
+
                 logger.warning("Transfer failed; falling back to the human queue")
 
             result = await ctx.client.request_handoff(
@@ -313,6 +334,7 @@ class FunctionToolsBuilder:
             if status != "AGENT_RESERVED":
                 fallback = str(result.get("fallback_message") or busy_message)
                 await run_context.session.say(fallback, allow_interruptions=False)
+
                 return (
                     "No human agent was available, and the caller has been told "
                     f"that everyone is busy. {offer_ticket}Now tell them what "
@@ -347,6 +369,7 @@ class FunctionToolsBuilder:
         See LiveKit's "Call forwarding" guide: the provider must allow REFER,
         and the caller leaves the room once the destination answers.
         """
+
         from livekit import api
 
         try:
@@ -371,6 +394,7 @@ class FunctionToolsBuilder:
                     play_dialtone=True,
                 )
             )
+
             return True
         except Exception as exc:
             status = getattr(exc, "sip_status_code", None)
@@ -393,13 +417,16 @@ class FunctionToolsBuilder:
         Never falls back to another participant: in a browser simulation that
         would be the designer, who cannot be moved to a phone number.
         """
+
         from livekit import rtc
 
         sip_kind = getattr(rtc.ParticipantKind, "PARTICIPANT_KIND_SIP", None)
         for participant in job_ctx.room.remote_participants.values():
             identity = participant.identity or ""
+
             if sip_kind is not None and getattr(participant, "kind", None) == sip_kind:
                 return identity
             if identity.startswith("sip_"):
                 return identity
+
         return None

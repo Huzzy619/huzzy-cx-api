@@ -21,6 +21,7 @@ def compute_hmac_sha256_hex(*, secret: str, body: bytes) -> str:
 def verify_hmac_sha256_hex(*, secret: str, body: bytes, signature: str) -> bool:
     if not signature:
         return False
+
     expected = compute_hmac_sha256_hex(secret=secret, body=body)
     return hmac.compare_digest(expected, signature.strip())
 
@@ -28,6 +29,8 @@ def verify_hmac_sha256_hex(*, secret: str, body: bytes, signature: str) -> bool:
 def verify_hmac_sha256_base64(*, secret: str, body: bytes, signature: str) -> bool:
     if not signature:
         return False
+
     digest = hmac.new(secret.encode(), body, hashlib.sha256).digest()
     expected = base64.b64encode(digest).decode()
+
     return hmac.compare_digest(expected, signature.strip())

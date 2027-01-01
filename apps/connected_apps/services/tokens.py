@@ -54,6 +54,7 @@ async def create_code(
         code_challenge=code_challenge,
         expires_at=now + timedelta(seconds=CODE_SECONDS),
     )
+
     return code
 
 
@@ -69,12 +70,14 @@ def redeem_code(*, code: str, redirect_uri: str, verifier: str) -> IssuedTokens 
         or not _verifier_matches(verifier, row.code_challenge)
     ):
         return None
+
     claimed = ConnectCode.objects.filter(
         pk=row.pk, used_at__isnull=True, expires_at__gt=now
     ).update(used_at=now)
     app = connected_app_repository.working(row.app_id).first() if claimed else None
     if app is None:
         return None
+
     ConnectedApp.objects.filter(pk=app.pk).update(connected_at=now)
     return _issue(app)
 
@@ -87,6 +90,7 @@ def rotate_refresh_token(*, token: str) -> IssuedTokens | None:
     row = connect_refresh_token_repository.filter_first(token_hash=hash_token(token))
     if row is None:
         return None
+
     claimed = ConnectRefreshToken.objects.filter(
         pk=row.pk, used_at__isnull=True, expires_at__gt=now
     ).update(used_at=now)
@@ -94,11 +98,13 @@ def rotate_refresh_token(*, token: str) -> IssuedTokens | None:
         if row.used_at and row.used_at < now - timedelta(seconds=REUSE_GRACE_SECONDS):
             revoke(row.app_id)
         return None
+
     app = connected_app_repository.working(row.app_id).first()
     if app is None:
         # Give the token back: the workspace switch may be turned on again.
         ConnectRefreshToken.objects.filter(pk=row.pk).update(used_at=None)
         return None
+
     ConnectRefreshToken.objects.filter(
         app=app, used_at__lt=now - USED_TOKENS_KEPT
     ).delete()
@@ -130,6 +136,7 @@ def _issue(app: ConnectedApp) -> IssuedTokens:
         token_hash=hash_token(refresh_token),
         expires_at=timezone.now() + REFRESH_LIFE,
     )
+
     # The subject is the app, not the person: nothing that reads a user's
     # session token can mistake this for one.
     access_token = issue_access_token(
@@ -138,6 +145,7 @@ def _issue(app: ConnectedApp) -> IssuedTokens:
         ttl_seconds=ACCESS_SECONDS,
         extra_claims={"token_kind": TOKEN_KIND, "app_id": str(app.pk)},
     )
+
     return IssuedTokens(
         access_token=access_token,
         refresh_token=refresh_token,

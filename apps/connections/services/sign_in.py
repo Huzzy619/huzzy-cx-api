@@ -20,7 +20,11 @@ from apps.common.outside import DeliveryError, SignInRefusedError, UnavailableEr
 from apps.connections.models import CrmConnection
 from apps.connections.providers import PROVIDERS
 from apps.connections.providers.base import CrmProvider, SignIn
-from apps.integrations.services.vault import aload_secret, delete_secret, store_secret
+from apps.integrations.services.security.vault import (
+    aload_secret,
+    delete_secret,
+    store_secret,
+)
 from apps.organisations.models import Organisation
 
 _SALT = "crm-sign-in"
@@ -46,14 +50,17 @@ def start_sign_in(*, organisation_id, user_id, provider: str) -> str:
 
 async def finish_sign_in(*, organisation_id, user_id, answer: dict) -> CrmConnection:
     provider = await _who_started(organisation_id, user_id, answer)
+
     if answer.get("error") or not answer.get("code"):
         raise ValidationError("The sign-in was cancelled. Nothing was connected.")
+
     try:
         signed_in = await _ready(provider).finish_sign_in(
             answer=answer, return_to=return_address()
         )
     except DeliveryError as exc:
         raise ValidationError(exc.message) from exc
+
     return await _save(
         organisation_id=organisation_id,
         user_id=user_id,
@@ -67,16 +74,19 @@ async def _who_started(organisation_id, user_id, answer: dict) -> str:
 
     refused = ValidationError("This sign-in has expired. Start again.")
     state = str(answer.get("state") or "")
+
     try:
         started_in, started_by, provider, once = signing.loads(
             state, salt=_SALT, max_age=_TIME_TO_SIGN_IN
         )
     except (signing.BadSignature, ValueError) as exc:
         raise refused from exc
+
     if (started_in, started_by) != (str(organisation_id), str(user_id)):
         raise refused
     if not await cache.aadd(f"crm-sign-in:{once}", 1, timeout=_TIME_TO_SIGN_IN):
         raise refused
+
     return provider
 
 
@@ -84,6 +94,7 @@ def _ready(provider: str) -> CrmProvider:
     crm = PROVIDERS.get(provider)
     if crm is None or not crm.is_ready():
         raise ValidationError("This CRM can't be connected yet.")
+
     return crm
 
 
@@ -99,12 +110,14 @@ def _save(*, organisation_id, user_id, provider: str, signed_in: SignIn):
             f"{current.get_provider_display()} ({current.account_name}) is connected. "
             "Disconnect it before connecting another account."
         )
+
     connection = current or CrmConnection(
         organisation=organisation,
         provider=provider,
         account_id=signed_in.account_id,
         log_from=timezone.now(),
     )
+
     old_ref = connection.vault_secret_ref
     connection.account_name = signed_in.account_name[:255]
     connection.vault_secret_ref = store_secret(
@@ -117,6 +130,7 @@ def _save(*, organisation_id, user_id, provider: str, signed_in: SignIn):
     connection.save()
     delete_secret(organisation_id=organisation_id, ref=old_ref)
     _audit(organisation, user_id, "crm.connected", connection)
+
     return connection
 
 
@@ -126,10 +140,13 @@ def change_switches(*, organisation_id, user_id, changes: dict) -> CrmConnection
     if changes.get("log_conversations") and not connection.log_conversations:
         # Conversations from while it was off stay out.
         connection.log_from = timezone.now()
+
     for name, value in changes.items():
         setattr(connection, name, value)
+
     connection.save()
     _audit(connection.organisation, user_id, "crm.changed", connection, **changes)
+
     return connection
 
 
@@ -152,6 +169,7 @@ def _own(organisation_id) -> CrmConnection:
     )
     if connection is None:
         raise NotFoundError("No CRM is connected.")
+
     return connection
 
 
@@ -178,13 +196,16 @@ async def current_secret(connection_id) -> dict:
         expires = connection.token_expires_at
         if expires and expires - _EARLY > timezone.now():
             return await _load(connection)
+
         # One worker renews; the others wait for the result.
         if await cache.aadd(f"crm-renew:{connection_id}", 1, timeout=60):
             try:
                 return await _renew(connection)
             finally:
                 await cache.adelete(f"crm-renew:{connection_id}")
+
         await asyncio.sleep(0.5)
+
     raise UnavailableError("The sign-in is still being renewed.")
 
 
@@ -213,6 +234,7 @@ def _keep(*, connection_id, renewed: SignIn) -> None:
     )
     if connection is None:
         return  # Disconnected meanwhile.
+
     old_ref = connection.vault_secret_ref
     connection.vault_secret_ref = store_secret(
         organisation=connection.organisation, payload=renewed.secret

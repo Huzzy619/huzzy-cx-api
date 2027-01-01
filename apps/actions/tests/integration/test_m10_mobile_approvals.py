@@ -21,7 +21,7 @@ from apps.actions.services.submit import submit_action
 from apps.common.idempotency import covered
 from apps.identity.models import OrganisationMembership
 from apps.notifications.models import NotificationInboxItem
-from apps.notifications.services.push import build_message
+from apps.notifications.services.delivery.push import build_message
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 
@@ -65,6 +65,7 @@ async def _signed_in(user, *, mobile: bool) -> AuthenticatedTestAsyncClient:
         json={"email": user.email, "password": PASSWORD},
         headers=MOBILE if mobile else {},
     )
+
     assert response.status_code == 200, response.content
     return AuthenticatedTestAsyncClient(token=response.json()["access_token"])
 
@@ -76,6 +77,7 @@ async def _request(organisation, interaction, amount="5000") -> ActionRequest:
     interaction.customer_verified = True
     await interaction.asave(update_fields=["customer_verified"])
     await sync_to_async(ensure_refund_definition)(organisation)
+
     return await submit_action(
         organisation_id=organisation.id,
         interaction_id=interaction.id,
@@ -94,6 +96,7 @@ async def _step_up(client, method="biometric", scope="approval.decide"):
         json={"method": method, "scope": scope},
         headers=MOBILE,
     )
+
     assert response.status_code == 200, response.content
     return response.json()["step_up_token"]
 
@@ -173,6 +176,7 @@ async def test_reject_from_the_notification_cannot_approve(
         token=unlock,
         body={"from_notification": True, "reason": "Rejected from the notification"},
     )
+
     assert rejected.status_code == 200, rejected.content
     decision = await ApprovalDecision.objects.aget(request=request)
     assert decision.channel == ApprovalDecision.Channel.NOTIFICATION
@@ -191,6 +195,7 @@ async def test_step_up_rules(db, organisation):
         json={"method": "device_unlock", "scope": "approval.decide"},
         headers=MOBILE,
     )
+
     assert weak.status_code in (400, 422)
     # The web console has no phone to step up on.
     no_phone = await web.post("/api/v1/auth/step-up", json={"method": "biometric"})
@@ -269,7 +274,7 @@ async def test_only_eligible_approvers_are_notified(db, organisation, interactio
     with (
         patch("apps.actions.live.apublish", new=AsyncMock()) as publish,
         patch(
-            "apps.notifications.services.dispatch.deliver_notification",
+            "apps.notifications.services.delivery.dispatch.deliver_notification",
             new=AsyncMock(),
         ) as deliver,
     ):
@@ -322,19 +327,23 @@ async def test_once_decided_other_phones_are_told(db, organisation, interaction)
     request = await _request(organisation, interaction)
     deciding = await _member(organisation, OrganisationMembership.Role.SUPERVISOR)
     other = await _member(organisation, OrganisationMembership.Role.SUPERVISOR)
+
     with (
         patch(
-            "apps.notifications.services.dispatch.deliver_notification", new=AsyncMock()
+            "apps.notifications.services.delivery.dispatch.deliver_notification",
+            new=AsyncMock(),
         ),
         patch("apps.actions.live.apublish", new=AsyncMock()),
     ):
         await notify_pending(request_id=request.id, organisation_id=organisation.id)
+
     web = await _signed_in(deciding, mobile=False)
 
     with (
         patch("apps.actions.live.apublish", new=AsyncMock()) as publish,
         patch(
-            "apps.notifications.services.push.push_approval_closed", new=AsyncMock()
+            "apps.notifications.services.delivery.push.push_approval_closed",
+            new=AsyncMock(),
         ) as replaced,
     ):
         response = await web.post(
@@ -350,12 +359,15 @@ async def test_once_decided_other_phones_are_told(db, organisation, interaction)
     assert not await NotificationInboxItem.objects.filter(
         read_at__isnull=True
     ).aexists()
+
     # Running it again (the outbox's rejected event) sends nothing new.
     with (
         patch(
-            "apps.notifications.services.push.push_approval_closed", new=AsyncMock()
+            "apps.notifications.services.delivery.push.push_approval_closed",
+            new=AsyncMock(),
         ) as again,
         patch("apps.actions.live.apublish", new=AsyncMock()),
     ):
         await notify_decided(request_id=request.id, organisation_id=organisation.id)
+
     again.assert_not_awaited()

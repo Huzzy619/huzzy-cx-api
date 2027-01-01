@@ -15,16 +15,16 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apps.assistant.plans.references import pending_step
-from apps.assistant.services import building
+from apps.assistant.services.changes import building
 from apps.assistant.tools import effects
 from apps.assistant.tools.domains.studio_write import agent_for, blocked_by, observe
 from apps.assistant.tools.registry import register_write_tool
 from apps.assistant.tools.spec import Preview, StepBlocked, ToolContext, WriteContract
 from apps.common.exceptions import KoraError
 from apps.common.permissions import Permission
-from apps.voice_agents.services import studio
+from apps.voice_agents.services.studio import drafts as studio
 from apps.workflows.services import publish
-from apps.workflows.services.graph import CONFIG_KEYS, blocking, issues_for
+from apps.workflows.services.checks.graph import CONFIG_KEYS, blocking, issues_for
 
 StepKind = Literal[
     "trigger",
@@ -169,6 +169,7 @@ def outcome_mistakes(step: WorkflowStep, keys: set[str]) -> list[str]:
             mistakes.append(
                 f'"{step.key}" {field} goes to "{target}", which isn\'t a step.'
             )
+
     return mistakes
 
 
@@ -192,19 +193,23 @@ def document_for(
     positions = building.layout(
         [step.key for step in steps], [(link.source, link.target) for link in links]
     )
+
     taken = {
         (raw["position"]["x"], raw["position"]["y"])
         for raw in placed.values()
         if raw.get("position")
     }
+
     nodes = []
     for step in steps:
         config = dict(step.config)
+
         if step.kind == "agent":
             config["agent_version_id"] = versions.get(step.key) or config.get(
                 "agent_version_id", ""
             )
             config.setdefault("channel", "voice")
+
         position = placed.get(step.key, {}).get("position")
         if position:
             spot = (position["x"], position["y"])
@@ -213,8 +218,11 @@ def document_for(
             spot = positions[step.key]
             while spot in taken:
                 spot = (spot[0], spot[1] + building.ROW)
+
             taken.add(spot)
+
         nodes.append(building.node(step.key, step.kind, step.label, config, spot))
+
     return {
         "schema_version": 1,
         "nodes": nodes,
@@ -261,10 +269,12 @@ def config_mistakes(step: WorkflowStep) -> list[str]:
             f'Step "{step.key}" ({step.kind}) has config {", ".join(unknown)}, '
             f"which a {step.kind} step doesn't use. Use only: {allowed}."
         )
+
     if step.kind == "human" and not _is_id(step.config.get("queue", "")):
         found.append(
             f'Human step "{step.key}" needs config.queue: a queue id from list_queues.'
         )
+
     return found
 
 
@@ -274,22 +284,28 @@ def _check(steps: list[WorkflowStep]) -> None:
     keys = [step.key for step in steps]
     if len(set(keys)) != len(keys):
         raise ValueError("Each step needs its own key.")
+
     found = []
     for step in steps:
         found += outcome_mistakes(step, set(keys))
+
         if step.kind == "agent" and not (
             step.voice_agent_id or step.config.get("agent_version_id")
         ):
             found.append(f'Agent step "{step.key}" needs a voice_agent_id.')
+
         found += config_mistakes(step)
+
         if step.kind == "agent" and not step.when_fallback:
             found.append(
                 f'Agent step "{step.key}" needs when_fallback: the step for when '
                 "the agent can't finish, often a person."
             )
+
     if not found:
         versions = {step.key: PENDING_VERSION for step in steps if step.kind == "agent"}
         found = problems(document_for(steps, links_from(steps), versions))
+
     if found:
         raise ValueError(" ".join(found[:5]) + f" ({STEP_GUIDE})")
 
@@ -302,15 +318,19 @@ async def agent_versions(ctx: ToolContext, steps: list[WorkflowStep]) -> dict:
     for step in steps:
         if step.kind != "agent" or step.voice_agent_id is None:
             continue
+
         if pending_step(step.voice_agent_id) is not None:
             versions[step.key] = PENDING_VERSION
             continue
+
         agent = await agent_for(ctx, step.voice_agent_id)
         state = await studio.studio_state(voice_agent=agent)
         version = state["draft"] or state["live"]
         if version is None:
             raise StepBlocked(f"{agent.name} has no settings saved yet.")
+
         versions[step.key] = str(version.id)
+
     return versions
 
 
@@ -323,6 +343,7 @@ async def build_on_canvas(ctx: ToolContext, definition, drafts: list[dict]) -> N
         label=definition.name,
         link=link,
     )
+
     for draft in drafts:
         await publish.save_draft(
             organisation_id=ctx.organisation_id,
@@ -376,6 +397,7 @@ async def create_execute(ctx: ToolContext, args: CreateWorkflowArgs, key: str):
     found = problems(document)
     if found:
         raise StepBlocked(found[0])
+
     try:
         definition = await publish.create_definition(
             organisation_id=ctx.organisation_id,
@@ -385,6 +407,7 @@ async def create_execute(ctx: ToolContext, args: CreateWorkflowArgs, key: str):
         await build_on_canvas(ctx, definition, building.build_order(document))
     except KoraError as error:
         raise blocked_by(error, "Couldn't build the workflow.") from None
+
     result = {
         "workflow_id": str(definition.id),
         "name": definition.name,
@@ -392,6 +415,7 @@ async def create_execute(ctx: ToolContext, args: CreateWorkflowArgs, key: str):
         "published": False,
         "link": f"/app/designer/workflows/{definition.id}",
     }
+
     return await effects.record(ctx, key, "create_workflow_draft", result)
 
 
@@ -476,6 +500,7 @@ def steps_of(document: dict) -> list[WorkflowStep]:
                 voice_agent_id=None,
             )
         )
+
     return steps
 
 
@@ -501,7 +526,9 @@ def changed(
     for step in args.add_steps:
         if step.key in by_key:
             raise StepBlocked(f'The workflow already has a step "{step.key}".')
+
     keys = set(by_key) | {step.key for step in args.add_steps}
+
     links = [
         link
         for link in links_of(current)
@@ -513,6 +540,7 @@ def changed(
             raise StepBlocked(f'The workflow has no step "{change.key}".')
         if change.label is not None:
             step.label = change.label
+
         if change.config is not None:
             # An old draft may hold settings nothing reads. They go now, or the
             # step could never be put right.
@@ -522,16 +550,20 @@ def changed(
             mistakes = config_mistakes(step)
             if mistakes:
                 raise StepBlocked(mistakes[0])
+
         if change.voice_agent_id is not None:
             step.voice_agent_id = change.voice_agent_id
+
         rewired = WorkflowStep.model_construct(
             key=step.key,
             kind=step.kind,
             **{field: getattr(change, field) for field in OUTCOME_FIELDS},
         )
+
         mistakes = outcome_mistakes(rewired, keys)
         if mistakes:
             raise StepBlocked(mistakes[0])
+
         # Each outcome it names replaces the link that outcome took before.
         moved = {outcomes_for(step.kind)[field] for field in rewired.outcomes()}
         links = [
@@ -539,10 +571,12 @@ def changed(
             for link in links
             if not (link.source == step.key and link.label in moved)
         ] + links_from([rewired])
+
     for step in args.add_steps:
         mistakes = config_mistakes(step) + outcome_mistakes(step, keys)
         if mistakes:
             raise StepBlocked(mistakes[0])
+
     return steps + args.add_steps, links + links_from(args.add_steps)
 
 
@@ -566,12 +600,14 @@ def _current(definition) -> dict:
 
 def _change_words(args: UpdateWorkflowArgs) -> str:
     parts = []
+
     if args.add_steps:
         parts.append("add " + ", ".join(step.label for step in args.add_steps))
     if args.change_steps:
         parts.append("change " + ", ".join(step.key for step in args.change_steps))
     if args.remove_steps:
         parts.append("remove " + ", ".join(args.remove_steps))
+
     return "; ".join(parts)
 
 
@@ -584,8 +620,10 @@ async def update_preview(ctx: ToolContext, args: UpdateWorkflowArgs) -> Preview:
     found = new_problems(current, document)
     if found:
         raise StepBlocked(f"After this change: {found[0]}")
+
     left = len(problems(document))
     live = definition.active_version_id and not definition.draft_open
+
     return Preview(
         description=f"Change the workflow '{definition.name}': {_change_words(args)}",
         before=f"{len(current.get('nodes') or [])} steps"
@@ -599,6 +637,14 @@ async def update_preview(ctx: ToolContext, args: UpdateWorkflowArgs) -> Preview:
 
 
 async def update_execute(ctx: ToolContext, args: UpdateWorkflowArgs, key: str):
+    """Change a workflow's draft by redrawing it on the canvas.
+
+    A published workflow with no draft gets one first, so what is live never
+    changes. Problems that were already there are ignored, but a change that adds a
+    new one is stopped. New steps are drawn one at a time so the user can watch
+    them appear.
+    """
+
     definition = await _definition(ctx, args.workflow_id)
     if definition.active_version_id and not definition.draft_open:
         # A live workflow is never edited in place: start a draft from it.
@@ -608,6 +654,7 @@ async def update_execute(ctx: ToolContext, args: UpdateWorkflowArgs, key: str):
             version=definition.active_version.version_int,
             user_id=ctx.user_id,
         )
+
     current = definition.draft_json or {}
     steps, links = changed(current, args)
     versions = await agent_versions(ctx, steps)
@@ -616,6 +663,7 @@ async def update_execute(ctx: ToolContext, args: UpdateWorkflowArgs, key: str):
     found = new_problems(current, document)
     if found:
         raise StepBlocked(found[0])
+
     # What stays first, in one save; then each new step on its own.
     added = {step.key for step in args.add_steps}
     kept = {
@@ -627,11 +675,14 @@ async def update_execute(ctx: ToolContext, args: UpdateWorkflowArgs, key: str):
             if edge["source"] not in added and edge["target"] not in added
         ],
     }
+
     drafts = [kept] + building.build_order(document)[len(kept["nodes"]) :]
+
     try:
         await build_on_canvas(ctx, definition, drafts)
     except KoraError as error:
         raise blocked_by(error, "Couldn't change the workflow.") from None
+
     result = {
         "workflow_id": str(definition.id),
         "name": definition.name,
@@ -639,6 +690,7 @@ async def update_execute(ctx: ToolContext, args: UpdateWorkflowArgs, key: str):
         "published": False,
         "link": f"/app/designer/workflows/{definition.id}",
     }
+
     return await effects.record(ctx, key, "update_workflow_draft", result)
 
 

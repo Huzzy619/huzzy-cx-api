@@ -1,3 +1,5 @@
+"""Voice agent figures for the backoffice dashboard."""
+
 from django.db.models import Count, Q
 from django.urls import reverse
 
@@ -25,6 +27,8 @@ from ..helpers import (
 
 
 def build(days: int) -> dict:
+    """Voice sessions, tools, identity checks and how new agents were started."""
+
     start = start_of_window(days)
     sessions = VoiceSession.objects.filter(created_at__gte=start)
     session_total = sessions.count()
@@ -32,6 +36,7 @@ def build(days: int) -> dict:
 
     tools = VoiceToolInvocation.objects.filter(created_at__gte=start)
     tool_total = tools.count()
+
     tool_failed = tools.filter(
         status__in=[
             VoiceToolInvocation.Status.FAILED,
@@ -97,6 +102,7 @@ def build(days: int) -> dict:
     ]
 
     auth_items = breakdown(sessions, "authentication_status")
+
     top_tools = list(
         tools.values("tool_name")
         .annotate(
@@ -113,6 +119,7 @@ def build(days: int) -> dict:
         )
         .order_by("-n")[:10]
     )
+
     agents = list(
         VoiceAgentVersion.objects.values(
             "voice_agent__name",
@@ -212,4 +219,5 @@ def build(days: int) -> dict:
             ),
         },
     ]
+
     return {"kpis": kpis, "panels": panels}

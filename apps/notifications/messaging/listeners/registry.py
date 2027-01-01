@@ -31,6 +31,7 @@ def get_routing_actions() -> dict[str, Callable[[dict], Awaitable[None]]]:
         reminders_listeners,
     ):
         actions.update(module.get_routing_actions())
+
     return actions
 
 
@@ -42,6 +43,7 @@ async def dispatch_event(envelope: dict) -> bool:
     action = get_routing_actions().get(str(envelope.get("event_type") or ""))
     if action is None:
         return False
+
     await action(envelope)
     return True
 

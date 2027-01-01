@@ -36,6 +36,7 @@ async def test_a_job_records_what_its_model_calls_used():
         usage_metadata=USED,
         response_metadata={"model_name": "claude-sonnet-5-5"},
     )
+
     model = FakeMessagesListChatModel(responses=[reply])
 
     async with usage.ai_job("call_summary") as used:
@@ -102,6 +103,7 @@ def test_what_claude_is_sent_has_the_marks_in_the_right_places(settings):
         **bound.kwargs,
         **caching.conversation_cache(model),
     )
+
     mark = {"type": "ephemeral"}
     assert ["cache_control" in tool for tool in body["tools"]] == [False, True]
     assert [block.get("cache_control") for block in body["system"]] == [mark, None]

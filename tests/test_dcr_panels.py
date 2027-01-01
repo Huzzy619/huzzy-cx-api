@@ -19,6 +19,7 @@ def superuser_client(client, db):
     user.is_superuser = True
     user.save(update_fields=["is_superuser"])
     client.force_login(user)
+
     return client
 
 
@@ -81,6 +82,7 @@ def test_interaction_investigation(staff_client, db):
             kwargs={"interaction_id": interaction.id},
         )
     )
+
     assert response.status_code == 200
     assert str(interaction.id).encode() in response.content
 

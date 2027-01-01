@@ -18,6 +18,13 @@ router = Router(tags=["paystack-webhooks"])
 
 @router.post("", response={200: dict}, auth=None, include_in_schema=False)
 async def receive_paystack_webhook(request):
+    """Receive payment results from Paystack, the payment provider.
+
+    Unsigned requests are refused.
+
+    Used by: Paystack. Results show in Settings > Billing.
+    """
+
     body = request.body
     signature = request.headers.get("x-paystack-signature") or ""
     gateway = get_gateway("paystack")
@@ -41,11 +48,13 @@ async def receive_paystack_webhook(request):
     from workers.billing_tasks import process_paystack_webhook
 
     await sync_to_async(process_paystack_webhook.delay)(payload, str(provider_log.id))
+
     logger.info(
         "Paystack webhook queued provider_log_id=%s event=%s",
         provider_log.id,
         payload.get("event"),
     )
+
     return {
         "ok": True,
         "queued": True,

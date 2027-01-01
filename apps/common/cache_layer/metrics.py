@@ -72,9 +72,11 @@ class CircuitBreaker:
         with self._lock:
             self._consecutive += 1
             now = time.monotonic()
+
             if self._consecutive >= self.failures:
                 self._open_until = now + self.cooldown
                 self._consecutive = 0
+
             # One log line per cooldown is enough to notice; more is noise.
             if now - self._last_logged >= self.cooldown:
                 self._last_logged = now

@@ -24,13 +24,16 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         rows = candidate_rows()
+
         if options["reads"]:
             rows = [row for row in rows if row.tier == "read"]
         if options["uncovered"]:
             rows = [row for row in rows if not row.covered_by]
+
         for row in rows:
             self.stdout.write(
                 f"{row.tier:<10} {row.method:<6} {row.path:<70} "
                 f"{row.permission:<30} {row.covered_by}"
             )
+
         self.stdout.write(f"{len(rows)} operations.")

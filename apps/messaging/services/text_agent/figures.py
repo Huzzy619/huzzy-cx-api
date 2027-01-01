@@ -44,6 +44,7 @@ def unsupported_amounts(reply: str, history: list[dict]) -> list[str]:
     }
     if not amounts:
         return []
+
     known = [_NAIRA.sub(" ", _text(row.get("content"))) for row in history]
     # Read alone: "N48,250" in a sentence is not seen as a number.
     return [number for number in sorted(amounts) if ungrounded(number, known)]

@@ -38,6 +38,14 @@ def _refuse_approval_signal(name: str) -> None:
 @router.post("/workflows/{workflow_id}/signal/{name}", response={200: dict})
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_signal(request, workflow_id: str, name: str, payload: SignalIn):
+    """Send a signal to one of the organisation's running workflows.
+
+    Approval signals are refused, because decisions must go through the approvals
+    routes.
+
+    Used by: our operators, for repairing a stuck workflow; no app screen.
+    """
+
     try:
         _refuse_approval_signal(name)
         return await signal_workflow(
@@ -53,6 +61,11 @@ async def post_signal(request, workflow_id: str, name: str, payload: SignalIn):
 @router.post("/workflows/{workflow_id}/update/{name}", response={200: dict})
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_update(request, workflow_id: str, name: str, payload: UpdateIn):
+    """Send an update to a running workflow and wait for its answer.
+
+    Used by: our operators; no app screen.
+    """
+
     try:
         return await update_workflow(
             workflow_id=workflow_id,
@@ -67,6 +80,11 @@ async def post_update(request, workflow_id: str, name: str, payload: UpdateIn):
 @router.get("/workflows/{workflow_id}/query/{name}", response={200: dict})
 @require_permission(Permission.WORKFLOWS_READ)
 async def get_query(request, workflow_id: str, name: str):
+    """Read the state of a running workflow without changing it.
+
+    Used by: our operators; no app screen.
+    """
+
     try:
         return await query_workflow(
             workflow_id=workflow_id,
@@ -80,6 +98,11 @@ async def get_query(request, workflow_id: str, name: str):
 @router.post("/workflows/{workflow_id}/cancel", response={200: dict})
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_cancel(request, workflow_id: str):
+    """Ask a running workflow to stop.
+
+    Used by: our operators; no app screen.
+    """
+
     try:
         return await cancel_workflow(
             workflow_id=workflow_id,

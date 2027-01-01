@@ -44,11 +44,13 @@ class AssistantMemoryRepository(BaseRepository[AssistantMemory]):
             model = {"team": Team, "queue": Queue}.get(str(ref.get("type")))
             if model is None:
                 continue
+
             row = await model.objects.filter(
                 organisation_id=organisation_id, id=ref.get("id")
             ).afirst()
             if row is not None:
                 kept.append({"type": ref["type"], "id": str(row.id), "label": row.name})
+
         return kept
 
 

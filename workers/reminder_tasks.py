@@ -39,13 +39,16 @@ def send_invitation_reminders() -> int:
         invited_at__lte=now - timedelta(hours=48),
         invited_at__gt=now - ttl,
     ).only("id", "organisation_id", "invited_at")
+
     sent = 0
     for membership in pending.iterator():
         invited_at = membership.invited_at
         if invited_at is None:
             continue
+
         age = now - invited_at
         stage = "expiring" if age >= ttl - timedelta(days=1) else "reminder"
+
         try:
             async_to_sync(identity_actions.send_invitation_reminder)(
                 _envelope(
@@ -56,11 +59,18 @@ def send_invitation_reminders() -> int:
             sent += 1
         except Exception:  # noqa: BLE001
             logger.exception("invitation reminder failed membership=%s", membership.id)
+
     return sent
 
 
 @shared_task(name="reminders.unpaid_invoices")
 def send_unpaid_invoice_reminders() -> int:
+    """Remind people about unpaid invoices at set ages.
+
+    The stage is worked out from the invoice's age on every run, and the message's
+    dedupe key stops the same stage being sent twice.
+    """
+
     from apps.billing.models import BillingPaymentIntent
     from apps.notifications.messaging.listeners.actions import billing_actions
 
@@ -75,14 +85,17 @@ def send_unpaid_invoice_reminders() -> int:
         amount_cents__gt=0,
         created_at__lte=now - timedelta(days=min(UNPAID_REMINDER_DAYS)),
     )
+
     sent = 0
     for intent in open_intents.iterator():
         age_days = (now - intent.created_at).days
         stage = next((d for d in UNPAID_REMINDER_DAYS if age_days >= d), None)
         if stage is None:
             continue
+
         payload = intent.provider_payload
         payload = payload if isinstance(payload, dict) else {}
+
         try:
             async_to_sync(billing_actions.send_invoice_unpaid_reminder)(
                 _envelope(
@@ -101,6 +114,7 @@ def send_unpaid_invoice_reminders() -> int:
             sent += 1
         except Exception:  # noqa: BLE001
             logger.exception("unpaid invoice reminder failed intent=%s", intent.id)
+
     return sent
 
 
@@ -121,12 +135,14 @@ def send_mfa_setup_nudges() -> int:
     has_membership = OrganisationMembership.objects.filter(
         user=OuterRef("pk"), status=OrganisationMembership.Status.ACTIVE
     )
+
     recently_nudged = MessageLog.objects.filter(
         user=OuterRef("pk"),
         template="reminders/mfa_setup_nudge",
         status__in=[MessageLog.Status.QUEUED, MessageLog.Status.SENT],
         created_at__gte=now - MFA_NUDGE_INTERVAL,
     )
+
     users = (
         User.objects.filter(is_active=True, created_at__lte=now - timedelta(days=1))
         .filter(
@@ -141,6 +157,7 @@ def send_mfa_setup_nudges() -> int:
         .filter(_has_factor=False, _has_membership=True, _recent=False)
         .only("id")
     )
+
     week = now.strftime("%G-W%V")
     sent = 0
     for user in users.iterator():
@@ -151,4 +168,5 @@ def send_mfa_setup_nudges() -> int:
             sent += 1
         except Exception:  # noqa: BLE001
             logger.exception("mfa nudge failed user=%s", user.id)
+
     return sent

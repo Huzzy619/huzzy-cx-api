@@ -45,6 +45,7 @@ def local_time(ctx: ToolContext, at: datetime) -> str:
         return f"{local:%H:%M} today"
     if (local.date() - today).days == 1:
         return f"{local:%H:%M} tomorrow"
+
     return f"{local:%H:%M} {local:%a %d %b}"
 
 
@@ -55,6 +56,7 @@ def check_until(until: datetime | None) -> None:
 
     if until is None:
         return
+
     now = timezone.now()
     if until <= now:
         raise StepBlocked("That end time has passed. Pick a time in the future.")

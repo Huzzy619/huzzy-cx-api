@@ -51,22 +51,27 @@ class CorrelationIdMiddleware(_DualModeMiddleware):
         incoming = request.headers.get(self.header_name, "").strip()
         correlation_id = incoming or f"corr_{uuid.uuid4().hex}"
         request.correlation_id = correlation_id
+
         return correlation_id, correlation_id_var.set(correlation_id)
 
     def handle(self, request, get_response):
         correlation_id, token = self._begin(request)
+
         try:
             response = get_response(request)
         finally:
             correlation_id_var.reset(token)
+
         response[self.header_name] = correlation_id
         return response
 
     async def ahandle(self, request, get_response):
         correlation_id, token = self._begin(request)
+
         try:
             response = await get_response(request)
         finally:
             correlation_id_var.reset(token)
+
         response[self.header_name] = correlation_id
         return response

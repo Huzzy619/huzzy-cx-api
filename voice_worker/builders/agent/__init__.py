@@ -24,4 +24,5 @@ def __getattr__(name: str) -> Any:
             "AgentClassBuilder": AgentClassBuilder,
             "KoraVoiceAgent": KoraVoiceAgent,
         }[name]
+
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

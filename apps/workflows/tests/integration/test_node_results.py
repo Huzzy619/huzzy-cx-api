@@ -8,13 +8,13 @@ from django.test import override_settings
 
 from apps.actions.models import ActionRequest
 from apps.actions.services.decisions import approve_action
-from apps.integrations.services.execute import ExecuteResult
+from apps.integrations.services.tools.execute import ExecuteResult
 from apps.interactions.models import InteractionAssignment
 from apps.routing.services.escalate import HandoffOutcome
 from apps.workflows.models import WorkflowRun
-from apps.workflows.services.nodes import apply_node
+from apps.workflows.services.execution.nodes import apply_node
+from apps.workflows.services.execution.runs import create_run, run_path
 from apps.workflows.services.publish import publish_definition, save_draft
-from apps.workflows.services.runs import create_run, run_path
 from apps.workflows.tests.integration.test_s12_workflows import (
     _definition,
     _graph,
@@ -33,9 +33,11 @@ async def _run(organisation, interaction=None) -> WorkflowRun:
         definition_id=definition.id,
         document=_graph(*_line()),
     )
+
     await publish_definition(
         organisation_id=organisation.id, definition_id=definition.id, user_id=None
     )
+
     return await create_run(
         organisation_id=organisation.id,
         definition_id=definition.id,
@@ -121,11 +123,13 @@ async def test_a_rejected_handover_is_a_failure(
     queue = await factories.QueueFactory.create(
         organisation=organisation, contact_centre=contact_centre
     )
+
     with patch(
         "apps.routing.services.escalate.escalate_interaction",
         AsyncMock(return_value=HandoffOutcome(status="rejected")),
     ):
         result = await _apply(run, _node("desk", "human", queue=queue.id))
+
     assert result["output"]["error_code"] == "handover_rejected"
     assert (await _step(run, "desk")).status == "failed"
 
@@ -157,6 +161,7 @@ async def test_a_handover_records_the_queue_that_was_really_used(
         AsyncMock(return_value=outcome),
     ):
         result = await _apply(run, _node("desk", "human", queue=asked))
+
     assert result["output"]["queue"] == str(used)
 
 
@@ -174,6 +179,7 @@ async def test_a_customer_already_offered_to_someone_is_not_offered_again(
     escalate = AsyncMock()
     with patch("apps.routing.services.escalate.escalate_interaction", escalate):
         result = await _apply(run, _node("desk", "human", queue=queue.id))
+
     escalate.assert_not_awaited()
     assert result["output"]["ok"] is True
     assert result["output"]["assignment_id"] == str(offer.id)
@@ -210,6 +216,7 @@ async def test_first_of_two_approvals_does_not_resume_the_workflow(
             f"hra:{request.id}"
         ]
         await approve("finance")
+
     assert signal.await_args_list[-1].kwargs["workflow_id"] == f"dagrun:{run.id}"
 
 
@@ -225,9 +232,11 @@ async def test_an_action_that_failed_is_not_a_success(
         status=status, structured_result={}, speech_hint="", invocation_id=run.id
     )
     with patch(
-        "apps.workflows.services.nodes.execute_tool", AsyncMock(return_value=result)
+        "apps.workflows.services.execution.nodes.execute_tool",
+        AsyncMock(return_value=result),
     ):
         output = (await _apply(run, _node("act", "action", operation="x")))["output"]
+
     assert output["ok"] is ok
     assert output.get("error_code") == (None if ok else "action_failed")
     assert (await _step(run, "act")).status == ("succeeded" if ok else "failed")

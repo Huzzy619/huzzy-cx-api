@@ -20,10 +20,12 @@ def new_reference() -> str:
 
 def cases_for(*, organisation_id, status: str = "", customer_id=None):
     qs = SupportCase.objects.filter(organisation_id=organisation_id)
+
     if status:
         qs = qs.filter(status=status)
     if customer_id:
         qs = qs.filter(customer_id=customer_id)
+
     return qs.order_by("-created_at", "-id")
 
 
@@ -33,6 +35,7 @@ async def get_case(*, organisation_id, case_id) -> SupportCase:
     ).afirst()
     if row is None:
         raise NotFoundError("Support case not found.")
+
     return row
 
 
@@ -53,6 +56,7 @@ def open_case(
         ).exists()
     ):
         raise ValidationError("Customer not found in this organisation.")
+
     try:
         return SupportCase.objects.create(
             organisation_id=organisation_id,
@@ -75,8 +79,10 @@ def update_case(*, organisation_id, case_id, data: dict) -> SupportCase:
     )
     if row is None:
         raise NotFoundError("Support case not found.")
+
     for name in ("subject", "status", "external_reference"):
         if data.get(name) is not None:
             setattr(row, name, str(data[name]).strip())
+
     row.save()
     return row

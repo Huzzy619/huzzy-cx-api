@@ -22,7 +22,7 @@ from apps.common.outbox import write_outbox_event
 from apps.common.tenancy import assert_same_organisation
 from apps.contact_centres.models import Queue
 from apps.interactions.models import Interaction, InteractionAssignment
-from apps.interactions.services.events import STATUS_EVENT_TYPES
+from apps.interactions.services.lifecycle.events import STATUS_EVENT_TYPES
 from apps.interactions.state import is_transition_allowed
 from apps.routing.locks import ranked_available, reserve_agent, unlock_agent
 from apps.routing.models import RoutingAttempt
@@ -56,22 +56,33 @@ class HandoffOutcome:
 
 
 def queue_is_open(queue: Queue, *, now: datetime | None = None) -> bool:
+    """Whether the queue is within its hours, in the contact centre's time zone.
+
+    No hours set means always open. A day missing from the hours means closed.
+    """
+
     hours = queue.business_hours or {}
     if not hours:
         return True
+
     centre_tz = "Africa/Lagos"
+
     if queue.contact_centre_id and getattr(queue, "contact_centre", None):
         centre_tz = queue.contact_centre.timezone or centre_tz
+
     try:
         zone = ZoneInfo(centre_tz)
     except Exception:
         zone = ZoneInfo("Africa/Lagos")
+
     local = (now or timezone.now()).astimezone(zone)
     window = hours.get(local.strftime("%a").lower()[:3])
     if not window or len(window) != 2:
         return False
+
     start = datetime.strptime(window[0], "%H:%M").time()
     end = datetime.strptime(window[1], "%H:%M").time()
+
     return start <= local.time() <= end
 
 
@@ -80,6 +91,7 @@ def step(interaction: Interaction, target: str) -> None:
         return
     if not is_transition_allowed(interaction.status, target):
         return
+
     interaction.status = target
     interaction.save(update_fields=["status", "updated_at"])
     event_type = STATUS_EVENT_TYPES.get(target)
@@ -106,15 +118,23 @@ def _enter_ringing(interaction: Interaction, queue: Queue) -> None:
 
 
 async def _eligible(queue: Queue, *, exclude: frozenset) -> list:
+    """Agents who could take a conversation from this queue, best first.
+
+    They must meet every skill the queue asks for. For "longest idle" the order
+    comes from Redis, and anyone missing there goes last.
+    """
+
     from apps.agents.models import AgentQueueMembership
 
     requirements = [row async for row in queue.requirements.all()]
+
     memberships = (
         AgentQueueMembership.objects.select_related("agent")
         .prefetch_related("agent__skill_assignments")
         .filter(queue=queue, agent__status=AgentProfile.Status.ACTIVE)
         .order_by("priority", "agent_id")
     )
+
     agents = []
     async for membership in memberships:
         agent = membership.agent
@@ -122,11 +142,14 @@ async def _eligible(queue: Queue, *, exclude: frozenset) -> list:
             continue
         if requirements and not _meets(agent, requirements):
             continue
+
         agents.append(agent)
+
     if queue.routing_strategy == Queue.RoutingStrategy.LONGEST_IDLE:
         ranked = await ranked_available(queue.id)
         order = {agent_id: index for index, agent_id in enumerate(ranked)}
         agents.sort(key=lambda agent: order.get(str(agent.id), 10**9))
+
     return agents
 
 
@@ -195,9 +218,12 @@ def _commit_overflow(
     interaction = _locked(interaction_id)
     if interaction.is_terminal:
         return HandoffOutcome(status="rejected", fallback_message=_CALL_ENDED)
+
     queue = Queue.objects.get(pk=queue_id)
+
     if handoff_requested:
         _handoff_requested(interaction, queue, reason=reason, has_agents=bool(ranking))
+
     _record_attempt(
         interaction=interaction,
         queue=queue,
@@ -205,6 +231,7 @@ def _commit_overflow(
         ranking=ranking,
         started=started,
     )
+
     write_outbox_event(
         organisation=interaction.organisation,
         aggregate_type="interaction",
@@ -216,12 +243,14 @@ def _commit_overflow(
         },
         correlation_id=interaction.correlation_id,
     )
+
     logger.info(
         "handoff overflow queue=%s action=%s correlation=%s",
         queue.id,
         queue.overflow_action,
         interaction.correlation_id,
     )
+
     return HandoffOutcome(
         status=OVERFLOW,
         queue_id=queue.id,
@@ -245,10 +274,12 @@ def _commit_offer(
     interaction = _locked(interaction_id)
     if interaction.is_terminal:
         return None
+
     queue = Queue.objects.get(pk=queue_id)
     agent = AgentProfile.objects.get(pk=agent_id)
     _handoff_requested(interaction, queue, reason=reason, has_agents=True)
     _enter_ringing(interaction, queue)
+
     assignment = InteractionAssignment.objects.create(
         interaction=interaction,
         queue=queue,
@@ -256,6 +287,7 @@ def _commit_offer(
         status=InteractionAssignment.Status.OFFERED,
         reason=reason,
     )
+
     _record_attempt(
         interaction=interaction,
         queue=queue,
@@ -264,6 +296,7 @@ def _commit_offer(
         ranking=ranking,
         started=started,
     )
+
     write_outbox_event(
         organisation=interaction.organisation,
         aggregate_type="interaction",
@@ -276,6 +309,7 @@ def _commit_offer(
         },
         correlation_id=interaction.correlation_id,
     )
+
     return interaction, assignment
 
 
@@ -290,18 +324,21 @@ async def _publish_offer(interaction, assignment) -> None:
         "status": assignment.status,
         "screen_pop": await build_screen_pop(interaction),
     }
+
     await broadcast_agent_event(
         organisation_id=interaction.organisation_id,
         agent_id=assignment.agent_id,
         event_type="interaction.assignment_offered",
         payload=payload,
     )
+
     await publish_workspace_frame(
         organisation_id=interaction.organisation_id,
         agent_id=assignment.agent_id,
         frame="offer.created",
         payload=payload,
     )
+
     from apps.routing.offer_push import notify_offer_created
 
     await notify_offer_created(interaction, assignment)
@@ -310,8 +347,10 @@ async def _publish_offer(interaction, assignment) -> None:
 async def _resolve_queue(interaction: Interaction, candidate_id) -> Queue | None:
     queues = Queue.objects.select_related("contact_centre").filter(is_active=True)
     queue = None
+
     if candidate_id is not None:
         queue = await queues.filter(pk=candidate_id).afirst()
+
     if queue is None and interaction.contact_centre_id:
         # Simulation / misconfigured agents: fall back to the centre's first queue.
         queue = (
@@ -319,6 +358,7 @@ async def _resolve_queue(interaction: Interaction, candidate_id) -> Queue | None
             .order_by("created_at")
             .afirst()
         )
+
     return queue
 
 
@@ -330,6 +370,14 @@ async def escalate_interaction(
     reason: str = "",
     exclude_agent_ids: frozenset = frozenset(),
 ) -> HandoffOutcome:
+    """Offer a conversation to the best free agent, or use the queue's overflow.
+
+    Agents are tried in ranked order. Each is reserved first, so two conversations
+    cannot both win the same person, and released if the call ended meanwhile. A
+    closed queue goes straight to overflow. The caller always gets words to say,
+    whatever happened.
+    """
+
     started = time.perf_counter()
     current = await Interaction.objects.select_related("organisation").aget(
         pk=interaction.pk
@@ -342,10 +390,12 @@ async def escalate_interaction(
     )
     if queue is None:
         return HandoffOutcome(status="rejected", fallback_message=_NO_QUEUE_FALLBACK)
+
     assert_same_organisation(
         organisation=current.organisation,
         objects=[("queue", queue)],
     )
+
     if not queue_is_open(queue):
         return await _commit_overflow(
             interaction_id=current.id,
@@ -368,6 +418,7 @@ async def escalate_interaction(
         if not won:
             logger.info("reserve rejected agent=%s reason=%s", agent.id, detail)
             continue
+
         offered = await _commit_offer(
             interaction_id=current.id,
             queue_id=queue.id,
@@ -376,19 +427,23 @@ async def escalate_interaction(
             ranking=ranking,
             started=started,
         )
+
         if offered is None:
             await _unlock(
                 agent_id=agent.id, queue_id=queue.id, interaction_id=current.id
             )
             return HandoffOutcome(status="rejected", fallback_message=_CALL_ENDED)
+
         offered_interaction, assignment = offered
         await _publish_offer(offered_interaction, assignment)
+
         return HandoffOutcome(
             status=AGENT_RESERVED,
             queue_id=queue.id,
             assignment_id=assignment.id,
             reserved_agent_id=agent.id,
         )
+
     return await _commit_overflow(
         interaction_id=current.id,
         queue_id=queue.id,
@@ -413,6 +468,7 @@ async def offer_when_someone_is_free(*, interaction: Interaction, reason: str) -
         return False
     if not await _eligible(queue, exclude=frozenset()):
         return False
+
     outcome = await escalate_interaction(
         interaction=current, queue_id=queue.pk, reason=reason
     )

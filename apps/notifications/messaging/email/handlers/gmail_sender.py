@@ -1,3 +1,5 @@
+"""Sends email through Gmail's SMTP server."""
+
 from django.conf import settings
 
 from apps.notifications.messaging.email.handlers.smtp_sender import (
@@ -17,6 +19,7 @@ class GmailSender(SmtpSender):
         password = settings.EMAIL_PASSWORD
         if not user or not password:
             raise ProviderNotConfiguredError("EMAIL_PASSWORD is not set.")
+
         return SmtpServer(
             host="smtp.gmail.com",
             port=465,

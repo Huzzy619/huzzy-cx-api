@@ -10,16 +10,16 @@ from apps.agents.models import SupervisorIntervention
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.interactions.models import Interaction, InteractionAssignment
-from apps.interactions.services.events import mark_completed
+from apps.interactions.services.lifecycle.events import mark_completed
 from apps.routing.bridge import drop_ai_from_live_room, mint_room_token
 from apps.routing.context import handoff_reason, summary_line, verification_state
 from apps.routing.screen_pop import build_screen_pop
 from apps.routing.services import accept_assignment, reject_assignment
 from apps.routing.services.escalate import step
-from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
+from apps.telephony.services.livekit.media_plane import SELF_HOSTED, media_plane
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.hangup import hang_up_call
-from apps.voice_agents.services.sessions import end_human_leg, mark_ai_leg_ended
+from apps.voice_agents.services.sessions.facade import end_human_leg, mark_ai_leg_ended
+from apps.voice_agents.services.sessions.hangup import hang_up_call
 from apps.workforce.models import AgentProfile
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ async def agent_for_principal(*, organisation_id, user_id) -> AgentProfile:
     ).afirst()
     if agent is None:
         raise NotFoundError("No active agent profile for this user.")
+
     return agent
 
 
@@ -47,15 +48,26 @@ async def _voice_session(interaction_id) -> VoiceSession | None:
 async def accept_offer(
     *, assignment_id, agent: AgentProfile, device_session_id=None
 ) -> dict:
+    """Put the agent who accepted into the live call.
+
+    Media credentials are checked before accepting, so nobody wins a call they
+    cannot join. The AI agent is then removed from the room. If that fails the
+    person still joins, and the answer says so. From here on the person's side is
+    transcribed.
+    """
+
     assignment = await InteractionAssignment.objects.filter(pk=assignment_id).afirst()
     if assignment is None:
         raise NotFoundError("Offer not found.")
+
     session = await _voice_session(assignment.interaction_id)
     room_name = session.room_name if session else ""
     plane = media_plane(session.media_plane if session else SELF_HOSTED)
+
     if room_name:
         # Checked before accepting, so a misconfiguration leaves the offer open.
         plane.require_token_credentials()
+
     accepted = await accept_assignment(
         assignment=assignment, agent=agent, device_session_id=device_session_id
     )
@@ -64,6 +76,7 @@ async def accept_offer(
     token = ""
     removed: list[str] = []
     assistant_removed = True
+
     if room_name:
         token = mint_room_token(
             plane=plane,
@@ -71,6 +84,7 @@ async def accept_offer(
             identity=f"softphone-{agent.id}",
             publish=True,
         )
+
         # A phone's leg gets a rejoin grace if the app dies mid-call (M07).
         from apps.routing.calls import remember_leg
 
@@ -82,12 +96,16 @@ async def accept_offer(
             room_name=room_name,
             device_session_id=device_session_id,
         )
+
         try:
             removed = await drop_ai_from_live_room(plane, room_name)
         except Exception:  # noqa: BLE001 - the human still joins; say so
             logger.exception("Failed to remove the assistant from %s", room_name)
             assistant_removed = False
-        await _transcribe_from_here(session, accepted.interaction_id)
+
+        if session is not None:
+            await _transcribe_from_here(session, accepted.interaction_id)
+
     return {
         "assignment_id": accepted.id,
         "interaction_id": accepted.interaction_id,
@@ -102,9 +120,10 @@ async def accept_offer(
 async def _transcribe_from_here(session: VoiceSession, interaction_id) -> None:
     """The assistant's own transcript stops when it leaves the call."""
 
-    from apps.telephony.services.person_call import send_scribe
+    from apps.telephony.services.direct_calls.person_call import send_scribe
 
     interaction = await Interaction.objects.aget(pk=interaction_id)
+
     try:
         await send_scribe(session=session, interaction=interaction)
     except Exception:  # noqa: BLE001 - the agent is on the call either way
@@ -118,6 +137,7 @@ async def list_offers(*, organisation_id, user_id) -> list[dict]:
         )
     except NotFoundError:
         return []
+
     rows = InteractionAssignment.objects.filter(
         agent=agent,
         status=InteractionAssignment.Status.OFFERED,
@@ -130,6 +150,7 @@ async def list_offers(*, organisation_id, user_id) -> list[dict]:
             .order_by("-started_at")
             .afirst()
         )
+
         trace = list(session.decision_trace or []) if session else []
         offers.append(
             {
@@ -150,6 +171,7 @@ async def list_offers(*, organisation_id, user_id) -> list[dict]:
                 "verification_state": await verification_state(row.interaction),
             }
         )
+
     return offers
 
 
@@ -159,6 +181,7 @@ def offer_timeout_seconds() -> int:
 
 async def expire_stale_offers() -> int:
     """Time out unanswered offers (INT-62); routing then offers the next agent."""
+
     from apps.routing.services import timeout_assignment
 
     cutoff = timezone.now() - timedelta(seconds=offer_timeout_seconds())
@@ -172,6 +195,7 @@ async def expire_stale_offers() -> int:
             count += 1
         except Exception:  # noqa: BLE001 - one bad row must not stop the sweep
             logger.exception("Could not time out offer %s", assignment.pk)
+
     return count
 
 
@@ -181,6 +205,7 @@ async def reject_offer(*, assignment_id, agent: AgentProfile, reason: str = "") 
     ).afirst()
     if assignment is None:
         raise NotFoundError("Offer not found.")
+
     rejected = await reject_assignment(assignment=assignment, reason=reason)
     return {"assignment_id": rejected.id, "status": rejected.status}
 
@@ -191,6 +216,7 @@ async def screen_pop_for(*, organisation_id, interaction_id) -> dict:
     ).afirst()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
+
     return await build_screen_pop(interaction)
 
 
@@ -207,6 +233,7 @@ async def wrap_up_interaction(
         code=code,
         notes=notes,
     )
+
     # The agent may confirm before the caller has dropped.
     async for session in VoiceSession.objects.filter(
         interaction_id=interaction_id, ai_leg_ended_at__isnull=False
@@ -214,6 +241,7 @@ async def wrap_up_interaction(
         # Disconnect a caller who is still in the room, then close our side.
         await hang_up_call(session)
         await end_human_leg(session=session, reason="wrap_up")
+
     return finished
 
 
@@ -232,17 +260,20 @@ def _complete_wrap_up(
     )
     if interaction is None:
         raise NotFoundError("Interaction not found.")
+
     if interaction.status not in {
         Interaction.Status.IN_PROGRESS,
         Interaction.Status.WRAP_UP,
     }:
         raise ValidationError("Wrap-up is only available on a live human call.")
+
     metadata = dict(interaction.metadata or {})
     metadata["wrap_up_notes"] = notes
     interaction.metadata = metadata
     interaction.disposition_code = code
     interaction.save(update_fields=["metadata", "disposition_code", "updated_at"])
     step(interaction, Interaction.Status.WRAP_UP)
+
     return mark_completed.sync(interaction_id=interaction.id)
 
 
@@ -252,6 +283,7 @@ async def listen_to_interaction(*, organisation_id, user_id, interaction_id) -> 
     ).afirst()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
+
     session = await _voice_session(interaction.id)
     room_name = session.room_name if session else ""
     plane = media_plane(session.media_plane if session else SELF_HOSTED)
@@ -265,12 +297,14 @@ async def listen_to_interaction(*, organisation_id, user_id, interaction_id) -> 
         if room_name
         else ""
     )
+
     await SupervisorIntervention.objects.acreate(
         organisation_id=organisation_id,
         interaction=interaction,
         supervisor_id=user_id,
         action="listen",
     )
+
     return {
         "room_name": room_name,
         "token": token,

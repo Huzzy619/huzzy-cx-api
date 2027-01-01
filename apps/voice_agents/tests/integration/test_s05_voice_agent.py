@@ -9,12 +9,12 @@ from apps.ai_core.decisions import decide_choice, decide_escalation
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     end_voice_session,
     initialize_voice_session,
     publish_voice_agent_version,
 )
-from apps.voice_agents.services.tool_policy import split_tool_allowlist
+from apps.voice_agents.services.tools.policy import split_tool_allowlist
 from testkit import factories
 from voice_worker.call.dtmf import DtmfBuffer
 from voice_worker.call.triage import apply_handoff_decision
@@ -87,6 +87,7 @@ class _Client:
                 # Default Noul stay low; Choice confidence drives handoff in
                 # the classic tests unless a test injects explicit nouls.
                 answers[qid] = _NoulAnswer(0.05)
+
         return _Response(answers)
 
 
@@ -112,7 +113,7 @@ def test_unverified_allowlist_omits_protected_tools():
     assert verified == _ALLOWLIST
 
 
-# Unlocking tools after verification: voice_worker/tests/test_call_scope.py.
+# Unlocking tools after verification: voice_worker/tests/agent/test_call_scope.py.
 
 
 def test_dtmf_submits_four_digits_or_a_hash():
@@ -141,6 +142,7 @@ async def test_disabled_jev_is_a_miss_and_does_not_interrupt():
         speak=speak,
         handoff=handoff,
     )
+
     assert decision.source == "disabled"
     assert decision.route == "continue"
     assert applied is False
@@ -166,6 +168,7 @@ async def test_classifier_exception_is_a_miss_and_does_not_interrupt(monkeypatch
         speak=speak,
         handoff=handoff,
     )
+
     assert decision.source == "jev_miss"
     assert decision.trace["node"] == "route"
     assert applied is False
@@ -191,14 +194,17 @@ async def test_high_confidence_handoff_interrupts_once(monkeypatch):
         speak=speak,
         handoff=handoff,
     )
+
     assert decision.source == "jev"
     assert decision.route == "handoff"
     assert applied is True
+
     assert seen == [
         "handoff",
         "interrupt",
         "I'll connect you with a colleague now.",
     ]
+
     assert seen.count("handoff") == 1
     assert seen.count("interrupt") == 1
 
@@ -222,6 +228,7 @@ async def test_low_confidence_handoff_is_a_miss(monkeypatch):
         speak=speak,
         handoff=handoff,
     )
+
     assert decision.source == "jev_low_confidence"
     assert decision.route == "continue"
     assert applied is False
@@ -236,6 +243,7 @@ def test_voice_worker_has_no_langgraph_import():
         if ".venv" not in path.parts
         and "langgraph" in path.read_text(encoding="utf-8").lower()
     ]
+
     assert offenders == []
 
 
@@ -247,6 +255,7 @@ def published_agent(db, organisation, contact_centre):
     version = factories.VoiceAgentVersionFactory(voice_agent=agent, version=1)
     publish_voice_agent_version.sync(version=version)
     agent.refresh_from_db()
+
     return agent
 
 
@@ -258,6 +267,7 @@ async def test_initialize_keeps_the_version_used_at_start(
         provider_call_id="provider-call-s05-pin",
         room_name="room-s05-pin",
     )
+
     pinned = started.voice_agent_version_id
     later = await factories.VoiceAgentVersionFactory.create(
         voice_agent=published_agent, version=2
@@ -271,6 +281,7 @@ async def test_initialize_keeps_the_version_used_at_start(
         provider_call_id="provider-call-s05-pin",
         room_name="room-s05-pin",
     )
+
     assert again.id == started.id
     assert again.voice_agent_version_id == pinned
     assert again.voice_agent_version_id != later.id
@@ -288,16 +299,18 @@ async def test_hangup_completes_the_interaction(voice_session):
 
 
 async def test_triage_appends_a_decision_trace(voice_session):
-    from apps.voice_agents.services.triage import triage_voice_turn
+    from apps.voice_agents.services.handoff.triage import triage_voice_turn
 
     with override_settings(JEV_ENABLED=False, TYPESAFE_API_KEY=""):
         result = await triage_voice_turn(
             session=voice_session, transcript="What is my balance?"
         )
+
     await voice_session.arefresh_from_db()
     assert result["route"] == "continue"
     assert voice_session.decision_trace[-1]["source"] == "disabled"
     assert voice_session.decision_trace[-1]["node"] == "route"
+
     # Timed, so the conversation timeline can place each check.
     from datetime import datetime
 
@@ -318,6 +331,7 @@ async def test_escalation_noul_trigger_can_handoff_without_choice(monkeypatch):
             nouls={"payment_dispute_raised": 0.92},
         ),
     )
+
     decision = await decide_escalation(
         transcript="This charge is wrong and I dispute it",
         trigger_conditions={
@@ -325,6 +339,7 @@ async def test_escalation_noul_trigger_can_handoff_without_choice(monkeypatch):
             "payment_dispute_raised": True,
         },
     )
+
     assert decision.route == "handoff"
     assert decision.source == "jev"
     assert decision.signals["payment_dispute_raised"] >= 0.9
@@ -362,6 +377,7 @@ async def test_frustration_score_can_handoff(monkeypatch):
             scores={"anger_or_frustration_detected": (2.0, 0.88)},
         ),
     )
+
     decision = await decide_escalation(
         transcript="This is ridiculous, I am furious",
         trigger_conditions={"anger_or_frustration_detected": True},
@@ -373,7 +389,7 @@ async def test_frustration_score_can_handoff(monkeypatch):
 async def test_the_latest_check_records_whether_its_handoff_found_a_person(
     voice_session,
 ):
-    from apps.voice_agents.services.triage import record_handoff_outcome
+    from apps.voice_agents.services.handoff.triage import record_handoff_outcome
 
     voice_session.decision_trace = [{"route": "continue"}, {"route": "handoff"}]
     await voice_session.asave(update_fields=["decision_trace"])

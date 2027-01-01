@@ -31,6 +31,7 @@ class SecurityAuditEventRead(Schema):
         label = getattr(obj, "_actor_label", None)
         if label:
             return label
+
         return obj.actor_id or "System"
 
     @staticmethod
@@ -76,6 +77,7 @@ class AuditEventRead(Schema):
             return label
         if obj.actor_id:
             return obj.actor_id
+
         return obj.actor_type.replace("_", " ").title()
 
     @staticmethod

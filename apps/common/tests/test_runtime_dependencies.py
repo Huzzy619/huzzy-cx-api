@@ -28,18 +28,22 @@ def runtime_packages() -> set[str]:
     packages = {row["name"]: row for row in tomllib.loads(LOCK.read_text())["package"]}
     pending: list[tuple[str, frozenset[str]]] = [(PROJECT, frozenset())]
     visited: set[tuple[str, frozenset[str]]] = set()
+
     while pending:
         name, extras = pending.pop()
         if (name, extras) in visited:
             continue
+
         visited.add((name, extras))
         row = packages[name]
         dependencies = list(row.get("dependencies", []))
         for extra in extras:
             dependencies += row.get("optional-dependencies", {}).get(extra, [])
+
         pending += [
             (item["name"], frozenset(item.get("extra", []))) for item in dependencies
         ]
+
     return {name for name, _ in visited}
 
 

@@ -128,12 +128,15 @@ def parse(raw: str | None) -> PageContext | None:
 
     if not raw:
         return None
+
     try:
         data = json.loads(raw)
     except TypeError, ValueError:
         return None
+
     if not isinstance(data, dict):
         return None
+
     try:
         return PageContext.model_validate(data)
     except ValidationError:

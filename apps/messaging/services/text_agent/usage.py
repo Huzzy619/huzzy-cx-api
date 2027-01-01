@@ -7,14 +7,14 @@ from django.conf import settings
 from apps.billing.models import CreditLedgerEntry, OrgCreditWallet
 from apps.billing.plan_catalog import included_ai_messaging_credits
 from apps.billing.services import events as billing_events
-from apps.billing.services.credits import spend_up_to
-from apps.billing.services.entitlements import plan_code_for_organisation
-from apps.billing.services.usage import record_usage
+from apps.billing.services.lago.usage import record_usage
+from apps.billing.services.plans.entitlements import plan_code_for_organisation
+from apps.billing.services.wallet.credits import spend_up_to
 from apps.common.db import atomic_core
 from apps.messaging.models import TextAgentTurn
 from apps.organisations.models import Organisation
 from apps.voice_agents.models import WorkspaceUsageCounter
-from apps.voice_agents.services.suites import current_month
+from apps.voice_agents.services.testing.suites import current_month
 
 METRIC_CODE = "text_agent_tokens"
 # Tell owners and admins as each share of the monthly credits is used.
@@ -34,6 +34,7 @@ class Allowance:
 
 async def allowance_for(organisation_id) -> Allowance:
     plan_code = await plan_code_for_organisation(organisation_id=organisation_id)
+
     used = (
         await WorkspaceUsageCounter.objects.filter(
             organisation_id=organisation_id, month=current_month()
@@ -41,11 +42,13 @@ async def allowance_for(organisation_id) -> Allowance:
         .values_list("text_agent_credits", flat=True)
         .afirst()
     )
+
     balance = (
         await OrgCreditWallet.objects.filter(organisation_id=organisation_id)
         .values_list("balance", flat=True)
         .afirst()
     )
+
     return Allowance(
         used=used or 0,
         included=included_ai_messaging_credits(plan_code),
@@ -56,12 +59,14 @@ async def allowance_for(organisation_id) -> Allowance:
 def credits_for(*, tokens: int, audio_seconds: float = 0) -> int:
     """Rounded up. Audio costs what dictation to Ask Kora costs."""
 
-    from apps.assistant.services.metering import voice_credits_for
+    from apps.assistant.services.runs.metering import voice_credits_for
 
     rate = settings.TEXT_AGENT_CREDITS_PER_1K_TOKENS
     credits = -(-tokens * rate // 1000) if tokens > 0 else 0
+
     if audio_seconds > 0:
         credits += voice_credits_for(int(audio_seconds) or 1, dictation=True)
+
     return int(credits)
 
 
@@ -72,10 +77,12 @@ def finish_turn(*, turn: TextAgentTurn, included: int) -> None:
     stored = TextAgentTurn.objects.select_for_update().get(pk=turn.pk)
     if stored.status == TextAgentTurn.Status.ANSWERED:
         return
+
     turn.status = TextAgentTurn.Status.ANSWERED
     turn.claimed_at = None
     if turn.credits:
         _charge(turn, included=included)
+
     turn.save()
 
 
@@ -101,6 +108,7 @@ def _charge(turn: TextAgentTurn, *, included: int) -> None:
             ref_id=str(turn.pk),
             reason=CreditLedgerEntry.Reason.AI_MESSAGING,
         )
+
     record_usage.sync(
         organisation=organisation,
         metric_code=METRIC_CODE,
@@ -116,6 +124,7 @@ def _charge(turn: TextAgentTurn, *, included: int) -> None:
         aggregate_id=turn.pk,
         ref=str(turn.pk),
     )
+
     for percent in NOTICE_AT:
         mark = included * percent / 100
         if included and before < mark <= counter.text_agent_credits:

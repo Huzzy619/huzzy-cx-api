@@ -47,6 +47,7 @@ class PostCallEnrichmentWorkflow:
             "correlation_id": correlation_id,
             "organisation_id": organisation_id,
         }
+
         self.stage = "redact"
         await self._run(ensure_transcript_redacted, payload)
         self.stage = "core"
@@ -60,6 +61,7 @@ class PostCallEnrichmentWorkflow:
         )
         self.stage = "final"
         result = await self._run(finalize_postcall, payload, retry_policy=_ONCE)
+
         # Added in AK05: histories recorded before it replay without it.
         if workflow.patched("ask-kora-index"):
             self.stage = "index"
@@ -69,6 +71,7 @@ class PostCallEnrichmentWorkflow:
                 # Search is not worth failing the call's enrichment over;
                 # the sweep indexes it on its next run.
                 workflow.logger.warning("indexing failed; the sweep will retry")
+
         self.stage = "completed"
         return result
 

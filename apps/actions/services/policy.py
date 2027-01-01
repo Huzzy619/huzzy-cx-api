@@ -20,11 +20,15 @@ def roles_for_amount(tiers: list, amount: Decimal) -> list[str]:
         if raw in (None, ""):
             open_roles = roles
             continue
+
         bounded.append((Decimal(str(raw)), roles))
+
     bounded.sort(key=lambda item: item[0])
+
     for limit, roles in bounded:
         if amount <= limit:
             return roles
+
     return open_roles
 
 

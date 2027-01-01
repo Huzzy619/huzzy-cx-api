@@ -42,6 +42,11 @@ router = Router(tags=["desk"], auth=UniversalAuthBearer(allow_api_keys=False))
     "/interactions/{interaction_id}/conversation", response={200: DeskConversationOut}
 )
 async def get_conversation(request, interaction_id: UUID):
+    """The messages in a conversation, for the person handling it.
+
+    Used by: web Omnichannel; mobile conversation thread.
+    """
+
     try:
         return await conversation_for_desk(
             organisation_id=request.auth.organisation_id, interaction_id=interaction_id
@@ -52,6 +57,12 @@ async def get_conversation(request, interaction_id: UUID):
 
 @router.post("/interactions/{interaction_id}/messages", response={200: DeskSendOut})
 async def post_message(request, interaction_id: UUID, payload: DeskMessageInput):
+    """Send the customer a message or approved template, with an uploaded file if there
+    is one. The idempotency key stops a retry sending it twice.
+
+    Used by: web Omnichannel, message box; mobile conversation thread.
+    """
+
     try:
         return await send_from_desk(
             organisation_id=request.auth.organisation_id,
@@ -69,7 +80,10 @@ async def post_message(request, interaction_id: UUID, payload: DeskMessageInput)
     "/interactions/{interaction_id}/attachments", response={201: AttachmentUploadOut}
 )
 async def post_attachment(request, interaction_id: UUID, file: UploadedFile):
-    """Upload a photo (JPEG/PNG, 5 MB) or PDF (16 MB) to send in this conversation."""
+    """Upload a photo (JPEG/PNG, 5 MB) or PDF (16 MB) to send in this conversation.
+
+    Used by: mobile conversation thread.
+    """
 
     try:
         upload = await UploadDeskAttachmentService(
@@ -82,6 +96,7 @@ async def post_attachment(request, interaction_id: UUID, file: UploadedFile):
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, upload
 
 
@@ -92,7 +107,10 @@ async def post_attachment(request, interaction_id: UUID, file: UploadedFile):
 async def get_attachment(
     request, interaction_id: UUID, asset_id: UUID, response: HttpResponse
 ):
-    """A 5-minute link to one attachment; never cached."""
+    """A 5-minute link to one attachment; never cached.
+
+    Used by: mobile conversation thread.
+    """
 
     try:
         result = await attachment_url(
@@ -102,17 +120,28 @@ async def get_attachment(
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     response["Cache-Control"] = "no-store"
     return result
 
 
 @router.get("/me/preferences", response={200: dict})
 async def get_preferences(request):
+    """How the person likes their desk laid out.
+
+    Used by: web Profile and Omnichannel.
+    """
+
     return await GetDeskPreferencesService(user_id=request.auth.user_id).process()
 
 
 @router.put("/me/preferences", response={200: dict})
 async def put_preferences(request, payload: PreferenceInput):
+    """Save how the person likes their desk laid out.
+
+    Used by: web Profile and Omnichannel.
+    """
+
     return await UpdateDeskPreferencesService(
         user_id=request.auth.user_id, density=payload.density
     ).process()

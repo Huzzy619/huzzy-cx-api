@@ -10,8 +10,8 @@ from apps.voice_agents.repositories.voice_agent import (
     voice_agent_repository,
     voice_agent_version_repository,
 )
-from apps.voice_agents.services import studio
 from apps.voice_agents.services.control import ListVoiceAgentsService
+from apps.voice_agents.services.studio import drafts as studio
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -42,6 +42,7 @@ async def _agents(count):
             if status == Status.PUBLISHED:
                 agent.active_version = version
                 await agent.asave(update_fields=["active_version"])
+
     return organisation
 
 
@@ -55,8 +56,10 @@ async def _latest_one_by_one(organisation_id):
 def test_lists_do_not_query_per_agent():
     organisation = async_to_sync(_agents)(10)
     service = ListVoiceAgentsService(organisation_id=organisation.id)
+
     with CaptureQueriesContext(connection) as queries:
         listed = async_to_sync(service.process)()
+
     assert len(queries) == 3
     expected = async_to_sync(_latest_one_by_one)(organisation.id)
     assert [a.latest_version_id for a in listed] == [v and v.id for v in expected]
@@ -65,7 +68,9 @@ def test_lists_do_not_query_per_agent():
         overview = async_to_sync(studio.agents_overview)(
             organisation_id=organisation.id
         )
+
     assert len(queries) <= 7  # five kinds of record, and the transaction
+
     assert [(row["live_version"], row["has_draft"]) for row in overview[:5]] == [
         (None, False),
         (None, True),
@@ -73,5 +78,6 @@ def test_lists_do_not_query_per_agent():
         (1, True),
         (None, False),
     ]
+
     assert overview[3]["changes_ahead"] == 1
     assert {row["suite_status"] for row in overview} == {"never_run"}

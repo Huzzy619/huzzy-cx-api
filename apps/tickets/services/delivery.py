@@ -50,9 +50,11 @@ async def deliver_ticket(ticket_id) -> str:
     ticket = await _claim(ticket_id=ticket_id)
     if ticket is None:
         return "not_due"
+
     connection = await HelpDeskConnection.objects.select_related("tool__source").aget(
         organisation_id=ticket.organisation_id
     )
+
     try:
         provider = await provider_for(connection)
     except KoraError:
@@ -62,15 +64,19 @@ async def deliver_ticket(ticket_id) -> str:
             "The saved sign-in details can't be read.",
             ticket.maybe_sent,
         )
+
     outgoing = outgoing_ticket(ticket)
     # What we'd be left with if the next call never answers.
     maybe_sent = ticket.maybe_sent
+
     try:
         if maybe_sent:
             sent = await _find(provider, outgoing)
             if sent is not None:
                 return await _sent(ticket, connection, sent)
+
             maybe_sent = False
+
         return await _sent(ticket, connection, await provider.create(outgoing))
     except SignInRefusedError as exc:
         return await _wait_for_fix(ticket, connection, exc.message, maybe_sent)
@@ -106,6 +112,7 @@ def _claim(*, ticket_id) -> SupportCase | None:
     )
     if ticket is None:
         return None
+
     connection = HelpDeskConnection.objects.filter(
         organisation_id=ticket.organisation_id
     ).first()
@@ -113,11 +120,13 @@ def _claim(*, ticket_id) -> SupportCase | None:
         ticket.delivery_status = Delivery.KEPT
         ticket.save(update_fields=["delivery_status", "updated_at"])
         return None
+
     if connection.status != HelpDeskConnection.Status.CONNECTED:
         return None
     if ticket.claimed_until is not None:
         # The last worker stopped part-way through.
         ticket.maybe_sent = True
+
     ticket.claimed_until = now + _CLAIM
     ticket.attempts += 1
     ticket.provider = connection.provider
@@ -132,6 +141,7 @@ def _claim(*, ticket_id) -> SupportCase | None:
             "updated_at",
         ]
     )
+
     return ticket
 
 
@@ -155,6 +165,7 @@ async def _sent(ticket, connection, sent: SentTicket) -> str:
         last_sent_at=timezone.now(), last_error=""
     )
     progress = {}
+
     if sent.state is not None:
         progress = {
             "status": sent.state.status,
@@ -162,6 +173,7 @@ async def _sent(ticket, connection, sent: SentTicket) -> str:
             "external_updated_at": sent.state.changed_at,
             "status_checked_at": timezone.now(),
         }
+
     return await _finish(
         ticket,
         Delivery.SENT,
@@ -178,6 +190,7 @@ async def _try_later(ticket, error: str, *, maybe_sent: bool, wait=None) -> str:
         return await _finish(
             ticket, Delivery.FAILED, error=error, maybe_sent=maybe_sent
         )
+
     seconds = max(wait or 0, _WAITS[ticket.attempts - 1])
     return await _finish(
         ticket,
@@ -203,17 +216,26 @@ async def _wait_for_fix(ticket, connection, error: str, maybe_sent: bool) -> str
 
 
 def outgoing_ticket(ticket: SupportCase) -> OutgoingTicket:
+    """The ticket as it is sent to a help desk.
+
+    Who raised it and whether the customer was verified go in the private note,
+    which the customer does not see.
+    """
+
     interaction = ticket.interaction
     link = ""
     private = []
+
     if interaction is not None:
         base = settings.FRONTEND_URL.rstrip("/")
         link = f"{base}/app/interactions/{interaction.pk}"
         verified = "was" if interaction.customer_verified else "was not"
         private.append(f"The customer's identity {verified} verified.")
+
     who = ticket.raised_by.full_name if ticket.raised_by else "Kora's AI agent"
     private.insert(0, f"Raised by {who} in Kora.")
     kind = ticket.ticket_type
+
     return OutgoingTicket(
         reference=ticket.reference,
         subject=ticket.subject,
@@ -246,25 +268,29 @@ def queue_again(*, organisation_id, ticket_id) -> SupportCase:
         raise NotFoundError("Ticket not found.")
     if ticket.delivery_status in {Delivery.SENT, Delivery.SENDING}:
         return ticket
-    if ticket.interaction_id and ticket.interaction.is_simulation:
+    if ticket.interaction is not None and ticket.interaction.is_simulation:
         raise ValidationError("This ticket is from a test, so it isn't sent.")
+
     connection = HelpDeskConnection.objects.filter(
         organisation_id=organisation_id
     ).first()
     if connection is None or connection.status == HelpDeskConnection.Status.DRAFT:
         raise ValidationError("Connect a help desk first.")
+
     if ticket.delivery_status == Delivery.CHECK or (
         (ticket.provider, ticket.provider_account)
         != (connection.provider, connection.account)
     ):
         # The person has looked, or it is going somewhere new.
         ticket.maybe_sent = False
+
     ticket.delivery_status = Delivery.SENDING
     ticket.provider = connection.provider
     ticket.delivery_error = ""
     ticket.attempts = 0
     ticket.next_attempt_at = None
     ticket.save()
+
     return ticket
 
 
@@ -281,9 +307,11 @@ def mark_arrived(*, organisation_id, ticket_id, number: str) -> SupportCase:
         raise NotFoundError("Ticket not found.")
     if ticket.delivery_status != Delivery.CHECK:
         raise ValidationError("This ticket doesn't need checking.")
+
     ticket.delivery_status = Delivery.SENT
     ticket.external_reference = number.strip()
     ticket.maybe_sent = False
     ticket.delivery_error = ""
     ticket.save()
+
     return ticket

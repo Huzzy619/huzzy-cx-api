@@ -10,7 +10,7 @@ from typing import Any
 
 from livekit.agents import llm, stt, tts
 
-from voice_worker.builders.pipeline.custom_providers import (
+from voice_worker.builders.pipeline.custom.providers import (
     resolve_custom_llm,
     resolve_custom_stt,
     resolve_custom_tts,
@@ -51,6 +51,7 @@ class CustomLLM(ProviderSpec[ResolvedLlm, llm.LLM]):
         built = resolve_custom_llm(endpoint_id, **kwargs)
         if built is None:
             raise _unknown(self.layer, endpoint_id)
+
         return built
 
 
@@ -71,6 +72,7 @@ class CustomSTT(ProviderSpec[ResolvedStt, stt.STT]):
         built = resolve_custom_stt(endpoint_id, **kwargs)
         if built is None:
             raise _unknown(self.layer, endpoint_id)
+
         return built
 
 
@@ -91,4 +93,5 @@ class CustomTTS(ProviderSpec[ResolvedTts, tts.TTS]):
         built = resolve_custom_tts(endpoint_id, **kwargs)
         if built is None:
             raise _unknown(self.layer, endpoint_id)
+
         return built

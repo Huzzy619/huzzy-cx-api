@@ -14,7 +14,7 @@ from apps.campaigns.repositories.campaign import (
     outbound_campaign_repository,
     suppression_entry_repository,
 )
-from apps.campaigns.services import dialler
+from apps.campaigns.services.dialling import facade as dialler
 from apps.common.base_service import BaseService
 from apps.contact_centres.models import ChannelConnection
 from apps.contact_centres.repositories.contact_centre import (
@@ -37,6 +37,7 @@ class GetOrganisationService(BaseService):
         )
         if organisation is None:
             raise Http404
+
         return organisation
 
 
@@ -52,6 +53,7 @@ class GetCampaignService(BaseService):
         )
         if campaign is None:
             raise Http404
+
         return campaign
 
 
@@ -69,6 +71,7 @@ class GetActiveChannelService(BaseService):
         )
         if channel is None:
             raise Http404
+
         return channel
 
 
@@ -85,6 +88,7 @@ class GetVoiceAgentService(BaseService):
         )
         if agent is None:
             raise Http404
+
         return agent
 
 
@@ -115,6 +119,7 @@ class CreateCampaignService(BaseService):
         )
         if centre is None:
             raise Http404
+
         channel = await GetActiveChannelService(
             organisation_id=self.organisation_id,
             channel_id=payload.channel_connection_id,
@@ -139,6 +144,7 @@ class CreateCampaignService(BaseService):
                 raise ValidationError(
                     "Publish the workflow before binding it to a campaign."
                 )
+
         return await dialler.create_campaign(
             organisation=centre.organisation,
             contact_centre=centre,
@@ -444,6 +450,7 @@ async def _requesting_user(actor):
 
     if actor is None or isinstance(actor, User):
         return actor
+
     user_id = getattr(actor, "user_id", None)
     return await User.objects.filter(pk=user_id).afirst() if user_id else None
 
@@ -455,8 +462,14 @@ class CreateCallbackService(BaseService):
         self.actor = actor
 
     async def process(self, *args: Any, **kwargs: Any):
+        """Find the channel, queue and agent for a callback, then record it.
+
+        With no channel given, the one from the original conversation is used.
+        """
+
         payload = self.payload
         interaction = None
+
         if payload.interaction_id:
             interaction = await interaction_repository.afilter_first(
                 organisation_id=self.organisation_id,
@@ -476,10 +489,12 @@ class CreateCallbackService(BaseService):
             ).process()
         else:
             channel = interaction.channel_connection
+
         if channel is None:
             raise Http404
 
         queue = None
+
         if payload.queue_id:
             queue = await queue_repository.afilter_first(
                 organisation_id=self.organisation_id, id=payload.queue_id
@@ -488,6 +503,7 @@ class CreateCallbackService(BaseService):
                 raise Http404
 
         agent = None
+
         if payload.voice_agent_id:
             agent = await GetVoiceAgentService(
                 organisation_id=self.organisation_id,
@@ -527,6 +543,7 @@ class CancelCallbackService(BaseService):
         )
         if callback is None:
             raise Http404
+
         return await dialler.cancel_callback(
             callback=callback, reason=self.reason, actor=self.actor
         )

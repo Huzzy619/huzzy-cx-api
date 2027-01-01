@@ -33,9 +33,15 @@ router = Router(tags=["notifications"], auth=UniversalAuthBearer(allow_api_keys=
 
 @router.put("/devices", response=PushDeviceOut)
 async def register_device(request, payload: PushDeviceIn):
+    """Register or refresh this phone's push token and what it can receive.
+
+    Used by: mobile app start, Settings > Notifications and Settings > Calls.
+    """
+
     session_id = device_session(request)
     await rate_limits.check(request, "push_register", user_id=request.auth.user_id)
     client = client_for(request)
+
     return await RegisterPushDeviceService(
         user_id=request.auth.user_id,
         device_session_id=session_id,
@@ -47,6 +53,11 @@ async def register_device(request, payload: PushDeviceIn):
 
 @router.delete("/devices", response={204: None})
 async def unregister_device(request):
+    """Stop push notifications to this phone.
+
+    Used by: no app calls it yet; signing out already stops pushes to that phone.
+    """
+
     session_id = device_session(request)
     await UnregisterPushDeviceService(
         user_id=request.auth.user_id, device_session_id=session_id
@@ -56,7 +67,10 @@ async def unregister_device(request):
 
 @router.post("/devices/test", response=PushTestOut)
 async def send_test(request):
-    """Settings → Notifications → "Send test notification": this phone only."""
+    """Settings → Notifications → "Send test notification": this phone only.
+
+    Used by: mobile Settings > Notifications.
+    """
 
     session_id = device_session(request)
     await rate_limits.check(request, "push_test", user_id=request.auth.user_id)
@@ -72,7 +86,10 @@ async def send_test(request):
 async def register_activity_token(
     request, activity_id: UUID, payload: LiveActivityTokenIn
 ):
-    """The phone started the activity the server asked for; here is its update token."""
+    """The phone started the activity the server asked for; here is its update token.
+
+    Used by: mobile queue live activities, no screen of its own.
+    """
 
     device_session(request)
     return await RegisterLiveActivityTokenService(
@@ -83,7 +100,10 @@ async def register_activity_token(
 @router.post("/live-activities/{activity_id}/end", response=LiveActivityOut)
 async def end_activity(request, activity_id: UUID):
     """The person dismissed it: stop updating, and don't start it again for this
-    breach (the restart cooldown applies)."""
+    breach (the restart cooldown applies).
+
+    Used by: mobile queue live activities, when one is dismissed.
+    """
 
     device_session(request)
     return await EndLiveActivityService(

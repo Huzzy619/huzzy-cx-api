@@ -30,6 +30,7 @@ def handle_telephony_summary(ctx: PanelToolContext) -> PanelToolResult:
         return PanelToolResult(
             success=False, message=f"Organisation not found: {org_query}", data={}
         )
+
     return PanelToolResult(
         success=True,
         message="Telephony summary loaded.",

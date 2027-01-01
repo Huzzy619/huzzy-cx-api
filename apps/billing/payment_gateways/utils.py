@@ -12,11 +12,14 @@ def to_minor_units(
 
     if isinstance(amount, int):
         return amount
+
     value = Decimal(str(amount))
+
     if currency.upper() == "NGN":
         return int(
             (value * KOBO_PER_NAIRA).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
         )
+
     return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 

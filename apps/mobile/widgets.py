@@ -43,11 +43,14 @@ async def _queue_for(organisation_id, queue_id) -> Queue:
     """The queue asked for, or else the one with the most customers waiting."""
 
     queues = Queue.objects.filter(organisation_id=organisation_id, is_active=True)
+
     if queue_id:
         queue = await queues.filter(pk=queue_id).afirst()
         if queue is None:
             raise NotFoundError("Queue not found.")
+
         return queue
+
     busiest = None
     async for queue in queues.order_by("name"):
         waiting = await InteractionAssignment.objects.filter(
@@ -55,8 +58,10 @@ async def _queue_for(organisation_id, queue_id) -> Queue:
         ).acount()
         if busiest is None or waiting > busiest[0]:
             busiest = (waiting, queue)
+
     if busiest is None:
         raise NotFoundError("This workspace has no queues.")
+
     return busiest[1]
 
 
@@ -81,6 +86,7 @@ async def fleet_widget(auth: SecurityContext) -> dict:
     wallet = (
         await credits(org.id) if auth.has_permission(Permission.BILLING_READ) else None
     )
+
     return {
         "conversations": summary["conversations"],
         "ai_resolved_rate": summary["ai_resolved_rate"],
@@ -98,11 +104,13 @@ async def day_widget(auth: SecurityContext) -> dict:
     ).afirst()
     if agent is None:
         raise NotFoundError("No agent profile for this person.")
+
     org = await Organisation.objects.aget(id=auth.organisation_id)
     today = window("today", org.timezone)
     handled = await InteractionAssignment.objects.filter(
         agent=agent, status__in=HANDLED, assigned_at__gte=today.start
     ).acount()
+
     return {
         "presence": str(await get_presence(organisation_id=org.id, agent_id=agent.id)),
         "handled_today": handled,
@@ -115,10 +123,12 @@ async def day_widget(auth: SecurityContext) -> dict:
 async def summary(auth: SecurityContext, kind: str, queue_id=None) -> dict:
     _allowed(auth, kind)
     body = {"kind": kind, "generated_at": timezone.now()}
+
     if kind == "queue":
         body["queue"] = await queue_widget(auth, queue_id)
     elif kind == "fleet":
         body["fleet"] = await fleet_widget(auth)
     else:
         body["day"] = await day_widget(auth)
+
     return body

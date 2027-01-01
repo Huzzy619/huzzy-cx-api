@@ -12,6 +12,9 @@ from django.utils import timezone
 from apps.assistant.voices.catalogue import DEFAULT_SLUG
 from apps.common.models import BaseModel
 
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
+
 LONGEST_CALL_SECONDS = 600
 
 
@@ -59,6 +62,7 @@ class DemoAgent(BaseModel):
 
     if TYPE_CHECKING:
         voice_agent_id: UUID | None
+        facts: RelatedManager[DemoFact]
 
     slug = models.SlugField(max_length=40, unique=True)
     name = models.CharField(max_length=60, help_text="The tab on the home page.")

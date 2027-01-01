@@ -32,6 +32,11 @@ router = Router(tags=["developers"], auth=UniversalAuthBearer())
 
 @router.get("/api-scopes", response=list[ScopeRead])
 async def list_scopes(request):
+    """The permissions an API key can be given.
+
+    Used by: web Developer > API keys (/app/developer/api-keys), Create key.
+    """
+
     await require_key_manager(request.auth)
     return scopes_as_dicts()
 
@@ -39,6 +44,11 @@ async def list_scopes(request):
 @router.get("/api-keys", response=list[APIKeyRead])
 @paginate(PageEnvelope)
 async def list_keys(request):
+    """The organisation's API keys. The keys themselves are never shown again.
+
+    Used by: web Developer > API keys and Settings.
+    """
+
     await require_key_manager(request.auth)
     return await ListAPIKeysService(
         organisation_id=request.auth.organisation_id
@@ -47,11 +57,18 @@ async def list_keys(request):
 
 @router.post("/api-keys", response={201: APIKeyCreated})
 async def create_key(request, payload: APIKeyCreateInput):
+    """Create an API key. This is the only time the full key is returned.
+
+    Used by: web Developer > API keys.
+    """
+
     await require_key_manager(request.auth)
+
     try:
         scopes = validate_scopes(payload.scopes)
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     created = await CreateAPIKeyService(
         organisation_id=request.auth.organisation_id,
         user_id=request.auth.user_id,
@@ -60,11 +77,17 @@ async def create_key(request, payload: APIKeyCreateInput):
         expires_at=payload.expires_at,
         environment=payload.environment,
     ).process()
+
     return 201, created
 
 
 @router.delete("/api-keys/{key_id}", response=APIKeyRead)
 async def revoke_key(request, key_id: UUID):
+    """Revoke an API key, so it stops working.
+
+    Used by: web Developer > API keys.
+    """
+
     await require_key_manager(request.auth)
     return await RevokeAPIKeyService(
         organisation_id=request.auth.organisation_id, key_id=key_id

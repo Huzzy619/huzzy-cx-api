@@ -28,7 +28,14 @@ async def _spent(window: Window, frm, to) -> int:
 
 
 async def detect(window: Window) -> list[Candidate]:
+    """Spending jumped, or the credits will run out soon.
+
+    The run-out date uses the higher of today's and the usual spend, so it errs on
+    the early side. Running out soon is the more severe of the two.
+    """
+
     today = await _spent(window, window.frm, window.to)
+
     past = [
         float(
             await _spent(
@@ -39,6 +46,7 @@ async def detect(window: Window) -> list[Candidate]:
         )
         for n in range(1, DAYS + 1)
     ]
+
     wallet = await OrgCreditWallet.objects.filter(
         organisation_id=window.organisation_id
     ).afirst()
@@ -52,16 +60,19 @@ async def detect(window: Window) -> list[Candidate]:
     soon = days_left is not None and days_left <= RUN_OUT_DAYS and today >= MIN_CREDITS
     if not (jump or soon):
         return []
+
     run_out = (
         (window.to + timedelta(days=days_left)).date().isoformat()
         if days_left is not None
         else None
     )
+
     headline = (
         f"Credit spending up on {day_label(window)}"
         if jump
         else f"Credits run out in about {days_left} days"
     )
+
     return [
         Candidate(
             kind="cost_trend",

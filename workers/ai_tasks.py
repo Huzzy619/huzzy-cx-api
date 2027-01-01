@@ -33,7 +33,9 @@ TRANSCRIPT_MAX_WAITS = 12
 
 def _awaiting_transcript(interaction: Interaction) -> bool:
     from apps.interactions.models import CallTranscript
-    from apps.interactions.services.human_transcript import awaiting_human_transcript
+    from apps.interactions.services.transcripts.human_transcript import (
+        awaiting_human_transcript,
+    )
     from apps.voice_agents.models import VoiceSession
 
     if (
@@ -41,8 +43,10 @@ def _awaiting_transcript(interaction: Interaction) -> bool:
         or timezone.now() - interaction.ended_at > TRANSCRIPT_GRACE
     ):
         return False
+
     if async_to_sync(awaiting_human_transcript)(interaction):
         return True
+
     return (
         VoiceSession.objects.filter(interaction=interaction).exists()
         and not CallTranscript.objects.filter(interaction=interaction).exists()
@@ -51,7 +55,7 @@ def _awaiting_transcript(interaction: Interaction) -> bool:
 
 def _timeline(interaction: Interaction) -> list[dict]:
     from apps.interactions.models import CallTranscript
-    from apps.interactions.services.artifacts import get_transcript_text
+    from apps.interactions.services.transcripts.artifacts import get_transcript_text
 
     transcript_row = (
         CallTranscript.objects.filter(interaction=interaction)
@@ -103,14 +107,24 @@ def _duration_seconds(interaction: Interaction) -> int | None:
     reject_on_worker_lost=True,
 )
 def generate_interaction_summary(interaction_id: str, waits: int = 0) -> str:
+    """Summarise a finished conversation, then queue its quality grade.
+
+    The transcript can arrive after the call ends, so the task puts itself back in
+    the queue a few times before going on without it. If the model is unavailable a
+    plain summary is made from the facts, so there is always one.
+    """
+
     interaction = Interaction.objects.filter(pk=interaction_id).first()
     if interaction is None:
         return "skipped: missing"
+
     if interaction.ai_enrichment_status == (
         Interaction.AIEnrichmentStatus.NOT_APPLICABLE
     ):
         return "skipped: not_applicable"
+
     async_to_sync(ensure_chat_transcript)(interaction)
+
     if waits < TRANSCRIPT_MAX_WAITS and _awaiting_transcript(interaction):
         generate_interaction_summary.apply_async(
             args=[interaction_id, waits + 1], countdown=TRANSCRIPT_RETRY_SECONDS
@@ -126,6 +140,7 @@ def generate_interaction_summary(interaction_id: str, waits: int = 0) -> str:
     )
 
     summarizer = PostCallSummarizer()
+
     try:
         result = async_to_sync(summarizer.summarize)(
             organisation_id=interaction.organisation_id,
@@ -166,6 +181,7 @@ def generate_interaction_summary(interaction_id: str, waits: int = 0) -> str:
             "memory_note": result.memory_note,
         },
     )
+
     if created:
         logger.info(
             "Created summary for interaction=%s model=%s",
@@ -190,7 +206,9 @@ def generate_interaction_summary(interaction_id: str, waits: int = 0) -> str:
         },
         correlation_id=interaction.correlation_id,
     )
+
     grade_interaction_quality.delay(str(interaction.id))
+
     return summary.summary
 
 
@@ -209,16 +227,18 @@ class GradingRetry(RuntimeError):
 def grade_interaction_quality(interaction_id: str) -> str:
     """Grade a finished conversation against service-v1 (INS-40a)."""
 
-    from apps.interactions.services.grading import grade_interaction
+    from apps.interactions.services.postcall.grading import grade_interaction
 
     interaction = Interaction.objects.filter(pk=interaction_id).first()
     if interaction is None:
         return "skipped: missing"
+
     result = async_to_sync(grade_interaction)(
         interaction_id=interaction.id, organisation_id=interaction.organisation_id
     )
     if result["status"] == "failed" and result.get("retryable"):
         raise GradingRetry(result["reason"])
+
     return result["status"]
 
 
@@ -244,4 +264,5 @@ def diff_postcall_shadow() -> int:
                 "postcall shadow drift interaction=%s",
                 summary.interaction_id,
             )
+
     return mismatches

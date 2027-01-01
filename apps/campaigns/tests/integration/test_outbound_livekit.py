@@ -7,8 +7,8 @@ import pytest
 from django.utils import timezone
 
 from apps.campaigns.models import DialAttempt
-from apps.campaigns.services.dial_outcome import report_dial_outcome
-from apps.campaigns.services.dialler_engine import _record_dial_result
+from apps.campaigns.services.dialling.engine import _record_dial_result
+from apps.campaigns.services.dialling.outcome import report_dial_outcome
 from apps.common.exceptions import NotFoundError
 from apps.contact_centres.models import ChannelConnection
 from apps.interactions.models import Interaction
@@ -16,9 +16,9 @@ from apps.telephony.models import InboundDid, SipTrunk
 from apps.telephony.ports import OutboundCallResult
 from apps.telephony.providers.livekit import LiveKitTelephonyAdapter
 from apps.telephony.registry import get_telephony_adapter
-from apps.telephony.services.livekit_control import LiveKitControl
+from apps.telephony.services.livekit.control import LiveKitControl
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.outbound_session import initialize_outbound_session
+from apps.voice_agents.services.sessions.outbound import initialize_outbound_session
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -44,6 +44,7 @@ async def _outbound_number(organisation, contact_centre, *, outbound="ST_out"):
         livekit_outbound_trunk_id=outbound,
         status=SipTrunk.Status.ACTIVE,
     )
+
     connection = await ChannelConnection.objects.acreate(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -53,12 +54,14 @@ async def _outbound_number(organisation, contact_centre, *, outbound="ST_out"):
         inbound_number=CALLER_ID,
         credential_reference="",
     )
+
     await InboundDid.objects.acreate(
         organisation=organisation,
         trunk=trunk,
         e164=CALLER_ID,
         channel_connection=connection,
     )
+
     return connection
 
 
@@ -85,6 +88,7 @@ async def test_place_call_dispatches_the_agent_with_the_number_to_dial(
 ):
     connection = await _outbound_number(organisation, contact_centre)
     attempt = await _attempt(organisation)
+
     with patch.object(
         LiveKitControl, "create_agent_dispatch", new_callable=AsyncMock
     ) as dispatch:
@@ -100,6 +104,7 @@ async def test_place_call_dispatches_the_agent_with_the_number_to_dial(
     assert metadata["channel"] == "voice"
     assert metadata["provider_call_id"] == f"out-{attempt.id}"
     assert metadata["voice_agent_version_id"] == "v-1"
+
     assert metadata["outbound"] == {
         "attempt_id": str(attempt.id),
         "channel_connection_id": str(connection.id),
@@ -115,10 +120,12 @@ async def test_number_without_an_outbound_trunk_is_rejected(
 ):
     connection = await _outbound_number(organisation, contact_centre, outbound="")
     attempt = await _attempt(organisation)
+
     with patch.object(
         LiveKitControl, "create_agent_dispatch", new_callable=AsyncMock
     ) as dispatch:
         result = await _place(connection, attempt)
+
     assert (result.status, result.error_code) == ("rejected", "missing_sip_trunk")
     dispatch.assert_not_awaited()
 
@@ -126,19 +133,23 @@ async def test_number_without_an_outbound_trunk_is_rejected(
 async def test_failed_dispatch_is_not_reported_as_dialled(organisation, contact_centre):
     connection = await _outbound_number(organisation, contact_centre)
     attempt = await _attempt(organisation)
+
     with patch.object(
         LiveKitControl, "create_agent_dispatch", side_effect=ConnectionError("x")
     ):
         result = await _place(connection, attempt)
+
     assert result.status == "unknown"
 
 
 async def test_cancel_deletes_the_room(organisation, contact_centre):
     connection = await _outbound_number(organisation, contact_centre)
+
     with patch.object(LiveKitControl, "delete_room", new_callable=AsyncMock) as delete:
         result = await LiveKitTelephonyAdapter.from_settings().cancel_call(
             connection=connection, provider_call_id="out-1"
         )
+
     assert result.status == "accepted"
     delete.assert_awaited_once_with("out-1")
 
@@ -159,6 +170,7 @@ def test_the_dialled_participant_is_not_treated_as_an_inbound_call():
             },
         }
     ).encode()
+
     adapter = LiveKitTelephonyAdapter.from_settings()
     assert adapter.parse_webhook(headers={}, body=body) == []
 
@@ -167,6 +179,7 @@ async def _dialled_call(organisation, contact_centre, *, recorded=True):
     """An attempt whose agent is in the room, as when it starts dialling."""
 
     connection = await _outbound_number(organisation, contact_centre)
+
     version = await factories.VoiceAgentVersionFactory.create(
         voice_agent=await factories.VoiceAgentFactory.create(
             organisation=organisation, contact_centre=contact_centre
@@ -174,6 +187,7 @@ async def _dialled_call(organisation, contact_centre, *, recorded=True):
         status="published",
         config={"greeting": "Hello", "tools": []},
     )
+
     attempt = await _attempt(organisation)
     room = f"out-{attempt.id}"
 
@@ -188,6 +202,7 @@ async def _dialled_call(organisation, contact_centre, *, recorded=True):
 
     if recorded:
         await _record()
+
     session = await initialize_outbound_session(
         attempt_id=attempt.id,
         channel_connection_id=connection.id,
@@ -196,8 +211,10 @@ async def _dialled_call(organisation, contact_centre, *, recorded=True):
         room_name=room,
         voice_agent_version_id=str(version.id),
     )
+
     if not recorded:
         await _record()
+
     return attempt, session
 
 
@@ -250,6 +267,7 @@ async def test_unanswered_closes_the_attempt_once(
         await report_dial_outcome(
             session=session, attempt_id=attempt.id, status=status, sip_status_code=486
         )
+
     # A late "answered" must not reopen it.
     await report_dial_outcome(session=session, attempt_id=attempt.id, status="answered")
 
@@ -266,6 +284,7 @@ async def test_unanswered_closes_the_attempt_once(
 async def test_one_session_cannot_report_another_attempt(organisation, contact_centre):
     _, session = await _dialled_call(organisation, contact_centre)
     other = await _attempt(organisation)
+
     with pytest.raises(NotFoundError):
         await report_dial_outcome(
             session=session, attempt_id=other.id, status="answered"

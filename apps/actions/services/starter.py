@@ -26,6 +26,7 @@ async def start_hra_workflow(
     mode = str(getattr(settings, "TEMPORAL_HRA", "temporal") or "temporal")
     if mode != "temporal":
         return "skipped"
+
     return await _start(
         request_id=str(request_id),
         organisation_id=str(organisation_id),
@@ -40,6 +41,7 @@ async def _start(*, request_id: str, organisation_id: str, correlation_id: str) 
     workflow_id = hra_workflow_id(request_id)
     await release_db_connection()
     client = await connect_temporal()
+
     try:
         await client.start_workflow(
             WORKFLOW,
@@ -51,4 +53,5 @@ async def _start(*, request_id: str, organisation_id: str, correlation_id: str) 
     except WorkflowAlreadyStartedError:
         logger.info("high risk workflow exists id=%s", workflow_id)
         return "exists"
+
     return "started"

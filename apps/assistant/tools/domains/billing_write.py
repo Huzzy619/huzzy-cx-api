@@ -16,8 +16,8 @@ from apps.assistant.tools.spec import (
     ToolContext,
     WriteContract,
 )
-from apps.billing.services.credits import get_or_create_wallet
-from apps.billing.services.topup import request_top_up as start_top_up
+from apps.billing.services.wallet.credits import get_or_create_wallet
+from apps.billing.services.wallet.topup import request_top_up as start_top_up
 from apps.common.exceptions import KoraError
 from apps.common.permissions import Permission
 from apps.organisations.repositories.organisation import organisation_repository
@@ -50,6 +50,7 @@ async def top_up_observe(ctx: ToolContext, args: TopUpArgs, key: str):
 
 async def top_up_execute(ctx: ToolContext, args: TopUpArgs, key: str) -> dict:
     organisation = await organisation_repository.aget(id=ctx.organisation_id)
+
     try:
         snapshot = await start_top_up(
             organisation=organisation,
@@ -60,12 +61,14 @@ async def top_up_execute(ctx: ToolContext, args: TopUpArgs, key: str) -> dict:
         raise StepBlocked(
             getattr(error, "message", "") or "Couldn't start the top-up."
         ) from None
+
     result = {
         "credits": args.credits,
         "checkout_url": snapshot.get("checkout_url"),
         "paid": not snapshot.get("pending_lago_top_up", True),
         "message": snapshot.get("message", ""),
     }
+
     return await effects.record(ctx, key, "request_top_up", result)
 
 

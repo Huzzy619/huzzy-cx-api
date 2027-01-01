@@ -21,7 +21,7 @@ from apps.assistant.plans.drafting import (
     plan_title,
     preview_step,
 )
-from apps.assistant.services.writes import writes_allowed
+from apps.assistant.services.changes.writes import writes_allowed
 from apps.assistant.tools import registry
 from apps.audit.models import AuditEvent, record_audit_event
 from apps.common.db import atomic_core
@@ -71,6 +71,7 @@ def _mine(plan_id, principal: SecurityContext) -> AssistantPlan:
     )
     if plan is None:
         raise NotFoundError("Plan not found.")
+
     return plan
 
 
@@ -108,6 +109,7 @@ def _approve(
     plan = _mine(plan_id, principal)
     if plan.status == Plan.RUNNING and plan.revision == revision:
         return False
+
     _waiting(plan, revision)
     steps = list(PlanStep.objects.select_for_update().filter(plan=plan))
     included = [step for step in steps if step.included]
@@ -115,6 +117,7 @@ def _approve(
         raise PlanConflict("Pick at least one step to run.")
     if any(step.status == Step.BLOCKED for step in included):
         raise PlanConflict("Fix or leave out the blocked steps first.")
+
     left_out = {step.index for step in steps if not step.included}
     for step in included:
         needed = left_out.intersection(step.depends_on or [])
@@ -123,19 +126,24 @@ def _approve(
                 f"Step {step.index + 1} uses what step {min(needed) + 1} makes. "
                 f"Include step {min(needed) + 1}, or leave step {step.index + 1} out."
             )
+
     running = AssistantPlan.objects.filter(status=Plan.RUNNING)
     if running.filter(created_by_id=principal.user_id).count() >= MAX_RUNNING_PER_USER:
         raise RateLimitedError("You have 3 plans running. Wait for one to finish.")
+
     organisation_running = running.filter(organisation_id=plan.organisation_id)
     if organisation_running.count() >= MAX_RUNNING_PER_ORGANISATION:
         raise RateLimitedError("Too many plans are running. Try again shortly.")
+
     for step in steps:
         if step.included:
             state.move(step, Step.PENDING)
             step.idempotency_key = f"{plan.id}:{step.index}"
         else:
             state.move(step, Step.SKIPPED)
+
         step.save(update_fields=["status", "idempotency_key", "updated_at"])
+
     state.move(plan, Plan.RUNNING)
     plan.approved_at = timezone.now()
     plan.approved_by_id = UUID(str(principal.user_id))
@@ -144,6 +152,7 @@ def _approve(
         if plan.spoken_ok_revision == revision
         else AssistantPlan.ApprovedVia.TAP
     )
+
     plan.workflow_id = f"assistant-plan:{plan.id}"
     plan.save(
         update_fields=[
@@ -155,6 +164,7 @@ def _approve(
             "updated_at",
         ]
     )
+
     write_outbox_event(
         organisation=Organisation(pk=plan.organisation_id),
         aggregate_type="assistant_plan",
@@ -166,6 +176,7 @@ def _approve(
             "approved_via": plan.approved_via,
         },
     )
+
     _audit(
         plan,
         principal,
@@ -174,6 +185,7 @@ def _approve(
         step_up=step_up_method,
         approved_via=plan.approved_via,
     )
+
     return True
 
 
@@ -182,14 +194,17 @@ async def approve(plan_id, principal: SecurityContext, revision: int) -> dict[st
 
     if not await writes_allowed(principal):
         raise PermissionDeniedError("Ask Kora can't make changes for you here.")
+
     plan = await AssistantPlan.objects.filter(
         pk=plan_id, created_by_id=principal.user_id
     ).afirst()
     method = ""
+
     if plan is not None and plan.needs_step_up and plan.status == Plan.AWAITING_USER:
         method = await step_up.require(plan_id, principal.user_id)
     if await _approve(plan_id, principal, revision, method):
         await step_up.spend(plan_id, principal.user_id)
+
     return await events.publish_plan(plan_id)
 
 
@@ -208,6 +223,7 @@ async def approve_follow_up(
         raise NotFoundError("Plan not found.")
     if plan.origin == AssistantPlan.Origin.CHAT:
         raise PlanConflict("Approve this plan in its conversation.")
+
     return await approve(plan_id, principal, revision)
 
 
@@ -221,6 +237,7 @@ def _reject(plan_id, principal: SecurityContext) -> None:
         return
     if plan.status != Plan.AWAITING_USER:
         raise PlanConflict("This plan has already been decided.")
+
     PlanStep.objects.filter(plan=plan).update(status=Step.CANCELLED)
     state.move(plan, Plan.REJECTED)
     plan.finished_at = timezone.now()
@@ -248,6 +265,7 @@ def _save_step(
     plan = _mine(plan_id, principal)
     _waiting(plan, revision)
     step = PlanStep.objects.select_for_update().get(plan=plan, index=index)
+
     if fields is not None:
         step.args = fields["args"]
         step.args_hash = args_hash(fields["args"])
@@ -255,8 +273,10 @@ def _save_step(
         step.preview = fields["preview"]
         step.status = fields["status"]
         step.blocked_reason = fields["blocked_reason"]
+
     if included is not None:
         step.included = included
+
     step.save()
     plan.title = current_title(plan)
     plan.revision = F("revision") + 1
@@ -293,16 +313,20 @@ async def edit_step(
     ).afirst()
     if step is None:
         raise NotFoundError("Step not found.")
+
     fields = None
+
     if changes:
         spec = registry.get(step.tool_name)
         allowed = set(spec.write.editable_fields) if spec and spec.write else set()
         locked = set(changes) - allowed
         if locked or spec is None:
             raise PlanConflict(f"These can't be changed: {', '.join(sorted(locked))}.")
+
         fields = await preview_step(
             spec, principal, timezone_name, {**step.args, **changes}
         )
+
     await _save_step(plan_id, principal, revision, index, fields, included)
     return await events.publish_plan(plan_id)
 
@@ -316,15 +340,18 @@ def _save_refresh(
         raise PlanConflict("This plan has already been decided.")
     if revision != plan.revision:
         raise StaleRevision("This plan changed since you saw it. Review it again.")
+
     for step in PlanStep.objects.select_for_update().filter(plan=plan):
         fields = steps.get(step.index)
         if fields is None:
             continue
+
         step.description = fields["description"]
         step.preview = fields["preview"]
         step.status = fields["status"]
         step.blocked_reason = fields["blocked_reason"]
         step.save()
+
     plan.title = current_title(plan)
     plan.expires_at = timezone.now() + PLAN_TTL
     plan.revision = F("revision") + 1
@@ -346,6 +373,7 @@ async def refresh(
     ]
     if not steps:
         raise NotFoundError("Plan not found.")
+
     previews = {}
     for step in steps:
         spec = registry.get(step.tool_name)
@@ -353,6 +381,7 @@ async def refresh(
             previews[step.index] = await preview_step(
                 spec, principal, timezone_name, step.args
             )
+
     await _save_refresh(plan_id, principal, revision, previews)
     return await events.publish_plan(plan_id)
 
@@ -370,9 +399,12 @@ def _cancel(plan_id, principal: SecurityContext) -> bool:
         plan.finished_at = timezone.now()
         plan.save(update_fields=["status", "finished_at", "updated_at"])
         PlanStep.objects.filter(plan=plan).update(status=Step.CANCELLED)
+
         return True
+
     if plan.status != Plan.RUNNING:
         raise PlanConflict("This plan has finished.")
+
     waiting = PlanStep.objects.filter(
         plan=plan, status__in=[Step.PENDING, Step.AWAITING_APPROVAL]
     )
@@ -385,9 +417,11 @@ def _cancel(plan_id, principal: SecurityContext) -> bool:
     steps = list(PlanStep.objects.filter(plan=plan))
     if any(step.status in {Step.RUNNING, Step.UNKNOWN} for step in steps):
         return False  # the running step finishes; the workflow then settles
+
     state.move(plan, state.settled_status(steps))
     plan.finished_at = timezone.now()
     plan.save(update_fields=["status", "finished_at", "updated_at"])
+
     return True
 
 

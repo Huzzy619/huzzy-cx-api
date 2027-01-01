@@ -46,7 +46,7 @@ from livekit.agents.voice.background_audio import (
 )
 
 from voice_worker.config.settings import get_settings
-from voice_worker.jobs.transcribe import should_transcribe, transcribe_track
+from voice_worker.jobs.people.transcribe import should_transcribe, transcribe_track
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +129,7 @@ class VoiceBridge:
         text = text.strip()
         if self.muted or is_blank_turn(text):
             return
+
         self.touch()
         await self.room.local_participant.send_text(
             turn_payload(uuid.uuid4().hex, text), topic=TURN_TOPIC
@@ -162,8 +163,10 @@ class VoiceBridge:
 
     def set_muted(self, muted: bool) -> None:
         self.muted = muted
+
         if muted:
             self.stop_speaking()
+
         self.session.input.set_audio_enabled(not muted)
 
     def register(self) -> None:
@@ -214,9 +217,9 @@ def speech_pipeline(metadata: dict[str, Any]):
     """The worker's default speech pipeline, with the voice and language the
     app asked for."""
 
+    from voice_worker.builders.pipeline.components.vad import build_vad
     from voice_worker.builders.pipeline.providers import build_stt, build_tts
     from voice_worker.builders.pipeline.resolve import default_resolved_pipeline
-    from voice_worker.builders.pipeline.vad import build_vad
     from voice_worker.config.capabilities import resolve_capabilities
 
     language = metadata.get("language") or None
@@ -225,6 +228,7 @@ def speech_pipeline(metadata: dict[str, Any]):
     tts_spec = dataclasses.replace(resolved.tts, voice=voice) if voice else resolved.tts
     vad = build_vad()
     capabilities = resolve_capabilities(get_settings())
+
     return {
         "stt": build_stt(resolved.stt, vad_instance=vad),
         "tts": build_tts(tts_spec),
@@ -249,7 +253,11 @@ async def run_assistant_job(
 ) -> None:
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
     bridge_ref: list[VoiceBridge] = []
-    session = AgentSession(llm=None, **(pipeline or speech_pipeline(metadata)))
+    # No model here: Ask Kora answers in the API, and this session only speaks.
+    session = AgentSession(
+        llm=None,  # pyright: ignore[reportArgumentType]
+        **(pipeline or speech_pipeline(metadata)),
+    )
     sounds = BackgroundAudioPlayer()
     bridge = VoiceBridge(ctx.room, session, sounds)
     bridge_ref.append(bridge)
@@ -260,6 +268,7 @@ async def run_assistant_job(
     await session.start(agent=ListeningAgent(bridge_ref), room=ctx.room)
     await sounds.start(room=ctx.room, agent_session=session)
     logger.info("Ask Kora voice session in %s", ctx.room.name)
+
     try:
         await asyncio.wait_for(
             _until_done(done, bridge, idle_seconds, background_idle_seconds),
@@ -288,6 +297,7 @@ async def _until_done(
     while not done.is_set():
         limit = bridge.idle_limit(idle_seconds, background)
         await asyncio.sleep(min(1.0, limit))
+
         if time.monotonic() - bridge.last_activity > bridge.idle_limit(
             idle_seconds, background
         ):
@@ -303,7 +313,7 @@ async def run_dictation_job(
 ) -> None:
     """Transcribe the one user in the room; leave when they do."""
 
-    from voice_worker.jobs.transcribe import default_engine
+    from voice_worker.jobs.people.transcribe import default_engine
 
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
     engine = engine or default_engine()
@@ -321,6 +331,7 @@ async def run_dictation_job(
     ctx.room.on("track_subscribed", on_track)
     ctx.room.on("participant_disconnected", lambda *_: done.set())
     ctx.room.on("disconnected", lambda *_: done.set())
+
     try:
         await asyncio.wait_for(done.wait(), timeout=max_seconds)
     except TimeoutError:

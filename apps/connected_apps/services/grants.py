@@ -33,11 +33,14 @@ async def principal_for_token(token: str) -> Grant | None:
         claims = decode_access_token(token)
     except TokenError:
         return None
+
     if claims.get("token_kind") != TOKEN_KIND:
         return None
+
     app = await connected_app_repository.working(claims["app_id"]).afirst()
     if app is None:
         return None
+
     member = app.membership
     return Grant(
         app_id=str(app.pk),

@@ -104,6 +104,7 @@ async def _floor():
         queue=queue,
         status=InteractionAssignment.Status.ACCEPTED,
     )
+
     waiting_call = await live_call(5, Interaction.Status.QUEUED)
     await InteractionAssignment.objects.acreate(
         interaction=waiting_call,
@@ -111,6 +112,7 @@ async def _floor():
         queue=queue,
         status=InteractionAssignment.Status.OFFERED,
     )
+
     return SimpleNamespace(
         organisation=organisation,
         queue=queue,
@@ -133,8 +135,10 @@ async def _member(profile):
 async def test_lines_are_kept_in_order_masked_and_bounded(monkeypatch):
     interaction_id = str(uuid4())
     monkeypatch.setattr(lines, "MAX_LINES", 5)
+
     for n in range(8):
         await say(interaction_id, "user" if n % 2 else "assistant", f"line {n}")
+
     await say(interaction_id, "user", "Call me on +2348031234567")
 
     recent = lines.recent(interaction_id, limit=20)
@@ -145,6 +149,7 @@ async def test_lines_are_kept_in_order_masked_and_bounded(monkeypatch):
         "line 6",
         "line 7",
     ]
+
     assert recent[-1]["speaker"] == "Customer"
     assert "2348031234567" not in recent[-1]["text"]
     # Everything said is counted, also what fell out of the buffer.
@@ -168,8 +173,10 @@ async def test_two_viewers_cost_one_summary_and_it_stops_when_they_leave():
     floor = await _floor()
     call = str(floor.adas_call.id)
     model = FakeModel()
+
     for n in range(summary.EVERY_LINES):
         await say(call, "user", f"I was charged twice, line {n}")
+
     watchers.watch(call, "socket-1")
     watchers.watch(call, "socket-2")
     assert watchers.viewers(call) == 2
@@ -184,8 +191,10 @@ async def test_two_viewers_cost_one_summary_and_it_stops_when_they_leave():
 
     watchers.unwatch(call, "socket-1")
     watchers.unwatch(call, "socket-2")
+
     for n in range(summary.EVERY_LINES):
         await say(call, "user", f"more {n}")
+
     await summary.refresh_watched(model_factory=lambda: model)
     assert model.calls == 1
     assert call not in watchers.watched()
@@ -195,8 +204,10 @@ async def test_an_ended_call_is_not_summarised():
     floor = await _floor()
     call = str(floor.adas_call.id)
     model = FakeModel()
+
     for n in range(summary.EVERY_LINES):
         await say(call, "user", f"line {n}")
+
     watchers.watch(call, "socket-1")
     floor.adas_call.status = Interaction.Status.COMPLETED
     await floor.adas_call.asave(update_fields=["status"])
@@ -231,6 +242,7 @@ def test_signals_give_readable_reasons():
         typical_seconds=120,
         wait_limit_seconds=60,
     )
+
     reasons = {signal.key: signal.reason for signal in found}
 
     assert set(reasons) == {
@@ -240,6 +252,7 @@ def test_signals_give_readable_reasons():
         "long_wait",
         "long_call",
     }
+
     assert reasons["sentiment"].endswith("(AI-judged)")
     assert reasons["long_wait"] == "Waiting 7m for a person"
 
@@ -308,6 +321,7 @@ async def test_live_interaction_for_the_supervisor_and_the_handler(monkeypatch):
         "live_interaction",
         interaction_id=str(floor.adas_call.id),
     )
+
     assert seen["live"] is True
     assert seen["handled_by"] == "person" and seen["agent_name"] == "Ada Obi"
     assert "<customer_content>" in seen["lines"]
@@ -318,8 +332,10 @@ async def test_live_interaction_for_the_supervisor_and_the_handler(monkeypatch):
     assert mine["recent_lines"][-1]["text"] == "Let me check"
 
     tunde = principal_for(await _member(floor.tunde))
+
     with pytest.raises(NotFoundError):
         await use(tunde, "live_interaction", interaction_id=str(floor.adas_call.id))
+
     with pytest.raises(LookupError):
         await use(tunde, "floor_snapshot")
 
@@ -350,6 +366,7 @@ async def test_queue_status_and_presence_now():
     assert queue["target_wait_seconds"] == 60
     assert {row["name"] for row in people["items"]} == {"Ada Obi", "Tunde Bello"}
     assert [row["name"] for row in ada["items"]] == ["Ada Obi"]
+
     with pytest.raises(NotFoundError):
         await use(supervisor, "queue_status", queue_id=str(uuid4()))
 
@@ -393,6 +410,7 @@ async def test_a_chat_message_becomes_a_live_line():
         provider_type=MessagingChannel.ProviderType.GENERIC_WEBHOOK,
         status=MessagingChannel.Status.ACTIVE,
     )
+
     await Message.objects.acreate(
         organisation=floor.organisation,
         interaction=chat,
@@ -416,8 +434,10 @@ async def _socket(membership):
         organisation_id=str(membership.organisation_id),
         secret=SECRET,
     )
+
     socket = await open_socket(WorkspaceConsumer.as_asgi(), "/ws/v1/workspace", token)
     await socket.receive_json_from()  # presence hello
+
     return socket
 
 
@@ -435,6 +455,7 @@ async def test_a_supervisor_watches_a_call_and_gets_its_lines():
     floor = await _floor()
     call = str(floor.adas_call.id)
     await say(call, "user", "Before you joined")
+
     with override_settings(**AUTH):
         socket = await _socket(floor.supervisor)
         await socket.send_json_to(

@@ -29,15 +29,24 @@ from apps.voice_agents.schemas import (
 
 
 def _merge_llm(config: VoiceAgentConfig) -> LlmSelection | None:
+    """The language model choice, from the new settings or the old ``model`` text.
+
+    Old text may lack a provider, so it is worked out from well-known name
+    prefixes. Nothing is returned when that fails, and the platform default is
+    used.
+    """
+
     pipeline = config.pipeline
     existing = pipeline.llm if pipeline else None
     if existing and (
         existing.provider or existing.model or existing.custom_endpoint_id
     ):
         return existing
+
     provider, model = parse_legacy_model_string(config.model or None)
     if not provider and not model:
         return None
+
     if model and not provider:
         # Bare model id — assume openai for common gpt-* names, else leave unset
         # so validation can require provider when advanced fields are present.
@@ -45,18 +54,26 @@ def _merge_llm(config: VoiceAgentConfig) -> LlmSelection | None:
             provider = "openai"
         elif model.startswith("claude"):
             provider = "anthropic"
+
     if not provider:
         return None
+
     return LlmSelection(provider=provider, model=model)  # type: ignore[arg-type]
 
 
 def _merge_stt(config: VoiceAgentConfig) -> SttSelection | None:
+    """The speech-to-text choice, from the new settings or the old ones.
+
+    Old settings with no provider meant Deepgram.
+    """
+
     pipeline = config.pipeline
     existing = pipeline.stt if pipeline else None
     if existing and (
         existing.provider or existing.model or existing.custom_endpoint_id
     ):
         return existing
+
     transcription = config.transcription_config
     raw = transcription.stt_model if transcription else None
     provider, model = parse_legacy_model_string(raw)
@@ -64,10 +81,17 @@ def _merge_stt(config: VoiceAgentConfig) -> SttSelection | None:
         return None
     if model and not provider:
         provider = "deepgram"
+
     return SttSelection(provider=provider, model=model)  # type: ignore[arg-type]
 
 
 def _merge_tts(config: VoiceAgentConfig) -> TtsSelection | None:
+    """The voice choice, from the new settings or the old ones.
+
+    Old settings named only a voice. OpenAI's voices are known by name and any
+    other is Cartesia.
+    """
+
     pipeline = config.pipeline
     existing = pipeline.tts if pipeline else None
     if existing and (
@@ -77,17 +101,20 @@ def _merge_tts(config: VoiceAgentConfig) -> TtsSelection | None:
         or existing.custom_endpoint_id
     ):
         return existing
+
     transcription = config.transcription_config
     raw = transcription.tts_model if transcription else None
     provider, model = parse_legacy_model_string(raw)
     voice = config.voice
     if not provider and not model and not voice:
         return None
+
     if (model or voice) and not provider:
         if voice in {"alloy", "ash", "coral", "echo", "sage", "shimmer"}:
             provider = "openai"
         else:
             provider = "cartesia"
+
     return TtsSelection(
         provider=provider,  # type: ignore[arg-type]
         model=model,
@@ -107,6 +134,7 @@ def normalize_voice_agent_config(
     model does not accept. Publish sets it; drafts and
     running sessions do not, so a catalog change never breaks a live call.
     """
+
     parsed = VoiceAgentConfig.model_validate(raw)
     parsed.validate_tools()
 
@@ -115,6 +143,7 @@ def normalize_voice_agent_config(
     tts = _merge_tts(parsed)
 
     errors: list[str] = []
+
     if llm is not None:
         errors.extend(
             validate_pipeline_selection(
@@ -125,6 +154,7 @@ def normalize_voice_agent_config(
                 known_custom_endpoint_ids=known_custom_endpoint_ids,
             )
         )
+
     if stt is not None:
         errors.extend(
             validate_pipeline_selection(
@@ -135,6 +165,7 @@ def normalize_voice_agent_config(
                 known_custom_endpoint_ids=known_custom_endpoint_ids,
             )
         )
+
     if tts is not None:
         errors.extend(
             validate_pipeline_selection(
@@ -146,6 +177,7 @@ def normalize_voice_agent_config(
                 known_custom_endpoint_ids=known_custom_endpoint_ids,
             )
         )
+
     if check_compatibility:
         errors.extend(_compatibility_errors(parsed, stt=stt, tts=tts))
     if errors:
@@ -178,6 +210,7 @@ def normalize_voice_agent_config(
         from apps.voice_agents.schemas import TranscriptionConfig
 
         parsed.transcription_config = TranscriptionConfig()
+
     if parsed.transcription_config is not None:
         if stt and stt.provider and stt.provider != "custom_openai":
             stt_model = stt.model or provider_default_model("stt", stt.provider)
@@ -198,6 +231,7 @@ def _compatibility_errors(
     tts: TtsSelection | None,
 ) -> list[str]:
     """Check the effective selection: what the worker will run after defaults."""
+
     stt_provider = stt.provider if stt and stt.provider else DEFAULT_STT_PROVIDER
     stt_model = (stt.model if stt else None) or (
         provider_default_model("stt", stt_provider) or DEFAULT_STT_MODEL
@@ -206,12 +240,14 @@ def _compatibility_errors(
     tts_model = (tts.model if tts else None) or (
         provider_default_model("tts", tts_provider) or DEFAULT_TTS_MODEL
     )
+
     errors = validate_compatibility(
         layer="stt",
         provider=stt_provider,
         model=stt_model,
         language=config.language,
     )
+
     errors.extend(
         validate_compatibility(
             layer="tts",
@@ -220,6 +256,7 @@ def _compatibility_errors(
             language=config.language,
         )
     )
+
     return errors
 
 

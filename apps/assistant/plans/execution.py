@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from apps.assistant.models import AssistantPlan, PlanStep
 from apps.assistant.plans import approvals, events, references, state
-from apps.assistant.services.writes import writes_allowed
+from apps.assistant.services.changes.writes import writes_allowed
 from apps.assistant.tools import registry
 from apps.assistant.tools.spec import StepBlocked, ToolContext
 from apps.audit.models import AuditEvent, arecord_audit_event
@@ -52,6 +52,7 @@ async def creator_principal(plan: AssistantPlan) -> SecurityContext | None:
     ).afirst()
     if membership is None:
         return None
+
     return SecurityContext(
         user_id=str(plan.created_by_id),
         organisation_id=str(plan.organisation_id),
@@ -76,10 +77,13 @@ async def outline(plan_id) -> dict[str, Any]:
 
 async def _settle_step(step: PlanStep, to: str, **fields: Any) -> None:
     state.move(step, to)
+
     for name, value in fields.items():
         setattr(step, name, value)
+
     if to in state.STEP_SETTLED:
         step.finished_at = timezone.now()
+
     await step.asave()
     await events.publish_plan(step.plan_id)
 
@@ -113,8 +117,10 @@ def _undo_fields(spec, args, result: dict[str, Any]) -> dict[str, Any]:
     inverse = contract.inverse(args, result) if contract.inverse else None
     if inverse is None:
         return {}
+
     now = timezone.now()
     until = getattr(args, "until", None)
+
     return {
         "inverse": inverse,
         "undo_until": max(now + contract.undo_window, until or now),
@@ -135,9 +141,11 @@ async def _finish_step(
     else:
         code, text = error
         await _settle_step(step, Step.FAILED, error_code=code, error_text=text)
+
     request = await approvals.approval_for(step)
     if request is not None:
         await approvals.mark_done(request, error is None)
+
     await _audit_step(plan, step, error is None)
 
 
@@ -148,18 +156,23 @@ async def _needs_waiting(plan: AssistantPlan, step: PlanStep) -> bool:
         request = await approvals.request_approval(plan, step)
         if request is None:
             return False  # the organisation no longer sends this for approval
+
         await _settle_step(step, Step.AWAITING_APPROVAL)
         return True
+
     if step.status != Step.AWAITING_APPROVAL:
         return False
+
     request = await approvals.approval_for(step)
     verdict = await approvals.verdict(request) if request else "approved"
     if verdict == "waiting":
         return True
+
     if verdict == "approved":
         state.move(step, Step.RUNNING)
         await step.asave(update_fields=["status", "updated_at"])
         return False
+
     rejected = verdict == "rejected"
     await _settle_step(
         step,
@@ -173,7 +186,9 @@ async def _needs_waiting(plan: AssistantPlan, step: PlanStep) -> bool:
             else "Nobody approved this change in time."
         ),
     )
+
     await _audit_step(plan, step, False)
+
     return False
 
 
@@ -182,6 +197,7 @@ async def _resolved_args(plan: AssistantPlan, step: PlanStep) -> dict[str, Any]:
 
     if not step.depends_on:
         return step.args
+
     results = {
         index + 1: result or {}
         async for index, result in PlanStep.objects.filter(
@@ -209,6 +225,7 @@ async def run_step(plan_id, index: int) -> dict[str, Any]:
     }
     if any(status in state.STEP_OPEN for status in earlier.values()):
         return {"status": step.status}  # a step it needs hasn't finished
+
     if any(status != Step.SUCCEEDED for status in earlier.values()):
         await _settle_step(
             step,
@@ -230,6 +247,7 @@ async def run_step(plan_id, index: int) -> dict[str, Any]:
     ):
         if step.status in {Step.PENDING, Step.AWAITING_APPROVAL}:
             state.move(step, Step.RUNNING)
+
         await _finish_step(
             plan,
             step,
@@ -244,13 +262,16 @@ async def run_step(plan_id, index: int) -> dict[str, Any]:
         return {"status": step.status}
 
     ctx = ToolContext(principal=principal, scope=scope)
+
     try:
         args = spec.args_model.model_validate(await _resolved_args(plan, step))
     except references.UnknownReference as missing:
         if step.status == Step.PENDING:
             state.move(step, Step.RUNNING)
+
         await _finish_step(plan, step, None, (PRECONDITION_FAILED, str(missing)))
         return {"status": step.status}
+
     key = step.idempotency_key
 
     if step.status in {Step.RUNNING, Step.UNKNOWN} and step.attempts:
@@ -261,6 +282,7 @@ async def run_step(plan_id, index: int) -> dict[str, Any]:
                 plan, step, observed, undo=_undo_fields(spec, args, observed)
             )
             return {"status": step.status}
+
         if step.status == Step.UNKNOWN:
             await _finish_step(
                 plan, step, None, (EXECUTE_ERROR, "This change didn't go through.")
@@ -269,6 +291,7 @@ async def run_step(plan_id, index: int) -> dict[str, Any]:
 
     if step.status == Step.PENDING:
         state.move(step, Step.RUNNING)
+
     step.attempts += 1
     step.started_at = step.started_at or timezone.now()
     await step.asave(update_fields=["status", "attempts", "started_at", "updated_at"])
@@ -294,7 +317,9 @@ async def run_step(plan_id, index: int) -> dict[str, Any]:
             await _finish_step(
                 plan, step, None, (EXECUTE_ERROR, "This change didn't go through.")
             )
+
         return {"status": step.status}
+
     await _finish_step(plan, step, result, undo=_undo_fields(spec, args, result))
     return {"status": step.status}
 
@@ -304,15 +329,18 @@ async def finish(plan_id) -> dict[str, Any]:
 
     plan = await AssistantPlan.objects.aget(pk=plan_id)
     steps = [step async for step in PlanStep.objects.filter(plan=plan)]
+
     if plan.status == Plan.RUNNING:
         # Anything still pending was left by a stop that raced the workflow.
         for step in steps:
             if step.status in {Step.PENDING, Step.AWAITING_APPROVAL}:
                 step.status = Step.CANCELLED
                 await step.asave(update_fields=["status", "updated_at"])
+
         state.move(plan, state.settled_status(steps))
         plan.finished_at = timezone.now()
         await plan.asave(update_fields=["status", "finished_at", "updated_at"])
+
         await arecord_audit_event(
             organisation=Organisation(pk=plan.organisation_id),
             actor_type=AuditEvent.ActorType.USER,
@@ -322,14 +350,17 @@ async def finish(plan_id) -> dict[str, Any]:
             resource_id=str(plan.id),
             metadata={"via": "ask_kora", "status": plan.status, "title": plan.title},
         )
+
         if plan.origin == AssistantPlan.Origin.UNDO:
             from apps.assistant.plans.followups import mark_undone
 
             await mark_undone(plan)
+
     view = await events.publish_plan(plan.id)
     await events.push_plan(
         view, organisation_id=plan.organisation_id, user_id=plan.created_by_id
     )
+
     return {"status": plan.status}
 
 
@@ -342,6 +373,7 @@ async def run_ready_steps(plan_id) -> list[int]:
         result = await run_step(plan_id, item["index"])
         if result["status"] not in state.STEP_SETTLED:
             open_steps.append(item["index"])
+
     return open_steps
 
 

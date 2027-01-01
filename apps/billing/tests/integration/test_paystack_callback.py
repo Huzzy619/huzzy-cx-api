@@ -73,6 +73,7 @@ async def test_paystack_callback_verifies_and_settles_top_up_once(organisation):
             }
         },
     )
+
     gateway = fake_gateway(
         VerifiedTransaction(
             reference=reference,
@@ -84,7 +85,7 @@ async def test_paystack_callback_verifies_and_settles_top_up_once(organisation):
     )
 
     with patch(
-        "apps.billing.services.paystack_webhooks.get_gateway",
+        "apps.billing.services.paystack.webhooks.get_gateway",
         return_value=gateway,
     ):
         response = await AsyncClient().get(
@@ -102,6 +103,7 @@ async def test_paystack_callback_verifies_and_settles_top_up_once(organisation):
     assert intent.status == BillingPaymentIntent.Status.SUCCEEDED
     wallet = await OrgCreditWallet.objects.aget(organisation=organisation)
     assert wallet.balance == 100
+
     assert (
         await CreditLedgerEntry.objects.filter(
             organisation=organisation,
@@ -109,6 +111,7 @@ async def test_paystack_callback_verifies_and_settles_top_up_once(organisation):
         ).acount()
         == 1
     )
+
     assert gateway.verify_transaction.await_count == 1
 
 

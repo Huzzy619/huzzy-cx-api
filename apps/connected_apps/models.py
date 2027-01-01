@@ -63,6 +63,9 @@ class ConnectedApp(BaseModel):
 class ConnectCode(BaseModel):
     """The one-time code that ends an approval."""
 
+    if TYPE_CHECKING:
+        app_id: UUID
+
     app = models.ForeignKey(
         ConnectedApp, on_delete=models.CASCADE, related_name="codes"
     )
@@ -75,6 +78,9 @@ class ConnectCode(BaseModel):
 
 class ConnectRefreshToken(BaseModel):
     """Each works once. Used ones are kept a while, to notice a stolen copy."""
+
+    if TYPE_CHECKING:
+        app_id: UUID
 
     app = models.ForeignKey(
         ConnectedApp, on_delete=models.CASCADE, related_name="refresh_tokens"

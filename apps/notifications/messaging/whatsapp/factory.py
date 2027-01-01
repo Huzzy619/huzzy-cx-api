@@ -1,3 +1,5 @@
+"""Picks the WhatsApp provider for notifications from the settings."""
+
 from django.conf import settings
 
 from apps.notifications.messaging.whatsapp.handlers.console import ConsoleWhatsAppSender
@@ -16,6 +18,7 @@ class WhatsAppSenderFactory:
                 if getattr(settings, "TWILIO_WHATSAPP_NUMBER", "")
                 else "console"
             )
+
         match provider:
             case "twilio":
                 return TwilioWhatsAppSender()

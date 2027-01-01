@@ -37,18 +37,21 @@ async def dispatch_due(now: datetime | None = None) -> int:
         organisation = config.organisation
         if not pipeline.is_due(config, organisation, now):
             continue
+
         day = pipeline.covered_day(config, organisation, now)
         existing = await daily_insight_repository.one(
             organisation_id=config.organisation_id, day=day
         )
         if existing is not None:
             continue
+
         try:
             await feedback.adjust(config)
             await start(config.organisation_id, day)
             started += 1
         except Exception:
             logger.warning("Insight dispatch failed", exc_info=True)
+
     return started
 
 
@@ -57,8 +60,10 @@ async def start(organisation_id, day: date, *, force: bool = False) -> str:
     if mode == "inline":
         await build_and_deliver(organisation_id, day, force=force)
         return "inline"
+
     if mode != "temporal":
         return "skipped"
+
     return await _start_workflow(str(organisation_id), day, force)
 
 
@@ -68,6 +73,7 @@ async def build_and_deliver(organisation_id, day: date, *, force=False) -> dict:
         digest = await daily_insight_repository.one(
             organisation_id=organisation_id, day=day
         )
+
     sent = await delivery.deliver(digest) if digest else 0
     return {"status": digest.status if digest else "missing", "sent": sent}
 
@@ -80,6 +86,7 @@ async def _start_workflow(organisation_id: str, day: date, force: bool) -> str:
 
     await release_db_connection()
     client = await connect_temporal()
+
     try:
         await client.start_workflow(
             WORKFLOW,
@@ -90,4 +97,5 @@ async def _start_workflow(organisation_id: str, day: date, force: bool) -> str:
         )
     except WorkflowAlreadyStartedError:
         return "exists"
+
     return "started"

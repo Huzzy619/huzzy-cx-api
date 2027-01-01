@@ -7,8 +7,11 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from apps.common.exceptions import KoraError
-from apps.telephony.services.livekit_control import LiveKitControl
-from apps.telephony.services.recording import recording_enabled, start_session_recording
+from apps.telephony.services.livekit.control import LiveKitControl
+from apps.telephony.services.livekit.recording import (
+    recording_enabled,
+    start_session_recording,
+)
 from apps.telephony.services.whatsapp import _verify_signature
 from apps.voice_agents.models import VoiceSession
 from testkit import factories
@@ -81,12 +84,15 @@ async def test_the_platform_enforces_the_policy_when_asked_to_record(
         voice_agent_version=version,
         status=VoiceSession.Status.ACTIVE,
     )
+
     with patch.object(
         LiveKitControl, "start_audio_egress", new_callable=AsyncMock, return_value="E"
     ) as egress:
         result = await start_session_recording(session)
+
     assert result["started"] is started
     assert egress.await_count == int(started)
+
     if not started:
         assert result["error"] == "recording_not_enabled"
 

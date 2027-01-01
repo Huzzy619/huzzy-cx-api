@@ -21,10 +21,12 @@ def is_our_server(request) -> bool:
     scheme, _, encoded = request.headers.get("Authorization", "").partition(" ")
     if not expected or scheme.lower() != "basic":
         return False
+
     try:
         decoded = base64.b64decode(encoded, validate=True).decode()
     except binascii.Error, UnicodeDecodeError:
         return False
+
     client_id, _, secret = decoded.partition(":")
     return hmac.compare_digest(
         f"{unquote_plus(client_id)}:{unquote_plus(secret)}".encode(),

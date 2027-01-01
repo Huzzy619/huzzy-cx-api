@@ -22,6 +22,7 @@ def get_telephony_adapter(provider: str | None = None) -> TelephonyAdapter:
         )  # noqa: PLC0415
 
         return LiveKitTelephonyAdapter.from_settings()
+
     if slug == "livekit-cloud":
         from apps.telephony.providers.livekit import (
             LiveKitTelephonyAdapter,
@@ -31,6 +32,7 @@ def get_telephony_adapter(provider: str | None = None) -> TelephonyAdapter:
             api_key=getattr(settings, "LIVEKIT_CLOUD_API_KEY", "") or "",
             api_secret=getattr(settings, "LIVEKIT_CLOUD_API_SECRET", "") or "",
         )
+
     raise RuntimeError(f"Unsupported TELEPHONY_PROVIDER: {slug!r}")
 
 

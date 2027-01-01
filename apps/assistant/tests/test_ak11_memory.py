@@ -16,7 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from apps.assistant import memory_chat, prompts
 from apps.assistant.models import AssistantMemory, AssistantMessage, AssistantThread
-from apps.assistant.services import memory
+from apps.assistant.services.personal import memory
 from apps.common.permissions import permissions_for_role
 from apps.common.security import SecurityContext
 from apps.identity.models import OrganisationMembership
@@ -96,12 +96,14 @@ def test_unsafe_memories_are_refused():
     assert (
         memory.unsafe_reason("please call me back", conversation) is None
     )  # too short to be a copy
+
     assert (
         memory.unsafe_reason(
             "my account number is long, please call me back", conversation
         )
         is not None
     )
+
     assert memory.unsafe_reason("Show money in naira", []) is None
     assert memory.unsafe_reason("My week starts on Sunday", []) is None
 
@@ -165,6 +167,7 @@ async def test_the_most_relevant_live_memories_reach_the_prompt():
         "I like charts over tables",
     ):
         await _remember(member, text)
+
     expired = await _remember(member, "I look after the sales queue")
     await AssistantMemory.objects.filter(id=expired["id"]).aupdate(
         expires_at=timezone.now() - timedelta(days=1)
@@ -201,6 +204,7 @@ async def test_the_remember_tool_saves_only_when_the_user_asked():
         [],
         "I look after the Lagos team",
     )
+
     saved = await memory_chat.run(
         "remember",
         {"text": "I look after the Lagos team"},
@@ -209,6 +213,7 @@ async def test_the_remember_tool_saves_only_when_the_user_asked():
         [],
         str(asked[0].content),
     )
+
     listed = await memory_chat.run("list_memories", {}, principal, asked, [], "")
 
     assert json.loads(blocked)["saved"] is False
@@ -270,6 +275,7 @@ async def test_thread_search_finds_titles_and_messages_in_your_own_threads():
         role="user",
         text="Why did abandonment rise?",
     )
+
     await AssistantThread.objects.acreate(
         organisation=org, user_id=member.user_id, title="Credits"
     )

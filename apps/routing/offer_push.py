@@ -44,10 +44,16 @@ async def notify_offer_created(
 
 
 async def _send_offer(interaction: Interaction, assignment: InteractionAssignment):
+    """Ring the agent's phone for an offered conversation.
+
+    Returns a short reason when nothing is sent. The caller's details are added
+    only if the agent allows them on the lock screen.
+    """
+
     from apps.agents.surfaces import ringable_phone_sessions
     from apps.contact_centres.models import Queue
     from apps.notifications.models import NotificationPreference
-    from apps.notifications.services import push
+    from apps.notifications.services.delivery import push
     from apps.routing.services.desk import offer_timeout_seconds
 
     sessions = await ringable_phone_sessions(
@@ -55,20 +61,25 @@ async def _send_offer(interaction: Interaction, assignment: InteractionAssignmen
     )
     if not sessions:
         return "no-device"
+
     user_id = await agent_user_id(assignment.agent_id)
     preference = await NotificationPreference.objects.filter(
         organisation_id=interaction.organisation_id, user_id=user_id
     ).afirst()
     if preference and preference.push_opt_out:
         return "opt-out"
+
     queue_name = ""
+
     if assignment.queue_id:
         queue_name = (
             await Queue.objects.filter(pk=assignment.queue_id)
             .values_list("name", flat=True)
             .afirst()
         ) or ""
+
     details = ""
+
     if preference and preference.lock_screen_details:
         from apps.routing.context import summary_line
         from apps.voice_agents.models import VoiceSession
@@ -78,9 +89,11 @@ async def _send_offer(interaction: Interaction, assignment: InteractionAssignmen
             .order_by("-started_at")
             .afirst()
         )
+
         details = (
             summary_line(list(session.decision_trace or []) if session else []) or ""
         )
+
     message = push.offer_message(
         organisation_id=interaction.organisation_id,
         assignment_id=assignment.pk,
@@ -90,6 +103,7 @@ async def _send_offer(interaction: Interaction, assignment: InteractionAssignmen
         expires_at=assignment.created_at + timedelta(seconds=offer_timeout_seconds()),
         details=details,
     )
+
     return await push.push_offer(
         user_id=user_id, device_session_ids=sessions, message=message
     )
@@ -102,7 +116,7 @@ async def notify_offer_closed(
     reason: str,
     except_session=None,
 ) -> None:
-    from apps.notifications.services import push
+    from apps.notifications.services.delivery import push
     from apps.routing import rings
 
     try:

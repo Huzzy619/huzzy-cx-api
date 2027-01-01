@@ -111,6 +111,7 @@ async def _membership_snapshot(membership_id: str) -> dict[str, Any] | None:
     )
     if membership is None:
         return None
+
     return {
         "user_id": str(membership.user_id),
         "organisation_id": str(membership.organisation_id),
@@ -131,6 +132,7 @@ async def _service_account_snapshot(client_id: str) -> dict[str, Any] | None:
     ).afirst()
     if account is None:
         return None
+
     return {
         "organisation_id": str(account.organisation_id),
         "scopes": list(account.scopes or []),
@@ -147,6 +149,7 @@ async def _api_key_snapshot(key_hash: str) -> dict[str, Any] | None:
     )
     if api_key is None:
         return None
+
     return {
         "id": str(api_key.id),
         "organisation_id": str(api_key.organisation_id),

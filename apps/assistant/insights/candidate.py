@@ -70,10 +70,12 @@ class Window:
         or queue (several: the first; v1 keeps it simple)."""
 
         flags: dict[str, Any] = {}
+
         if len(self.channels) == 1:
             flags["channel"] = self.channels[0]
         if len(self.queue_ids) == 1:
             flags["queue_id"] = self.queue_ids[0]
+
         return flags
 
 

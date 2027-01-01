@@ -83,6 +83,7 @@ def test_async_path_is_guarded_too():
                 text_content="x",
             )
         )
+
     assert message_id == SUPPRESSED_MESSAGE_ID
     assert not route.called
 
@@ -94,6 +95,7 @@ def test_only_real_recipients_are_sent_when_mixed():
             return_value=httpx.Response(202, headers={"x-message-id": "ms-1"})
         )
         assert _send(MailerSender(), ["ada@kora.ng", "cypress@example.com"]) == "ms-1"
+
     body = json.loads(route.calls.last.request.content)
     assert body["to"] == [{"email": "ada@kora.ng"}]
 
@@ -112,6 +114,7 @@ def test_guard_can_be_switched_off():
             return_value=httpx.Response(202, headers={"x-message-id": "ms-2"})
         )
         assert _send(MailerSender(), ["cypress@example.com"]) == "ms-2"
+
     assert route.called
 
 
@@ -123,6 +126,7 @@ def _config():
 @override_settings(**GUARD_ON)
 def test_deliver_now_records_reserved_email_as_skipped_without_a_provider():
     log = MessageLog.objects.create(channel="email", recipient="cypress@example.com")
+
     with mock.patch(
         "apps.notifications.messaging.notifications.manager.build_observer"
     ) as build:
@@ -133,6 +137,7 @@ def test_deliver_now_records_reserved_email_as_skipped_without_a_provider():
             config=_config(),
             data={},
         )
+
     build.assert_not_called()
     assert result.status == MessageLog.Status.SKIPPED
     assert result.provider == "test-domain"
@@ -147,6 +152,7 @@ def test_a_pending_retry_does_not_resend_a_message_that_is_no_longer_queued(stat
     log = MessageLog.objects.create(
         channel="email", recipient="ada@kora.ng", status=status
     )
+
     with mock.patch(
         "apps.notifications.messaging.notifications.manager.build_observer"
     ) as build:
@@ -157,5 +163,6 @@ def test_a_pending_retry_does_not_resend_a_message_that_is_no_longer_queued(stat
             config=_config(),
             data={},
         )
+
     build.assert_not_called()
     assert result.status == status

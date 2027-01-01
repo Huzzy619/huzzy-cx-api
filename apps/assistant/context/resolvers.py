@@ -42,6 +42,7 @@ def tool_context(principal: SecurityContext, tool: str, zone: str) -> ToolContex
     item = registry.permitted(principal).get(tool)
     if item is None:
         raise Denied
+
     return ToolContext(principal, item.scope, zone)
 
 
@@ -51,10 +52,17 @@ def short_name(name: str | None) -> str:
     parts = (name or "").split()
     if len(parts) < 2:
         return parts[0] if parts else ""
+
     return f"{parts[0]} {parts[-1][0]}."
 
 
 async def interaction(principal: SecurityContext, record_id: UUID, zone: str) -> Facts:
+    """Facts about the conversation on screen, with its AI summary when allowed.
+
+    Someone may be able to see the conversation but not its summary. In that case
+    the summary line is left out.
+    """
+
     from apps.assistant.tools.domains.interactions import (
         InteractionArgs,
         get_interaction,
@@ -67,6 +75,7 @@ async def interaction(principal: SecurityContext, record_id: UUID, zone: str) ->
     label = f"{channel} with {short_name(row['customer'])}".strip()
     if label.endswith("with"):
         label = channel
+
     lines = [
         f"Interaction {row['id']}: {row['channel']}, {row['direction']}, "
         f"{row['status']}, queue {row['queue'] or 'none'}, customer "
@@ -74,6 +83,7 @@ async def interaction(principal: SecurityContext, record_id: UUID, zone: str) ->
         f"ended {row['ended_at'] or 'not yet'}, disposition "
         f"{row['disposition'] or 'none'}."
     ]
+
     try:
         summary = await get_interaction_summary(
             tool_context(principal, "get_interaction_summary", zone), args
@@ -82,6 +92,7 @@ async def interaction(principal: SecurityContext, record_id: UUID, zone: str) ->
             lines.append(f"AI summary: {summary['executive_summary']}")
     except Denied:
         pass
+
     tools = ["get_interaction_summary", "get_transcript", "get_quality_evaluation"]
     return Facts(label, lines, tools)
 
@@ -93,12 +104,14 @@ async def customer(principal: SecurityContext, record_id: UUID, zone: str) -> Fa
 
     if not principal.has_permission(Permission.INTERACTIONS_READ):
         raise Denied
+
     try:
         row = await GetCustomerService(
             organisation_id=principal.organisation_id, customer_id=record_id
         ).process()
     except Http404 as error:
         raise Denied from error
+
     reference = (
         f", reference {row.external_reference}" if row.external_reference else ""
     )
@@ -117,6 +130,7 @@ async def queue(principal: SecurityContext, record_id: UUID, zone: str) -> Facts
     )
     skills = ", ".join(item["skill"] for item in row["required_skills"]) or "none"
     overflow = row["overflow_queue"] or row["overflow_action"]
+
     return Facts(
         f"Queue {row['name']}",
         [
@@ -153,6 +167,7 @@ async def team(principal: SecurityContext, record_id: UUID, zone: str) -> Facts:
     row = next((t for t in teams["items"] if t["id"] == str(record_id)), None)
     if row is None:
         raise Denied
+
     return Facts(
         f"Team {row['name']}",
         [
@@ -166,16 +181,18 @@ async def team(principal: SecurityContext, record_id: UUID, zone: str) -> Facts:
 async def voice_agent(principal: SecurityContext, record_id: UUID, zone: str) -> Facts:
     from django.http import Http404
 
-    from apps.voice_agents.services.studio_operations import GetStudioAgentService
+    from apps.voice_agents.services.studio.operations import GetStudioAgentService
 
     if not principal.has_permission(Permission.VOICE_AGENTS_READ):
         raise Denied
+
     try:
         row = await GetStudioAgentService(
             organisation_id=principal.organisation_id, agent_id=record_id
         ).process()
     except Http404 as error:
         raise Denied from error
+
     return Facts(
         f"AI agent {row.name}",
         [f"AI voice agent {row.id}: {row.name}, status {row.status}."],
@@ -190,12 +207,14 @@ async def campaign(principal: SecurityContext, record_id: UUID, zone: str) -> Fa
 
     if not principal.has_permission(Permission.CAMPAIGNS_READ):
         raise Denied
+
     try:
         row = await GetCampaignService(
             organisation_id=principal.organisation_id, campaign_id=record_id
         ).process()
     except Http404 as error:
         raise Denied from error
+
     return Facts(
         f"Campaign {row.name}",
         [
@@ -215,6 +234,7 @@ async def workflow(principal: SecurityContext, record_id: UUID, zone: str) -> Fa
         WorkflowArgs(workflow_id=record_id),
     )
     stopping = sum(item["stops_publishing"] for item in row["problems"])
+
     return Facts(
         f"Workflow {row['name']}",
         [
@@ -246,10 +266,12 @@ async def resolve(
     resolver = RESOLVERS.get(entity_type)
     if resolver is None:
         return None
+
     try:
         record_id = UUID(entity_id)
     except ValueError as error:
         raise Denied from error
+
     try:
         return await resolver(principal, record_id, zone)
     except Denied:
@@ -268,4 +290,5 @@ async def resolve(
                 extra={"entity_type": entity_type},
                 exc_info=True,
             )
+
         raise Denied from error

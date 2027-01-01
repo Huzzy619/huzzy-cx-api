@@ -36,6 +36,12 @@ router = Router(tags=["interventions"], auth=UniversalAuthBearer(allow_api_keys=
     exclude_none=True,
 )
 async def post_intervention(request, interaction_id: UUID, payload: InterventionInput):
+    """Join a live conversation as a supervisor: listen, coach the agent, or speak to
+    everyone.
+
+    Used by: web Floor, conversation page and Intervene; mobile Floor.
+    """
+
     organisation_id, user_id = principal_ids(request)
     try:
         return await start_intervention(
@@ -55,6 +61,11 @@ async def post_intervention(request, interaction_id: UUID, payload: Intervention
     exclude_none=True,
 )
 async def list_interventions(request, interaction_id: UUID):
+    """The supervisors on a conversation now.
+
+    Used by: no app calls it yet; the apps follow live updates.
+    """
+
     organisation_id, _ = principal_ids(request)
     return await active_interventions(
         organisation_id=organisation_id, interaction_id=interaction_id
@@ -69,6 +80,11 @@ async def list_interventions(request, interaction_id: UUID):
 async def patch_intervention(
     request, intervention_id: UUID, payload: InterventionInput
 ):
+    """Switch between listening, coaching and speaking without leaving.
+
+    Used by: web intervention dock on every /app page; mobile Intervention.
+    """
+
     organisation_id, user_id = principal_ids(request)
     try:
         return await change_intervention(
@@ -88,6 +104,12 @@ async def patch_intervention(
     exclude_none=True,
 )
 async def post_sync(request, intervention_id: UUID):
+    """Apply who can hear the supervisor again, once their browser or phone has joined
+    with its microphone.
+
+    Used by: web intervention dock; mobile Intervention.
+    """
+
     organisation_id, user_id = principal_ids(request)
     try:
         return await sync_intervention(
@@ -105,6 +127,11 @@ async def post_sync(request, intervention_id: UUID):
     exclude_none=True,
 )
 async def delete_intervention(request, intervention_id: UUID):
+    """Leave the conversation.
+
+    Used by: web intervention dock and Intervene; mobile call screens.
+    """
+
     organisation_id, user_id = principal_ids(request)
     try:
         return await stop_intervention(
@@ -118,6 +145,11 @@ async def delete_intervention(request, intervention_id: UUID):
 
 @router.post("/interactions/{interaction_id}/takeover", response={200: TakeoverOut})
 async def post_takeover(request, interaction_id: UUID):
+    """Take a conversation over from the AI agent or a colleague.
+
+    Used by: mobile Floor.
+    """
+
     organisation_id, user_id = principal_ids(request)
     try:
         return await take_over_conversation(

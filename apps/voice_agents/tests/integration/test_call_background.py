@@ -6,7 +6,7 @@ from django.test import override_settings
 from apps.customers.models import Customer, CustomerIdentifier, IdentityCheck
 from apps.interactions.models import Interaction, InteractionSummary
 from apps.telephony.models import InboundDid, SipTrunk
-from apps.voice_agents.services.sessions import publish_voice_agent_version
+from apps.voice_agents.services.sessions.facade import publish_voice_agent_version
 from apps.voice_agents.tokens import issue_voice_worker_token
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -38,8 +38,10 @@ def agent(db, organisation, contact_centre):
         "tools": ["verify_caller_identity"],
         "sub_agents": [{"name": "Cards", "system_prompt": "You handle cards."}],
     }
+
     version.save()
     publish_voice_agent_version.sync(version=version)
+
     return agent
 
 
@@ -52,6 +54,7 @@ def spoke_before(db, organisation):
         identifier_type=CustomerIdentifier.Type.PHONE,
         normalized_value=PHONE,
     )
+
     InteractionSummary.objects.create(
         organisation=organisation,
         interaction=factories.InteractionFactory(
@@ -99,6 +102,7 @@ async def _start(
             },
         },
     )
+
     assert response.status_code == 200, response.text
     started = response.json()
     # From here on the worker uses the call's own credential.
@@ -107,6 +111,7 @@ async def _start(
         voice_agent_id=agent.pk,
         session_id=started["voice_session_id"],
     )
+
     return AuthenticatedTestAsyncClient(token=token), started
 
 
@@ -129,6 +134,7 @@ async def test_a_call_starts_with_the_topic_and_gets_the_rest_once_verified(
     for prompt in (config["system_prompt"], config["sub_agents"][0]["system_prompt"]):
         assert "WhatsApp: card delivery" in prompt
         assert "Friday" not in prompt
+
     assert "recall_past_conversations" in started["verified_tools"]
     assert "recall_past_conversations" not in started["unverified_tools"]
     described = [spec["name"] for spec in started["integration_tool_specs"]]
@@ -136,6 +142,7 @@ async def test_a_call_starts_with_the_topic_and_gets_the_rest_once_verified(
 
     sent = await _verify(client, started, "", "v0")
     assert sent.json()["status"] == "code_sent"
+
     checked = await client.post(
         f"/api/v1/{started['organisation_id']}/internal/voice/tools/verify-identity",
         json={
@@ -144,6 +151,7 @@ async def test_a_call_starts_with_the_topic_and_gets_the_rest_once_verified(
             "idempotency_key": "v1",
         },
     )
+
     assert checked.json()["status"] == "verified"
     assert "Promised a new card by Friday." in checked.json()["background"]
 
@@ -154,6 +162,7 @@ async def test_a_wrong_code_gives_no_background(
     client, started = await _start(agent, channel_connection)
     sent = await _verify(client, started, "", "v0")
     assert sent.json()["status"] == "code_sent"
+
     checked = await client.post(
         f"/api/v1/{started['organisation_id']}/internal/voice/tools/verify-identity",
         json={
@@ -162,5 +171,6 @@ async def test_a_wrong_code_gives_no_background(
             "idempotency_key": "v1",
         },
     )
+
     assert checked.json()["status"] == "failed"
     assert checked.json()["background"] == ""

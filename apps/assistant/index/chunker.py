@@ -53,6 +53,7 @@ def best_line(lines: list[str], query: str) -> int | None:
     scores = [len(wanted & words(line)) for line in spoken]
     if not scores or max(scores) == 0:
         return None
+
     return scores.index(max(scores))
 
 
@@ -65,6 +66,7 @@ def summary_chunk(
     text = (executive_summary or "").strip()
     if not text:
         return None
+
     labels = [
         label.replace("_", " ")
         for label in (primary_intent, issue_category)
@@ -72,6 +74,7 @@ def summary_chunk(
     ]
     if labels:
         text = f"{text}\nTopics: {', '.join(labels)}"
+
     return Chunk(kind="summary", text=text)
 
 
@@ -86,6 +89,7 @@ def windows(turns: list[Turn], *, kind: str) -> list[Chunk]:
         while end < len(turns) and (end == start or size < WINDOW_CHARS):
             size += len(turn_line(turns[end])) + 1
             end += 1
+
         window = turns[start:end]
         timed = [turn.at for turn in window if turn.at is not None]
         chunks.append(
@@ -97,13 +101,17 @@ def windows(turns: list[Turn], *, kind: str) -> list[Chunk]:
                 times=tuple(turn.at for turn in window),
             )
         )
+
         if end >= len(turns):
             break
+
         # Step back over whole turns worth about OVERLAP_CHARS.
         back = end
         overlap = 0
         while back - 1 > start and overlap < OVERLAP_CHARS:
             back -= 1
             overlap += len(turn_line(turns[back])) + 1
+
         start = back if back > start else end
+
     return chunks

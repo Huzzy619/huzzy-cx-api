@@ -1,3 +1,5 @@
+"""Push sender for development. It logs the message instead of sending it."""
+
 import logging
 import uuid
 from collections import deque
@@ -19,6 +21,7 @@ class ConsolePushHandler:
         self, fcm_tokens: list[str], push_notification: PushConfig
     ) -> list[str]:
         outbox.append((fcm_tokens, push_notification))
+
         logger.info(
             "console push devices=%s title=%s",
             len(fcm_tokens),
@@ -33,6 +36,7 @@ class ConsolePushHandler:
 
     def send(self, device, message) -> str:
         sent.append((device, message))
+
         logger.info(
             "console push device=%s type=%s class=%s",
             device.pk,

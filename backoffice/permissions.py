@@ -26,6 +26,7 @@ def has_any_perm(*perms: str) -> PermissionCheck:
             return False
         if request.user.is_superuser:
             return True
+
         return any(request.user.has_perm(perm) for perm in perms)
 
     return _check
@@ -33,8 +34,10 @@ def has_any_perm(*perms: str) -> PermissionCheck:
 
 def can_view(*model_labels: str) -> PermissionCheck:
     """Map ``app.model`` labels to the matching ``view_<model>`` permission."""
+
     perms = []
     for label in model_labels:
         app_label, model_name = label.split(".")
         perms.append(f"{app_label}.view_{model_name}")
+
     return has_any_perm(*perms)

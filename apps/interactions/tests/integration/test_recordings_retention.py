@@ -65,6 +65,7 @@ def test_retention_purges_due_artifacts(
         status=CallRecording.Status.AVAILABLE,
         retention_due_at=timezone.now() - timezone.timedelta(days=1),
     )
+
     future = CallRecording.objects.create(
         organisation=organisation,
         interaction=interaction,
@@ -72,6 +73,7 @@ def test_retention_purges_due_artifacts(
         status=CallRecording.Status.AVAILABLE,
         retention_due_at=timezone.now() + timezone.timedelta(days=30),
     )
+
     transcript = CallTranscript.objects.create(
         organisation=organisation,
         interaction=interaction,
@@ -105,12 +107,14 @@ async def test_supervisor_can_read_artifacts_and_review_summary(
     user = await _make_member(
         organisation=organisation, role=OrganisationMembership.Role.SUPERVISOR
     )
+
     recording = await CallRecording.objects.acreate(
         organisation=organisation,
         interaction=interaction,
         object_key="recordings/one.wav",
         status=CallRecording.Status.AVAILABLE,
     )
+
     summary = await InteractionSummary.objects.acreate(
         organisation=organisation,
         interaction=interaction,
@@ -150,6 +154,7 @@ async def test_agent_cannot_review_summary(
     user = await _make_member(
         organisation=organisation, role=OrganisationMembership.Role.AGENT
     )
+
     await InteractionSummary.objects.acreate(
         organisation=organisation,
         interaction=interaction,
@@ -159,6 +164,7 @@ async def test_agent_cannot_review_summary(
         model_name="none",
         prompt_version="v1",
     )
+
     client = await _client(user=user, organisation_id=organisation.id)
     response = await client.post(
         f"/api/v1/{organisation.id}/interactions/{interaction.id}/summaries/1/review",
@@ -200,6 +206,7 @@ async def test_transcript_turns_count_from_the_recording_start(
     recording_start = timezone.now()
     interaction.started_at = recording_start - timedelta(seconds=5)
     await interaction.asave(update_fields=["started_at"])
+
     await CallRecording.objects.acreate(
         organisation=organisation,
         interaction=interaction,
@@ -207,12 +214,14 @@ async def test_transcript_turns_count_from_the_recording_start(
         status=CallRecording.Status.AVAILABLE,
         started_at=recording_start,
     )
+
     await CallTranscript.objects.acreate(
         organisation=organisation,
         interaction=interaction,
         storage_key="transcripts/one.json",
         word_count=2,
     )
+
     spoken = recording_start.timestamp() + 7.25
     payload = {
         "history": [
@@ -226,13 +235,14 @@ async def test_transcript_turns_count_from_the_recording_start(
     }
 
     client = await _client(user=user, organisation_id=organisation.id)
+
     with (
         patch(
-            "apps.interactions.services.artifacts.get_transcript_payload",
+            "apps.interactions.services.transcripts.artifacts.get_transcript_payload",
             AsyncMock(return_value=payload),
         ),
         patch(
-            "apps.interactions.services.artifacts.get_transcript_text",
+            "apps.interactions.services.transcripts.artifacts.get_transcript_text",
             AsyncMock(return_value="user: Hello there"),
         ),
     ):

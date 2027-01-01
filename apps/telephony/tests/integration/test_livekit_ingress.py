@@ -56,6 +56,7 @@ def _b64url(raw: bytes) -> str:
 
 def _token(body: bytes, *, secret: str = API_SECRET) -> str:
     header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+
     payload = _b64url(
         json.dumps(
             {
@@ -65,8 +66,10 @@ def _token(body: bytes, *, secret: str = API_SECRET) -> str:
             }
         ).encode()
     )
+
     signing_input = f"{header}.{payload}".encode()
     signature = hmac.new(secret.encode(), signing_input, hashlib.sha256).digest()
+
     return f"{header}.{payload}.{_b64url(signature)}"
 
 
@@ -80,8 +83,10 @@ def _body(*, event: str, kind: str | None, event_id: str, room: str = ROOM) -> b
             "sip.trunkPhoneNumber": DID,
         },
     }
+
     if kind is not None:
         participant["kind"] = kind
+
     return json.dumps(
         {
             "id": event_id,
@@ -97,10 +102,12 @@ async def _post(
     body: bytes, *, secret: str = API_SECRET, authorization: str | None = None
 ):
     headers = {"Content-Type": "application/webhook+json"}
+
     if authorization is None:
         headers["Authorization"] = f"Bearer {_token(body, secret=secret)}"
     elif authorization:
         headers["Authorization"] = authorization
+
     return await AuthenticatedTestAsyncClient().post(
         WEBHOOK, data=body, headers=headers
     )
@@ -114,6 +121,7 @@ async def _did(organisation, contact_centre, e164: str = DID) -> InboundDid:
         livekit_trunk_id="ST_1",
         livekit_dispatch_rule_id="SDR_1",
     )
+
     connection = await ChannelConnection.objects.acreate(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -136,7 +144,7 @@ def livekit_settings(settings, monkeypatch):
     settings.AWS_S3_ENDPOINT_URL = "http://storage.test:9000"
     # Recording picks the session's media plane rather than the ingress client.
     monkeypatch.setattr(
-        "apps.telephony.services.media_plane.MediaPlane.control",
+        "apps.telephony.services.livekit.media_plane.MediaPlane.control",
         lambda self: RecordingControl(),
     )
     settings.LIVEKIT_API_KEY = API_KEY
@@ -150,7 +158,7 @@ async def test_replay_webhook_does_not_duplicate(
 ):
     await _did(organisation, contact_centre)
     monkeypatch.setattr(
-        "apps.telephony.services.ingress.get_livekit_control",
+        "apps.telephony.services.ingress.livekit.get_livekit_control",
         lambda: RecordingControl(),
     )
     body = _body(event="participant_joined", kind="SIP", event_id="evt-1")
@@ -164,6 +172,7 @@ async def test_replay_webhook_does_not_duplicate(
     assert await Interaction.objects.filter(provider_call_id=CALL_ID).acount() == 1
     interaction = await Interaction.objects.aget(provider_call_id=CALL_ID)
     assert interaction.status == Interaction.Status.INITIATED
+
     assert (
         await OutboxEvent.objects.filter(
             aggregate_id=interaction.id, event_type="interaction.initiated"
@@ -189,7 +198,7 @@ async def test_failed_ingest_releases_the_event_for_retry(
 
     await _did(organisation, contact_centre)
     monkeypatch.setattr(
-        "apps.telephony.services.ingress.get_livekit_control",
+        "apps.telephony.services.ingress.livekit.get_livekit_control",
         lambda: RecordingControl(),
     )
     retried = await _post(body)
@@ -204,7 +213,7 @@ async def test_room_name_matches_webhook_and_metadata_carries_interaction(
     await _did(organisation, contact_centre)
     control = RecordingControl()
     monkeypatch.setattr(
-        "apps.telephony.services.ingress.get_livekit_control",
+        "apps.telephony.services.ingress.livekit.get_livekit_control",
         lambda: control,
     )
     body = _body(event="participant_joined", kind="SIP", event_id="evt-room")
@@ -237,7 +246,7 @@ async def test_livekit_failures_are_recorded_not_raised(
 
     await _did(organisation, contact_centre)
     monkeypatch.setattr(
-        "apps.telephony.services.ingress.get_livekit_control",
+        "apps.telephony.services.ingress.livekit.get_livekit_control",
         lambda: FailingControl(),
     )
     body = _body(event="participant_joined", kind="SIP", event_id="evt-hook")
@@ -284,11 +293,13 @@ async def test_cross_org_trunk_cannot_bind_foreign_did():
         user=user,
         role=OrganisationMembership.Role.ADMIN,
     )
+
     trunk = await SipTrunk.objects.acreate(
         organisation=other,
         contact_centre=other_centre,
         name="other-trunk",
     )
+
     response = await AuthenticatedTestAsyncClient().post(
         f"/api/v1/{other.id}/telephony/trunks/{trunk.id}/dids",
         json={"e164": DID},
@@ -297,5 +308,6 @@ async def test_cross_org_trunk_cannot_bind_foreign_did():
         role=OrganisationMembership.Role.ADMIN,
         membership_id=membership.pk,
     )
+
     assert response.status_code == 409, response.content
     assert (await InboundDid.objects.aget(e164=DID)).organisation_id == owner.id

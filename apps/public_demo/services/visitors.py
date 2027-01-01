@@ -27,10 +27,12 @@ def _household(ip: str | None) -> str:
         address = ip_address(ip or "")
     except ValueError:
         return "unknown"
+
     if isinstance(address, IPv6Address):
         if address.ipv4_mapped:
             return str(address.ipv4_mapped)
         return str(ip_network(f"{address}/64", strict=False))
+
     return str(address)
 
 

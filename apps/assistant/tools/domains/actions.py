@@ -17,7 +17,7 @@ from django.utils import timezone
 from pydantic import BaseModel, Field, field_validator
 
 from apps.assistant.models import AssistantReminder
-from apps.assistant.services.inbox import send_to_inbox
+from apps.assistant.services.personal.inbox import send_to_inbox
 from apps.assistant.tools.registry import register_write_tool
 from apps.assistant.tools.spec import (
     Preview,
@@ -69,10 +69,13 @@ async def _recipients(ctx: ToolContext, agent_ids: list[UUID]) -> list[tuple[str
         except Http404:
             missing = "One of these people isn't in your organisation."
             raise StepBlocked(missing) from None
+
         user = agent.membership.user
         if user is None:
             raise StepBlocked("One of these people has no account to message.")
+
         found.append((str(user.id), user.full_name or user.email))
+
     return found
 
 
@@ -101,11 +104,13 @@ async def notify_execute(ctx: ToolContext, args: NotifyArgs, key: str) -> dict:
     from apps.identity.models import User
 
     people = await _recipients(ctx, args.agent_ids)
+
     sender = (
         await User.objects.filter(pk=ctx.user_id)
         .values_list("full_name", flat=True)
         .afirst()
     )
+
     # Recipients an earlier attempt of this step already reached.
     reached = {
         str(user_id)
@@ -125,6 +130,7 @@ async def notify_execute(ctx: ToolContext, args: NotifyArgs, key: str) -> dict:
                 "from_user_id": str(ctx.user_id),
             },
         )
+
     sent = await notify_observe(ctx, args, key) or {"inbox_ids": []}
     return {"sent_to": [name for _, name in people], **sent}
 
@@ -188,6 +194,7 @@ def _when(ctx: ToolContext, at: datetime) -> str:
         if local.date() == today + timedelta(days=1)
         else local.strftime("%a %d %b")
     )
+
     return f"{local:%H:%M} {day}"
 
 
@@ -197,6 +204,7 @@ async def reminder_preview(ctx: ToolContext, args: ReminderArgs) -> Preview:
         raise StepBlocked("That time has passed. Pick a time in the future.")
     if args.remind_at > now + REMIND_WITHIN:
         raise StepBlocked("Reminders can be at most 30 days ahead.")
+
     return Preview(
         description=f"Remind you at {_when(ctx, args.remind_at)}",
         after=args.text,
@@ -209,6 +217,7 @@ async def reminder_observe(
     reminder = await AssistantReminder.objects.filter(idempotency_key=key).afirst()
     if reminder is None:
         return None
+
     return {
         "reminder_id": str(reminder.id),
         "remind_at": reminder.remind_at.isoformat(),

@@ -85,12 +85,14 @@ async def run_jev_decision(
         return None, "disabled"
     try:
         await release_db_connection()
+
         async with get_jev_client() as client:
             response = await client.system_one(
                 state=state,
                 model=getattr(settings, "JEV_MODEL", "jev-latest"),
                 questions=questions,
             )
+
         return response.answers, "ok"
     except Exception:
         logger.exception("Jev %s failed", log_label)
@@ -102,11 +104,13 @@ def _as_mapping(value: Any) -> Mapping[str, Any]:
         return {}
     if isinstance(value, Mapping):
         return value
+
     dump = getattr(value, "model_dump", None)
     if callable(dump):
         data = dump()
         if isinstance(data, Mapping):
             return data
+
     return {}
 
 
@@ -165,6 +169,7 @@ def _escalation_questions(triggers: Mapping[str, Any]) -> dict[str, Any]:
                 false="Does not ask for a human; continues with the assistant",
             ),
         )
+
     if triggers.get(_FRUSTRATION):
         questions[_FRUSTRATION] = Score(
             instructions={
@@ -187,6 +192,7 @@ def _escalation_questions(triggers: Mapping[str, Any]) -> dict[str, Any]:
                 },
             ],
         )
+
     if triggers.get(_BEYOND_SCOPE):
         questions[_BEYOND_SCOPE] = Noul(
             instructions=(
@@ -201,6 +207,7 @@ def _escalation_questions(triggers: Mapping[str, Any]) -> dict[str, Any]:
                 false="A normal question the assistant can keep handling",
             ),
         )
+
     if triggers.get(_PAYMENT_DISPUTE):
         questions[_PAYMENT_DISPUTE] = Noul(
             instructions="Is the caller raising a payment or charge dispute?",
@@ -209,6 +216,7 @@ def _escalation_questions(triggers: Mapping[str, Any]) -> dict[str, Any]:
                 false="No payment dispute is raised",
             ),
         )
+
     if triggers.get(_LEGAL):
         questions[_LEGAL] = Noul(
             instructions=(
@@ -221,6 +229,7 @@ def _escalation_questions(triggers: Mapping[str, Any]) -> dict[str, Any]:
                 false="No legal or compliance topic is raised",
             ),
         )
+
     return questions
 
 
@@ -228,9 +237,11 @@ def _read_noul(answers: Mapping[str, Any], key: str) -> float | None:
     answer = answers.get(key)
     if answer is None:
         return None
+
     value = getattr(answer, "noul", None)
     if value is None:
         return None
+
     return float(value)
 
 
@@ -238,9 +249,11 @@ def _read_score(answers: Mapping[str, Any], key: str) -> tuple[float, float] | N
     answer = answers.get(key)
     if answer is None:
         return None
+
     score = getattr(answer, "score", None)
     if score is None:
         return None
+
     confidence = float(getattr(answer, "confidence", 0.0) or 0.0)
     return float(score), confidence
 
@@ -250,6 +263,15 @@ def _compose_escalation(
     answers: Mapping[str, Any],
     triggers: Mapping[str, Any],
 ) -> ChoiceDecision:
+    """Decide whether to hand the conversation to a person, from the model's answers.
+
+    Hands off when either the route answer picks it with enough confidence, or any
+    enabled trigger (asks for a person, out of scope, payment dispute, legal,
+    frustration) passes its own threshold. A handoff picked with low confidence
+    keeps the conversation going, and ``source`` says so, so those cases can be
+    counted.
+    """
+
     signals: dict[str, float] = {}
     threshold = _confidence_threshold()
     noul_yes = _noul_threshold()
@@ -265,10 +287,13 @@ def _compose_escalation(
     for key in (_ASKS_HUMAN, _BEYOND_SCOPE, _PAYMENT_DISPUTE, _LEGAL):
         if not triggers.get(key):
             continue
+
         noul = _read_noul(answers, key)
         if noul is None:
             continue
+
         signals[key] = noul
+
         if noul >= noul_yes:
             trigger_hit = True
             trigger_confidence = max(trigger_confidence, noul)
@@ -279,6 +304,7 @@ def _compose_escalation(
             score, score_confidence = scored
             signals[_FRUSTRATION] = score
             signals[f"{_FRUSTRATION}_confidence"] = score_confidence
+
             if score >= _FRUSTRATION_HANDOFF_SCORE and score_confidence >= threshold:
                 trigger_hit = True
                 trigger_confidence = max(trigger_confidence, score_confidence)
@@ -304,6 +330,7 @@ def _compose_escalation(
             signals=signals,
             triggers=dict(triggers),
         )
+
     return _decision(
         route=_CONTINUE,
         confidence=choice_confidence,
@@ -338,6 +365,7 @@ async def decide_escalation(
     )
     if source != "ok" or not isinstance(answers, Mapping):
         return _decision(route=_CONTINUE, confidence=0.0, source=source)
+
     return _compose_escalation(answers=answers, triggers=triggers)
 
 
@@ -363,6 +391,7 @@ async def decide_content_guardrails(*, body: str) -> GuardrailDecision:
             source="code",
             trace={"node": "guardrails", "ok": False, "reason": "empty"},
         )
+
     if not _jev_available():
         # Without Jev, only empty is blocked; content policy is unavailable.
         return GuardrailDecision(
@@ -371,6 +400,7 @@ async def decide_content_guardrails(*, body: str) -> GuardrailDecision:
             source="disabled",
             trace={"node": "guardrails", "ok": True, "source": "disabled"},
         )
+
     from typesafe_sdk import Noul, NoulCriteria
 
     answers, source = await run_jev_decision(
@@ -398,6 +428,7 @@ async def decide_content_guardrails(*, body: str) -> GuardrailDecision:
         },
         log_label="decide_content_guardrails",
     )
+
     if source != "ok" or not isinstance(answers, Mapping):
         return GuardrailDecision(
             blocked=True,
@@ -411,6 +442,7 @@ async def decide_content_guardrails(*, body: str) -> GuardrailDecision:
                 "source": "jev_miss",
             },
         )
+
     self_harm = float(answers["self_harm"].noul)
     violent = float(answers["violent_crime"].noul)
 
@@ -429,6 +461,7 @@ async def decide_content_guardrails(*, body: str) -> GuardrailDecision:
                 "signals": {"self_harm": self_harm, "violent_crime": violent},
             },
         )
+
     return GuardrailDecision(
         blocked=False,
         reason="",
@@ -457,12 +490,15 @@ def _decision(
         "confidence": confidence,
         "route": route,
     }
+
     if signals:
         trace["signals"] = signals
+
     if triggers:
         trace["triggers"] = {
             key: bool(value) for key, value in triggers.items() if value
         }
+
     return ChoiceDecision(
         route=route,
         confidence=confidence,
@@ -619,6 +655,7 @@ async def decide_postcall_outcome(
             },
         ),
     }
+
     answers, source = await run_jev_decision(
         state=_postcall_state(
             timeline=timeline,
@@ -641,6 +678,7 @@ async def decide_postcall_outcome(
     sentiment = str(getattr(sentiment_answer, "choice", _NEUTRAL) or _NEUTRAL)
     sentiment_confidence = float(getattr(sentiment_answer, "confidence", 0.0) or 0.0)
     signals[_SENTIMENT] = sentiment_confidence
+
     if sentiment not in {_POSITIVE, _NEUTRAL, _NEGATIVE}:
         sentiment = _NEUTRAL
     if sentiment_confidence < threshold:
@@ -649,6 +687,7 @@ async def decide_postcall_outcome(
     followup_noul = _read_noul(answers, _NEEDS_FOLLOWUP)
     if followup_noul is None:
         followup_noul = 0.0
+
     signals[_NEEDS_FOLLOWUP] = followup_noul
     needs_followup = followup_noul >= noul_yes
 
@@ -658,8 +697,10 @@ async def decide_postcall_outcome(
     )
     kind_confidence = float(getattr(kind_answer, "confidence", 0.0) or 0.0)
     signals[_FOLLOWUP_KIND] = kind_confidence
+
     if followup_kind not in _FOLLOWUP_NOTE_BY_KIND:
         followup_kind = _FOLLOWUP_NONE
+
     if not needs_followup:
         followup_kind = _FOLLOWUP_NONE
     elif followup_kind == _FOLLOWUP_NONE or kind_confidence < threshold:
@@ -668,6 +709,7 @@ async def decide_postcall_outcome(
 
     confidence = max(sentiment_confidence, followup_noul, kind_confidence)
     source = "jev"
+
     return PostCallJudgment(
         sentiment=sentiment,
         needs_followup=needs_followup,

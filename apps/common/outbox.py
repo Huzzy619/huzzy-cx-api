@@ -145,12 +145,15 @@ def _outbox_kwargs(
         "occurred_at": occurred_at or timezone.now(),
         "causation_id": causation_id,
     }
+
     if isinstance(organisation, models.Model):
         kwargs["organisation"] = organisation
     else:
         kwargs["organisation_id"] = organisation
+
     if correlation_id is not None:
         kwargs["correlation_id"] = correlation_id
+
     return kwargs
 
 

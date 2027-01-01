@@ -23,6 +23,7 @@ def send_due_tickets() -> int:
     ticket_ids = async_to_sync(due_tickets)()
     for ticket_id in ticket_ids:
         send_ticket.delay(ticket_id)
+
     return len(ticket_ids)
 
 
@@ -41,4 +42,5 @@ def follow_help_desks() -> int:
     for connection_id in connection_ids:
         # Dropped if it waits too long: the next round covers it.
         follow_help_desk.apply_async((connection_id,), expires=240)
+
     return len(connection_ids)

@@ -98,6 +98,7 @@ async def _save(leg: Leg) -> None:
 async def is_phone_session(device_session_id) -> bool:
     if not device_session_id:
         return False
+
     from apps.identity.models import DeviceSession
 
     return await DeviceSession.objects.filter(
@@ -118,6 +119,7 @@ async def remember_leg(
 
     if not room_name or not await is_phone_session(device_session_id):
         return None
+
     previous = await get_leg(room_name, agent_id)
     leg = Leg(
         organisation_id=str(organisation_id),
@@ -129,7 +131,9 @@ async def remember_leg(
         joined_at=previous.joined_at if previous else 0.0,
         left_at=previous.left_at if previous else 0.0,
     )
+
     await _save(leg)
+
     return leg
 
 
@@ -144,6 +148,7 @@ async def on_agent_joined(room_name: str, identity: str) -> None:
     leg = await get_leg(room_name, agent_id) if agent_id else None
     if leg is None:
         return
+
     leg.joined_at = time.time()
     await _save(leg)
 
@@ -155,13 +160,16 @@ async def on_agent_left(room_name: str, identity: str, reason: str = "") -> bool
     leg = await get_leg(room_name, agent_id) if agent_id else None
     if leg is None or leg.ended or reason in NOT_A_DROP:
         return False
+
     leg.left_at = time.time()
     await _save(leg)
+
     from workers.interaction_tasks import requeue_dropped_call
 
     requeue_dropped_call.apply_async(
         args=[room_name, str(agent_id), leg.left_at], countdown=grace_seconds()
     )
+
     return True
 
 
@@ -169,6 +177,7 @@ async def mark_ended(room_name: str, agent_id) -> None:
     leg = await get_leg(room_name, agent_id)
     if leg is None:
         return
+
     leg.ended = True
     await _save(leg)
 
@@ -190,9 +199,11 @@ async def requeue_if_not_back(room_name: str, agent_id, left_at: float) -> str:
     if leg.joined_at > left_at or leg.left_at > left_at:
         # Rejoined (or left again later; that departure has its own timer).
         return "rejoined"
+
     interaction = await Interaction.objects.filter(pk=leg.interaction_id).afirst()
     if interaction is None or interaction.status not in LIVE_STATUSES:
         return "not_live"
+
     assignment = await InteractionAssignment.objects.filter(
         pk=leg.assignment_id,
         agent_id=agent_id,
@@ -207,6 +218,7 @@ async def requeue_if_not_back(room_name: str, agent_id, left_at: float) -> str:
     await assignment.asave(update_fields=["ended_at", "reason", "updated_at"])
     leg.ended = True
     await _save(leg)
+
     await InteractionEvent.objects.acreate(
         organisation_id=interaction.organisation_id,
         interaction=interaction,
@@ -217,15 +229,19 @@ async def requeue_if_not_back(room_name: str, agent_id, left_at: float) -> str:
         occurred_at=timezone.now(),
         payload={"agent_id": str(agent_id), "grace_seconds": grace_seconds()},
     )
+
     await release_reservation(assignment=assignment)
     await _increment_agent_calls(interaction, assignment.agent_id, delta=-1)
+
     await escalate_interaction(
         interaction=interaction,
         queue_id=assignment.queue_id,
         reason="agent_disconnected",
         exclude_agent_ids=frozenset({assignment.agent_id}),
     )
+
     logger.info("Re-queued %s after the agent's phone dropped", interaction.id)
+
     return "requeued"
 
 
@@ -239,9 +255,11 @@ async def active_calls(*, organisation_id, agent_id, device_session_id) -> list[
     )
     if not isinstance(pointer, dict) or pointer.get("agent_id") != str(agent_id):
         return []
+
     leg = await get_leg(pointer["room_name"], agent_id)
     if leg is None or leg.ended or leg.organisation_id != str(organisation_id):
         return []
+
     assignment = (
         await InteractionAssignment.objects.filter(
             pk=leg.assignment_id,
@@ -254,9 +272,11 @@ async def active_calls(*, organisation_id, agent_id, device_session_id) -> list[
     )
     if assignment is None:
         return []
+
     interaction: Interaction = assignment.interaction
     if interaction.status not in LIVE_STATUSES:
         return []
+
     customer = getattr(interaction, "customer", None)
     return [
         {

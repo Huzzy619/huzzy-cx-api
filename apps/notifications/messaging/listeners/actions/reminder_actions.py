@@ -13,6 +13,7 @@ async def send_mfa_setup_nudge(envelope: dict) -> None:
     user = await User.objects.filter(pk=payload.get("user_id"), is_active=True).afirst()
     if user is None:
         return
+
     await send_notification(
         user_id=user.id,
         contact=user.email,

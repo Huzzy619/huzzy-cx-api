@@ -13,6 +13,7 @@ async def get_ticket(*, organisation_id, ticket_id) -> SupportCase:
     )
     if row is None:
         raise NotFoundError("Ticket not found.")
+
     return row
 
 

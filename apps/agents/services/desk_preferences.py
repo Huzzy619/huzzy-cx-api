@@ -8,7 +8,7 @@ from apps.agents.repositories import desk_preference_repository
 from apps.agents.services.desk_messaging import _interaction
 from apps.common.base_service import BaseService
 from apps.common.exceptions import ValidationError
-from apps.messaging.services.desk_uploads import LIMITS, create_upload
+from apps.messaging.services.attachments.desk_uploads import LIMITS, create_upload
 
 CHANNEL_DEFAULTS = {"whatsapp": "compact", "voice": "comfortable"}
 
@@ -62,8 +62,10 @@ class UploadDeskAttachmentService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
         await _interaction(self.organisation_id, self.interaction_id)
+
         if (self.size or 0) > max(LIMITS.values()):
             raise ValidationError("That file is too large.")
+
         upload = await create_upload(
             organisation_id=self.organisation_id,
             interaction_id=self.interaction_id,
@@ -71,6 +73,7 @@ class UploadDeskAttachmentService(BaseService):
             content=self.read_content(),
             filename=self.filename,
         )
+
         return {
             "upload_id": upload.upload_id,
             "kind": upload.kind,

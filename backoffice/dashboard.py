@@ -25,6 +25,7 @@ def _environment():
     name = (getattr(settings, "ADMIN_ENVIRONMENT", "") or "").strip().lower()
     if not name:
         name = "development" if settings.DEBUG else ""
+
     return _ENVIRONMENTS.get(name)
 
 
@@ -69,4 +70,5 @@ def dashboard_callback(request: HttpRequest, context: dict) -> dict:
             **payload,
         }
     )
+
     return context

@@ -9,15 +9,15 @@ import pytest
 from asgiref.sync import sync_to_async
 
 from apps.billing.models import CreditLedgerEntry
-from apps.billing.services.credits import top_up_credits
+from apps.billing.services.wallet.credits import top_up_credits
 from apps.common.exceptions import InsufficientCreditsError, ValidationError
 from apps.contact_centres.models import ChannelConnection
 from apps.identity.models import OrganisationMembership
-from apps.integrations.services.vault import store_secret
+from apps.integrations.services.security.vault import store_secret
 from apps.interactions.models import Interaction
 from apps.telephony.models import WhatsAppVoiceConnection
 from apps.telephony.services import whatsapp as wa_service
-from apps.telephony.services.events import resolve_active_voice_connection
+from apps.telephony.services.ingress.events import resolve_active_voice_connection
 from apps.voice_agents.models import VoiceSession
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -48,15 +48,17 @@ def control(monkeypatch) -> AsyncMock:
         lambda: control,
     )
     monkeypatch.setattr(
-        "apps.telephony.services.media_plane.MediaPlane.control",
+        "apps.telephony.services.livekit.media_plane.MediaPlane.control",
         lambda self: control,
     )
+
     return control
 
 
 async def _enable(organisation, *, credits: int = 0) -> None:
     organisation.metadata = {"whatsapp_voice": {"enabled": True}}
     await organisation.asave(update_fields=["metadata"])
+
     if credits:
         await top_up_credits(
             organisation=organisation, amount=credits, idempotency_key="wa-topup"
@@ -120,6 +122,7 @@ async def _post_webhook(row, body: bytes):
 async def test_connect_whatsapp_requires_org_flag(organisation, contact_centre):
     organisation.metadata = {}
     await organisation.asave(update_fields=["metadata"])
+
     with pytest.raises(ValidationError, match="not enabled"):
         await wa_service.connect_whatsapp(
             organisation_id=organisation.id,
@@ -225,6 +228,7 @@ async def test_business_initiated_answer_is_ignored(
             session={"sdp_type": "answer", "sdp": "v=0"},
         ),
     )
+
     # The platform never dials on WhatsApp, so an answer is not acted on.
     control.connect_whatsapp_call.assert_not_awaited()
     control.accept_whatsapp_call.assert_not_awaited()
@@ -263,6 +267,7 @@ async def test_inbound_connect_releases_when_recording_the_call_fails(
 
     monkeypatch.setattr(wa_service, "_record_inbound_call", boom)
     body = _webhook_body(**_connect_call("call_record"))
+
     with pytest.raises(RuntimeError, match="database down"):
         await wa_service.handle_webhook(
             connection_id=row.id, headers=_signature(body), body=body
@@ -280,12 +285,14 @@ async def test_inbound_connect_insufficient_credits(
 ):
     await _enable(organisation)
     row = await _wa_row(organisation, contact_centre, phone_id="pn_broke")
+
     with pytest.raises(InsufficientCreditsError):
         await wa_service.handle_webhook(
             connection_id=row.id,
             headers=_signature(_webhook_body(**_connect_call("call_broke"))),
             body=_webhook_body(**_connect_call("call_broke")),
         )
+
     control.accept_whatsapp_call.assert_not_awaited()
     assert not await Interaction.objects.filter(provider_call_id="call_broke").aexists()
 

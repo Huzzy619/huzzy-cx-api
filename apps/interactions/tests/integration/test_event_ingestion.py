@@ -9,9 +9,12 @@ import pytest
 from apps.common.exceptions import NotFoundError
 from apps.common.outbox import OutboxEvent
 from apps.interactions.models import Interaction, InteractionEvent
-from apps.interactions.services.events import ApplyOutcome
+from apps.interactions.services.lifecycle.events import ApplyOutcome
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services.events import ingest_provider_event, ingest_provider_events
+from apps.telephony.services.ingress.events import (
+    ingest_provider_event,
+    ingest_provider_events,
+)
 from testkit import factories
 
 pytestmark = pytest.mark.integration
@@ -25,6 +28,7 @@ def _event(channel_connection, **overrides) -> CanonicalVoiceEvent:
         "event_type": "call.started",
         "occurred_at": "2026-10-12T10:30:00Z",
     }
+
     defaults.update(overrides)
     return CanonicalVoiceEvent(**defaults)
 
@@ -34,6 +38,7 @@ async def test_first_event_creates_interaction_and_outbox(db, channel_connection
 
     assert result.interaction_created is True
     assert result.outcome is ApplyOutcome.IGNORED_OUT_OF_ORDER  # created == target
+
     assert (
         await Interaction.objects.filter(
             channel_connection=channel_connection,
@@ -41,6 +46,7 @@ async def test_first_event_creates_interaction_and_outbox(db, channel_connection
         ).acount()
         == 1
     )
+
     assert await OutboxEvent.objects.filter(
         event_type="interaction.created",
         aggregate_id=result.interaction.id,
@@ -55,6 +61,7 @@ async def test_duplicate_provider_event_is_not_applied_twice(db, channel_connect
     assert first.duplicate is False
     assert second.duplicate is True
     assert second.outcome is ApplyOutcome.DUPLICATE
+
     assert (
         await Interaction.objects.filter(
             channel_connection=channel_connection,
@@ -62,6 +69,7 @@ async def test_duplicate_provider_event_is_not_applied_twice(db, channel_connect
         ).acount()
         == 1
     )
+
     assert (
         await InteractionEvent.objects.filter(
             source="provider",
@@ -91,6 +99,7 @@ async def test_full_lifecycle_advances_state_and_emits_outbox(db, channel_connec
             )
         ]
     )
+
     assert summary.duplicates == 0
 
     interaction = await Interaction.objects.aget(
@@ -108,6 +117,7 @@ async def test_full_lifecycle_advances_state_and_emits_outbox(db, channel_connec
             aggregate_id=interaction.id
         ).values_list("event_type", flat=True)
     }
+
     assert {
         "interaction.created",
         "interaction.queued",
@@ -160,6 +170,7 @@ async def test_event_from_unknown_connection_is_rejected(db):
 
 async def test_unknown_event_type_is_retained_not_failed(db, channel_connection):
     await ingest_provider_event(event=_event(channel_connection))
+
     result = await ingest_provider_event(
         event=_event(
             channel_connection,

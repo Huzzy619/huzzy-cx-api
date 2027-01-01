@@ -49,11 +49,14 @@ def window(period: str, tz_name: str, now: datetime | None = None) -> Window:
     ``30d`` are the last 7 or 30 days up to now, as on web Overview."""
 
     end = now or timezone.now()
+
     if period == "today":
         local = end.astimezone(ZoneInfo(tz_name))
         start = local.replace(hour=0, minute=0, second=0, microsecond=0)
         hours = math.ceil((end - start).total_seconds() / 3600)
+
         return Window(period, tz_name, start, end, max(1, min(hours, 24)))
+
     start = end - timedelta(days=PERIOD_DAYS[period])
     return Window(period, tz_name, start, end, PERIOD_BUCKETS[period])
 
@@ -62,6 +65,7 @@ async def fleet(organisation_id, win: Window) -> dict:
     span = win.end - win.start
     current = await metrics.summary(organisation_id, win.start, win.end)
     previous = await metrics.summary(organisation_id, win.start - span, win.start)
+
     keys = (
         "conversations",
         "ai_resolved_rate",
@@ -69,7 +73,9 @@ async def fleet(organisation_id, win: Window) -> dict:
         "abandoned_rate",
         "avg_handle_seconds",
     )
+
     change = metrics.delta(current, previous)
+
     return {
         **current,
         "delta": {key: change.get(key) for key in keys},
@@ -99,6 +105,7 @@ def _health(status: str) -> str:
         return "ok"
     if status == "error":
         return "down"
+
     return "attention"
 
 
@@ -125,18 +132,21 @@ async def channels(organisation_id) -> list[dict]:
             organisation_id=organisation_id
         ).exclude(status=MessagingChannel.Status.DISABLED)
     ]
+
     out += [
         _channel("voice", row)
         async for row in SipTrunk.objects.filter(
             organisation_id=organisation_id
         ).exclude(status=SipTrunk.Status.DISABLED)
     ]
+
     out += [
         _channel("whatsapp_voice", row)
         async for row in WhatsAppVoiceConnection.objects.filter(
             organisation_id=organisation_id
         ).exclude(status=WhatsAppVoiceConnection.Status.DISABLED)
     ]
+
     return sorted(out, key=lambda row: HEALTH_ORDER[row["health"]])
 
 
@@ -162,6 +172,7 @@ def top_issue(
             if down[0]["kind"] not in {"voice", "whatsapp_voice"}
             else "/app/settings/telephony",
         }
+
     if credits_ and credits_["low"]:
         return {
             "kind": "credits_low",
@@ -171,6 +182,7 @@ def top_issue(
             "target": "web",
             "path": "/app/settings/billing",
         }
+
     if approvals:
         noun = "approval" if approvals == 1 else "approvals"
         return {
@@ -181,6 +193,7 @@ def top_issue(
             "target": "app",
             "path": "/approvals",
         }
+
     if fleet_:
         rise = fleet_["delta"].get("escalated_rate") or 0
         if rise >= ESCALATION_RISE:
@@ -192,6 +205,7 @@ def top_issue(
                 "target": "app",
                 "path": "/conversations?view=escalated",
             }
+
         if (fleet_.get("abandoned_rate") or 0) >= ABANDONED_HIGH:
             return {
                 "kind": "abandoned_high",
@@ -202,6 +216,7 @@ def top_issue(
                 "target": "app",
                 "path": "/conversations",
             }
+
     return None
 
 
@@ -222,6 +237,7 @@ async def workspace(organisation_id, auth: SecurityContext) -> dict:
             organisation_id=organisation_id
         ).order_by("name")
     ]
+
     return {
         "seats_active": await members.filter(
             status=OrganisationMembership.Status.ACTIVE
@@ -248,6 +264,7 @@ async def recent_changes(organisation_id) -> list[dict]:
             organisation_id=organisation_id, actor_type=AuditEvent.ActorType.USER
         ).order_by("-occurred_at")[:RECENT_CHANGES]
     ]
+
     ids = {event.actor_id for event in events if event.actor_id}
     names = {
         str(pk): name
@@ -255,6 +272,7 @@ async def recent_changes(organisation_id) -> list[dict]:
             "id", "full_name"
         )
     }
+
     return [
         {
             "at": event.occurred_at,
@@ -281,10 +299,12 @@ async def home(auth: SecurityContext, period: str) -> dict:
     )
     channels_ = await channels(org.id) if can(Permission.ORGANISATIONS_READ) else []
     floor = None
+
     if can(Permission.FLOOR_READ):
         from apps.routing.services.floor import floor_metrics
 
         floor = (await floor_metrics(organisation_id=org.id))["kpis"]
+
     return {
         "period": win.period,
         "timezone": win.timezone,
@@ -308,6 +328,7 @@ async def reports(auth: SecurityContext, period: str) -> dict:
     org = await Organisation.objects.aget(id=auth.organisation_id)
     win = window(period, org.timezone)
     reasons = await metrics.escalation_reasons(org.id, win.start, win.end)
+
     return {
         "period": win.period,
         "timezone": win.timezone,

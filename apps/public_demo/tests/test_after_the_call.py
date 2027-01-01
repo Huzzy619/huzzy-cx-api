@@ -15,7 +15,7 @@ from apps.public_demo.services.housekeeping import (
 )
 from apps.public_demo.tests.conftest import Gone
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     end_worker_leg,
     initialize_voice_session,
     record_voice_session_event,
@@ -35,6 +35,7 @@ def start_call(make_agent, api, media):
     async def start(*, minutes_ago: float = 0):
         if not await DemoCall.objects.aexists():
             await make_agent()
+
         assert (await api().start()).status_code == 201
         metadata = media.create_agent_dispatch.await_args.kwargs["metadata"]
         session = await initialize_voice_session(
@@ -45,9 +46,11 @@ def start_call(make_agent, api, media):
             voice_agent_id=metadata["voice_agent_id"],
             simulation=True,
         )
+
         call = await DemoCall.objects.aget(call_name=metadata["room_name"])
         call.started_at = timezone.now() - timedelta(minutes=minutes_ago)
         await call.asave()
+
         return call, session
 
     return start
@@ -85,11 +88,13 @@ async def test_a_visitor_still_joining_is_given_time(start_call):
 @pytest.mark.parametrize("room", ["only the agent", "gone"])
 async def test_a_line_whose_visitor_left_is_freed(start_call, media, room):
     call, _ = await start_call(minutes_ago=1)
+
     if room == "gone":
         media.list_participants.side_effect = Gone()
         media.delete_room.side_effect = Gone()
     else:
         media.list_participants.return_value = [{"identity": "agent-1"}]
+
     assert await _close() == 1
     await call.arefresh_from_db()
     assert call.end_reason == DemoCall.EndReason.FINISHED
@@ -137,10 +142,12 @@ async def test_no_summary_or_grading_runs_afterwards(start_call):
     assert interaction.status == Interaction.Status.COMPLETED
     skipped = await sync_to_async(generate_interaction_summary)(str(interaction.id))
     assert skipped == "skipped: not_applicable"
+
     with patch(
-        "apps.interactions.services.temporal_starter.start_postcall_workflow"
+        "apps.interactions.services.postcall.starter.start_postcall_workflow"
     ) as postcall:
         await sync_to_async(_start_postcall)({"aggregate_id": str(interaction.id)})
+
     postcall.assert_not_called()
 
 
@@ -158,7 +165,10 @@ async def test_what_visitors_say_is_never_indexed_for_search(start_call):
 @pytest.fixture
 def storage():
     client = MagicMock()
-    with patch("apps.interactions.services.artifacts._s3_client", return_value=client):
+    with patch(
+        "apps.interactions.services.transcripts.artifacts._s3_client",
+        return_value=client,
+    ):
         yield client
 
 
@@ -174,9 +184,11 @@ async def _finished_call(start_call, *, days_ago: int):
         source_event_id="report",
         payload=REPORT,
     )
+
     call.started_at = timezone.now() - timedelta(days=days_ago)
     call.ended_at = call.started_at
     await call.asave()
+
     return call, session
 
 
@@ -187,6 +199,7 @@ async def _words_kept(session) -> bool:
             interaction_id=session.interaction_id
         )
     ]
+
     trace = (await VoiceSession.objects.aget(pk=session.pk)).decision_trace
     return "papaya" in "".join(events) + str(trace)
 

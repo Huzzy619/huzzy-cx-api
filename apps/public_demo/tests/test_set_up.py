@@ -20,6 +20,7 @@ def _run(tmp_path) -> str:
     page.write_text('---\ntitle: "Hello"\n---\n<Card>Kora answers calls.</Card>\n')
     out = StringIO()
     call_command("set_up_public_demo", docs=tmp_path, stdout=out)
+
     return out.getvalue()
 
 
@@ -27,6 +28,7 @@ def test_it_puts_four_safe_agents_live(db, tmp_path):
     _run(tmp_path)
     agents = list(DemoAgent.objects.select_related("voice_agent__active_version"))
     assert [agent.slug for agent in agents] == ["kora", "bank", "delivery", "clinic"]
+
     for agent in agents:
         assert agent.voice_agent and agent.voice_agent.active_version
         assert demo_problems(agent.voice_agent.active_version.config) == []
@@ -36,6 +38,7 @@ async def test_visitors_see_them_without_any_other_step(db, tmp_path, api):
     from asgiref.sync import sync_to_async
 
     await sync_to_async(_run)(tmp_path)
+
     assert [agent["name"] for agent in await api().agents()] == [
         "Kora",
         "Bank",

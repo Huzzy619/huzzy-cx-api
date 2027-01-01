@@ -45,8 +45,10 @@ class ProbeConsumer(SecureConsumer):
         if frame.type == "echo":
             await self.send_json({"type": "echo", "payload": frame.payload})
             return
+
         if frame.type == "boom":
             raise ValueError("secret internals")
+
         await super().handle_frame(frame)
 
 
@@ -71,17 +73,20 @@ async def _token(organisation, role=OrganisationMembership.Role.OWNER, **kwargs)
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=role
     )
+
     token = await aissue_hs256_token(
         subject=str(user.pk),
         organisation_id=str(organisation.id),
         secret=SECRET,
         **kwargs,
     )
+
     return user, token
 
 
 async def _closed_with(socket: WebsocketCommunicator, code: int, timeout=5):
     """Skip any frames until the close, then check its code."""
+
     while True:
         out = await socket.receive_output(timeout=timeout)
         if out["type"] == "websocket.close":
@@ -109,6 +114,7 @@ async def test_bearer_header_authenticates_without_a_frame(db, organisation):
         "/ws/probe",
         headers=[(b"authorization", f"Bearer {token}".encode())],
     )
+
     assert (await socket.connect())[0] is True
     assert (await socket.receive_json_from())["type"] == "auth.ok"
     assert (await socket.receive_json_from())["type"] == "hello"
@@ -198,6 +204,7 @@ async def test_mobile_app_origin_is_not_judged_as_a_browser(db, organisation):  
             (b"x-kora-client", b"mobile/1.2.0 (ios)"),
         ],
     )
+
     assert (await mobile.connect())[0] is True
     await mobile.disconnect()
 
@@ -210,6 +217,7 @@ async def test_mobile_app_origin_is_not_judged_as_a_browser(db, organisation):  
             (b"x-kora-client", b"mobile/1.2.0"),
         ],
     )
+
     assert (await spoof.connect())[0] is False
 
 
@@ -218,12 +226,14 @@ async def test_refresh_with_same_identity_keeps_socket(db, organisation):
     user, token = await _token(organisation)
     socket = await open_socket(ProbeConsumer.as_asgi(), "/ws/probe", token)
     await socket.receive_json_from()  # hello
+
     fresh = await aissue_hs256_token(
         subject=str(user.pk),
         organisation_id=str(organisation.id),
         secret=SECRET,
         ttl_seconds=3600,
     )
+
     await socket.send_json_to({"type": "auth", "token": fresh})
     ok = await socket.receive_json_from()
     assert ok["type"] == "auth.ok"
@@ -266,14 +276,18 @@ async def test_ping_keeps_socket_alive_and_pongs(db, organisation):
     _, token = await _token(organisation)
     socket = await open_socket(FastWatchConsumer.as_asgi(), "/ws/probe", token)
     await socket.receive_json_from()
+
     for _ in range(5):
         await socket.send_json_to({"type": "ping", "request_id": "r1"})
+
         assert await socket.receive_json_from() == {
             "type": "pong",
             "payload": {},
             "request_id": "r1",
         }
+
         await asyncio.sleep(0.1)
+
     await socket.disconnect()
 
 
@@ -336,8 +350,10 @@ async def test_flooding_client_is_rate_limited(db, organisation):
     _, token = await _token(organisation)
     socket = await open_socket(TightRateConsumer.as_asgi(), "/ws/probe", token)
     await socket.receive_json_from()
+
     for _ in range(5):
         await socket.send_json_to({"type": "ping"})
+
     await _closed_with(socket, CloseCode.RATE_LIMITED)
 
 

@@ -38,7 +38,9 @@ class KoraTokenVerifier(TokenVerifier):
         grant = await grants.principal_for_token(token)
         if grant is None:
             return None
+
         await grants.record_use(grant.app_id)
+
         return AccessToken(
             token=token,
             client_id=CLIENT_ID,
@@ -64,8 +66,9 @@ class KoraSignIn(OAuthProxy):
     async def exchange_authorization_code(self, client: Any, authorization_code: Any):
         tokens = await super().exchange_authorization_code(client, authorization_code)
         access = await self.load_access_token(tokens.access_token)
-        if access is not None and client.client_name:
+        if access is not None and access.claims and client.client_name:
             await grants.record_name(access.claims["app_id"], client.client_name)
+
         return tokens
 
 
@@ -73,6 +76,7 @@ def sign_in(storage: AsyncKeyValue | None = None) -> KoraSignIn:
     for name in ("MCP_CLIENT_SECRET", "MCP_SIGNING_KEY", "MCP_STORAGE_KEY"):
         if len(getattr(settings, name)) < 32:
             raise ImproperlyConfigured(f"{name} must be at least 32 characters.")
+
     api = settings.MCP_KORA_API_URL.rstrip("/")
     return KoraSignIn(
         upstream_authorization_endpoint=f"{settings.FRONTEND_URL.rstrip('/')}/connect",

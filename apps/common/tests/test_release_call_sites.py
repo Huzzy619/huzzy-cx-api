@@ -11,7 +11,7 @@ from django.test import override_settings
 
 from apps.ai_core import decisions
 from apps.integrations.models import IntegrationSource
-from apps.integrations.services import dispatch
+from apps.integrations.services.tools import transports as dispatch
 
 pytestmark = pytest.mark.unit
 
@@ -24,17 +24,17 @@ OTHER_SLOW_MODULES = (
     "ai_core/postcall_summary.py",
     "developer/services/dispatch.py",
     "developer/services/webhooks.py",
-    "interactions/services/artifacts.py",
+    "interactions/services/transcripts/artifacts.py",
     "interactions/services/temporal_bridge.py",
-    "interactions/services/temporal_starter.py",
-    "messaging/services/media.py",
-    "messaging/services/starter.py",
+    "interactions/services/postcall/starter.py",
+    "messaging/services/attachments/media.py",
+    "messaging/services/conversation/starter.py",
     "notifications/messaging/email/handlers/smtp_sender.py",
-    "notifications/services/starter.py",
-    "telephony/services/livekit_control.py",
-    "voice_agents/services/chat_test.py",
-    "voice_agents/services/refine.py",
-    "workflows/services/starter.py",
+    "notifications/services/delivery/starter.py",
+    "telephony/services/livekit/control.py",
+    "voice_agents/services/testing/chat_test.py",
+    "voice_agents/services/studio/refine.py",
+    "workflows/services/execution/starter.py",
 )
 
 
@@ -45,9 +45,11 @@ def _modules_that_open_an_http_client() -> list[str]:
             continue
         if path.name == "egress.py":
             continue  # Builds the guarded client; its callers do the waiting.
+
         source = path.read_text(encoding="utf-8")
         if "httpx.AsyncClient(" in source or "guarded_client(" in source:
             found.append(str(path.relative_to(APPS)))
+
     return sorted(found)
 
 
@@ -66,12 +68,15 @@ async def test_tool_call_releases_before_the_tenant_api_is_called():
     respx.get("https://tenant.example.com/orders").mock(
         side_effect=lambda request: order.append("send") or httpx.Response(200, json={})
     )
+
     source = SimpleNamespace(
         base_url="https://tenant.example.com",
         auth_type=IntegrationSource.AuthType.NONE,
         timeout_seconds=5,
     )
+
     tool = SimpleNamespace(http_path="/orders", http_method="GET")
+
     with (
         patch.object(dispatch, "assert_egress_allowed", AsyncMock()),
         patch.object(dispatch, "assert_same_host", AsyncMock()),
@@ -82,6 +87,7 @@ async def test_tool_call_releases_before_the_tenant_api_is_called():
         ),
     ):
         await dispatch.call_openapi(source, tool, {})
+
     assert order == ["release", "send"]
 
 
@@ -111,5 +117,6 @@ async def test_jev_decision_releases_before_the_model_is_called():
         _, source = await decisions.run_jev_decision(
             state={}, questions={}, log_label="test"
         )
+
     assert source == "ok"
     assert order == ["release", "send"]

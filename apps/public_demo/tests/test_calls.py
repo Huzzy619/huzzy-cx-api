@@ -129,6 +129,7 @@ async def test_a_visitor_gets_three_calls_a_day(make_agent, api):
     visitor = api("203.0.113.7")
     for _ in range(3):
         assert (await visitor.start()).status_code == 201
+
     refused = await visitor.start()
     assert refused.status_code == 429
     assert refused.json()["code"] == "demo_visitor_limit"
@@ -144,8 +145,10 @@ async def test_moving_within_one_ipv6_connection_does_not_reset_the_limit(
     make_agent, api
 ):
     await make_agent()
+
     for host in range(1, 4):
         assert (await api(f"2001:db8:1:1::{host}").start()).status_code == 201
+
     assert (await api("2001:db8:1:1::9").start()).status_code == 429
     assert (await api("2001:db8:1:2::9").start()).status_code == 201
 
@@ -179,6 +182,7 @@ async def test_the_whole_site_has_a_daily_limit(make_agent, api, demo):
 
 async def test_nothing_starts_when_calls_cannot_be_counted(make_agent, api, media):
     await make_agent()
+
     with (
         patch(
             "apps.public_demo.repositories.demo.DemoCallRepository.lock_limits",
@@ -187,6 +191,7 @@ async def test_nothing_starts_when_calls_cannot_be_counted(make_agent, api, medi
         pytest.raises(OperationalError),
     ):
         await api().start()
+
     media.create_agent_dispatch.assert_not_awaited()
 
 
@@ -218,6 +223,7 @@ async def test_ending_needs_the_token_from_the_start(make_agent, api, media):
     for _ in range(2):  # a repeat does nothing
         ended = await api().end(body["call_id"], body["end_token"])
         assert ended.status_code == 204
+
     call = await DemoCall.objects.aget()
     media.delete_room.assert_awaited_once_with(call.call_name)
     assert call.end_reason == DemoCall.EndReason.VISITOR
@@ -237,10 +243,14 @@ async def test_a_room_that_is_already_gone_still_frees_the_line(make_agent, api,
 async def test_voices_are_listed_and_samples_play(db, api):
     voices = (await api().get("/public/demo-voices")).json()
     assert {"id": "gemma", "name": "Gemma", "character": "Confident, British"} in voices
+
     with (
-        patch("apps.assistant.services.voice_user.sample_key", return_value="k"),
-        patch("apps.assistant.services.voice_user.get_clip", return_value=b"mp3"),
+        patch("apps.assistant.services.voice.preferences.sample_key", return_value="k"),
+        patch(
+            "apps.assistant.services.voice.preferences.get_clip", return_value=b"mp3"
+        ),
     ):
         sample = await api().get("/public/demo-voices/gemma/sample")
+
     assert sample.status_code == 200
     assert (await api().get("/public/demo-voices/nobody/sample")).status_code == 404

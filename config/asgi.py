@@ -17,7 +17,7 @@ django_application = get_asgi_application()
 
 if settings.ASSISTANT_LOAD_AT_START:
     import_module("apps.assistant.agent")
-    import_module("apps.assistant.services.runs")
+    import_module("apps.assistant.services.runs.run")
 
 from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
 from django.urls import path  # noqa: E402

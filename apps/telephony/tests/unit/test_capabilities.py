@@ -3,7 +3,7 @@
 import pytest
 from django.test import override_settings
 
-from apps.telephony.services.capabilities import (
+from apps.telephony.services.setup.capabilities import (
     sip_pstn_platform_enabled,
     telephony_capabilities,
     whatsapp_voice_platform_enabled,

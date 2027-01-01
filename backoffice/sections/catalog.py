@@ -88,6 +88,7 @@ SECTIONS_BY_SLUG = {section.slug: section for section in SECTIONS}
 
 def sections_nav(request, active_slug: str = "") -> list[dict]:
     """Sections the user may open, for the dashboard pill navigation."""
+
     from backoffice.permissions import can_view
 
     return [

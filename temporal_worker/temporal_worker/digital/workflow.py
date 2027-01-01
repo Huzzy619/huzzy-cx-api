@@ -55,19 +55,33 @@ class DigitalAgentWorkflow:
     async def run(
         self, interaction_id: str, organisation_id: str, correlation_id: str
     ) -> dict:
+        """Keep a written conversation with the AI agent going until it is over.
+
+        Waits for a message, gathers any that arrive close together, then asks for one
+        reply to all of them. After a quiet spell the conversation is closed, sooner if
+        the agent already said goodbye. While a person is being found the agent stays
+        with the customer.
+
+        A message that arrives during the last turn is always answered.
+        """
+
         base = {
             "interaction_id": interaction_id,
             "organisation_id": organisation_id,
             "correlation_id": correlation_id or "",
         }
+
         wait, reason, waiting_for_person = _IDLE, "idle", False
+
         while True:
             self.stage = "waiting_message"
+
             if waiting_for_person:
                 if await self._wait_for_person(base):
                     return self._done("with_people")
             else:
                 await self._next_message(wait)
+
             if not self._message_ready():
                 closed = await self._quick(
                     close_conversation, {**base, "reason": reason}
@@ -76,6 +90,7 @@ class DigitalAgentWorkflow:
                     return self._done("with_people")
                 if closed.get("closed"):
                     return self._done("closed")
+
                 continue  # a message arrived as it was closing
 
             await self._gather()
@@ -87,6 +102,7 @@ class DigitalAgentWorkflow:
             )
             if over and not self._message_ready():
                 return self._done(str(action))
+
             ended = action == "ended"
             wait = _AFTER_GOODBYE if ended else _IDLE
             reason = "agent_ended" if ended else "idle"
@@ -97,6 +113,7 @@ class DigitalAgentWorkflow:
         batch = self.messages[self._mark :]
         self._mark = len(self.messages)
         payload = {**base, "turn_key": str(batch[-1].get("message_id") or "")}
+
         try:
             return await workflow.execute_activity(
                 run_text_turn,
@@ -113,14 +130,17 @@ class DigitalAgentWorkflow:
 
         started = workflow.now()
         offers = 0
+
         while workflow.now() - started < _IDLE:
             every = _OFFER_EVERY if offers < _QUICK_OFFERS else _OFFER_EVERY_LATER
             if await self._next_message(every):
                 return False
+
             offers += 1
             offered = await self._quick(offer_to_people, base)
             if offered.get("with_people"):
                 return True
+
         return False
 
     async def _gather(self) -> None:
@@ -128,6 +148,7 @@ class DigitalAgentWorkflow:
         for _ in range(_GATHER_ROUNDS):
             count = len(self.messages)
             await workflow.sleep(_GATHER)
+
             if len(self.messages) == count:
                 return
 
@@ -155,6 +176,7 @@ class DigitalAgentWorkflow:
         message_id = str((payload or {}).get("message_id") or "")
         if not message_id or message_id in self._seen:
             return
+
         self._seen.add(message_id)
         self.messages.append(payload or {})
 

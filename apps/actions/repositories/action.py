@@ -1,3 +1,5 @@
+"""Database access for approval requests, decisions and action definitions."""
+
 from collections import defaultdict
 from uuid import UUID
 
@@ -19,8 +21,10 @@ class ActionRequestRepository(BaseRepository[ActionRequest]):
             organisation_id=organisation_id,
             related_objects=["definition", "interaction", "interaction__customer"],
         )
+
         if statuses is not None:
             rows = rows.filter(status__in=statuses)
+
         return rows.order_by("-created_at")
 
 
@@ -43,6 +47,7 @@ class ApprovalDecisionRepository(BaseRepository[ApprovalDecision]):
             request_id__in=request_ids
         ).values_list("request_id", "approver_id"):
             found[request_id].add(str(approver_id))
+
         return found
 
     async def for_request(

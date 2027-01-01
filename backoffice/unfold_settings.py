@@ -14,6 +14,7 @@ from backoffice.sections.catalog import SECTIONS
 
 def _model_item(title, icon, label: str) -> dict:
     """Sidebar item for ``app_label.modelname``, gated on its view permission."""
+
     app_label, model_name = label.split(".")
     return {
         "title": title,

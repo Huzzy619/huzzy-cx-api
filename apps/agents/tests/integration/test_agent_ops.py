@@ -105,6 +105,7 @@ async def test_assignment_accept_endpoint(db, interaction, queue, organisation):
         f"{outcome.assignment_id}/accept",
         json={},
     )
+
     assert response.status_code == 200
     assert response.json()["status"] == InteractionAssignment.Status.ACCEPTED
 
@@ -132,6 +133,7 @@ async def test_assignment_reject_endpoint_offers_next(
         f"{outcome.assignment_id}/reject",
         json={"reason": "busy"},
     )
+
     assert response.status_code == 200
     assert response.json()["status"] == InteractionAssignment.Status.REJECTED
 

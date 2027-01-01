@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from apps.assistant import graph as graph_module
 from apps.assistant.agent import make_agent
 from apps.assistant.graph import PAGE_CONTEXT_DESCRIPTION, model_messages
-from apps.assistant.services.history import thread_messages
+from apps.assistant.services.runs.history import thread_messages
 from apps.assistant.tests.fakes import (
     ScriptedModel,
     collect,
@@ -50,6 +50,7 @@ async def test_plain_answer_streams_text_between_run_events():
 
 async def test_page_context_reaches_the_prompt_fenced_as_data():
     agent, model = _agent(AIMessage(content="You are on Reports."))
+
     context = [
         {
             "description": PAGE_CONTEXT_DESCRIPTION,
@@ -77,6 +78,7 @@ async def test_frontend_tool_is_bound_and_ends_the_run_for_the_client():
             "required": ["type", "id"],
         },
     }
+
     agent, model = _agent(
         tool_call("open_record", {"type": "interaction", "id": "int_1"}),
         AIMessage(content="never reached"),
@@ -97,6 +99,7 @@ async def test_frontend_tool_is_bound_and_ends_the_run_for_the_client():
 
 async def test_state_snapshots_expose_no_raw_messages_or_internal_keys(monkeypatch):
     stub_agent_figures(monkeypatch)
+
     agent, _ = _agent(
         tool_call("analytics_by_agent", {"period": "last_30_days"}),
         tool_call("show", {"parts": [{"candidate": "c1"}]}),
@@ -108,6 +111,7 @@ async def test_state_snapshots_expose_no_raw_messages_or_internal_keys(monkeypat
 
     snapshots = [e.snapshot for e in events if e.type == "STATE_SNAPSHOT"]
     assert snapshots
+
     for snapshot in snapshots:
         assert set(snapshot) <= {"tools", "ui"}, set(snapshot)
 
@@ -207,6 +211,7 @@ def test_graph_code_never_calls_a_blocking_invoke():
     for path in package.rglob("*.py"):
         if "tests" in path.parts:
             continue
+
         source = path.read_text()
         assert not re.search(r"(?<!a)\.invoke\(", source), path
 

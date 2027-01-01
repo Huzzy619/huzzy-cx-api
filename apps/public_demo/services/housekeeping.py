@@ -12,7 +12,7 @@ from apps.common.db import atomic_core
 from apps.public_demo.models import DemoCall, DemoSettings
 from apps.public_demo.repositories import demo_call_repository
 from apps.public_demo.services.calls import hang_up
-from apps.telephony.services.livekit_control import get_livekit_control
+from apps.telephony.services.livekit.control import get_livekit_control
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,9 @@ class CloseFinishedDemoCallsService(BaseService):
                 reason = DemoCall.EndReason.FINISHED
             else:
                 continue
+
             closed += await hang_up(call, reason=reason)
+
         return closed
 
 
@@ -48,13 +50,16 @@ async def _visitor_has_left(call: DemoCall) -> bool:
     control = get_livekit_control()
     if control is None:
         return False
+
     try:
         people = await control.list_participants(call.call_name)
     except Exception as exc:  # noqa: BLE001 - never guess while it is down
         if getattr(exc, "code", "") == "not_found":
             return True
+
         logger.exception("Could not look at demo call %s", call.id)
         return False
+
     return not any(row["identity"].startswith(VISITOR_PREFIX) for row in people)
 
 
@@ -75,6 +80,7 @@ class DeleteOldDemoTextsService(BaseService):
                 deleted += 1
             except Exception:  # noqa: BLE001 - kept, and tried again next hour
                 logger.exception("Could not delete the text of demo call %s", call.id)
+
         return deleted
 
 
@@ -92,15 +98,17 @@ async def _delete_text(call: DemoCall) -> None:
         await sync_to_async(_delete_transcript_file, thread_sensitive=False)(
             interaction.id
         )
+
     await _clear_rows(call_id=call.id, interactions=interactions)
 
 
 def _delete_transcript_file(interaction_id) -> None:
-    from apps.interactions.services import artifacts
+    from apps.interactions.services.transcripts import artifacts
 
     client = artifacts._s3_client()
     if client is None:
         return  # without storage no file was ever written
+
     client.delete_object(
         Bucket=artifacts._bucket(), Key=artifacts.transcript_storage_key(interaction_id)
     )
@@ -128,11 +136,13 @@ def _clear_rows(*, call_id, interactions: list) -> None:
         purged_at=now,
         updated_at=now,
     )
+
     InteractionEvent.objects.filter(interaction_id__in=ids).update(payload={})
     VoiceSession.objects.filter(interaction_id__in=ids).update(decision_trace=[])
     VoiceToolInvocation.objects.filter(voice_session__interaction_id__in=ids).update(
         result={}
     )
+
     for model in (
         InteractionSummary,
         QualityEvaluation,
@@ -140,6 +150,7 @@ def _clear_rows(*, call_id, interactions: list) -> None:
         InteractionChunk,
     ):
         model.objects.filter(interaction_id__in=ids).delete()
+
     DemoCall.objects.filter(pk=call_id).update(
         text_deleted_at=now, visitor_hash="", updated_at=now
     )

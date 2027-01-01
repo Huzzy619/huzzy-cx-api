@@ -43,6 +43,26 @@ jobs:
       - name: Test suite
         run: uv run python -m pytest -q
 
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: uv sync
+
+      # pyrightconfig.json reads the voice worker's packages from its own venv.
+      - name: Install voice worker dependencies
+        working-directory: voice_worker
+        run: uv sync --python 3.12
+
+      - name: Type check
+        run: uv run pyright
+
   voice-worker:
     runs-on: ubuntu-latest
     defaults:

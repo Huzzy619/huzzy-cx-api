@@ -19,6 +19,7 @@ def publish_interaction_updated(sender, instance: Interaction, **kwargs) -> None
     The frame carries ids and status only (RT-03); clients refetch the record.
     A failure to publish never blocks the save.
     """
+
     publish(
         f"org.{instance.organisation_id}.workspace",
         "interaction.updated",
@@ -32,8 +33,10 @@ def publish_interaction_updated(sender, instance: Interaction, **kwargs) -> None
 )
 def offer_changed_floor(sender, instance: InteractionAssignment, **kwargs) -> None:
     """Offers decide the queue numbers on the supervisor floor (M09)."""
+
     if instance.queue_id is None:
         return
+
     from apps.contact_centres.models import Queue
 
     organisation_id = (

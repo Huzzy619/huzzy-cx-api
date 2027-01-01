@@ -47,6 +47,7 @@ async def _member(role, organisation=None, **membership):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return row, AuthenticatedTestAsyncClient(token=token)
 
 
@@ -74,6 +75,7 @@ async def _victim_invited_elsewhere():
     user = await User.objects.aget(pk=victim.user_id)
     invite = await _invite(client, attacker.organisation_id, user.email)
     assert invite.status_code == 200, invite.content
+
     return user, invite.json()["invitation_token"]
 
 
@@ -87,6 +89,7 @@ async def test_accepting_does_not_replace_an_existing_password(db):
     await user.arefresh_from_db()
     assert await user.acheck_password(OWN_PASSWORD)
     assert user.full_name == name
+
     assert (
         await OrganisationMembership.objects.filter(
             user=user, status=Status.ACTIVE
@@ -102,6 +105,7 @@ async def test_an_existing_person_joins_with_their_own_password(db):
 
     assert accepted.status_code == 200
     assert accepted.json()["access_token"]
+
     assert (
         await OrganisationMembership.objects.filter(
             user=user, status=Status.ACTIVE

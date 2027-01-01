@@ -8,16 +8,19 @@ BADGE_TTL_SECONDS = 60
 
 def _cached_count(key: str, compute) -> str | None:
     full_key = f"backoffice:badge:{key}"
+
     try:
         value = cache.get(full_key)
     except Exception:  # noqa: BLE001
         value = None
+
     if value is None:
         value = compute()
         try:
             cache.set(full_key, value, BADGE_TTL_SECONDS)
         except Exception:  # noqa: BLE001
             pass
+
     return str(value) if value else None
 
 

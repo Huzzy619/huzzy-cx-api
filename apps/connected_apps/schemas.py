@@ -1,3 +1,5 @@
+"""Request and response shapes for connecting outside apps over MCP."""
+
 from datetime import datetime
 from uuid import UUID
 

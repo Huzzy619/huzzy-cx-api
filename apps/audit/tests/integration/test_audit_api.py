@@ -30,6 +30,7 @@ async def _member(organisation, role) -> AuthenticatedTestAsyncClient:
         )
 
     call.user = user
+
     return call
 
 
@@ -44,6 +45,7 @@ async def test_owner_reads_security_and_operational_audit(organisation):
         resource_id="mem-1",
         payload={"email": "new@example.com"},
     )
+
     await arecord_audit_event(
         organisation=organisation,
         actor_type=AuditEvent.ActorType.USER,

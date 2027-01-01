@@ -44,6 +44,7 @@ async def _client(organisation, role="owner"):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return AuthenticatedTestAsyncClient(token=token)
 
 
@@ -81,6 +82,7 @@ def test_starting_templates_are_valid(row):
     assert set(row["tools"]) <= APPROVED_TOOL_NAMES
     assert {"request_human_handoff", "end_interaction"} <= set(row["tools"])
     assert "[" not in row["system_prompt"]
+
     if row is not BLANK_TEMPLATE:
         assert len(row["tests"]) == 5
 
@@ -135,10 +137,12 @@ def test_a_cached_gallery_does_not_touch_the_database(starting_templates):
 
     template_gallery_cache.invalidate()
     first = async_to_sync(templates.gallery)()
+
     with CaptureQueriesContext(
         connection,
     ) as queries:
         assert async_to_sync(templates.gallery)() == first
+
     assert len(queries) == 0
 
 
@@ -186,6 +190,7 @@ def admin_client(client, db):
     user.is_superuser = True
     user.save()
     client.force_login(user)
+
     return client
 
 
@@ -198,6 +203,7 @@ def test_staff_add_a_template_in_the_admin(admin_client, starting_templates):
     row = AgentTemplate.objects.get(key="late_payments")
     assert row.system_prompt == GOOD  # Markdown again
     assert row.connect_later == ["Your billing system", "Your payment link"]
+
     # Looking up a case needs a verified caller; the last two are always on.
     assert row.tools == [
         "verify_caller_identity",
@@ -205,11 +211,13 @@ def test_staff_add_a_template_in_the_admin(admin_client, starting_templates):
         "request_human_handoff",
         "end_interaction",
     ]
+
     assert row.tests.count() == 1
 
     change = reverse("admin:activation_agenttemplate_change", args=[row.pk])
     page = admin_client.get(change).content.decode()
     assert "Your billing system\nYour payment link" in page
+
     assert (
         admin_client.get(
             reverse("admin:activation_agenttemplate_changelist")
@@ -273,12 +281,14 @@ async def test_an_agent_from_a_described_setup(organisation, contact_centre):
     await _tool(organisation, "freezeCard", tier="write")
     client = await _client(organisation)
     url = f"/api/v1/{organisation.id}/voice-agents/from-template"
+
     setup = {
         "greeting": "Hello",
         "system_prompt": GOOD,
         "tools": ["end_interaction"],
         "integration_tools": ["getBalance"],
     }
+
     response = await client.post(url, json={"name": "Ada", "setup": setup})
     assert response.status_code == 201, response.content
     body = response.json()
@@ -326,6 +336,7 @@ def model(monkeypatch):
     monkeypatch.setattr(describe, "build_chat_model", lambda **_: fake)
     monkeypatch.setattr(describe, "structured_model", lambda model, _: model)
     monkeypatch.setattr(describe, "release_db_connection", nothing)
+
     return fake
 
 
@@ -336,6 +347,7 @@ DESCRIPTION = "Answer calls for our clinic and take booking requests."
 async def test_describing_switches_on_only_what_is_safe(model, organisation):
     await _tool(organisation, "getBalance", requires_idv=True)
     await _tool(organisation, "freezeCard", tier="write", display_name="Freeze a card")
+
     model.reply = {
         **model.reply,
         "abilities": [
@@ -346,16 +358,19 @@ async def test_describing_switches_on_only_what_is_safe(model, organisation):
         ],
         "instructions": GOOD + " Use switch_language if asked.",
     }
+
     result = await describe.describe_agent(
         organisation_id=organisation.id, description=DESCRIPTION
     )
     assert result.setup.integration_tools == ["getBalance"]
+
     assert result.setup.tools == [
         "verify_caller_identity",  # getBalance is private
         "request_human_handoff",
         "end_interaction",
         "switch_language",  # the instructions rely on it
     ]
+
     brief = model.messages[1]["content"]
     assert DESCRIPTION in brief
     assert "Freeze a card" in brief.split("need a person to switch them on")[1]
@@ -368,6 +383,7 @@ async def test_placeholders_are_reported(model, organisation):
         "greeting": "Welcome to [company name].",
         "still_needed": ["Your opening hours in Knowledge"],
     }
+
     result = await describe.describe_agent(
         organisation_id=organisation.id, description=DESCRIPTION
     )
@@ -392,11 +408,14 @@ async def test_a_failing_model_gets_a_plain_message(model, organisation, monkeyp
         raise RuntimeError("openai: 500")
 
     model.ainvoke = ainvoke
+
     with pytest.raises(ServiceUnavailableError, match="Try again, or start from"):
         await describe.describe_agent(
             organisation_id=organisation.id, description=DESCRIPTION
         )
+
     monkeypatch.setattr(describe, "chat_model_configured", lambda: False)
+
     with pytest.raises(ServiceUnavailableError, match="template"):
         await describe.describe_agent(
             organisation_id=organisation.id, description=DESCRIPTION
@@ -441,6 +460,7 @@ async def test_every_start_is_counted(starting_templates, organisation, contact_
         f"{base}/{agent_id}/starts", json={"template_key": "order_status"}
     )
     assert again.status_code == 204
+
     assert await _starts(organisation) == [
         ("template", "console", "front_desk"),
         ("blank", "console", ""),
@@ -472,6 +492,7 @@ def test_the_dashboard_shows_how_agents_start(
     from backoffice.metrics.sections import voice_ai
 
     assert [card["value"] for card in agent_start_kpis(7)] == [0, "—", "—"]
+
     for method, via, key in [
         ("template", "console", "card_block"),
         ("template", "ask_kora", "card_block"),
@@ -485,6 +506,7 @@ def test_the_dashboard_shows_how_agents_start(
             via=via,
             template_key=key,
         )
+
     cards = agent_start_kpis(7)
     # Filling in an existing agent is a use of the template, not a new agent.
     assert [card["value"] for card in cards] == [3, "Template", "Card support"]

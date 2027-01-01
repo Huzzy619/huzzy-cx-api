@@ -77,6 +77,7 @@ async def ring_voice_offer(
     )
     if not sessions:
         return 0
+
     user_id = await agent_user_id(assignment.agent_id)
     caller = await _caller_label(interaction, assignment)
     expires_at = assignment.created_at + timedelta(seconds=offer_timeout_seconds())
@@ -99,6 +100,7 @@ async def ring_voice_offer(
         check_ring_delivered.apply_async(
             args=[str(assignment.pk)], countdown=settings.RING_ACK_SECONDS
         )
+
     return rung
 
 
@@ -106,7 +108,7 @@ async def _ring_phone(
     *, interaction, assignment, user_id, session_id, caller, expires_at
 ) -> bool:
     from apps.identity.models import DeviceSession
-    from apps.notifications.services import push
+    from apps.notifications.services.delivery import push
 
     session = await DeviceSession.objects.aget(pk=session_id)
     device, transport = await _pick_device(user_id, session)
@@ -122,6 +124,7 @@ async def _ring_phone(
         app_version=session.app_version,
         sent_at=timezone.now(),
     )
+
     if transport == Transport.ALERT:
         message = push.offer_message(
             organisation_id=interaction.organisation_id,
@@ -145,6 +148,7 @@ async def _ring_phone(
     if not result.sent:
         await _end(ring, Outcome.FAILED)
         return False
+
     rings_sent.add(1, _labels(ring))
     return True
 
@@ -153,7 +157,7 @@ async def _pick_device(user_id, session):
     """The push token to ring this phone with, and how."""
 
     from apps.notifications.models import PushDevice
-    from apps.notifications.services import push
+    from apps.notifications.services.delivery import push
 
     if session.platform == "ios":
         voip = await push.live_device(
@@ -161,9 +165,11 @@ async def _pick_device(user_id, session):
         )
         if voip is not None:
             return voip, Transport.VOIP
+
         # No VoIP token: CallKit is unavailable, so fall back to a notification.
         alert = await push.live_device(user_id, session.pk)
         return alert, Transport.ALERT
+
     return await push.live_device(user_id, session.pk), Transport.FCM
 
 
@@ -173,12 +179,14 @@ async def _caller_label(interaction, assignment) -> str:
     from apps.contact_centres.models import Queue
 
     queue_name = ""
+
     if assignment.queue_id:
         queue_name = (
             await Queue.objects.filter(pk=assignment.queue_id)
             .values_list("name", flat=True)
             .afirst()
         ) or ""
+
     return f"Kora · {queue_name}" if queue_name else "Kora call"
 
 
@@ -193,11 +201,13 @@ async def mark_delivered(*, ring_id, user_id) -> RingAttempt | None:
     ).afirst()
     if ring is None:
         return None
+
     if ring.delivered_at is None:
         ring.delivered_at = timezone.now()
         await ring.asave(update_fields=["delivered_at", "updated_at"])
         rings_delivered.add(1, _labels(ring))
         ring_latency.record(ring.latency_ms or 0, _labels(ring))
+
     return ring
 
 
@@ -222,6 +232,7 @@ async def on_offer_closed(
         if answered_session and str(ring.device_session_id) == str(answered_session):
             await _end(ring, Outcome.ANSWERED)
             continue
+
         await _end(ring, OUTCOME_BY_REASON.get(reason, Outcome.CANCELLED))
         await _stop_ringing(ring, reason)
 
@@ -243,12 +254,13 @@ async def _end(ring: RingAttempt, outcome: str) -> None:
 async def _stop_ringing(ring: RingAttempt, reason: str) -> None:
     """A normal FCM push ends the call screen (a VoIP push would have to show one)."""
 
-    from apps.notifications.services import push
+    from apps.notifications.services.delivery import push
 
     user_id = await _ring_user_id(ring)
     device = await push.live_device(user_id, ring.device_session_id)
     if device is None:
         return
+
     if ring.transport == Transport.ALERT:
         # Replaces the notification banner (same collapse id as the offer).
         message = push.offer_closed_message(
@@ -260,6 +272,7 @@ async def _stop_ringing(ring: RingAttempt, reason: str) -> None:
         message = push.ring_cancelled_message(
             ring_id=ring.pk, organisation_id=ring.organisation_id, reason=reason
         )
+
     await push.ring_device(device, message)
 
 
@@ -283,6 +296,7 @@ async def _tell_screens(
     from apps.routing.screen_pop import publish_workspace_frame
 
     answered_on = None
+
     if answered_session:
         kind = (
             await DeviceSession.objects.filter(pk=answered_session)
@@ -290,6 +304,7 @@ async def _tell_screens(
             .afirst()
         )
         answered_on = "phone" if kind == DeviceSession.Kind.MOBILE else "web"
+
     await publish_workspace_frame(
         organisation_id=organisation_id,
         agent_id=assignment.agent_id,
@@ -315,12 +330,15 @@ async def check_delivered(assignment_id) -> str:
     assignment = await InteractionAssignment.objects.filter(pk=assignment_id).afirst()
     if assignment is None or assignment.status != InteractionAssignment.Status.OFFERED:
         return "closed"
+
     rings = RingAttempt.objects.filter(assignment_id=assignment.pk)
     if await rings.filter(delivered_at__isnull=False).aexists():
         return "delivered"
+
     first_ring = await rings.afirst()
     if first_ring is None:
         return "not_rung"
+
     organisation_id = first_ring.organisation_id
     surfaces = await live_surfaces(
         organisation_id=organisation_id, agent_id=assignment.agent_id
@@ -332,6 +350,7 @@ async def check_delivered(assignment_id) -> str:
     await on_offer_closed(assignment, reason="unreachable")
     await timeout_assignment(assignment=assignment)
     await _leave_missed_notice(assignment, organisation_id=organisation_id)
+
     return "unreachable"
 
 
@@ -344,6 +363,7 @@ async def _leave_missed_notice(
     user_id = await agent_user_id(assignment.agent_id)
     if user_id is None:
         return
+
     await NotificationInboxItem.objects.acreate(
         organisation_id=organisation_id,
         user_id=user_id,

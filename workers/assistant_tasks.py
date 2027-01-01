@@ -25,7 +25,9 @@ def refresh_live_summaries() -> dict:
 def deliver_due_reminders() -> int:
     """Reminders Ask Kora set, sent when due (AK07 ``create_reminder``)."""
 
-    from apps.assistant.services.reminders import deliver_due_reminders as deliver
+    from apps.assistant.services.personal.reminders import (
+        deliver_due_reminders as deliver,
+    )
 
     return async_to_sync(deliver)()
 

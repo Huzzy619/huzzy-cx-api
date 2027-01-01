@@ -47,6 +47,7 @@ async def _mixed(organisation, contact_centre, channel_connection):
     agent = await factories.AgentProfileFactory.create(
         organisation=organisation, membership=membership
     )
+
     rows = await Interaction.objects.abulk_create(
         [
             Interaction(
@@ -69,6 +70,7 @@ async def _mixed(organisation, contact_centre, channel_connection):
             )
         ]
     )
+
     await Interaction.objects.filter(started_at=None).aupdate(
         created_at=START + timedelta(hours=3)
     )
@@ -87,6 +89,7 @@ async def _mixed(organisation, contact_centre, channel_connection):
                 total_score=n + 0.5,
                 status="final" if n % 8 else "draft",
             )
+
     return membership
 
 

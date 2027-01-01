@@ -37,10 +37,12 @@ def create_agent_profile(
         raise ValidationError(
             "Escalation profiles can only be created for the agent role."
         )
+
     assert_same_organisation(
         organisation=organisation,
         objects=[("membership", membership), ("team", team)],
     )
+
     try:
         return agent_profile_repository.create(
             organisation=organisation,
@@ -98,6 +100,7 @@ class GetAgentService(BaseService):
         )
         if profile is None:
             raise Http404
+
         return profile
 
 
@@ -119,21 +122,26 @@ class CreateAgentService(BaseService):
         )
         if membership is None:
             raise Http404
+
         team = None
+
         if self.team_id:
             team = await team_repository.in_organisation(
                 organisation=organisation, team_id=self.team_id
             )
             if team is None:
                 raise Http404
+
         if membership.role != OrganisationMembership.Role.AGENT:
             raise ValidationError(
                 "Escalation profiles can only be created for the agent role."
             )
+
         assert_same_organisation(
             organisation=organisation,
             objects=[("membership", membership), ("team", team)],
         )
+
         try:
             return await agent_profile_repository.acreate(
                 organisation=organisation,

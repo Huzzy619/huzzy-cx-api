@@ -27,7 +27,7 @@ from apps.connections.services.sign_in import current_secret
 from apps.customers.models import Customer, CustomerIdentifier
 from apps.identity.models import OrganisationMembership
 from apps.integrations.models import VaultSecret
-from apps.integrations.services.vault import store_secret
+from apps.integrations.services.security.vault import store_secret
 from apps.interactions.models import Interaction, InteractionSummary
 from apps.notifications.models import NotificationInboxItem
 from testkit import factories
@@ -150,6 +150,7 @@ async def test_what_the_crm_shows(call):
         interaction=call,
         executive_summary="Card is late. Her PIN is 4321.",
     )
+
     shown = await conversation_of(call)
     assert shown.body.startswith("Card is late.")
     assert "4321" not in shown.body
@@ -178,18 +179,21 @@ async def test_a_person_chooses_when_a_number_is_shared(crm, hubspot, ada, call)
         name="Bola",
         phones=[PHONE],
     )
+
     record = await _send_due()
     assert record.status == Status.SEVERAL
 
     owner = await _member(crm.organisation)
     [row] = (await owner("GET", "/conversations?needs_you=true")).json()
     assert [choice["name"] for choice in row["choices"]] == ["Ada Obi", "Bola"]
+
     with patch("workers.connection_tasks.add_conversation.delay") as queued:
         done = await owner(
             "POST",
             f"/conversations/{record.pk}/try-again",
             json={"person_id": str(other.pk)},
         )
+
     assert done.status_code == 204, done.content
     queued.assert_called_once()
     assert await add_to_crm(record.pk) == Status.SENT
@@ -237,9 +241,11 @@ async def test_a_refusal_needs_somebody(crm, hubspot, ada, call):
 async def test_a_refused_sign_in_waits_and_tells_people_once(crm, hubspot, ada, call):
     await _member(crm.organisation)
     hubspot.add_conversation.side_effect = SignInRefusedError("Refused.")
+
     with patch("apps.notifications.services.managers.deliver_notification"):
         record = await _send_due()
         await read_people(crm.pk)
+
     await crm.arefresh_from_db()
     assert crm.status == CrmConnection.Status.ERROR
     assert record.status == Status.SENDING
@@ -288,6 +294,7 @@ async def test_a_read_carries_on_where_it_stopped(crm, hubspot):
         UnavailableError("Busy."),
         PeoplePage([]),
     ]
+
     assert await read_people(crm.pk) == "later"
     assert await read_people(crm.pk) == "done"
     assert hubspot.people.await_args.kwargs["cursor"] == "two"
@@ -379,6 +386,7 @@ async def test_only_whoever_started_can_finish(organisation, signed_in):
     for member in (someone_else, other_workspace):
         refused = await member("POST", "/sign-in", json={"state": state, "code": "c"})
         assert refused.status_code == 400
+
     assert not await CrmConnection.objects.aexists()
 
 
@@ -413,6 +421,7 @@ async def test_disconnecting_keeps_customers(organisation, crm, ada):
         identifier_type="phone",
         normalized_value=PHONE,
     )
+
     owner = await _member(organisation)
     assert (await owner("DELETE")).status_code == 204
     assert not await CrmPerson.objects.aexists()

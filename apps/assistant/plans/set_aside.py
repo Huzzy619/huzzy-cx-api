@@ -29,6 +29,7 @@ def waiting_plan_id(agent_state: Any) -> str | None:
             value = getattr(pause, "value", None)
             if isinstance(value, dict) and value.get("kind") == "plan":
                 return str(value.get("plan_id"))
+
     return None
 
 
@@ -47,6 +48,7 @@ def closing_messages(checkpoint: list[BaseMessage]) -> list[BaseMessage]:
     already says it was set aside, and the new question gets the answer."""
 
     answered = {m.tool_call_id for m in checkpoint if isinstance(m, ToolMessage)}
+
     calls = next(
         (
             m.tool_calls
@@ -55,11 +57,13 @@ def closing_messages(checkpoint: list[BaseMessage]) -> list[BaseMessage]:
         ),
         [],
     )
+
     results: list[BaseMessage] = [
         ToolMessage(content=SET_ASIDE, tool_call_id=call["id"])
         for call in calls
         if call["id"] not in answered
     ]
+
     return results
 
 
@@ -70,15 +74,18 @@ async def set_aside_waiting_plan(graph: Any, config: Any, agent_state: Any) -> b
     run = current_run()
     if plan_id is None or run is None:
         return False
+
     try:
         await decisions.reject(plan_id, run.principal)
     except KoraError as error:
         # Already decided elsewhere (say on another tab): close the pause anyway.
         logger.info("assistant_plan_set_aside_skipped", extra={"reason": error.message})
+
     checkpoint = agent_state.values.get("messages", [])
     # Written as the last node, so the paused step is done and the graph ends:
     # the next input starts from the top.
     await graph.aupdate_state(
         config, {"messages": closing_messages(checkpoint)}, as_node="compact"
     )
+
     return True

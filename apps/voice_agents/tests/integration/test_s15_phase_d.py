@@ -5,14 +5,14 @@ from django.test import override_settings
 
 from apps.common.exceptions import ServiceUnavailableError
 from apps.voice_agents.schemas import VoiceAgentConfig
-from apps.voice_agents.services.checklist import evaluate_publish_checklist
-from apps.voice_agents.services.refine import refine_prompt
-from apps.voice_agents.services.scenarios_ops import (
+from apps.voice_agents.services.sessions.facade import create_voice_agent_version
+from apps.voice_agents.services.studio.checklist import evaluate_publish_checklist
+from apps.voice_agents.services.studio.refine import refine_prompt
+from apps.voice_agents.services.testing.scenarios import (
     derive_scenario_from_session,
     export_scenarios_yaml,
     parse_exported_yaml,
 )
-from apps.voice_agents.services.sessions import create_voice_agent_version
 from testkit import factories
 
 pytestmark = pytest.mark.integration
@@ -46,6 +46,7 @@ def test_voice_agent_config_accepts_mode_and_sub_agents():
             "recording_disclosure": "This call may be recorded.",
         }
     )
+
     assert cfg.mode == "text"
     assert cfg.sub_agents[0].name == "billing"
     cfg.validate_tools()
@@ -63,6 +64,7 @@ async def test_checklist_blocks_missing_disclosure_when_recording_required():
             "recording_disclosure": "",
         },
     )
+
     assert result["ready"] is False
     keys = {item["key"]: item["ok"] for item in result["required"]}
     assert keys["recording_disclosure"] is False
@@ -89,11 +91,13 @@ async def test_export_and_derive_scenario(db, organisation, contact_centre, agen
             "tools": ["end_interaction"],
         },
     )
+
     interaction = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
         is_simulation=True,
     )
+
     group = await derive_scenario_from_session(
         voice_agent=agent, interaction_id=interaction.id
     )

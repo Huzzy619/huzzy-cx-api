@@ -96,8 +96,10 @@ def test_every_choice_has_a_provider_that_keeps_its_promises(name):
     found = provider_class(name)
     connection = HelpDeskConnection(provider=name, account="x")
     provider_with(connection, {})  # abstract parts missing would fail here
+
     if found.can_find:
         assert found.find is not HelpDeskProvider.find
+
     if found.can_follow:
         assert found.changed_since is not HelpDeskProvider.changed_since
         assert found.state_of is not HelpDeskProvider.state_of
@@ -119,6 +121,7 @@ def test_every_web_help_desk_is_in_this_contract():
 def test_only_its_own_addresses_are_accepted(desk):
     found = provider_class(desk.provider)
     assert found.clean_account(f" https://{desk.account}/ ") == desk.account
+
     for address in desk.bad_accounts:
         with pytest.raises(ValidationError):
             found.clean_account(address)
@@ -177,10 +180,13 @@ async def test_a_lost_private_note_does_not_fail_the_ticket(desk):
 @respx.mock
 async def test_each_answer_means_the_same_for_every_help_desk(desk, answer, error):
     respx.post(url__startswith=desk.api).mock(side_effect=[answer])
+
     with pytest.raises(error) as caught:
         await _provider(desk).create(_ticket())
+
     # Shown to people: it names the help desk and no address or key.
     assert "http" not in caught.value.message and "key " not in caught.value.message[:4]
+
     if isinstance(caught.value, UnavailableError) and isinstance(
         answer, httpx.Response
     ):
@@ -191,6 +197,7 @@ async def test_each_answer_means_the_same_for_every_help_desk(desk, answer, erro
 @respx.mock
 async def test_its_statuses_become_koras(desk):
     assert desk.provider in followed_providers()
+
     respx.get(url__startswith=f"{desk.api}{desk.list_path}").mock(
         return_value=httpx.Response(
             200,
@@ -200,6 +207,7 @@ async def test_its_statuses_become_koras(desk):
             ],
         )
     )
+
     changes = await _provider(desk).changed_since(timezone.now() - timedelta(hours=1))
     assert [state.status for state in changes.states] == list(desk.statuses.values())
     assert all(state.label and state.changed_at for state in changes.states)

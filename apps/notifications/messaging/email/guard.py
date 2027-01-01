@@ -22,13 +22,17 @@ def suppression_enabled() -> bool:
 
 
 def is_reserved_address(address: str) -> bool:
+    """Whether this is an example or test address, which no real person has."""
+
     domain = (address or "").rsplit("@", 1)[-1].strip().rstrip(".").lower()
     if not domain or "@" not in (address or ""):
         return False
+
     if domain in RESERVED_DOMAINS or any(
         domain.endswith(f".{d}") for d in RESERVED_DOMAINS
     ):
         return True
+
     return domain.rsplit(".", 1)[-1] in RESERVED_TLDS
 
 
@@ -40,6 +44,8 @@ def deliverable(recipients: list[str]) -> tuple[list[str], list[str]]:
 
     if not suppression_enabled():
         return list(recipients), []
+
     keep = [r for r in recipients if not is_reserved_address(r)]
     dropped = [r for r in recipients if is_reserved_address(r)]
+
     return keep, dropped

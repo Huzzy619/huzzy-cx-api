@@ -25,9 +25,11 @@ def _ordered(queryset):
     model = getattr(queryset, "model", None)
     if model is None:
         return queryset
+
     names = {field.name for field in model._meta.concrete_fields}
     if "created_at" in names and "id" in names:
         return queryset.order_by("-created_at", "id")
+
     return queryset
 
 
@@ -77,6 +79,7 @@ class PageEnvelope(PageNumberPagination):
         else:
             count = len(prepared)
             items = prepared[offset : offset + page_size]
+
         return {
             "items": items,
             "count": count,
@@ -104,6 +107,7 @@ class PageEnvelope(PageNumberPagination):
         else:
             count = len(prepared)
             items = prepared[offset : offset + page_size]
+
         return {
             "items": items,
             "count": count,
@@ -119,6 +123,7 @@ def envelope(request, rows):
         raw = request.GET.get(name)
         if raw in (None, ""):
             return default
+
         try:
             return int(raw)
         except TypeError, ValueError:

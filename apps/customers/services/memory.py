@@ -68,6 +68,7 @@ class _Past:
 
 def remembers(config: dict) -> bool:
     """On unless the business switched it off for this agent."""
+
     return bool((config or {}).get("remember_conversations", True))
 
 
@@ -86,6 +87,7 @@ async def background_note(
     except Exception:  # noqa: BLE001
         logger.exception("could not build the background note %s", interaction.pk)
         return ""
+
     return note
 
 
@@ -102,6 +104,7 @@ async def past_conversations(
     )
     if not rows:
         return {"conversations": [], "message": "No earlier conversations were found."}
+
     return {
         "conversations": [
             {
@@ -116,40 +119,66 @@ async def past_conversations(
 
 
 async def _note(interaction: Interaction, verified_customer_id, zone: tzinfo) -> str:
+    """What the agent is told about this customer's earlier conversations.
+
+    Until the caller is verified it holds topics only. Details and open tickets are
+    added after that, because anyone could be calling from the number.
+    """
+
     past = await _past(interaction, verified_customer_id)
     if past is None:
         return ""
+
     verified = past.customer_id is not None
     lines = []
     for row, summary in await _finished(interaction, past, _NOTE_WINDOW, _NOTE_ROWS):
         text = summary.memory_topic
+
         if verified:
             text = summary.memory_note or text
+
         lines.append(f"- {_day(row, zone)}, {_channel(row)}: {text}")
+
     lines += await _still_open(interaction, past, zone)
+
     if verified:
         lines += await _open_tickets(interaction, past.customer_id)
     if not lines:
         return ""
+
     extra = ", or something still open here matters to it" if verified else ""
     rules = _VERIFIED if verified else _NOT_VERIFIED
+
     return "\n".join([_TITLE, f"{_QUIET}{extra}.", rules, "", *lines])
 
 
 async def _past(interaction: Interaction, verified_customer_id) -> _Past | None:
+    """Which earlier conversations may be used for this one.
+
+    A verified customer gets their own. Rows with no customer are added only when
+    the number belongs to nobody else. An unverified caller gets those from the
+    same number, unless several customers share it.
+    """
+
     if interaction.is_simulation:
         return None
+
     contact = _same_contact(interaction)
     owners = await _owners(interaction, contact) if contact is not None else set()
+
     if verified_customer_id is not None:
         rows = Q(customer_id=verified_customer_id)
+
         # Unverified conversations from this contact are theirs only when nobody
         # else is known to use it.
         if contact is not None and owners <= {verified_customer_id}:
             rows |= contact & Q(customer__isnull=True)
+
         return _Past(rows=rows, customer_id=verified_customer_id)
+
     if contact is None or len(owners) > 1:
         return None
+
     return _Past(rows=contact, customer_id=None)
 
 
@@ -163,9 +192,11 @@ def _same_contact(interaction: Interaction) -> Q | None:
             channel_connection_id=interaction.channel_connection_id,
             customer_ref=interaction.customer_ref,
         )
+
     number = _number(interaction)
     if not _PHONE.fullmatch(number):
         return None  # withheld, or not a phone number
+
     # Some phone providers leave out the "+".
     forms = [number, number.removeprefix("+")]
     return Q(direction=Interaction.Direction.INBOUND, from_number__in=forms) | Q(
@@ -194,6 +225,7 @@ async def _owners(interaction: Interaction, contact: Q) -> set:
         .values_list("customer_id", flat=True)
         .distinct()[:3]
     }
+
     if interaction.channel != Interaction.Channel.WEBCHAT:
         owners |= {
             customer_id
@@ -203,6 +235,7 @@ async def _owners(interaction: Interaction, contact: Q) -> set:
                 normalized_value=_number(interaction),
             ).values_list("customer_id", flat=True)[:3]
         }
+
     return owners
 
 
@@ -259,20 +292,25 @@ async def _still_open(interaction: Interaction, past: _Past, zone: tzinfo) -> li
     )
     if chat is None:
         return []
+
     line = f"- {_day(chat, zone)}, {_channel(chat)}: this chat is still open"
+
     if past.customer_id is None:
         return [f"{line}."]
+
     rows = [
         row
         async for row in Message.objects.filter(interaction=chat)
         .exclude(body="")
         .order_by("-created_at")[:_OPEN_MESSAGES]
     ]
+
     said = [
         f"  {'Customer' if row.direction == Message.Direction.INBOUND else 'Us'}: "
         f"{hide_numbers(' '.join(row.body.split()))[:200]}"
         for row in reversed(rows)
     ]
+
     return [f"{line}. Its last messages:", *said]
 
 
@@ -300,6 +338,7 @@ _LONG_NUMBER = re.compile(r"\+?\d(?:[ -]?\d){6,}")
 
 def hide_numbers(text: str) -> str:
     """Card, account and phone numbers never go into memory."""
+
     return _LONG_NUMBER.sub("[number hidden]", text or "")
 
 

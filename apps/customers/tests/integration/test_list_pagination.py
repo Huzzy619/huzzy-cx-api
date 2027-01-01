@@ -26,6 +26,7 @@ async def test_customer_list_counts_all_and_serves_page_two(db, organisation):
         await factories.CustomerFactory.create(
             organisation=organisation, display_name=f"Customer {n}"
         )
+
     user = await factories.UserFactory.create()
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=OrganisationMembership.Role.OWNER
@@ -57,12 +58,14 @@ async def test_search_finds_customers_by_reference_and_phone(db, organisation):
         display_name="Adaeze Okafor",
         external_reference="CRM-1001",
     )
+
     await CustomerIdentifier.objects.acreate(
         organisation=organisation,
         customer=adaeze,
         identifier_type=CustomerIdentifier.Type.PHONE,
         normalized_value="+2348031234567",
     )
+
     await factories.CustomerFactory.create(
         organisation=organisation, display_name="Tola", external_reference="CRM-2"
     )
@@ -105,6 +108,7 @@ async def test_customer_list_shows_conversations_and_last_contact(
             customer=known,
             started_at=now - timedelta(hours=hours),
         )
+
     user = await factories.UserFactory.create()
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=OrganisationMembership.Role.OWNER

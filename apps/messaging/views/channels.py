@@ -21,7 +21,7 @@ from apps.messaging.schemas import (
     MetaConnectRequest,
 )
 from apps.messaging.services import connect
-from apps.messaging.services.messages import ListInteractionMessagesService
+from apps.messaging.services.conversation.messages import ListInteractionMessagesService
 
 router = Router(tags=["messaging"], auth=UniversalAuthBearer())
 
@@ -30,6 +30,11 @@ router = Router(tags=["messaging"], auth=UniversalAuthBearer())
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_channels(request):
+    """The organisation's messaging channels.
+
+    Used by: web Settings > Messaging, Settings and Overview.
+    """
+
     org_id = request.auth.organisation_id
     return await messaging_channels_cache.aget_or_build(
         lambda: connect.list_channels(organisation_id=org_id), scope_id=org_id
@@ -39,6 +44,11 @@ async def list_channels(request):
 @router.post("/channels/connect/meta", response={201: MessagingChannelRead})
 @require_permission(Permission.ROUTING_MANAGE)
 async def connect_meta(request, payload: MetaConnectRequest):
+    """Connect a WhatsApp number for messages through Meta.
+
+    Used by: web Settings > Messaging.
+    """
+
     try:
         row = await connect.connect_channel(
             organisation_id=request.auth.organisation_id,
@@ -52,12 +62,18 @@ async def connect_meta(request, payload: MetaConnectRequest):
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, row
 
 
 @router.post("/channels/connect/generic", response={201: MessagingChannelRead})
 @require_permission(Permission.ROUTING_MANAGE)
 async def connect_generic(request, payload: GenericConnectRequest):
+    """Connect any other messaging provider by webhook.
+
+    Used by: web Settings > Messaging.
+    """
+
     try:
         row = await connect.connect_channel(
             organisation_id=request.auth.organisation_id,
@@ -73,12 +89,18 @@ async def connect_generic(request, payload: GenericConnectRequest):
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, row
 
 
 @router.post("/channels/{channel_id}/disable", response=MessagingChannelRead)
 @require_permission(Permission.ROUTING_MANAGE)
 async def disable_channel(request, channel_id: UUID):
+    """Turn off a messaging channel, so it stops sending and receiving.
+
+    Used by: web Settings > Messaging.
+    """
+
     try:
         row = await connect.disable_channel(
             organisation_id=request.auth.organisation_id,
@@ -86,6 +108,7 @@ async def disable_channel(request, channel_id: UUID):
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return row
 
 
@@ -94,8 +117,12 @@ async def disable_channel(request, channel_id: UUID):
 async def patch_channel_orchestration(
     request, channel_id: UUID, payload: MessagingChannelOrchestrationPatch
 ):
-    """Choose what answers this channel: a workflow or an agent."""
-    from apps.workflows.services.binds import patch_messaging_channel
+    """Choose what answers this channel: a workflow or an agent.
+
+    Used by: web Settings > Messaging.
+    """
+
+    from apps.workflows.services.binding.binds import patch_messaging_channel
 
     try:
         row = await patch_messaging_channel(
@@ -108,6 +135,7 @@ async def patch_channel_orchestration(
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return await connect.channel_payload(row)
 
 
@@ -117,6 +145,11 @@ async def patch_channel_orchestration(
 )
 @require_permission(Permission.ROUTING_READ)
 async def list_templates(request, channel_id: UUID):
+    """A channel's message templates.
+
+    Used by: no app screen yet.
+    """
+
     try:
         return await connect.list_templates(
             organisation_id=request.auth.organisation_id,
@@ -132,6 +165,11 @@ async def list_templates(request, channel_id: UUID):
 )
 @require_permission(Permission.ROUTING_MANAGE)
 async def create_template(request, channel_id: UUID, payload: MessageTemplateCreate):
+    """Add a message template to a channel.
+
+    Used by: no app screen yet.
+    """
+
     try:
         row = await connect.create_template(
             organisation_id=request.auth.organisation_id,
@@ -142,6 +180,7 @@ async def create_template(request, channel_id: UUID, payload: MessageTemplateCre
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, row
 
 
@@ -152,6 +191,13 @@ async def create_template(request, channel_id: UUID, payload: MessageTemplateCre
 @paginate(PageEnvelope)
 @require_permission(Permission.ROUTING_READ)
 async def list_messages(request, interaction_id: UUID):
+    """The messages in a conversation.
+
+    The apps read ``/interactions/{id}/conversation`` instead.
+
+    Used by: no app calls it now.
+    """
+
     return await ListInteractionMessagesService(
         organisation_id=request.auth.organisation_id,
         interaction_id=interaction_id,

@@ -42,6 +42,7 @@ def section_dashboard(request: HttpRequest, slug: str) -> HttpResponse:
         "refresh_target": section.slug,
         **section_payload(section, days),
     }
+
     return TemplateResponse(request, "backoffice/sections/section.html", context)
 
 
@@ -49,10 +50,12 @@ def section_dashboard(request: HttpRequest, slug: str) -> HttpResponse:
 @staff_member_required
 def cache_refresh(request: HttpRequest) -> HttpResponse:
     target = request.POST.get("target", "overview")
+
     try:
         days = int(request.POST.get("days", DEFAULT_DAYS))
     except TypeError, ValueError:
         days = DEFAULT_DAYS
+
     if days not in DAY_OPTIONS:
         days = DEFAULT_DAYS
 
@@ -65,6 +68,7 @@ def cache_refresh(request: HttpRequest) -> HttpResponse:
             raise Http404("Unknown section")
         if not can_view(*section.view_models)(request):
             raise PermissionDenied
+
         section_payload(section, days, force=True)
         fallback = reverse(section.url_name)
 
@@ -74,4 +78,5 @@ def cache_refresh(request: HttpRequest) -> HttpResponse:
         next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
     ):
         next_url = f"{fallback}?days={days}"
+
     return redirect(next_url)

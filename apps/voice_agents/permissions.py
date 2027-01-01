@@ -50,34 +50,47 @@ class VoiceWorkerAuth(AsyncHttpBearer):
     async def authenticate(self, request, token):  # noqa: ARG002
         if not token:
             return None
+
         session_bound = self._authenticate_session_bound(token)
         if session_bound is not None:
             require_path_organisation(request, session_bound.organisation_id)
             return session_bound
+
         if not self._allow_shared:
             return None
+
         return self._authenticate_legacy_shared_secret(token)
 
     def _authenticate_session_bound(self, token: str) -> VoiceWorkerPrincipal | None:
+        """Accept a token that is good for one voice session only.
+
+        Returns nothing for any other token, so the next kind of sign-in can be tried.
+        """
+
         try:
             payload = decode_access_token(token)
         except TokenError:
             return None
+
         if payload.get("token_kind") != CLAIM_KIND:
             return None
         if CLAIM_SCOPE not in str(payload.get("scope", "")):
             return None
+
         agent_id = payload.get("agent_id")
         if not agent_id or not payload.get("session_id"):
             return None
+
         org = payload.get("org_id") or payload.get("organisation_id")
         exp = payload.get("exp")
         expires_at = None
+
         if exp is not None:
             try:
                 expires_at = datetime.fromtimestamp(float(exp), tz=UTC)
             except TypeError, ValueError:
                 expires_at = None
+
         return VoiceWorkerPrincipal(
             worker_id=str(payload.get("sub", "")),
             organisation_id=str(org) if org else None,
@@ -98,4 +111,5 @@ class VoiceWorkerAuth(AsyncHttpBearer):
             return None
         if not hmac.compare_digest(token, expected):
             return None
+
         return VoiceWorkerPrincipal(worker_id="voice-worker")

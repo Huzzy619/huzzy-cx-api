@@ -23,7 +23,7 @@ from apps.actions.services.submit import submit_action
 from apps.common.outbox import OutboxEvent
 from apps.identity.models import OrganisationMembership
 from apps.integrations.models import IntegrationSource, ToolDefinition
-from apps.integrations.services.execute import execute_tool
+from apps.integrations.services.tools.execute import execute_tool
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
@@ -52,6 +52,7 @@ async def _submit(organisation, interaction, user, amount):
     interaction.customer_verified = True
     await interaction.asave(update_fields=["customer_verified"])
     await sync_to_async(ensure_refund_definition)(organisation)
+
     return await submit_action(
         organisation_id=organisation.id,
         interaction_id=interaction.id,
@@ -80,12 +81,15 @@ async def test_initiator_cannot_approve(db, organisation, interaction):
         user=user,
         role=OrganisationMembership.Role.SUPERVISOR,
     )
+
     request = await _submit(organisation, interaction, user, "1000")
     token = await _token(user.id, organisation.id)
+
     with patch("temporalio.client.Client") as client:
         response = await AuthenticatedTestAsyncClient().post(
             f"/api/v1/{organisation.id}/actions/{request.id}/approve", token=token
         )
+
     assert response.status_code == 403
     client.connect.assert_not_called()
 
@@ -110,6 +114,7 @@ async def test_success_posts_once(db, organisation, interaction):
         second = await execute_action(
             request_id=request.id, organisation_id=organisation.id
         )
+
     assert posted.await_count == 1
     assert first["outcome"] == "succeeded"
     assert second["idempotency_key"] == f"{request.id}:1"
@@ -131,9 +136,11 @@ async def test_timeout_then_reconcile_does_not_post_again(
         unknown = await execute_action(
             request_id=request.id, organisation_id=organisation.id
         )
+
     assert unknown["outcome"] == "unknown"
     await request.arefresh_from_db()
     assert request.status == ActionRequest.Status.UNKNOWN
+
     with (
         patch(LEDGER_POST, new=AsyncMock(side_effect=timeout)) as posted_again,
         patch(LEDGER_GET, new=AsyncMock(return_value=committed)),
@@ -141,6 +148,7 @@ async def test_timeout_then_reconcile_does_not_post_again(
         resolved = await reconcile_action(
             request_id=request.id, organisation_id=organisation.id
         )
+
     posted_again.assert_not_awaited()
     assert posted.await_count == 1
     assert resolved["outcome"] == "succeeded"
@@ -158,8 +166,10 @@ async def test_reject_finishes_without_an_attempt(db, organisation, interaction)
         user=supervisor,
         role=OrganisationMembership.Role.SUPERVISOR,
     )
+
     request = await _submit(organisation, interaction, initiator, "1000")
     token = await _token(supervisor.id, organisation.id)
+
     with patch(
         "apps.interactions.services.temporal_bridge.signal_workflow",
         new=AsyncMock(return_value={"signalled": "approval.rejected"}),
@@ -167,6 +177,7 @@ async def test_reject_finishes_without_an_attempt(db, organisation, interaction)
         response = await AuthenticatedTestAsyncClient().post(
             f"/api/v1/{organisation.id}/actions/{request.id}/reject", token=token
         )
+
     assert response.status_code == 200
     signalled.assert_awaited_once()
     assert signalled.call_args.kwargs["name"] == "approval.rejected"
@@ -185,6 +196,7 @@ async def test_celery_quorum_executes_after_the_decision(db, organisation, inter
         user=supervisor,
         role=OrganisationMembership.Role.SUPERVISOR,
     )
+
     request = await _submit(organisation, interaction, initiator, "1000")
     token = await _token(supervisor.id, organisation.id)
     ok = httpx.Response(200, json={"id": "ledger-1"})
@@ -192,6 +204,7 @@ async def test_celery_quorum_executes_after_the_decision(db, organisation, inter
         response = await AuthenticatedTestAsyncClient().post(
             f"/api/v1/{organisation.id}/actions/{request.id}/approve", token=token
         )
+
     assert response.status_code == 200, response.content
     assert response.json()["status"] == ActionRequest.Status.SUCCEEDED
     posted.assert_awaited_once()
@@ -223,6 +236,7 @@ async def test_duplicate_start_reuses_the_workflow(db, organisation):
             organisation_id=organisation.id,
             correlation_id="",
         )
+
     assert first == "started"
     assert second == "exists"
     assert calls[0]["id"] == "hra:00000000-0000-0000-0000-000000000001"
@@ -253,6 +267,7 @@ async def test_celery_flag_does_not_open_a_temporal_client(db, organisation):
             organisation_id=organisation.id,
             correlation_id="",
         )
+
     assert result == "skipped"
     client.connect.assert_not_called()
 
@@ -266,6 +281,7 @@ async def test_high_risk_tool_submits_action_request_not_ledger(
     await sync_to_async(ensure_refund_definition)(organisation)
     interaction.customer_verified = True
     await interaction.asave(update_fields=["customer_verified"])
+
     source = await IntegrationSource.objects.acreate(
         organisation=organisation,
         name="ledger",
@@ -273,6 +289,7 @@ async def test_high_risk_tool_submits_action_request_not_ledger(
         base_url="http://mockoon:3001",
         status=IntegrationSource.Status.CONNECTED,
     )
+
     await ToolDefinition.objects.acreate(
         organisation=organisation,
         source=source,
@@ -285,7 +302,8 @@ async def test_high_risk_tool_submits_action_request_not_ledger(
         requires_idv=True,
         input_schema={"type": "object"},
     )
-    with patch("apps.integrations.services.execute.call_openapi") as called:
+
+    with patch("apps.integrations.services.tools.execute.call_openapi") as called:
         result = await execute_tool(
             organisation_id=organisation.id,
             interaction_id=interaction.id,
@@ -294,6 +312,7 @@ async def test_high_risk_tool_submits_action_request_not_ledger(
             idempotency_key="hra-tool-1",
             is_service=True,
         )
+
     called.assert_not_called()
     assert result.status == "pending_approval"
     assert result.structured_result["status"] == "pending_approval"
@@ -312,6 +331,7 @@ async def test_high_risk_tool_submits_action_request_not_ledger(
         hra_code="",
         input_schema={"type": "object"},
     )
+
     with pytest.raises(ValidationError):
         await execute_tool(
             organisation_id=organisation.id,
@@ -349,6 +369,7 @@ async def test_member_lists_and_reads_actions(db, organisation, interaction):
         user=user,
         role=OrganisationMembership.Role.SUPERVISOR,
     )
+
     request = await _submit(organisation, interaction, user, "1000")
     token = await _token(user.id, organisation.id)
     client = AuthenticatedTestAsyncClient()

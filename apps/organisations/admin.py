@@ -110,11 +110,13 @@ class OrganisationAdmin(BaseAdmin):
 
         organisation = get_object_or_404(Organisation, pk=object_id)
         change_url = admin_change_url(organisation)
+
         try:
             link = provision_billing(organisation)
         except Exception as exc:  # noqa: BLE001
             self.message_user(request, f"Provisioning failed: {exc}", messages.ERROR)
             return action_redirect(request, change_url)
+
         record_staff_ops_action(
             request=request,
             action="billing.lago.provision",
@@ -123,10 +125,12 @@ class OrganisationAdmin(BaseAdmin):
             organisation=organisation,
             metadata={"lago_wallet_id": link.lago_wallet_id, "via": "admin"},
         )
+
         self.message_user(
             request,
             f"Provisioned Lago for {organisation.slug} "
             f"(wallet={link.lago_wallet_id or 'pending'}).",
             messages.SUCCESS,
         )
+
         return action_redirect(request, change_url)

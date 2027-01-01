@@ -6,7 +6,7 @@ import httpx
 
 from apps.common.exceptions import KoraError, PermissionDeniedError, ValidationError
 from apps.integrations.models import IntegrationSource, ToolDefinition
-from apps.integrations.services.dispatch import call_mcp, call_openapi
+from apps.integrations.services.tools.transports import call_mcp, call_openapi
 from apps.tickets.providers.api import check_created
 from apps.tickets.providers.base import (
     HelpDeskProvider,
@@ -58,12 +58,15 @@ def check_field_map(tool: ToolDefinition, field_map: dict) -> dict:
             text = str(rule["value"]).strip()
             _typed(name, text, properties[name])  # refuse "abc" for a number now
             cleaned[name] = {"value": text}
+
     missing = [n for n in schema.get("required") or [] if n not in cleaned]
     if missing:
         raise ValidationError(f"Choose what goes in: {', '.join(missing)}.")
+
     sources = {rule.get("from") for rule in cleaned.values()}
     if not sources & {"subject", "description"}:
         raise ValidationError("Send at least the subject or the description.")
+
     return cleaned
 
 
@@ -80,10 +83,12 @@ class OwnSystemProvider(HelpDeskProvider):
             raise UnavailableError(
                 "The tool that creates tickets is switched off under Sources & tools."
             )
+
         source = tool.source
         # People wait seconds for a lookup; a ticket is sent in the background.
         source.timeout_seconds = _TIMEOUT_SECONDS
         parameters = self._parameters(tool, ticket)
+
         try:
             if source.source_type == IntegrationSource.SourceType.MCP:
                 status, body = await call_mcp(source, tool, parameters)
@@ -103,6 +108,7 @@ class OwnSystemProvider(HelpDeskProvider):
             raise SignInRefusedError("Your system refused the sign-in.") from exc
         except KoraError as exc:
             raise UnclearError("Your system's answer couldn't be read.") from exc
+
         check_created(status, "Your system")
         return SentTicket(number=_first(body, _NUMBER_KEYS), url=_link(body))
 
@@ -114,6 +120,12 @@ class OwnSystemProvider(HelpDeskProvider):
         )
 
     def _parameters(self, tool: ToolDefinition, ticket: OutgoingTicket) -> dict:
+        """Fill the customer's ticket tool from its field map.
+
+        Each field takes a ticket value or a fixed one. A missing required value is
+        refused with the field's name, which is clearer than their system's error.
+        """
+
         values = {
             "subject": ticket.subject,
             "description": _description(ticket),
@@ -124,6 +136,7 @@ class OwnSystemProvider(HelpDeskProvider):
             "customer_email": ticket.contact.get("email") or "",
             "conversation_url": ticket.conversation_url,
         }
+
         schema = tool.input_schema or {}
         properties = schema.get("properties") or {}
         required = set(schema.get("required") or [])
@@ -132,12 +145,14 @@ class OwnSystemProvider(HelpDeskProvider):
             if "from" in rule:
                 value: Any = values.get(rule["from"], "")
                 if value == "" and name in required:
-                    label = KORA_FIELDS.get(rule["from"], rule["from"]).lower()
+                    label = str(KORA_FIELDS.get(rule["from"], rule["from"])).lower()
                     raise RefusedError(f"Your system needs this: {label}.")
             else:
                 value = _typed(name, rule.get("value"), properties.get(name) or {})
+
             if value != "":
                 parameters[name] = value
+
         return parameters
 
 
@@ -148,6 +163,7 @@ def _description(ticket: OutgoingTicket) -> str:
 
 def _typed(name: str, text, schema: dict) -> Any:
     kind = schema.get("type")
+
     try:
         if kind == "integer":
             return int(text)
@@ -155,8 +171,10 @@ def _typed(name: str, text, schema: dict) -> Any:
             return float(text)
     except (TypeError, ValueError) as exc:
         raise ValidationError(f"“{name}” must be a number.") from exc
+
     if kind == "boolean":
         return str(text).lower() in {"true", "yes", "1"}
+
     return text
 
 
@@ -165,11 +183,13 @@ def _first(body: Any, keys: tuple[str, ...]) -> str:
 
     if not isinstance(body, dict):
         return ""
+
     for candidate in [body, *(v for v in body.values() if isinstance(v, dict))]:
         for key in keys:
             value = candidate.get(key)
             if isinstance(value, (str, int)) and not isinstance(value, bool) and value:
                 return str(value)[:255]
+
     return ""
 
 

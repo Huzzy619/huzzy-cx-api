@@ -71,6 +71,7 @@ def cost_usd(
     price = price_of(model)
     if price is None:
         return None
+
     full_price = max(0, input_tokens - cached_tokens - cache_write_tokens)
     total = (
         full_price * price.input
@@ -78,4 +79,5 @@ def cost_usd(
         + cache_write_tokens * price.cache_write
         + output_tokens * price.output
     )
+
     return (total / MILLION).quantize(Decimal("0.000001"))

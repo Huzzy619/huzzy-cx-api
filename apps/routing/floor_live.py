@@ -50,6 +50,7 @@ def floor_changed(organisation_id) -> None:
     The cached floor snapshot is dropped on every change, so a poll that
     follows is fresh too.
     """
+
     from apps.routing.cache import floor_cache
 
     floor_cache.invalidate(scope_id=organisation_id)
@@ -57,6 +58,7 @@ def floor_changed(organisation_id) -> None:
     def schedule() -> None:
         if not cache.add(f"floor:pending:{organisation_id}", 1, COALESCE_SECONDS):
             return
+
         from workers.interaction_tasks import publish_floor_metrics
 
         publish_floor_metrics.apply_async(
@@ -87,6 +89,7 @@ async def publish_presence(*, organisation_id, agent_id) -> None:
     )
     if agent is None:
         return
+
     row = await person_row(organisation_id=organisation_id, agent=agent)
     await apublish(floor_group(organisation_id), "agent.presence", row)
 
@@ -101,6 +104,7 @@ async def alert_sla_breaches() -> int:
     from apps.interactions.models import InteractionAssignment
 
     now = timezone.now()
+
     waiting = (
         InteractionAssignment.objects.filter(
             status=InteractionAssignment.Status.OFFERED, queue__isnull=False
@@ -108,24 +112,28 @@ async def alert_sla_breaches() -> int:
         .values("queue_id")
         .annotate(oldest=Min("created_at"))
     )
+
     alerted = 0
     async for row in waiting:
         queue = await Queue.objects.filter(pk=row["queue_id"], is_active=True).afirst()
         if queue is None or not queue.max_wait_seconds:
             continue
+
         wait = now - row["oldest"]
         if wait <= timedelta(seconds=queue.max_wait_seconds):
             continue
         if not cache.add(f"floor:sla:{queue.id}", 1, SLA_ALERT_COOLDOWN_SECONDS):
             continue
+
         await _alert_supervisors(queue, wait_seconds=int(wait.total_seconds()))
         alerted += 1
+
     return alerted
 
 
 async def _alert_supervisors(queue, *, wait_seconds: int) -> None:
     from apps.notifications.models import NotificationInboxItem
-    from apps.notifications.services.dispatch import deliver_notification
+    from apps.notifications.services.delivery.dispatch import deliver_notification
 
     minutes = max(1, wait_seconds // 60)
     for user_id in await _supervisors_of(queue):
@@ -143,6 +151,7 @@ async def _alert_supervisors(queue, *, wait_seconds: int) -> None:
             )
         except Exception:  # noqa: BLE001 - one phone failing never blocks the rest
             logger.warning("SLA alert push failed for queue %s", queue.id)
+
     logger.info("sla breach alert queue=%s wait_seconds=%s", queue.id, wait_seconds)
 
 
@@ -169,4 +178,5 @@ async def _supervisors_of(queue) -> list:
         ]
         if not queues or queue.id in queues:
             users.append(user_id)
+
     return users

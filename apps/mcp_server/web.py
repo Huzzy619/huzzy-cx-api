@@ -20,7 +20,7 @@ from starlette.responses import PlainTextResponse
 
 from apps.common.exceptions import RateLimitedError
 from apps.common.request_meta import client_ip
-from apps.identity.services import throttle
+from apps.identity.services.sign_in import throttle
 
 REGISTRATION_BYTES = 64 * 1024
 # Hosted AI apps register many people from one address, so this is generous.
@@ -74,22 +74,28 @@ class KoraPages:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+
         start = None
         body = b""
 
         async def rewrite(message):
             nonlocal start, body
+
             if message["type"] == "http.response.start":
                 headers = dict(message["headers"])
                 if headers.get(b"content-type", b"").startswith(b"text/html"):
                     start = message
                     return
+
             if start is None:
                 await send(message)
                 return
+
             body += message.get("body", b"")
+
             if message.get("more_body"):
                 return
+
             page = branded(body.decode()).encode()
             start["headers"] = [
                 (key, str(len(page)).encode() if key == b"content-length" else value)
@@ -109,12 +115,14 @@ class LimitRegistration:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope["path"].rstrip("/") != "/register":
             return await self.app(scope, receive, send)
+
         address = client_ip(
             {
                 "REMOTE_ADDR": (scope.get("client") or [None])[0],
                 "HTTP_X_FORWARDED_FOR": Headers(scope=scope).get("x-forwarded-for"),
             }
         )
+
         try:
             await throttle.hit(
                 f"mcp-register:{address}", limit=REGISTRATIONS_A_MINUTE, window=60
@@ -122,4 +130,5 @@ class LimitRegistration:
         except RateLimitedError:
             refusal = PlainTextResponse("Too many requests.", status_code=429)
             return await refusal(scope, receive, send)
+
         await self.small_only(scope, receive, send)

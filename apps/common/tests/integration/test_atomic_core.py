@@ -18,8 +18,10 @@ class _Boom(Exception):
 def _create_two(*, slug: str, fail_midway: bool, fired: list[str]) -> Organisation:
     first = Organisation.objects.create(name="First", slug=f"{slug}-1")
     transaction.on_commit(lambda: fired.append(first.slug))
+
     if fail_midway:
         raise _Boom
+
     Organisation.objects.create(name="Second", slug=f"{slug}-2")
     return first
 
@@ -76,6 +78,7 @@ async def test_real_commit_and_rollback_with_transaction_db():
 
     with pytest.raises(_Boom):
         await _create_two(slug="tx-rollback", fail_midway=True, fired=fired)
+
     assert fired == []
     assert not await Organisation.objects.filter(
         slug__startswith="tx-rollback"

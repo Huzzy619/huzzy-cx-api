@@ -52,6 +52,7 @@ def stage_user_event(
     """
 
     body = _body(user, payload, meta)
+
     if organisation_id:
         write_outbox_event(
             organisation=organisation_id,
@@ -61,6 +62,7 @@ def stage_user_event(
             payload=body,
         )
         return None
+
     return DirectEvent(event_type=event_type, body=body)
 
 
@@ -86,6 +88,7 @@ async def emit_user_event(
     """
 
     body = _body(user, payload, meta)
+
     if organisation_id:
         await awrite_outbox_event(
             organisation=organisation_id,
@@ -95,4 +98,5 @@ async def emit_user_event(
             payload=body,
         )
         return
+
     await publish_staged(DirectEvent(event_type=event_type, body=body))

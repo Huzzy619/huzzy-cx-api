@@ -21,11 +21,14 @@ from apps.notifications.messaging.notifications.schema import EmailConfig
 
 logger = logging.getLogger(__name__)
 
-SOURCE_LABEL = {
+SOURCE_LABEL: dict[str, str] = {
     Lead.Source.CONTACT: "Contact request",
     Lead.Source.BOOK_DEMO: "Demo request",
 }
-SOURCE_NOUN = {Lead.Source.CONTACT: "message", Lead.Source.BOOK_DEMO: "demo request"}
+SOURCE_NOUN: dict[str, str] = {
+    Lead.Source.CONTACT: "message",
+    Lead.Source.BOOK_DEMO: "demo request",
+}
 
 
 def ip_hash(ip: str | None) -> str:
@@ -39,11 +42,18 @@ def sales_address() -> str:
 
 
 async def create_lead(*, data: dict, ip: str | None) -> Lead:
+    """Save a sales enquiry, then email the sales team and the person.
+
+    The lead is saved first and an email failing never loses it. The delivery
+    status shows whether sales were told.
+    """
+
     lead = await Lead.objects.acreate(
         **data,
         delivery_status=Lead.Delivery.NOT_CONFIGURED,
         ip_hash=ip_hash(ip),
     )
+
     context = {
         "name": lead.name,
         "email": lead.email,
@@ -58,6 +68,7 @@ async def create_lead(*, data: dict, ip: str | None) -> Lead:
         "first_name": first_name(lead.name),
         "received_at": format_when(lead.created_at),
     }
+
     fields: list[str] = []
     to = sales_address()
     if not to:
@@ -81,12 +92,15 @@ async def create_lead(*, data: dict, ip: str | None) -> Lead:
                 bypass_preferences=True,
                 dedupe_key=f"lead-sales:{lead.id}",
             )
+
             lead.sales_message_log_id = logs[0].id if logs else None
             lead.delivery_status = Lead.Delivery.QUEUED
         except Exception:  # noqa: BLE001 - the lead is saved; record the failure
             logger.exception("lead sales email failed lead_id=%s", lead.id)
             lead.delivery_status = Lead.Delivery.FAILED
+
         fields += ["sales_message_log_id", "delivery_status"]
+
     try:
         logs = await send_notification(
             user_id=None,
@@ -99,11 +113,14 @@ async def create_lead(*, data: dict, ip: str | None) -> Lead:
             bypass_preferences=True,
             dedupe_key=f"lead-confirm:{lead.id}",
         )
+
         lead.confirmation_message_log_id = logs[0].id if logs else None
         fields.append("confirmation_message_log_id")
     except Exception:  # noqa: BLE001
         logger.exception("lead confirmation email failed lead_id=%s", lead.id)
+
     if fields:
         lead.updated_at = timezone.now()
         await lead.asave(update_fields=[*fields, "updated_at"])
+
     return lead

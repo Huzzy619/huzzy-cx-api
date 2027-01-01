@@ -161,5 +161,6 @@ async def search_help(ctx: ToolContext, args: HelpArgs) -> dict:
         score = 2 * len(asked & title) + len(asked & body)
         if score:
             scored.append((score, article))
+
     scored.sort(key=lambda pair: -pair[0])
     return {"items": [article for _, article in scored[:3]]}

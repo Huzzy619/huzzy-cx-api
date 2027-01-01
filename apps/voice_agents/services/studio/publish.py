@@ -1,0 +1,14 @@
+"""BaseService wrappers for voice agent control-plane operations."""
+
+from typing import Any
+
+from apps.common.base_service import BaseService
+from apps.voice_agents.services.sessions import facade as voice_services
+
+
+class PublishVoiceAgentVersionService(BaseService):
+    def __init__(self, **kwargs: Any):
+        self.kwargs = kwargs
+
+    async def process(self, *args: Any, **kwargs: Any):
+        return await voice_services.publish_voice_agent_version(**self.kwargs)

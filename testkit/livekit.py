@@ -13,6 +13,7 @@ def _b64url(raw: bytes) -> str:
 
 def webhook_token(body: bytes, *, api_key: str, api_secret: str) -> str:
     header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+
     payload = _b64url(
         json.dumps(
             {
@@ -22,8 +23,10 @@ def webhook_token(body: bytes, *, api_key: str, api_secret: str) -> str:
             }
         ).encode()
     )
+
     signing_input = f"{header}.{payload}".encode()
     signature = hmac.new(api_secret.encode(), signing_input, hashlib.sha256).digest()
+
     return f"{header}.{payload}.{_b64url(signature)}"
 
 

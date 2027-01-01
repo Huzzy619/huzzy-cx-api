@@ -1,6 +1,6 @@
 """How discovered OpenAPI operations are classified."""
 
-from apps.integrations.services.assistant import discover_openapi
+from apps.integrations.services.sources.discovery import discover_openapi
 
 
 def _discover(path, method, operation=None, **extra):
@@ -39,7 +39,9 @@ def test_identity_comes_from_what_the_caller_supplies():
         "get",
         parameters=[_param("account_number", "path")],
     )
+
     assert lookup.requires_idv is True
+
     # A status endpoint that merely returns an account_id is public.
     status = _discover(
         "/status",
@@ -54,6 +56,7 @@ def test_identity_comes_from_what_the_caller_supplies():
             }
         },
     )
+
     assert status.requires_idv is False
 
 
@@ -63,12 +66,15 @@ def test_vendor_extensions_override_the_guess():
         "post",
         **{"x-kora-action-tier": "write", "x-kora-requires-idv": True},
     )
+
     assert tool.action_tier == "write"
     assert tool.requires_idv is True
+
     public = _discover(
         "/accounts/{id}/branch",
         "get",
         parameters=[_param("id", "path")],
         **{"x-kora-requires-idv": False},
     )
+
     assert public.requires_idv is False

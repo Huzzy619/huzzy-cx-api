@@ -18,7 +18,7 @@ from apps.common.exceptions import (
 )
 from apps.interactions.models import Interaction
 from apps.messaging.models import Message, MessagingChannel, TextAgentTurn
-from apps.messaging.services.outbound import channel_for, send_outbound
+from apps.messaging.services.conversation.outbound import channel_for, send_outbound
 from apps.messaging.services.text_agent import history as history_svc
 from apps.messaging.services.text_agent import media, people, usage
 from apps.messaging.services.text_agent.figures import (
@@ -38,12 +38,12 @@ from apps.messaging.services.text_agent.session import (
 )
 from apps.messaging.services.text_agent.toolbox import LiveToolbox, load_live_toolbox
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services import suite_engine
-from apps.voice_agents.services.background import background_for
-from apps.voice_agents.services.call_clock import local_now
-from apps.voice_agents.services.identity_methods import rules_for
-from apps.voice_agents.services.text_tools import agent_turn
-from apps.voice_agents.services.triage import triage_voice_turn
+from apps.voice_agents.services.handoff.triage import triage_voice_turn
+from apps.voice_agents.services.sessions.background import background_for
+from apps.voice_agents.services.sessions.call_clock import local_now
+from apps.voice_agents.services.sessions.identity_methods import rules_for
+from apps.voice_agents.services.testing import suite_engine
+from apps.voice_agents.services.testing.text_tools import agent_turn
 from apps.voice_agents.tools import compose_subagent
 
 logger = logging.getLogger(__name__)
@@ -78,11 +78,13 @@ class AnswerCustomerService(BaseService):
             return await _deliver(done, interaction)
         if interaction.is_terminal:
             return {"action": "finished"}
+
         silent = await _with_people(interaction)
         if silent:
             return silent
 
         turn = await _claim(interaction, turn_key)
+
         try:
             async with asyncio.timeout(settings.TEXT_AGENT_TURN_SECONDS):
                 return await _answer(turn, interaction)
@@ -99,19 +101,23 @@ class GiveUpTurnService(BaseService):
         interaction = await _interaction(organisation_id, interaction_id)
         if interaction.is_terminal:
             return {"action": "finished"}
+
         silent = await _with_people(interaction)
         if silent:
             return silent
+
         channel = await channel_for(interaction, organisation_id=organisation_id)
         session = await open_text_session(
             interaction_id=interaction.pk, channel_id=channel.pk
         )
         already_waiting = people.is_waiting(interaction)
+
         result = await people.pass_to_people(
             interaction=interaction,
             session=session,
             reason="The AI agent could not reply",
         )
+
         if not already_waiting:
             text = _GAVE_UP if result == people.RESERVED else people.NOBODY_FREE_TEXT
             try:
@@ -123,6 +129,7 @@ class GiveUpTurnService(BaseService):
                 )
             except Exception:  # noqa: BLE001 - people have it either way
                 logger.exception("could not apologise interaction=%s", interaction.pk)
+
         return {"action": Action.WITH_PEOPLE, "waiting_for_person": True}
 
 
@@ -132,6 +139,7 @@ async def _interaction(organisation_id, interaction_id) -> Interaction:
     ).afirst()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
+
     return interaction
 
 
@@ -143,6 +151,7 @@ async def _with_people(interaction: Interaction) -> dict | None:
         return None
     if holder == people.PERSON:
         await people.leave_to_person(interaction.pk)
+
     return {
         "action": Action.WITH_PEOPLE,
         "waiting_for_person": holder == people.OFFERED,
@@ -155,6 +164,7 @@ async def _claim(interaction: Interaction, turn_key: str) -> TextAgentTurn:
         turn_key=turn_key,
         defaults={"organisation_id": interaction.organisation_id},
     )
+
     now = timezone.now()
     abandoned = now - timedelta(seconds=settings.TEXT_AGENT_TURN_SECONDS + 10)
     won = (
@@ -164,6 +174,7 @@ async def _claim(interaction: Interaction, turn_key: str) -> TextAgentTurn:
     )
     if not won:
         raise ServiceUnavailableError("This turn is already running.")
+
     return turn
 
 
@@ -173,6 +184,7 @@ async def _answer(turn: TextAgentTurn, interaction: Interaction) -> dict:
         # Another turn answered this message together with its own.
         await turn.adelete()
         return _outcome(Action.REPLIED, interaction)
+
     _wait_for_media(conversation.unanswered)
     turn.message_ids = [str(row.pk) for row in conversation.unanswered]
 
@@ -182,6 +194,7 @@ async def _answer(turn: TextAgentTurn, interaction: Interaction) -> dict:
     )
     turn.voice_session_id = session.pk if session else None  # type: ignore[attr-defined]
     allowance = await usage.allowance_for(turn.organisation_id)
+
     if session is None:
         await _to_people(turn, interaction, None, "No AI agent answers this channel")
     elif not allowance.can_answer:
@@ -192,9 +205,11 @@ async def _answer(turn: TextAgentTurn, interaction: Interaction) -> dict:
         if not stopped:
             async with ai_job("text_agent", organisation_id=turn.organisation_id):
                 await _ask_agent(turn, interaction, session, channel, conversation)
+
         turn.credits = usage.credits_for(
             tokens=turn.input_tokens + turn.output_tokens, audio_seconds=seconds
         )
+
     await usage.finish_turn(turn=turn, included=allowance.included)
     return await _deliver(turn, interaction)
 
@@ -218,9 +233,12 @@ async def _to_people(
     result = await people.pass_to_people(
         interaction=interaction, session=session, reason=reason
     )
+
     if session is not None and session.workflow_run_id:
         await leave_to_workflow(session_id=session.pk)
+
     turn.action = Action.WITH_PEOPLE
+
     if result == people.RESERVED:
         turn.reply = _handover_words(session)
     elif not already_waiting:
@@ -231,6 +249,7 @@ def _handover_words(session: VoiceSession | None) -> str:
     version = session.voice_agent_version if session else None
     escalation = ((version.config if version else None) or {}).get("escalation_config")
     chosen = str((escalation or {}).get("handoff_message") or "").strip()
+
     return chosen or people.HANDED_OVER_TEXT
 
 
@@ -254,18 +273,23 @@ async def _check_first(
             await _to_people(turn, interaction, session, "The customer may be at risk")
         else:
             turn.reply = _DECLINED
+
         return True
+
     if people.is_waiting(interaction) or turn.tool_rows:
         return False  # already asked for a person, or carrying on a retried turn
+
     earlier = "\n".join(
         f"{row['role']}: {row['content']}"
         for row in conversation.earlier_rows()[-8:]
         if row.get("content")
     )
+
     route = await triage_voice_turn(session=session, transcript=said, history=earlier)
     if route["route"] == "handoff":
         await _to_people(turn, interaction, session, "The customer asked for a person")
         return True
+
     return False
 
 
@@ -276,6 +300,14 @@ async def _ask_agent(
     channel: MessagingChannel,
     conversation: history_svc.Conversation,
 ) -> None:
+    """Have the agent write its reply to the waiting messages.
+
+    The history is shortened to fit, then the rules, customer background and tools
+    are put together. After the reply, a handoff or goodbye is given fallback words
+    so the customer is never left with silence. No reply at all is an error, so the
+    turn is tried again.
+    """
+
     now = await local_now(
         organisation_id=turn.organisation_id,
         contact_centre_id=interaction.contact_centre_id,
@@ -296,10 +328,12 @@ async def _ask_agent(
             else "web chat"
         ),
     )
+
     if rules := await rules_for(session, config):
         section = f"{section}\n\n{rules}"
     if background := await background_for(session):
         section = f"{section}\n\n{background}"
+
     toolbox = await load_live_toolbox(
         session=session,
         turn=turn,
@@ -307,7 +341,9 @@ async def _ask_agent(
         section=section,
         waiting=people.is_waiting(interaction),
     )
+
     _restore_specialist(toolbox, conversation.earlier_rows() + toolbox.rows)
+
     history = history_svc.model_history(
         conversation,
         system=toolbox.system_prompt or system_prompt(config, section),
@@ -315,6 +351,7 @@ async def _ask_agent(
         tools=list(toolbox.rows),
         zone=now.tzinfo,
     )
+
     _resume(toolbox)
     answer = await agent_turn(model, history, toolbox)
     turn.input_tokens = answer.input_tokens + spare_tokens
@@ -324,12 +361,14 @@ async def _ask_agent(
 
     if toolbox.left_to_workflow:
         await leave_to_workflow(session_id=session.pk)
+
     if toolbox.handoff:
         turn.action = Action.WITH_PEOPLE
         turn.reply = turn.reply or _handover_words(session)
     elif toolbox.ended:
         turn.action = Action.ENDED
         turn.reply = turn.reply or _GOODBYE
+
     if not turn.reply:
         raise ServiceUnavailableError("The agent did not write a reply.")
 
@@ -354,6 +393,7 @@ def _resume(toolbox: LiveToolbox) -> None:
     if ("request_human_handoff", "handed_over") in done:
         toolbox.handoff = toolbox.ended = True
         toolbox.left_to_workflow = bool(toolbox.session.workflow_run_id)
+
     if ("end_interaction", "ending") in done:
         toolbox.ended = True
         toolbox.left_to_workflow = bool(toolbox.session.workflow_run_id)
@@ -368,6 +408,7 @@ async def _checked_reply(
     invented = unsupported_amounts(reply, history)
     if not invented:
         return reply
+
     logger.info("reply had unsupported amounts turn=%s", turn.pk)
     history += [
         {"role": "assistant", "content": reply},
@@ -379,6 +420,7 @@ async def _checked_reply(
     rewritten = again.content.strip()
     if not rewritten or unsupported_amounts(rewritten, history[:-2]):
         return CANNOT_CONFIRM
+
     return rewritten
 
 
@@ -389,6 +431,7 @@ async def _deliver(turn: TextAgentTurn, interaction: Interaction) -> dict:
         silent = await _with_people(interaction)
         if silent:
             return silent
+
     if turn.reply:
         await send_outbound(
             organisation_id=turn.organisation_id,
@@ -396,10 +439,12 @@ async def _deliver(turn: TextAgentTurn, interaction: Interaction) -> dict:
             body=turn.reply,
             idempotency_key=history_svc.turn_message_key(turn.pk),
         )
+
     if await VoiceSession.objects.filter(
         pk=turn.voice_session_id, termination_reason=LEFT_TO_WORKFLOW
     ).aexists():
         return {"action": "finished"}  # the workflow takes it from here
+
     await interaction.arefresh_from_db()
     return _outcome(turn.action, interaction)
 

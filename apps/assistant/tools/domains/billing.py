@@ -13,15 +13,15 @@ from django.db.models import Sum
 from django.utils import timezone
 from pydantic import BaseModel, Field
 
-from apps.assistant.services import metering
+from apps.assistant.services.runs import metering
 from apps.assistant.tools import periods
 from apps.assistant.tools.periods import PeriodArgs
 from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import NoArgs, ToolContext
 from apps.billing.models import CreditLedgerEntry
-from apps.billing.services.credits import ledger_entries_queryset
 from apps.billing.services.invoices import billing_summary, list_invoices
 from apps.billing.services.operations import GetSubscriptionService
+from apps.billing.services.wallet.credits import ledger_entries_queryset
 from apps.common.permissions import Permission
 from apps.organisations.repositories.organisation import organisation_repository
 
@@ -35,9 +35,11 @@ def _local_date(iso: str | None, zone: str) -> str | None:
 
     if not iso:
         return None
+
     moment = datetime.fromisoformat(iso)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=UTC)
+
     return moment.astimezone(ZoneInfo(zone)).date().isoformat()
 
 
@@ -101,6 +103,7 @@ async def usage_breakdown(ctx: ToolContext, args: PeriodArgs) -> dict:
         .annotate(spent=Sum("delta"))
         .order_by("spent")
     )
+
     by_reason = [
         {
             "reason": row["reason"],
@@ -109,10 +112,12 @@ async def usage_breakdown(ctx: ToolContext, args: PeriodArgs) -> dict:
         }
         async for row in rows
     ]
+
     days = max(1, min(62, (to.date() - frm.date()).days + 1))
     ask_kora = await metering.credits_by_day(
         ctx.organisation_id, days=days, zone=ctx.timezone
     )
+
     return periods.describe(frm, to) | {
         "items": by_reason,
         "wallet_credits": sum(item["credits"] for item in by_reason),
@@ -148,9 +153,11 @@ async def credit_forecast(ctx: ToolContext, args: NoArgs) -> dict:
     balance = summary["balance"]
     run_out = None
     days_left = None
+
     if per_day > 0:
         days_left = int(balance / per_day)
         run_out = (timezone.now() + timedelta(days=days_left)).date().isoformat()
+
     return {
         "balance": balance,
         "burn_per_day": round(per_day, 1),

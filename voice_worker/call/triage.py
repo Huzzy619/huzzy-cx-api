@@ -40,14 +40,17 @@ async def apply_handoff_decision(
         route=route, confidence=confidence, threshold=threshold
     ):
         return False
+
     outcome = await handoff()
     if isinstance(outcome, dict) and outcome.get("status") != "AGENT_RESERVED":
         return False
+
     try:
         result = interrupt()
         if inspect.isawaitable(result):
             await result
     except Exception:
         pass
+
     await speak(line)
     return True

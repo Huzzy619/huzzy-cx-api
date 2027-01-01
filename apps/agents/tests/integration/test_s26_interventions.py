@@ -72,6 +72,7 @@ async def _call(organisation, contact_centre, channel_connection):
         queue=queue,
         status=Interaction.Status.IN_PROGRESS,
     )
+
     agent = await factories.AgentProfileFactory.create(organisation=organisation)
     await InteractionAssignment.objects.acreate(
         interaction=interaction,
@@ -80,6 +81,7 @@ async def _call(organisation, contact_centre, channel_connection):
         status=InteractionAssignment.Status.ACCEPTED,
         assigned_at=timezone.now(),
     )
+
     version = await factories.VoiceAgentVersionFactory.create()
     await factories.VoiceSessionFactory.create(
         organisation=organisation,
@@ -89,6 +91,7 @@ async def _call(organisation, contact_centre, channel_connection):
         status=VoiceSession.Status.ACTIVE,
         media_plane="self_hosted",
     )
+
     return interaction, agent
 
 
@@ -100,6 +103,7 @@ async def _client(organisation, role="supervisor"):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return user, AuthenticatedTestAsyncClient(token=token)
 
 
@@ -153,17 +157,20 @@ async def test_whisper_then_barge_then_stop(
 
     row = await SupervisorIntervention.objects.aget(pk=body["id"])
     assert [h["mode"] for h in row.mode_history] == ["whisper", "barge"]
+
     actions = [
         a
         async for a in AuditEvent.objects.filter(resource_id=str(interaction.id))
         .order_by("occurred_at")
         .values_list("action", flat=True)
     ]
+
     assert actions == [
         "intervention.started",
         "intervention.changed",
         "intervention.ended",
     ]
+
     agent_frames = [f["frame"] for f in frames if f.get("agent_id") == str(agent.id)]
     assert agent_frames == [
         "intervention.started",
@@ -191,6 +198,7 @@ async def test_monitor_is_silent_to_the_agent_by_default(
             f"/api/v1/{organisation.id}/interactions/{interaction.id}/interventions",
             json={"mode": "monitor"},
         )
+
     assert response.status_code == 200, response.content
     assert response.json()["can_publish"] is False
     assert ("speaking", f"supervisor-{user.id}", "monitor") in media.calls
@@ -213,6 +221,7 @@ async def test_takeover_removes_the_agent(
             f"/api/v1/{organisation.id}/interactions/{interaction.id}/interventions",
             json={"mode": "takeover"},
         )
+
     assert response.status_code == 200, response.content
     assert ("remove", f"softphone-{agent.id}") in media.calls
     assert ("subscribe", "sip-caller", ("TR_sup",), True) in media.calls
@@ -225,6 +234,7 @@ async def test_agents_and_qa_takeover_are_refused(
     _, agent_client = await _client(organisation, role="agent")
     _, qa_client = await _client(organisation, role="qa")
     url = f"/api/v1/{organisation.id}/interactions/{interaction.id}/interventions"
+
     with patch("apps.agents.services.intervention.media_for"):
         assert (
             await agent_client.post(url, json={"mode": "monitor"})
@@ -240,11 +250,13 @@ async def test_whisper_needs_a_person_on_the_call(
         status=InteractionAssignment.Status.ENDED
     )
     _, client = await _client(organisation)
+
     with patch("apps.agents.services.intervention.media_for"):
         response = await client.post(
             f"/api/v1/{organisation.id}/interactions/{interaction.id}/interventions",
             json={"mode": "whisper"},
         )
+
     assert response.status_code == 400
 
 
@@ -264,12 +276,14 @@ async def test_orphan_is_closed_after_the_call_ends_and_raises_an_alert(
         room_name=f"call-{interaction.id}",
         identity=f"supervisor-{user.id}",
     )
+
     with patch("apps.agents.services.intervention.publish_workspace_frame"):
         assert await close_orphaned_interventions() == 0
         await Interaction.objects.filter(pk=interaction.pk).aupdate(
             status=Interaction.Status.COMPLETED, ended_at=timezone.now()
         )
         assert await close_orphaned_interventions() == 1
+
     await row.arefresh_from_db()
     assert row.ended_reason == "orphaned" and row.ended_at
     audit = await AuditEvent.objects.aget(action="intervention.orphan_closed")
@@ -290,11 +304,13 @@ async def test_a_call_without_a_room_is_refused_and_leaves_no_row(
     interaction, _agent = await _call(organisation, contact_centre, channel_connection)
     await VoiceSession.objects.filter(interaction=interaction).aupdate(room_name="")
     _, client = await _client(organisation)
+
     with patch("apps.agents.services.intervention.media_for"):
         response = await client.post(
             f"/api/v1/{organisation.id}/interactions/{interaction.id}/interventions",
             json={"mode": "monitor"},
         )
+
     assert response.status_code == 400
     assert "no live audio" in response.json()["detail"]
     assert not await SupervisorIntervention.objects.filter(
@@ -317,6 +333,7 @@ async def test_media_server_down_is_a_503_and_leaves_no_row(
             f"/api/v1/{organisation.id}/interactions/{interaction.id}/interventions",
             json={"mode": "barge"},
         )
+
     assert response.status_code == 503
     assert not await SupervisorIntervention.objects.filter(
         interaction=interaction

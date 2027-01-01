@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from apps.voice_agents.prompting import DEFAULT_IDENTITY
-from apps.voice_agents.services.call_clock import local_now, with_clock
+from apps.voice_agents.services.sessions.call_clock import local_now, with_clock
 
 pytestmark = pytest.mark.integration
 
@@ -16,6 +16,7 @@ LATE_EVENING_UTC = datetime(2026, 12, 23, 23, 30, tzinfo=UTC)
 
 def test_the_agent_and_its_sub_agents_know_the_date():
     now = LATE_EVENING_UTC.astimezone(ZoneInfo("Africa/Lagos"))
+
     config = {
         "system_prompt": "You are Ada.",
         "sub_agents": [
@@ -23,6 +24,7 @@ def test_the_agent_and_its_sub_agents_know_the_date():
             {"name": "Empty", "system_prompt": ""},
         ],
     }
+
     result = with_clock(config, now)
 
     assert result["system_prompt"].startswith("You are Ada.")

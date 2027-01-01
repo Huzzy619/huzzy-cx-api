@@ -17,11 +17,12 @@ class ClipError(Exception):
 
 
 def _client():
-    from apps.interactions.services.artifacts import _s3_client
+    from apps.interactions.services.transcripts.artifacts import _s3_client
 
     client = _s3_client()
     if client is None:
         raise ClipError("Object storage is not configured.")
+
     return client
 
 

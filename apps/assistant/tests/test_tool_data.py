@@ -52,8 +52,10 @@ async def use(principal: SecurityContext, tool: str, **args):
     item = registry.permitted(principal).get(tool)
     if item is None:
         raise LookupError(f"{tool} is hidden from {principal.role}")
+
     context = ToolContext(principal, item.scope, "UTC")
     data = await item.spec.function(context, item.spec.args_model.model_validate(args))
+
     return redact_result(data).value
 
 
@@ -91,6 +93,7 @@ async def _organisation():
             ended_at=started + timedelta(minutes=3),
             from_number="+2348031234567",
         )
+
         if taken_by is not None:
             await InteractionAssignment.objects.acreate(
                 interaction=interaction,
@@ -98,6 +101,7 @@ async def _organisation():
                 queue=queue,
                 status=InteractionAssignment.Status.ENDED,
             )
+
         return interaction
 
     return SimpleNamespace(
@@ -140,6 +144,7 @@ async def test_simulations_are_counted_only_when_asked_for():
         ended_at=started + timedelta(minutes=2),
         is_simulation=True,
     )
+
     supervisor = principal_for(world.supervisor)
 
     real = await use(supervisor, "analytics_summary", period="last_7_days")
@@ -158,6 +163,7 @@ async def test_the_supervisor_figure_matches_the_analytics_endpoint():
     result = await use(principal_for(world.supervisor), "analytics_summary")
     frm = result["from"]
     to = result["to"]
+
     from datetime import datetime
 
     direct = await metrics.summary(
@@ -175,8 +181,10 @@ async def test_an_agent_finds_and_opens_only_conversations_they_took():
 
     opened = await use(ada, "get_interaction", interaction_id=world.ada_call.id)
     assert opened["id"] == str(world.ada_call.id)
+
     with pytest.raises(Exception, match="not found"):
         await use(ada, "get_interaction", interaction_id=world.tunde_call.id)
+
     with pytest.raises(LookupError):
         await use(ada, "get_transcript", interaction_id=world.ada_call.id)
 
@@ -190,10 +198,13 @@ async def test_an_agent_sees_their_own_team_and_themselves_only():
     assert {row["name"] for row in roster["items"]} == {"Ada Obi", "Tunde Bello"}
     teams = await use(ada, "list_teams")
     assert [row["id"] for row in teams["items"]] == [str(world.team.id)]
+
     with pytest.raises(Exception, match="not found"):
         await use(ada, "team_roster", team_id=other_team.id)
+
     with pytest.raises(Exception, match="not found"):
         await use(ada, "agent_profile", agent_id=world.tunde.id)
+
     assert (await use(ada, "agent_profile"))["name"] == "Ada Obi"
 
     supervisor = principal_for(world.supervisor)
@@ -208,6 +219,7 @@ async def test_phone_numbers_in_real_rows_are_masked():
         "get_interaction",
         interaction_id=world.ai_call.id,
     )
+
     assert "8031234567" not in json.dumps(row, default=str)
     assert row["customer"] == "Chidi Customer"
 
@@ -219,6 +231,7 @@ async def test_no_tool_reaches_another_organisations_records():
     mine = await _organisation()
     theirs = await _organisation()
     principal = principal_for(mine.supervisor)
+
     ids = {
         "interaction_id": theirs.ada_call.id,
         "queue_id": theirs.queue.id,
@@ -226,6 +239,7 @@ async def test_no_tool_reaches_another_organisations_records():
         "agent_id": theirs.ada.id,
         "voice_agent_id": theirs.voice_agent.id,
     }
+
     secrets = {str(value) for value in ids.values()} | {
         str(theirs.tunde.id),
         str(theirs.tunde_call.id),
@@ -236,8 +250,10 @@ async def test_no_tool_reaches_another_organisations_records():
     for name, item in registry.permitted(principal).items():
         fields = item.spec.args_model.model_fields
         args = {field: value for field, value in ids.items() if field in fields}
+
         if "name" in fields:
             args["name"] = theirs.queue.name[:6]
+
         try:
             result = await use(principal, name, **args)
         except Exception as error:
@@ -250,6 +266,7 @@ async def test_no_tool_reaches_another_organisations_records():
                 error,
             )
             continue
+
         text = json.dumps(result, default=str)
         leaked = [secret for secret in secrets if secret in text]
         assert not leaked, (name, leaked)
@@ -257,6 +274,7 @@ async def test_no_tool_reaches_another_organisations_records():
 
 async def test_a_tool_call_through_the_graph_runs_reports_status_and_is_logged():
     world = await _organisation()
+
     model = ScriptedModel(
         responses=[
             tool_call("analytics_summary", {"period": "last_7_days"}),
@@ -264,9 +282,11 @@ async def test_a_tool_call_through_the_graph_runs_reports_status_and_is_logged()
         ],
         calls=[],
     )
+
     agent = make_agent(scripted_graph(model))
     run = RunContext(principal_for(world.supervisor))
     set_current_run(run)
+
     try:
         events = await collect(agent.clone(), run_input("how many conversations?"))
     finally:
@@ -277,12 +297,15 @@ async def test_a_tool_call_through_the_graph_runs_reports_status_and_is_logged()
         for event in events
         if event.type == "CUSTOM" and event.name == "kora.tool_status"
     ]
+
     assert statuses == ["running", "done"]
+
     bound = {
         tool["function"]["name"]
         for tool in model.bound_tools
         if isinstance(tool, dict) and "function" in tool
     }
+
     assert "analytics_summary" in bound
     [entry] = run.tool_calls
     assert entry["tool"] == "analytics_summary"
@@ -300,9 +323,11 @@ async def test_a_hidden_tool_cannot_be_called_even_if_the_model_names_it():
         ],
         calls=[],
     )
+
     agent = make_agent(scripted_graph(model))
     run = RunContext(principal_for(await _member(world.ada)))
     set_current_run(run)
+
     try:
         await collect(agent.clone(), run_input("read me the transcript"))
     finally:
@@ -313,6 +338,7 @@ async def test_a_hidden_tool_cannot_be_called_even_if_the_model_names_it():
         for tool in model.bound_tools
         if isinstance(tool, dict) and "function" in tool
     }
+
     assert "get_transcript" not in names
     assert run.tool_calls == []
     tool_result = model.calls[-1][-1]

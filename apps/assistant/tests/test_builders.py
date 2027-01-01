@@ -11,7 +11,7 @@ from asgiref.sync import sync_to_async
 
 from apps.assistant.models import AssistantPlan, AssistantThread, PlanStep
 from apps.assistant.plans import decisions, drafting, execution
-from apps.assistant.services import building
+from apps.assistant.services.changes import building
 from apps.common.permissions import permissions_for_role
 from apps.common.security import SecurityContext
 from apps.identity.models import OrganisationMembership
@@ -19,7 +19,7 @@ from apps.organisations.models import Organisation
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
 from apps.workflows.models import WorkflowDefinition
 from apps.workflows.services import publish
-from apps.workflows.services.graph import blocking, issues_for
+from apps.workflows.services.checks.graph import blocking, issues_for
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -56,6 +56,7 @@ async def _desk() -> Desk:
     thread = await AssistantThread.objects.acreate(
         organisation_id=member.organisation_id, user_id=member.user_id
     )
+
     return Desk(member, thread, queue)
 
 
@@ -69,6 +70,7 @@ def frames(monkeypatch):
         sent.append((frame, payload))
 
     monkeypatch.setattr("apps.routing.screen_pop.publish_workspace_frame", capture)
+
     return sent
 
 
@@ -136,6 +138,7 @@ def _workflow_call(
             },
         ],
     }
+
     args.update(changes)
     return {"id": "call_workflow", "name": "create_workflow_draft", "args": args}
 
@@ -287,9 +290,11 @@ async def test_changing_a_live_workflow_makes_a_draft_and_leaves_live_alone(fram
             "edges": [{"id": "e1", "source": "start", "target": "done", "label": ""}],
         },
     )
+
     await publish.publish_definition(
         organisation_id=org_id, definition_id=definition.id, user_id=desk.member.user_id
     )
+
     call = {
         "id": "call_change",
         "name": "update_workflow_draft",
@@ -320,11 +325,13 @@ async def test_changing_a_live_workflow_makes_a_draft_and_leaves_live_alone(fram
     )
     assert definition.draft_open is True
     assert len(definition.active_version.dag_json["nodes"]) == 2
+
     assert [node["id"] for node in definition.draft_json["nodes"]] == [
         "start",
         "done",
         "person",
     ]
+
     edges = {
         (edge["source"], edge["target"]) for edge in definition.draft_json["edges"]
     }
@@ -339,6 +346,7 @@ async def test_changing_an_agent_shows_what_changes_and_never_publishes(frames):
     org = await Organisation.objects.aget(pk=desk.member.organisation_id)
     agent = await factories.VoiceAgentFactory.create(organisation=org, name="Ada")
     await factories.VoiceAgentVersionFactory.create(voice_agent=agent)
+
     call = {
         "id": "call_update",
         "name": "update_voice_agent_draft",
@@ -362,6 +370,7 @@ async def test_changing_an_agent_shows_what_changes_and_never_publishes(frames):
         .order_by("-version")
         .afirst()
     )
+
     assert agent.active_version_id is None
     assert draft.config["greeting"] == "Good morning, Crestline Bank."
     assert ("voice_agent.draft.updated", {"voice_agent_id": str(agent.id)}) in frames
@@ -371,11 +380,12 @@ def test_builder_allows_exactly_the_shared_settings():
     from typing import get_args
 
     from apps.assistant.tools.domains import workflow_builder
-    from apps.workflows.services import graph
+    from apps.workflows.services.checks import graph
 
     assert workflow_builder.CONFIG_KEYS is graph.CONFIG_KEYS
     offered = set(get_args(workflow_builder.StepKind))
     assert offered == graph.KINDS - graph.UNAVAILABLE_KINDS
+
     for gone in ("verify {", "question {", "inbound.message"):
         assert gone not in workflow_builder.STEP_GUIDE
 
@@ -395,6 +405,7 @@ async def test_kora_builds_an_agent_from_a_template(frames):
     assert one["system_prompt"].startswith("You are the card support")
 
     desk = await _desk()
+
     call = {
         "id": "call_agent",
         "name": "create_voice_agent_draft",
@@ -405,6 +416,7 @@ async def test_kora_builds_an_agent_from_a_template(frames):
             "tools": ["switch_language"],
         },
     }
+
     plan = await _draft(desk, [call])
     [step] = await _steps(plan)
     assert "Card support template" in step.preview["after"]
@@ -473,11 +485,13 @@ async def test_kora_puts_a_broken_workflow_right_one_step_at_a_time(frames):
             "name": "update_workflow_draft",
             "args": {"workflow_id": str(definition.id), **args},
         }
+
         plan = await _draft(desk, [call])
         (step,) = await _steps(plan)
         assert step.status == Step.DRAFT, step.blocked_reason
         await decisions.approve(plan.id, desk.principal, plan.revision)
         await execution.execute_plan_inline(plan.id)
+
         return step.preview["after"]
 
     after = await change(
@@ -485,11 +499,13 @@ async def test_kora_puts_a_broken_workflow_right_one_step_at_a_time(frames):
         change_steps=[{"key": "person", "config": {"queue": str(desk.queue.id)}}],
     )
     assert "Problems left to fix: 1." in after
+
     after = await change(
         "call_remove",
         remove_steps=["check"],
         change_steps=[{"key": "start", "next": "person"}],
     )
+
     assert "Problems left" not in after
 
     row = await WorkflowDefinition.objects.aget(pk=definition.id)

@@ -24,6 +24,7 @@ async def profile_payload(profile: OnboardingProfile) -> dict:
     org_rows = Interaction.objects.filter(organisation_id=profile.organisation_id)
     sample_count = await org_rows.filter(SAMPLE_Q).acount()
     has_real = await org_rows.filter(is_simulation=False).exclude(SAMPLE_Q).aexists()
+
     return {
         "goal": profile.goal,
         "industry": profile.industry,
@@ -48,25 +49,38 @@ async def update_profile(
     skipped: bool = False,
     dismiss_checklist: bool | None = None,
 ) -> OnboardingProfile:
+    """Save the welcome answers, or that the person skipped them.
+
+    Answering or skipping both count as welcomed, and ``welcomed_at`` keeps the
+    first time only. Skipping counts as skipped only when no answer came with it.
+    """
+
     profile = await get_profile(organisation_id)
     fields: list[str] = []
+
     if goal is not None:
         profile.goal = goal
         fields.append("goal")
+
     if industry is not None:
         profile.industry = industry
         fields.append("industry")
+
     if goal is not None or industry is not None or skipped:
         if profile.welcomed_at is None:
             profile.welcomed_at = timezone.now()
             fields.append("welcomed_at")
+
         profile.welcome_skipped = skipped and goal is None and industry is None
         fields.append("welcome_skipped")
+
     if dismiss_checklist is not None:
         profile.checklist_dismissed_at = timezone.now() if dismiss_checklist else None
         fields.append("checklist_dismissed_at")
+
     if fields:
         await profile.asave(update_fields=[*set(fields), "updated_at"])
+
     return profile
 
 
@@ -79,6 +93,7 @@ async def mark_first_test(organisation_id) -> None:
         profile = await get_profile(organisation_id)
         if profile.first_test_at is not None:
             return
+
         now = timezone.now()
         profile.first_test_at = now
         await profile.asave(update_fields=["first_test_at", "updated_at"])

@@ -72,8 +72,10 @@ def cached_metric(function):
             "to": _minute(to),
             **{key: str(value) for key, value in options.items()},
         }
+
         live = to >= timezone.now() - timedelta(minutes=1)
         cache = live_analytics_cache if live else analytics_cache
+
         return await cache.aget_or_build(
             lambda: function(organisation_id, frm, to, **options),
             ident,
@@ -82,6 +84,7 @@ def cached_metric(function):
         )
 
     cached.uncached = function  # type: ignore[attr-defined]
+
     return cached
 
 

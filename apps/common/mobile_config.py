@@ -28,6 +28,12 @@ class MobileConfigOut(Schema):
 
 @router.get("/config", auth=None, response=MobileConfigOut)
 async def mobile_config(request):
+    """What the phone app must know before sign-in: the oldest version allowed, store
+    links and feature switches.
+
+    Used by: mobile app start (update prompt, feature switches).
+    """
+
     await rate_limits.check(request, "mobile_config")
     client = client_for(request)
     store_urls = getattr(settings, "MOBILE_STORE_URLS", {}) or {}
@@ -36,12 +42,15 @@ async def mobile_config(request):
         "store_url": store_urls.get(client.platform or "", ""),
         "signed_in": False,
     }
+
     try:
         principal = await _user_bearer(request)
     except Exception:  # noqa: BLE001 - a bad token just means the public answer
         principal = None
+
     if principal is None:
         return body
+
     body.update(
         signed_in=True,
         flags={
@@ -54,4 +63,5 @@ async def mobile_config(request):
         polling_seconds=dict(getattr(settings, "MOBILE_POLLING_SECONDS", {}) or {}),
         support=dict(getattr(settings, "MOBILE_SUPPORT_LINKS", {}) or {}),
     )
+
     return body

@@ -152,6 +152,15 @@ uv run python manage.py migrate
 uv run python manage.py runserver
 ```
 
+Install the Git hooks once per checkout. Each commit then runs ruff and pyright, and its message must follow [Conventional Commits](https://www.conventionalcommits.org), such as `fix: keep the call open`. Pyright also reads the voice worker's packages, so install those too:
+
+```bash
+uv run pre-commit install
+(cd voice_worker && uv sync)
+```
+
+CI runs ruff and pyright again on every push to `main` and every pull request.
+
 ### Knowledge documents
 
 Uploads and URL imports answer with a `pending` document. Short Celery tasks (`workers/knowledge_tasks.py`) hand the file to `docling-serve`, poll it, save the Markdown and index it.

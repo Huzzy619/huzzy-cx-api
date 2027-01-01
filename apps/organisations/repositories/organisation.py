@@ -1,3 +1,5 @@
+"""Database access for organisations."""
+
 from apps.common.base_repository import BaseRepository
 from apps.organisations.models import Organisation
 

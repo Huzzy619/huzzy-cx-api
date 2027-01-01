@@ -100,6 +100,7 @@ async def _floor(role=Role.SUPERVISOR) -> Floor:
     await AssistantSettings.objects.acreate(
         organisation=org, write_roles=["owner", "admin", "supervisor", "agent"]
     )
+
     return Floor(member, org, ngozi, sales, billing, thread)
 
 
@@ -125,8 +126,10 @@ async def _steps(plan) -> list[PlanStep]:
 
 def _move(floor: Floor, until=None) -> dict:
     args = {"agent_id": str(floor.ngozi.id), "queue_id": str(floor.billing.id)}
+
     if until is not None:
         args["until"] = until.isoformat()
+
     return {"name": "assign_agent_to_queue", "args": args}
 
 
@@ -182,6 +185,7 @@ async def test_undo_drafts_an_inverse_plan_that_runs_after_approval():
         agent_id=floor.ngozi.id,
         status=PresenceStatus.AVAILABLE,
     )
+
     plan = await _run(
         floor,
         await _plan(
@@ -193,6 +197,7 @@ async def test_undo_drafts_an_inverse_plan_that_runs_after_approval():
             },
         ),
     )
+
     assert plan.status == Plan.SUCCEEDED
     view = await load_view(plan.id)
     assert view["can_undo"] is True
@@ -222,6 +227,7 @@ async def test_undo_drafts_an_inverse_plan_that_runs_after_approval():
 async def test_a_plan_from_the_conversation_is_not_approved_on_its_card():
     floor = await _floor()
     plan = await _plan(floor, _move(floor))
+
     with pytest.raises(decisions.PlanConflict):
         await decisions.approve_follow_up(plan.id, floor.principal, plan.revision)
 
@@ -261,6 +267,7 @@ async def test_queue_setting_change_is_validated_and_reversible():
             },
         },
     )
+
     [blocked] = await _steps(bad)
     assert blocked.status == Step.BLOCKED
     assert "5 to 3600" in blocked.blocked_reason
@@ -282,6 +289,7 @@ async def test_queue_setting_change_is_validated_and_reversible():
             },
         ),
     )
+
     assert plan.status == Plan.SUCCEEDED
     queue = await Queue.objects.aget(pk=floor.billing.id)
     assert queue.max_wait_seconds == 120
@@ -300,9 +308,12 @@ async def test_pause_campaign_runs_once_and_resume_is_its_undo(monkeypatch):
         paused.append(reason)
         campaign.status = OutboundCampaign.Status.PAUSED
         await campaign.asave(update_fields=["status"])
+
         return campaign
 
-    monkeypatch.setattr("apps.campaigns.services.dialler.pause_campaign", _pause)
+    monkeypatch.setattr(
+        "apps.campaigns.services.dialling.facade.pause_campaign", _pause
+    )
     plan = await _plan(
         floor,
         {"name": "pause_campaign", "args": {"campaign_id": str(campaign.id)}},
@@ -336,11 +347,13 @@ async def test_an_agent_can_only_book_callbacks_for_their_own_live_conversation(
     theirs = await factories.InteractionFactory.create(
         organisation=floor.org, from_number="+2348012345679"
     )
+
     await InteractionAssignment.objects.acreate(
         interaction=mine,
         agent=floor.ngozi,
         status=InteractionAssignment.Status.ACCEPTED,
     )
+
     spec = registry.get("create_callback")
     assert spec is not None and spec.scope_for(agent) == Scope.OWN
 
@@ -364,6 +377,7 @@ async def test_an_agent_can_only_book_callbacks_for_their_own_live_conversation(
             },
         ],
     )
+
     first, second = await _steps(plan)
     assert first.status == Step.DRAFT
     assert second.status == Step.BLOCKED
@@ -397,6 +411,7 @@ async def test_set_disposition_records_the_old_code_for_undo():
             },
         ),
     )
+
     assert plan.status == Plan.SUCCEEDED
     await interaction.arefresh_from_db()
     assert interaction.disposition_code == "resolved"
@@ -433,9 +448,11 @@ async def _approved_with_step_up(floor: Floor, plan: AssistantPlan) -> None:
 
     with pytest.raises(step_up.StepUpRequired):
         await decisions.approve(plan.id, floor.principal, plan.revision)
+
     user = await floor.member.user.__class__.objects.aget(pk=floor.member.user_id)
     user.set_password("correct horse")
     await user.asave()
+
     client = DecisionClient(
         is_mobile=False,
         step_up_token=None,
@@ -443,8 +460,10 @@ async def _approved_with_step_up(floor: Floor, plan: AssistantPlan) -> None:
         organisation_id=str(floor.org.id),
         device_session_id=None,
     )
+
     with pytest.raises(PermissionDeniedError):
         await step_up.confirm(plan.id, client, password="wrong")
+
     assert await step_up.confirm(plan.id, client, password="correct horse") == (
         "password"
     )
@@ -550,6 +569,7 @@ async def test_a_timeout_is_reconciled_from_the_effect_not_retried(monkeypatch):
     floor = await _floor()
     plan = await _plan(floor, _move(floor))
     await decisions.approve(plan.id, floor.principal, plan.revision)
+
     from apps.assistant.tools.domains import routing_write
 
     original = routing_write.assign_execute
@@ -571,6 +591,7 @@ async def test_a_timeout_is_reconciled_from_the_effect_not_retried(monkeypatch):
         "get",
         lambda name: patched if name == "assign_agent_to_queue" else real_get(name),
     )
+
     await execution.execute_plan_inline(plan.id)
     [step] = await _steps(plan)
     assert step.status == Step.SUCCEEDED
@@ -611,17 +632,20 @@ def test_an_agent_is_offered_only_the_conversation_tools_for_their_own_work():
         role="agent",
         scopes=list(permissions_for_role("agent")),
     )
+
     offered = {
         name
         for name in AK08_TOOLS
         if (spec := registry.get(name)) and spec.scope_for(agent) is not None
     }
+
     assert offered <= {
         "transfer_interaction",
         "set_disposition",
         "create_callback",
         "cancel_callback",
     }
+
     for name in offered:
         spec = registry.get(name)
         assert spec is not None and spec.scope_for(agent) == Scope.OWN

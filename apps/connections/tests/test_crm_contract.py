@@ -184,6 +184,7 @@ def test_every_crm_is_covered():
 def test_it_is_only_offered_once_kora_is_registered(crm):
     provider = PROVIDERS[crm.provider]
     assert provider.is_ready()
+
     with override_settings(HUBSPOT_CLIENT_SECRET="", ZOHO_CLIENT_SECRET=""):
         assert not provider.is_ready()
 
@@ -269,10 +270,12 @@ async def test_finding_a_call_that_was_already_added(crm, mock):
 )
 async def test_what_each_answer_means(crm, mock, answer, error):
     route = mock.post(crm.calls_url)
+
     if isinstance(answer, Exception):
         route.side_effect = answer
     else:
         route.return_value = answer
+
     with pytest.raises(error):
         await PROVIDERS[crm.provider].add_conversation(
             crm.secret, person_id=crm.person_id, conversation=_call()
@@ -309,6 +312,7 @@ async def test_zoho_never_sends_the_secret_to_another_address(mock):
             answer={"code": "c", "accounts-server": "https://accounts.zoho.eu.evil.io"},
             return_to=BACK,
         )
+
     assert not mock.calls
 
 
@@ -343,8 +347,10 @@ async def test_zoho_calls(mock, changes, expected):
 
 async def test_zoho_keeps_messages_and_unanswered_calls_as_notes(mock):
     route = mock.post(f"{ZO}/Leads/7/Notes").respond(201, json=CRMS[1].saved)
+
     for changes in ({"is_call": False}, {"inbound": False, "answered": False}):
         await PROVIDERS["zoho"].add_conversation(
             CRMS[1].secret, person_id="Leads:7", conversation=_call(**changes)
         )
+
     assert route.call_count == 2

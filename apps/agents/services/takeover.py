@@ -28,7 +28,7 @@ from apps.interactions.models import (
 from apps.routing.screen_pop import publish_workspace_frame
 from apps.routing.services.desk import agent_for_principal
 from apps.routing.services.escalate import step
-from apps.voice_agents.services.sessions import mark_ai_leg_ended
+from apps.voice_agents.services.sessions.facade import mark_ai_leg_ended
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,14 @@ TAKEN_OVER = "taken_over"
 async def take_over_conversation(
     *, organisation_id, user_id, role: str, interaction_id
 ) -> dict:
+    """Move a written conversation from whoever has it to this supervisor.
+
+    Calls are refused here because they need the audio room; see
+    ``intervention.py``. When someone else had it, their assignment is ended, their
+    workload count goes down and their screen is told, before the supervisor's own
+    assignment is created.
+    """
+
     interaction = await (
         Interaction.objects.filter(pk=interaction_id, organisation_id=organisation_id)
         .select_related("organisation")
@@ -49,6 +57,7 @@ async def take_over_conversation(
         raise ValidationError("Take over a call from the intervention screen.")
     if interaction.status in ENDED_STATUSES or interaction.ended_at:
         raise ValidationError("This conversation has ended.")
+
     await check_intervention_scope(
         organisation_id=organisation_id,
         user_id=user_id,
@@ -56,6 +65,7 @@ async def take_over_conversation(
         interaction=interaction,
         mode="takeover",
     )
+
     supervisor = await agent_for_principal(
         organisation_id=organisation_id, user_id=user_id
     )
@@ -73,6 +83,7 @@ async def take_over_conversation(
         return _result(interaction, current)
 
     now = timezone.now()
+
     if current is not None:
         current.status = InteractionAssignment.Status.ENDED
         current.ended_at = now
@@ -83,6 +94,7 @@ async def take_over_conversation(
         await decrement_active_interactions(
             organisation_id=organisation_id, agent_id=current.agent_id
         )
+
         # The agent's Desk closes the thread and says who took it.
         await publish_workspace_frame(
             organisation_id=organisation_id,
@@ -99,15 +111,19 @@ async def take_over_conversation(
         assigned_at=now,
         reason=TAKEN_OVER,
     )
+
     await increment_active_interactions(
         organisation_id=organisation_id, agent_id=supervisor.id
     )
+
     if current is None:
         # The AI agent had it: it now stays silent, and the supervisor can finish.
         await _mark_with_person(interaction.pk)
         await mark_ai_leg_ended(interaction_id=interaction.pk)
+
     await _record(interaction, user_id=user_id, previous=current)
     logger.info("conversation taken over interaction=%s", interaction.id)
+
     return _result(interaction, mine)
 
 
@@ -142,6 +158,7 @@ async def _record(
         occurred_at=timezone.now(),
         payload=payload,
     )
+
     await arecord_audit_event(
         organisation=interaction.organisation,
         actor_type="user",

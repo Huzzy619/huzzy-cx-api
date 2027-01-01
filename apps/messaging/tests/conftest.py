@@ -1,6 +1,6 @@
 import pytest
 
-from apps.integrations.services import egress
+from apps.integrations.services.security import egress
 
 
 @pytest.fixture(autouse=True)

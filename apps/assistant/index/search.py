@@ -56,10 +56,12 @@ def _allowed(scope: Scope):
             interaction__created_at__lt=scope.end,
         )
     )
+
     if not scope.include_simulation:
         qs = qs.filter(interaction__is_simulation=False)
     if scope.channel:
         qs = qs.filter(interaction__channel=scope.channel)
+
     if scope.own_membership_id:
         handled = InteractionAssignment.objects.filter(
             interaction_id=OuterRef("interaction_id"),
@@ -67,6 +69,7 @@ def _allowed(scope: Scope):
             status__in=HANDLED,
         )
         qs = qs.filter(Exists(handled))
+
     return qs
 
 
@@ -74,9 +77,11 @@ def _terms(query: str) -> SearchQuery | None:
     words = [word for word in query.split() if any(c.isalnum() for c in word)]
     if not words:
         return None
+
     combined = SearchQuery(words[0], config=SEARCH_CONFIG)
     for word in words[1:]:
         combined |= SearchQuery(word, config=SEARCH_CONFIG)
+
     return combined
 
 
@@ -90,6 +95,7 @@ async def _keyword(query: str, scope: Scope) -> list[str]:
     ):
         if search is None:
             continue
+
         async for chunk_id in (
             _allowed(scope)
             .filter(search=search)
@@ -99,8 +105,10 @@ async def _keyword(query: str, scope: Scope) -> list[str]:
         ):
             if str(chunk_id) not in found:
                 found.append(str(chunk_id))
+
         if len(found) >= POOL // 2:
             break
+
     return found
 
 
@@ -109,6 +117,7 @@ async def _vector(query: str, scope: Scope) -> list[str]:
     client = build_embedding_client()
     if index is None or client is None:
         return []
+
     try:
         vector = await client.embed(query)
         return index.search(
@@ -137,6 +146,7 @@ def fuse(*rankings: list[str]) -> list[str]:
     for ranking in rankings:
         for rank, chunk_id in enumerate(ranking):
             scores[chunk_id] = scores.get(chunk_id, 0.0) + 1 / (RRF_K + rank + 1)
+
     return sorted(scores, key=lambda chunk_id: scores[chunk_id], reverse=True)
 
 
@@ -153,17 +163,22 @@ async def search(query: str, scope: Scope, *, limit: int) -> tuple[list, str]:
         .filter(id__in=ranked)
         .select_related("interaction__customer", "interaction__queue")
     }
+
     kept = []
     per_conversation: dict = {}
     for chunk_id in ranked:
         chunk = rows.get(chunk_id)  # gone or not allowed: dropped
         if chunk is None:
             continue
+
         seen = per_conversation.get(chunk.interaction_id, 0)
         if seen >= PER_CONVERSATION:
             continue
+
         per_conversation[chunk.interaction_id] = seen + 1
         kept.append(chunk)
+
         if len(kept) >= limit:
             break
+
     return kept, "keyword+vector" if vector else "keyword"

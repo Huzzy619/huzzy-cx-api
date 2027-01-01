@@ -1,3 +1,5 @@
+"""Database access for payment attempts."""
+
 from apps.billing.models import BillingPaymentIntent
 from apps.common.base_repository import BaseRepository
 

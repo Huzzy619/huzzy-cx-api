@@ -12,12 +12,12 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 from apps.agents.consumers_workspace import WorkspaceConsumer
 from apps.ai_core import SummaryResult
 from apps.interactions.models import InteractionSummary
-from apps.interactions.services.postcall import (
+from apps.interactions.services.postcall.enrichment import (
     extract_core_wrapup,
     push_summary_ready,
     redact_value,
 )
-from apps.interactions.services.temporal_starter import start_postcall_workflow
+from apps.interactions.services.postcall.starter import start_postcall_workflow
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
@@ -47,12 +47,14 @@ def _envelope(interaction, event_type: str) -> dict:
 @override_settings(TEMPORAL_POSTCALL="celery")
 def test_celery_flag_does_not_open_a_temporal_client(db, interaction):
     envelope = _envelope(interaction, "interaction.completed")
+
     with (
         patch("workers.outbox_tasks.ack_outbox_delivered.delay"),
         patch("workers.ai_tasks.generate_interaction_summary.delay") as summary,
         patch("temporalio.client.Client") as client,
     ):
         handle_domain_event(envelope)
+
     summary.assert_called_once_with(str(interaction.id))
     client.connect.assert_not_called()
 
@@ -83,6 +85,7 @@ async def test_duplicate_start_is_the_same_workflow(db, interaction):
             organisation_id=interaction.organisation_id,
             correlation_id=str(interaction.correlation_id),
         )
+
     assert first == "started"
     assert second == "exists"
     assert calls[0]["id"] == f"postcall:{interaction.id}"
@@ -104,7 +107,7 @@ async def test_extract_retry_does_not_call_the_model_again(db, interaction):
         )
 
     with patch(
-        "apps.interactions.services.postcall.PostCallSummarizer.summarize",
+        "apps.interactions.services.postcall.enrichment.PostCallSummarizer.summarize",
         _summarize,
     ):
         first = await extract_core_wrapup(
@@ -115,6 +118,7 @@ async def test_extract_retry_does_not_call_the_model_again(db, interaction):
             interaction_id=interaction.id,
             organisation_id=interaction.organisation_id,
         )
+
     assert calls["n"] == 1
     assert second["executive_summary"] == first["executive_summary"]
     summary = await InteractionSummary.objects.aget(interaction=interaction, version=1)
@@ -157,12 +161,14 @@ async def test_other_organisation_cannot_signal(db, organisation, interaction):
         organisation_id=str(other.id),
         secret=SECRET,
     )
+
     with patch("temporalio.client.Client") as client:
         response = await AuthenticatedTestAsyncClient(token=token).post(
             f"/api/v1/{organisation.id}/internal/temporal/workflows/postcall:{interaction.id}"
             "/signal/approval.granted",
             json={"payload": {"ok": True}},
         )
+
     assert response.status_code == 404
     client.connect.assert_not_called()
 
@@ -174,6 +180,7 @@ def test_redaction_drops_secrets_emails_and_long_numbers():
             "note": "mail me at ada@example.com about 123456789012",
         }
     )
+
     assert "password" not in cleaned
     assert "ada@example.com" not in cleaned["note"]
     assert "123456789012" not in cleaned["note"]
@@ -183,5 +190,6 @@ def test_voice_worker_has_no_temporal_import():
     root = Path(__file__).resolve().parents[4] / "voice_worker"
     files = [path for path in root.rglob("*.py") if ".venv" not in path.parts]
     files.append(root / "pyproject.toml")
+
     for path in files:
         assert "temporalio" not in path.read_text(encoding="utf-8")

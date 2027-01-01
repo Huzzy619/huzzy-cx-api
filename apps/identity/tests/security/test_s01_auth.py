@@ -11,9 +11,9 @@ from apps.audit.repositories import security_audit_event_repository
 from apps.common.outbox import OutboxEvent
 from apps.developer.models import ServiceAccount
 from apps.identity.models import OrganisationMembership, User
-from apps.identity.services.membership import suspend_member
+from apps.identity.services.people.membership import suspend_member
 from apps.interactions.models import Interaction, InteractionEvent
-from apps.interactions.services.foundation import create_initiated_interaction
+from apps.interactions.services.lifecycle.foundation import create_initiated_interaction
 from apps.organisations.models import Organisation
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -53,6 +53,7 @@ async def test_register_invite_accept_and_admin_mfa(db):
             "country_code": "NG",
         },
     )
+
     assert registered.status_code == 200
     body = registered.json()
     # MFA is optional: the owner gets a session and a setup prompt.
@@ -73,6 +74,7 @@ async def test_register_invite_accept_and_admin_mfa(db):
         json={"code": setup_code},
         token=owner_token,
     )
+
     assert confirmed_totp.status_code == 200
     organisation = await Organisation.objects.aget(name="Northstar Financial")
     await factories.BillingCustomerLinkFactory.create(organisation=organisation)
@@ -86,6 +88,7 @@ async def test_register_invite_accept_and_admin_mfa(db):
         },
         token=owner_token,
     )
+
     assert invite.status_code == 200
     token = invite.json()["invitation_token"]
     assert token
@@ -126,20 +129,24 @@ async def test_register_invite_accept_and_admin_mfa(db):
         user=owner,
         role=OrganisationMembership.Role.ADMIN,
     )
+
     listing = await client.get("/api/v1/auth/organisations", token=owner_token)
     assert listing.status_code == 200
     assert {row["organisation_name"] for row in listing.json()["items"]} == {
         "Northstar Financial",
         "Harbour Support",
     }
+
     switched = await client.post(
         "/api/v1/auth/switch-organisation",
         json={"organisation_id": str(second.id)},
         token=owner_token,
     )
+
     assert switched.status_code == 200
     assert switched.json()["mfa_required"] is True
     assert switched.json()["methods"] == ["totp"]
+
     # The current step was used to confirm setup, so replaying it fails.
     replayed = await client.post(
         "/api/v1/auth/mfa/verify",
@@ -148,7 +155,9 @@ async def test_register_invite_accept_and_admin_mfa(db):
             "totp_code": setup_code,
         },
     )
+
     assert replayed.status_code == 401
+
     confirmed_switch = await client.post(
         "/api/v1/auth/mfa/verify",
         json={
@@ -156,6 +165,7 @@ async def test_register_invite_accept_and_admin_mfa(db):
             "totp_code": totp_code(owner_secret, step_offset=1),
         },
     )
+
     assert confirmed_switch.status_code == 200
     current = await client.get(
         "/api/v1/auth/me",
@@ -174,6 +184,7 @@ async def test_revoked_access_token_and_reused_refresh_are_rejected(db):
         user=user,
         role=OrganisationMembership.Role.AGENT,
     )
+
     client = _client()
     login = await client.post(
         "/api/v1/auth/login",
@@ -214,12 +225,14 @@ async def test_worker_token_creates_interaction_and_other_tenant_cannot_read_it(
         user=owner,
         role=OrganisationMembership.Role.OWNER,
     )
+
     account, secret = await ServiceAccount.aissue(
         organisation,
         "voice",
         ServiceAccount.ServiceType.LIVEKIT_WORKER,
         ["interactions:read"],
     )
+
     client = _client()
     minted = await client.post(
         "/api/v1/internal/auth/token",
@@ -236,11 +249,13 @@ async def test_worker_token_creates_interaction_and_other_tenant_cannot_read_it(
         organisation_id=str(organisation.id),
         secret=SECRET,
     )
+
     denied = await client.post(
         f"/api/v1/{organisation.id}/internal/interactions",
         json={"channel": "voice", "direction": "inbound"},
         token=user_token,
     )
+
     assert denied.status_code == 403
 
     created = await client.post(
@@ -253,6 +268,7 @@ async def test_worker_token_creates_interaction_and_other_tenant_cannot_read_it(
         },
         token=body["access_token"],
     )
+
     assert created.status_code == 200
     created_body = created.json()
     assert created_body["status"] == Interaction.Status.INITIATED
@@ -269,6 +285,7 @@ async def test_worker_token_creates_interaction_and_other_tenant_cannot_read_it(
         json={"event_type": "note.added", "actor": "worker", "payload": {"text": "hi"}},
         token=body["access_token"],
     )
+
     assert appended.status_code == 200
     assert await InteractionEvent.objects.filter(interaction=interaction).acount() == 2
 
@@ -277,6 +294,7 @@ async def test_worker_token_creates_interaction_and_other_tenant_cannot_read_it(
         json={"status": Interaction.Status.COMPLETED},
         token=body["access_token"],
     )
+
     assert illegal.status_code == 409
     await interaction.arefresh_from_db()
     assert interaction.status == Interaction.Status.INITIATED
@@ -288,11 +306,13 @@ async def test_worker_token_creates_interaction_and_other_tenant_cannot_read_it(
         user=outsider,
         role=OrganisationMembership.Role.OWNER,
     )
+
     outsider_token = await aissue_hs256_token(
         subject=str(outsider.pk),
         organisation_id=str(other.id),
         secret=SECRET,
     )
+
     hidden = await client.get(
         f"/api/v1/{organisation.id}/interactions/{interaction.id}",
         token=outsider_token,
@@ -305,6 +325,7 @@ async def test_worker_token_creates_interaction_and_other_tenant_cannot_read_it(
         ServiceAccount.ServiceType.LIVEKIT_WORKER,
         ["interactions:read"],
     )
+
     other_mint = await client.post(
         "/api/v1/internal/auth/token",
         json={
@@ -312,11 +333,13 @@ async def test_worker_token_creates_interaction_and_other_tenant_cannot_read_it(
             "client_secret": other_secret,
         },
     )
+
     missed = await client.patch(
         f"/api/v1/{organisation.id}/internal/interactions/{interaction.id}/status",
         json={"status": Interaction.Status.IN_PROGRESS},
         token=other_mint.json()["access_token"],
     )
+
     assert missed.status_code == 404
 
 
@@ -334,9 +357,10 @@ def test_outbox_failure_rolls_back_interaction(db, monkeypatch):
         raise RuntimeError("outbox insert failed")
 
     monkeypatch.setattr(
-        "apps.interactions.services.foundation.write_outbox_event",
+        "apps.interactions.services.lifecycle.foundation.write_outbox_event",
         explode,
     )
+
     from apps.common.security import SecurityContext
 
     context = SecurityContext(
@@ -346,6 +370,7 @@ def test_outbox_failure_rolls_back_interaction(db, monkeypatch):
         role="service_account",
         is_service=True,
     )
+
     with pytest.raises(RuntimeError, match="outbox insert failed"):
         create_initiated_interaction.sync(
             context=context,
@@ -353,6 +378,7 @@ def test_outbox_failure_rolls_back_interaction(db, monkeypatch):
             direction="inbound",
             customer_ref="rollback",
         )
+
     assert not Interaction.objects.filter(customer_ref="rollback").exists()
     assert not InteractionEvent.objects.filter(
         payload__status=Interaction.Status.INITIATED,

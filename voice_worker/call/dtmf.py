@@ -13,13 +13,16 @@ class DtmfBuffer:
             code = self.digits
             self.digits = ""
             return code or None
+
         if len(digit) != 1 or not digit.isdigit():
             return None
+
         self.digits += digit
         if len(self.digits) >= self._length:
             code = self.digits
             self.digits = ""
             return code
+
         return None
 
     def clear(self) -> None:

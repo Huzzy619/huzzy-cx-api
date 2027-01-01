@@ -70,32 +70,47 @@ def _in_range(
     channel=None,
     queue_id=None,
 ):
+    """Conversations in a period with the report's filters applied.
+
+    Every metric starts here, so they all count the same rows. Conversations that
+    never started are placed by when they were created. Practice runs are left out
+    by default, and sample data is shown alone or not at all.
+    """
+
     qs = Interaction.objects.filter(organisation_id=organisation_id).filter(
         Q(started_at__gte=frm, started_at__lt=to)
         | Q(started_at__isnull=True, created_at__gte=frm, created_at__lt=to)
     )
+
     if not include_simulation:
         qs = qs.filter(is_simulation=False)
+
     # Sample rows (ACT-32) only ever appear in sample mode.
     # exclude(metadata__is_sample=True) alone drops rows without the key (SQL NULL).
     is_sample = Q(metadata__has_key="is_sample") & Q(metadata__is_sample=True)
     qs = qs.filter(is_sample) if sample else qs.exclude(is_sample)
+
     if voice_agent_id or version_id:
         # STUDIO-50: one agent's (or one version's) conversations.
         from apps.voice_agents.models import VoiceSession
 
         sessions = VoiceSession.objects.filter(organisation_id=organisation_id)
+
         if voice_agent_id:
             sessions = sessions.filter(
                 voice_agent_version__voice_agent_id=voice_agent_id
             )
+
         if version_id:
             sessions = sessions.filter(voice_agent_version_id=version_id)
+
         qs = qs.filter(id__in=sessions.values("interaction_id"))
+
     if channel:
         qs = qs.filter(channel=channel)
     if queue_id:
         qs = qs.filter(queue_id=queue_id)
+
     if handled_by_membership_id:
         # One person's own figures (Ask Kora, ASK-SEC-01): the conversations
         # they took, the same rule as the interactions list's "mine" view.
@@ -103,16 +118,19 @@ def _in_range(
             assignments__agent__membership_id=handled_by_membership_id,
             assignments__status__in=HANDLED,
         ).distinct()
+
     return qs
 
 
 def ai_outcome(row, escalated: bool) -> str | None:
     """resolved | unresolved | customer_left (FLEET-23); a stored outcome wins."""
+
     stored = (row.metadata or {}).get("ai_outcome")
     if stored in AI_OUTCOMES:
         return stored
     if escalated:
         return None
+
     return OUTCOME_BY_STATUS.get(row.status)
 
 
@@ -150,6 +168,7 @@ async def _rows(qs) -> tuple[list[Row], set]:
             interaction_id__in=ids, status__in=HANDLED
         ).values_list("interaction_id", flat=True)
     }
+
     return rows, escalated
 
 
@@ -166,6 +185,7 @@ def _facts(qs):
     if qs.query.distinct:
         # One row per conversation, so grouping cannot count one twice.
         qs = Interaction.objects.filter(pk__in=qs.order_by().values("pk"))
+
     handled = InteractionAssignment.objects.filter(
         interaction_id=OuterRef("pk"), status__in=HANDLED
     )
@@ -173,6 +193,7 @@ def _facts(qs):
         When(metadata__ai_outcome=outcome, then=Value(outcome))
         for outcome in AI_OUTCOMES
     ]
+
     return qs.annotate(
         is_finished=_flag(Q(status__in=FINISHED)),
         is_direct=_flag(Q(metadata__origin=DIRECT_CALL)),
@@ -205,6 +226,7 @@ async def _scores(ids) -> dict:
         total_score__isnull=False,
     ).values_list("interaction_id", "total_score"):
         scores.setdefault(interaction_id, []).append(score)
+
     return scores
 
 
@@ -253,12 +275,15 @@ def figures(rows, escalated, scores) -> dict:
     ai_finished = [row for row in finished if not is_direct_call(row)]
     esc_finished = [row for row in ai_finished if row.id in escalated]
     alone = [row for row in ai_finished if row.id not in escalated]
+
     durations = [
         (r.ended_at - r.answered_at).total_seconds()
         for r in finished
         if r.ended_at and r.answered_at and r.ended_at >= r.answered_at
     ]
+
     graded = [score for row in rows for score in scores.get(row.id, [])]
+
     return _headline(
         conversations=len(rows),
         finished=len(finished),
@@ -302,12 +327,15 @@ async def summary(organisation_id, frm, to, **flags) -> dict:
         handled=Count("pk", filter=answered),
         handle_time=Sum(F("ended_at") - F("answered_at"), filter=answered),
     )
+
     handle_time = counts.pop("handle_time") or timedelta()
+
     graded = await QualityEvaluation.objects.filter(
         interaction_id__in=qs.order_by().values("pk"),
         status=QualityEvaluation.Status.FINAL,
         total_score__isnull=False,
     ).aaggregate(scored=Count("pk"), score_total=Sum("total_score", default=0.0))
+
     return _headline(**counts, **graded, handle_seconds=handle_time.total_seconds())
 
 
@@ -320,11 +348,18 @@ def delta(current: dict, previous: dict) -> dict:
             if isinstance(value, (int, float)) and isinstance(other, (int, float))
             else None
         )
+
     return out
 
 
 @cached_metric
 async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
+    """Why conversations went to a person, most common first.
+
+    Older rows have no saved reason, so it is read from the agent's decision trace.
+    Each group keeps up to five conversations as examples.
+    """
+
     from apps.voice_agents.models import VoiceSession
 
     escalated = _facts(_in_range(organisation_id, frm, to, **flags)).filter(
@@ -338,6 +373,7 @@ async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
             KT("metadata__escalation_reason_key"),
         )
     ]
+
     # Only a conversation without a stored reason needs its (large) trace.
     untold = [pk for pk, reason, _ in rows if not reason]
     traces = {
@@ -348,6 +384,7 @@ async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
         .order_by("started_at")
         .values_list("interaction_id", "decision_trace")
     }
+
     counts: Counter[str] = Counter()
     examples: dict[str, str] = {}
     samples: dict[str, list[str]] = {}
@@ -359,6 +396,7 @@ async def escalation_reasons(organisation_id, frm, to, **flags) -> list[dict]:
         bucket = samples.setdefault(key, [])
         if len(bucket) < 5:
             bucket.append(str(pk))
+
     return [
         {
             "key": key,
@@ -378,8 +416,10 @@ async def _by_version(facts, *columns: str, voice_agent_id=None) -> list[dict]:
 
     version = "voice_sessions__voice_agent_version"
     only = {"voice_sessions__archived_at": None, f"{version}__isnull": False}
+
     if voice_agent_id:
         only[f"{version}__voice_agent_id"] = voice_agent_id
+
     facts = facts.filter(**only)
     grouped = (
         facts.order_by()
@@ -391,6 +431,7 @@ async def _by_version(facts, *columns: str, voice_agent_id=None) -> list[dict]:
             resolved=_count(is_finished=True, is_escalated=False, outcome="resolved"),
         )
     )
+
     return [
         {column: row[f"{version}{column}"] for column in columns}
         | {
@@ -410,6 +451,7 @@ async def by_agent(organisation_id, frm, to, **flags) -> list[dict]:
         {"agent_id": str(row.pop(agent_id)), "name": row.pop(name)} | row
         for row in await _by_version(facts, agent_id, name)
     ]
+
     return sorted(out, key=lambda row: (-row["conversations"], row["name"]))
 
 
@@ -427,6 +469,7 @@ async def by_version(
         {"version_id": str(row.pop("_id")), "version": row.pop("__version")} | row
         for row in rows
     ]
+
     return sorted(out, key=lambda row: row["version"], reverse=True)
 
 
@@ -490,10 +533,12 @@ async def series(organisation_id, frm, to, *, buckets: int, **flags) -> dict:
             resolved=_count(**ai, is_escalated=False, outcome="resolved"),
         )
     )
+
     totals = [Counter[str]() for _ in range(buckets)]
     async for row in grouped:
         bucket = min(row.pop("bucket"), buckets - 1)
         totals[bucket].update(row)
+
     return {
         "conversations": [total["conversations"] for total in totals],
         "ai_resolved_rate": [_rate(t["resolved"], t["finished"]) for t in totals],

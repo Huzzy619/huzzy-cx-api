@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from apps.common.redaction import SECRET_KEYS
-from apps.identity.services.otp import mask_email, mask_phone
+from apps.identity.services.factors.otp import mask_email, mask_phone
 
 # Never shown to the model or the user, whatever their role.
 SENSITIVE_KEYS = SECRET_KEYS | {
@@ -63,6 +63,12 @@ def redact_result(value: Any) -> Redacted:
         return PHONE.sub(phone, EMAIL.sub(email, text))
 
     def walk(item: Any, key: str = "") -> Any:
+        """Remove secrets and mask contact details at any depth.
+
+        The key is passed down into lists, so a list of phone numbers is masked like
+        one number.
+        """
+
         if isinstance(item, dict):
             kept = {}
             for child_key, child in item.items():
@@ -70,21 +76,29 @@ def redact_result(value: Any) -> Redacted:
                 if name in SENSITIVE_KEYS:
                     result.removed += 1
                     continue
+
                 kept[child_key] = walk(child, name)
+
             return kept
+
         if isinstance(item, list | tuple):
             return [walk(child, key) for child in item]
+
         if isinstance(item, str):
             if key in PHONE_KEYS and item:
                 result.masked += 1
                 return mask_phone(re.sub(r"[^\d+]", "", item))
+
             if key in EMAIL_KEYS and "@" in item:
                 result.masked += 1
                 return mask_email(item)
+
             return mask_text(item)
+
         return item
 
     result.value = walk(value)
+
     return result
 
 

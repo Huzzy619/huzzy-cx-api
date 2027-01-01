@@ -7,11 +7,14 @@ configured.
 """
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from django.conf import settings
 
 from apps.common.phone import normalise_phone
+
+if TYPE_CHECKING:
+    from apps.customers.models import Customer
 
 
 @dataclass(frozen=True)
@@ -43,7 +46,7 @@ class VerificationOutcome:
     """
 
     verified: bool
-    customer: object | None = None
+    customer: Customer | None = None
     reason: str = ""
 
 
@@ -114,6 +117,7 @@ class DemoVerificationProvider:
             return VerificationOutcome(verified=False, reason="customer_not_found")
         if not factor or not hmac_compare(factor, self._expected_factor):
             return VerificationOutcome(verified=False, reason="factor_mismatch")
+
         return VerificationOutcome(
             verified=True, customer=identifier.customer, reason="verified"
         )
@@ -135,4 +139,5 @@ def get_identity_provider() -> IdentityVerificationProvider:
     demo_code = getattr(settings, "IDENTITY_VERIFICATION_DEMO_CODE", "") or ""
     if demo_code:
         return DemoVerificationProvider(expected_factor=demo_code)
+
     return UnavailableVerificationProvider()

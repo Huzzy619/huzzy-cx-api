@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.integrations.services import knowledge_formats
+from apps.integrations.services.knowledge import formats as knowledge_formats
 
 pytestmark = pytest.mark.unit
 

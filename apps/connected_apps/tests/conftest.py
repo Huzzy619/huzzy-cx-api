@@ -39,6 +39,7 @@ def member(db):
     ConnectedAppsSetting.objects.create(
         organisation_id=membership.organisation_id, enabled=True
     )
+
     return membership
 
 

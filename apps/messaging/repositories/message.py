@@ -1,3 +1,5 @@
+"""Database access for messages."""
+
 from apps.common.base_repository import BaseRepository
 from apps.messaging.models import Message
 

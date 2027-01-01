@@ -38,6 +38,7 @@ async def test_suppressions_are_listed(client, owner):  # noqa: F811
         json={"phone_number": "+2348030000001", "reason": "Asked us to stop"},
         headers=owner.headers,
     )
+
     assert added.status_code == 201, added.content
     response = await client.get(path, headers=owner.headers)
     assert response.status_code == 200, response.content

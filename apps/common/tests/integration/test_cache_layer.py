@@ -84,6 +84,7 @@ def test_keys_carry_scope_owner_and_hash_params():
     key = items.key({"b": 2, "a": 1}, scope_id=owner)
     assert key.startswith(f"cache-test:v1:org:{owner}:items:")
     assert key == items.key({"a": 1, "b": 2}, scope_id=owner)
+
     with pytest.raises(ValueError):
         items.key("x")  # an org key without its organisation
 
@@ -141,8 +142,10 @@ def test_every_write_has_a_ttl():
     tags.hset_many({"a": 1}, "h")
     tags.sadd("x", ident="s")
     tags.zadd({"m": 1.0}, "z")
+
     with pytest.raises(ValueError):
         redis_backend.set("cache-test:never", b"x", 0)
+
     for key in cache_client.sync_client().scan_iter(match="cache-test:*"):
         assert raw_ttl(key) > 0, key
 
@@ -167,6 +170,7 @@ async def test_concurrent_misses_build_once():
         nonlocal calls
         calls += 1
         await asyncio.sleep(0.05)
+
         return Item(id="1", name="one")
 
     results = await asyncio.gather(
@@ -196,6 +200,7 @@ def test_builder_errors_release_the_lease():
 
     with pytest.raises(RuntimeError):
         items.get_or_build(explode, "1", scope_id=owner)
+
     assert (
         cache_client.sync_client().get(keys.lease_key(items.key("1", scope_id=owner)))
         is None
@@ -212,6 +217,7 @@ def test_redis_down_fails_open_and_opens_the_breaker():
             builder = Counted(Item(id="1", name="db"))
             for _ in range(6):
                 assert items.get_or_build(builder, "1", scope_id=org()).name == "db"
+
             assert builder.calls == 6
             assert not breaker.allows()
         finally:
@@ -265,12 +271,14 @@ def test_lost_generation_restarts_from_the_clock():
 @pytest.mark.django_db(transaction=True)
 def test_invalidate_inside_a_transaction_runs_now_and_after_commit():
     owner = org()
+
     with transaction.atomic():
         items.set(Item(id="1", name="old"), "1", scope_id=owner)
         items.invalidate("1", scope_id=owner)
         assert items.get("1", scope_id=owner) is None
         # Another request rebuilds from the pre-commit row…
         items.set(Item(id="1", name="old"), "1", scope_id=owner)
+
     # …and the post-commit pass drops it.
     assert items.get("1", scope_id=owner) is None
 
@@ -313,6 +321,7 @@ def test_hashes_sets_and_sorted_sets():
 async def test_async_pipeline_sends_queued_commands():
     async with tags.apipeline() as pipe:
         pipe.set({"k": 1}, "p1").incrby(5, "p2").sadd("m", ident="p3")
+
     assert await tags.aget("p1") == {"k": 1}
     assert await tags.asmembers("p3") == {"m"}
 
@@ -324,6 +333,7 @@ def test_django_backend_holds_auth_like_values():
     assert builder.calls == 1
     auth_like.invalidate("m1")
     assert auth_like.get("m1") is None
+
     with pytest.raises(TypeError):
         auth_like.sadd("x", ident="s")
 

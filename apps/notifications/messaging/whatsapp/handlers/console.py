@@ -1,3 +1,5 @@
+"""WhatsApp sender for development. It logs the message instead of sending it."""
+
 import logging
 import uuid
 from collections import deque

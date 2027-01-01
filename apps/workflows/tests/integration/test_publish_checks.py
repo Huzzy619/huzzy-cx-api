@@ -9,8 +9,8 @@ from apps.common.exceptions import InvalidTransitionError
 from apps.integrations.models import IntegrationSource, ToolDefinition
 from apps.workflows.models import WorkflowDefinitionVersion
 from apps.workflows.services import publish
-from apps.workflows.services.graph import blocking
-from apps.workflows.services.references import reference_issues
+from apps.workflows.services.checks.graph import blocking
+from apps.workflows.services.checks.references import reference_issues
 from apps.workflows.tests.integration.test_s12_workflows import (
     _definition,
     _edge,
@@ -24,8 +24,10 @@ pytestmark = pytest.mark.integration
 
 def _with(step):
     edges = [_edge("1", "start", step["id"]), _edge("2", step["id"], "end")]
+
     if step["data"]["kind"] == "agent":
         edges[1]["label"] = "fallback"
+
     return _graph(
         [
             _node("start", "trigger", event="interaction.completed"),
@@ -44,6 +46,7 @@ async def _publish(organisation, document):
     result = await publish.publish_definition(
         organisation_id=organisation.id, definition_id=definition.id, user_id=None
     )
+
     return definition, result
 
 
@@ -106,12 +109,14 @@ async def test_an_action_must_be_switched_on_and_connected(db, organisation):
         base_url="http://bank.test",
         status=IntegrationSource.Status.CONNECTED,
     )
+
     tool = await ToolDefinition.objects.acreate(
         organisation=organisation,
         source=source,
         name="get_balance",
         status=ToolDefinition.Status.ENABLED,
     )
+
     step = _node("s", "action", operation="get_balance")
     assert await _codes(organisation, step) == []
     tool.status = ToolDefinition.Status.DISABLED
@@ -155,11 +160,13 @@ async def test_existing_live_version_is_untouched_by_new_checks(
     await publish.create_draft_from_version(
         organisation_id=organisation.id, definition_id=definition.id, version=1
     )
+
     await publish.save_draft(
         organisation_id=organisation.id,
         definition_id=definition.id,
         document=_with(_node("s", "human", queue_id=queue.id)),
     )
+
     refused = await publish.publish_definition(
         organisation_id=organisation.id, definition_id=definition.id, user_id=None
     )
@@ -177,6 +184,7 @@ async def test_a_draft_changed_during_the_checks_is_not_published(
 
     async def changed_meanwhile(*, organisation_id, document):
         issues = await real(organisation_id=organisation_id, document=document)
+
         await publish.save_draft(
             organisation_id=organisation_id,
             definition_id=definition.id,
@@ -190,7 +198,9 @@ async def test_a_draft_changed_during_the_checks_is_not_published(
         definition_id=definition.id,
         document=_with(_node("s", "timer", seconds="1")),
     )
+
     monkeypatch.setattr(publish, "check_document", changed_meanwhile)
+
     with pytest.raises(InvalidTransitionError):
         await publish.publish_definition(
             organisation_id=organisation.id, definition_id=definition.id, user_id=None

@@ -47,10 +47,12 @@ async def _ask(*areas_per_question):
     replies = [_answer(f"answer {n}") for n in range(len(areas_per_question))]
     model = ScriptedModel(responses=replies, calls=[])
     agent = make_agent(scripted_graph(model, router=router))
+
     with running_as("owner"):
         # The same words each time: they also help choose the tools.
         for _ in areas_per_question:
             await collect(agent.clone(), run_input("question"))
+
     return model.calls
 
 

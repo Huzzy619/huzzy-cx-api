@@ -47,6 +47,7 @@ def daily_counts(
     qs: QuerySet, field: str, days: int, *, split_by: str | None = None
 ) -> dict[str, dict[str, int]]:
     """{series: {iso_date: count}} for rows whose ``field`` falls in the window."""
+
     qs = qs.filter(**{f"{field}__gte": start_of_window(days)}).annotate(
         _day=TruncDate(field)
     )
@@ -55,6 +56,7 @@ def daily_counts(
     for row in qs.values(*group).annotate(_n=Count("pk")).order_by():
         series = str(row[split_by]) if split_by else "total"
         out.setdefault(series, {})[row["_day"].isoformat()] = row["_n"]
+
     return out
 
 
@@ -65,6 +67,7 @@ def series_chart(
     labels: Mapping[str, str] | None = None,
 ) -> str:
     """Line/bar chart JSON, zero-filling missing days."""
+
     window = day_range(days)
     datasets = []
     for index, (series, by_day) in enumerate(sorted(counts.items())):
@@ -77,6 +80,7 @@ def series_chart(
                 "borderColor": color,
             }
         )
+
     if not datasets:
         datasets.append(
             {
@@ -86,6 +90,7 @@ def series_chart(
                 "borderColor": SERIES_COLORS[0],
             }
         )
+
     return json.dumps(
         {"labels": [day.strftime("%d %b") for day in window], "datasets": datasets}
     )
@@ -93,6 +98,7 @@ def series_chart(
 
 def breakdown(qs: QuerySet, field: str, *, limit: int = 8) -> list[dict]:
     """[{key, label, count, percent, variant}] sorted by count desc."""
+
     rows = list(qs.values(field).annotate(_n=Count("pk")).order_by("-_n")[:limit])
     total = sum(row["_n"] for row in rows) or 0
     return [
@@ -150,8 +156,10 @@ def percent(part: int, whole: int) -> str:
 def delta_footer(today: int, yesterday: int) -> str:
     if not yesterday:
         return "vs. 0 yesterday" if today else "No activity yesterday"
+
     change = 100 * (today - yesterday) / yesterday
     sign = "+" if change >= 0 else ""
+
     return f"{sign}{change:.0f}% vs. yesterday ({yesterday})"
 
 
@@ -163,6 +171,7 @@ def table(
     Cells may be plain values or ``label_cell`` dicts rendered as Unfold labels.
     ``links`` (same length as rows) makes the first cell a link.
     """
+
     links = links or []
 
     def cell(value) -> dict:
@@ -172,6 +181,7 @@ def table(
                 "variant": value.get("variant", ""),
                 "label": True,
             }
+
         return {"text": "—" if value is None else value, "label": False}
 
     return {

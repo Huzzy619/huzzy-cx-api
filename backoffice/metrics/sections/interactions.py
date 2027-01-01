@@ -1,3 +1,5 @@
+"""Conversation and routing figures for the backoffice dashboard."""
+
 from django.db.models import Avg, Count, F, Q
 from django.urls import reverse
 
@@ -19,11 +21,14 @@ from ..helpers import (
 def _duration(seconds: float | None) -> str:
     if not seconds:
         return "—"
+
     minutes, secs = divmod(int(seconds), 60)
     return f"{minutes}m {secs:02d}s"
 
 
 def build(days: int) -> dict:
+    """Conversation volume, answer and abandon rates, routing and queues."""
+
     start = start_of_window(days)
     interactions = Interaction.objects.filter(created_at__gte=start)
     total = interactions.count()
@@ -92,6 +97,7 @@ def build(days: int) -> dict:
     ]
 
     channel_items = breakdown(interactions, "channel")
+
     queues = list(
         interactions.exclude(queue__isnull=True)
         .values("queue__name", "organisation__slug")
@@ -156,4 +162,5 @@ def build(days: int) -> dict:
             "wide": True,
         },
     ]
+
     return {"kpis": kpis, "panels": panels}

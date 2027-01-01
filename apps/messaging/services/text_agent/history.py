@@ -16,7 +16,7 @@ from apps.messaging.services.text_agent.media import (
     show_again,
 )
 from apps.messaging.services.text_agent.prompt import sent_line
-from apps.voice_agents.services.chat_test import _model_history
+from apps.voice_agents.services.testing.chat_test import _model_history
 
 logger = logging.getLogger(__name__)
 
@@ -51,18 +51,28 @@ class Conversation:
 
 def turn_message_key(turn_id) -> str:
     """The sent message's idempotency key, which also marks it as the agent's."""
+
     return f"text-turn:{turn_id}"
 
 
 async def load_conversation(
     interaction: Interaction, *, turn: TextAgentTurn
 ) -> Conversation:
+    """Rebuild the conversation as the agent should see it.
+
+    Answered turns are kept whole, with their tool calls. Messages sent by people
+    are placed between them by time. Everything before the latest summary is
+    dropped, since the summary covers it. ``unanswered`` holds what the agent must
+    reply to now.
+    """
+
     messages = [
         row
         async for row in Message.objects.filter(interaction=interaction)
         .prefetch_related("assets")
         .order_by("created_at", "id")
     ]
+
     answered = [
         row
         async for row in TextAgentTurn.objects.filter(
@@ -71,6 +81,7 @@ async def load_conversation(
         .exclude(pk=turn.pk)
         .order_by("created_at")
     ]
+
     by_id = {str(row.pk): row for row in messages}
     taken: set[str] = set()
     sent_by_agent = {turn_message_key(row.pk) for row in answered}
@@ -79,6 +90,7 @@ async def load_conversation(
         theirs = [by_id[key] for key in row.message_ids if key in by_id]
         taken |= {str(message.pk) for message in theirs}
         at = theirs[-1].created_at if theirs else row.created_at
+
         rows: list[dict] = [
             {
                 "role": "user",
@@ -88,10 +100,14 @@ async def load_conversation(
             }
             for message in theirs
         ]
+
         rows += row.tool_rows or []
+
         if row.reply:
             rows.append({"role": "assistant", "content": row.reply})
+
         blocks.append(Block(at=at, rows=rows))
+
     for message in messages:
         if message.direction != Message.Direction.OUTBOUND or not message.body:
             continue
@@ -102,16 +118,19 @@ async def load_conversation(
                     message.created_at, [{"role": "assistant", "content": message.body}]
                 )
             )
+
     blocks.sort(key=lambda block: block.at)
 
     summary, upto = _latest_summary(answered)
     if upto is not None:
         blocks = [block for block in blocks if block.at > upto]
+
     unanswered = [
         row
         for row in messages
         if row.direction == Message.Direction.INBOUND and str(row.pk) not in taken
     ]
+
     return Conversation(unanswered=unanswered, blocks=blocks, summary=summary)
 
 
@@ -139,9 +158,11 @@ def _with_time(row: dict, zone: tzinfo | None) -> dict:
 
     if row.get("role") != "user" or not row.get("at"):
         return row
+
     line, content = sent_line(row["at"], zone), row["content"]
     if isinstance(content, str):
         return {**row, "content": line + content}
+
     words, *photos = content
     return {**row, "content": [{**words, "text": line + words["text"]}, *photos]}
 
@@ -158,6 +179,7 @@ def model_history(
 
     if conversation.summary:
         system = f"{system}\n\n# Earlier in this conversation\n{conversation.summary}"
+
     # Images are lists of parts, which the shared builder passes through as is.
     rows = [*conversation.earlier_rows(), *latest, *tools]
     return _model_history(system=system, stored=[_with_time(row, zone) for row in rows])
@@ -165,6 +187,7 @@ def model_history(
 
 def _size(blocks: list[Block]) -> int:
     """Estimated tokens."""
+
     return sum(len(str(row)) for block in blocks for row in block.rows) // 4
 
 
@@ -179,6 +202,7 @@ async def shorten(conversation: Conversation, *, turn: TextAgentTurn, model) -> 
         or _size(conversation.blocks) < settings.TEXT_AGENT_COMPACT_AFTER_TOKENS
     ):
         return 0
+
     old, recent = conversation.blocks[:-_KEEP], conversation.blocks[-_KEEP:]
     lines = [f"Earlier summary: {conversation.summary}"] if conversation.summary else []
     lines += [
@@ -186,6 +210,7 @@ async def shorten(conversation: Conversation, *, turn: TextAgentTurn, model) -> 
         for block in old
         for row in block.rows
     ]
+
     try:
         answer = await model.ainvoke(
             [
@@ -196,9 +221,12 @@ async def shorten(conversation: Conversation, *, turn: TextAgentTurn, model) -> 
     except Exception:  # noqa: BLE001 - a long history still works
         logger.exception("could not summarise turn=%s", turn.pk)
         return 0
+
     if not answer.content.strip():
         return 0
+
     turn.summary = conversation.summary = answer.content.strip()
     turn.summarised_to = old[-1].at
     conversation.blocks = recent
+
     return answer.input_tokens + answer.output_tokens

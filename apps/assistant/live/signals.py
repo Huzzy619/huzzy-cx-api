@@ -8,6 +8,7 @@ from django.db.models.signals import post_save
 def message_saved(sender, instance, created: bool, **kwargs) -> None:
     if not created or not instance.body or not instance.interaction_id:
         return
+
     from apps.assistant.live.lines import keep_and_send
     from apps.interactions.models import Interaction
 
@@ -17,9 +18,12 @@ def message_saved(sender, instance, created: bool, **kwargs) -> None:
             .values_list("started_at", flat=True)
             .first()
         )
+
         at = None
+
         if started_at and instance.created_at:
             at = max((instance.created_at - started_at).total_seconds(), 0.0)
+
         keep_and_send(
             interaction_id=instance.interaction_id,
             role=instance.direction,

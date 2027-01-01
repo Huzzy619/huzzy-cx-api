@@ -43,7 +43,6 @@ from apps.voice_agents.schemas import (
     VoiceAgentVersionCreateInput,
     VoiceAgentVersionRead,
 )
-from apps.voice_agents.services.chat_test_files import MAX_FILE_MB, SentFile
 from apps.voice_agents.services.control import (
     ChatTestService,
     CreateScenarioGroupService,
@@ -62,6 +61,7 @@ from apps.voice_agents.services.control import (
     RefinePromptService,
     StartSimulationSessionService,
 )
+from apps.voice_agents.services.testing.chat_test_files import MAX_FILE_MB, SentFile
 
 router = Router(tags=["voice-agents"], auth=UniversalAuthBearer(allow_api_keys=False))
 keys_too = UniversalAuthBearer()
@@ -70,7 +70,11 @@ keys_too = UniversalAuthBearer()
 @router.get("/provider-catalog", response=ProviderCatalogOutput)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_provider_catalog(request):
-    """Curated LLM / STT / TTS / ambient options for the Designer."""
+    """Curated LLM / STT / TTS / ambient options for the Designer.
+
+    Used by: web Agent Studio, Voice & conversation and Advanced sections.
+    """
+
     return public_catalog(
         custom_endpoints=[{"id": row} for row in settings.VOICE_CUSTOM_ENDPOINT_IDS]
     )
@@ -81,9 +85,17 @@ async def get_provider_catalog(request):
 @paginate(PageEnvelope)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def list_agents(request):
+    """The organisation's AI agents. An API key gets the smaller public shape.
+
+    Used by: web Voice agents (/app/designer/voice-agents), Overview, New campaign
+    and routing dialogs; mobile Agents; also the public API, with an API key.
+    """
+
     org_id = request.auth.organisation_id
+
     if request.auth.api_key_id:
         return await ListPublicVoiceAgentsService(organisation_id=org_id).process()
+
     return await voice_agents_cache.aget_or_build(
         lambda: ListVoiceAgentsService(organisation_id=org_id).process(),
         scope_id=org_id,
@@ -93,23 +105,39 @@ async def list_agents(request):
 @router.post("", response={201: VoiceAgentRead})
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def create_agent(request, payload: VoiceAgentCreateInput):
+    """Create an empty agent. The console creates agents from templates instead.
+
+    Used by: no app calls it yet.
+    """
+
     try:
         agent = await CreateVoiceAgentService(
             organisation_id=request.auth.organisation_id, payload=payload
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, agent
 
 
 @router.get("/{agent_id}", response=VoiceAgentRead, auth=keys_too, exclude_unset=True)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_agent(request, agent_id: UUID):
+    """One AI agent and its published version.
+
+    An API key gets the smaller public shape.
+
+    Used by: web Agent Studio; mobile agent page; also the public API, with an API
+    key.
+    """
+
     org_id = request.auth.organisation_id
+
     if request.auth.api_key_id:
         return await GetPublicVoiceAgentService(
             organisation_id=org_id, agent_id=agent_id
         ).process()
+
     return await voice_agent_cache.aget_or_build(
         lambda: GetVoiceAgentService(
             organisation_id=org_id, agent_id=agent_id
@@ -124,6 +152,13 @@ async def get_agent(request, agent_id: UUID):
 async def create_version(
     request, agent_id: UUID, payload: VoiceAgentVersionCreateInput
 ):
+    """Add a version with a full setup.
+
+    The studio saves through the draft routes instead.
+
+    Used by: no app calls it yet.
+    """
+
     try:
         version = await CreateVoiceAgentVersionService(
             organisation_id=request.auth.organisation_id,
@@ -132,13 +167,17 @@ async def create_version(
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, version
 
 
 @router.get("/{agent_id}/versions/latest", response=VoiceAgentVersionRead)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def latest_version(request, agent_id: UUID):
-    """Return newest draft config, else the active published version."""
+    """Return newest draft config, else the active published version.
+
+    Used by: no app calls it yet; the studio reads the draft.
+    """
 
     from apps.voice_agents.repositories.voice_agent import (
         voice_agent_version_repository,
@@ -150,6 +189,7 @@ async def latest_version(request, agent_id: UUID):
     version = await voice_agent_version_repository.latest_for_agent(agent)
     if version is None:
         raise HttpError(404, "No versions for this voice agent yet.")
+
     return version
 
 
@@ -161,9 +201,12 @@ async def publish_version(
     version_id: UUID | None = None,
     acknowledgement: str = "",
 ):
-    """Publish a version. The suite gate (STUDIO-33) answers 409 with reasons."""
+    """Publish a version. The suite gate (STUDIO-33) answers 409 with reasons.
 
-    from apps.voice_agents.services.suites import PublishGateError
+    Used by: web Agent Studio, Publish.
+    """
+
+    from apps.voice_agents.services.testing.suites import PublishGateError
 
     try:
         return await PublishVoiceAgentService(
@@ -197,7 +240,10 @@ async def start_session(
     agent_id: UUID,
     payload: StartSimulationSessionInput | None = None,
 ):
-    """Browser test call: start the agent and return the details to join the call."""
+    """Browser test call: start the agent and return the details to join the call.
+
+    Used by: web Agent Studio > Try it > Call.
+    """
 
     try:
         result = await StartSimulationSessionService(
@@ -208,6 +254,7 @@ async def start_session(
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return StartSimulationSessionOutput(
         token=result.token,
         room_name=result.room_name,
@@ -227,7 +274,10 @@ async def end_session(
     agent_id: UUID,
     payload: EndSimulationSessionInput,
 ):
-    """End an included Kora browser test call started via start-session."""
+    """End an included Kora browser test call started via start-session.
+
+    Used by: web Agent Studio > Try it > Call.
+    """
 
     try:
         result = await EndSimulationSessionService(
@@ -237,12 +287,19 @@ async def end_session(
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return EndSimulationSessionOutput(**result)
 
 
 @router.post("/{agent_id}/test-chat", response=ChatTestOutput)
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def test_chat(request, agent_id: UUID, payload: ChatTestInput):
+    """Send the draft agent a test message and get its answer, without a real
+    conversation.
+
+    Used by: web Agent Studio > Try it > Chat.
+    """
+
     try:
         result = await ChatTestService(
             organisation_id=request.auth.organisation_id,
@@ -251,6 +308,7 @@ async def test_chat(request, agent_id: UUID, payload: ChatTestInput):
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return ChatTestOutput(**result)
 
 
@@ -265,11 +323,15 @@ async def test_chat_with_files(
     """A test message with photos or voice notes.
 
     A form holds text only, so ``chat`` is a ``ChatTestInput`` as JSON.
+
+    Used by: web Agent Studio > Try it > Chat, attachments.
     """
+
     try:
         payload = ChatTestInput.model_validate_json(chat)
     except PydanticValidationError as exc:
         raise HttpError(422, "The test message could not be read.") from exc
+
     try:
         result = await ChatTestService(
             organisation_id=request.auth.organisation_id,
@@ -282,11 +344,13 @@ async def test_chat_with_files(
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return ChatTestOutput(**result)
 
 
 async def _bytes(file: UploadedFile) -> bytes:
     """One byte over the limit is enough to refuse a file that is too large."""
+
     limit = MAX_FILE_MB * 1024 * 1024
     return await sync_to_async(file.read)(limit + 1)
 
@@ -294,6 +358,11 @@ async def _bytes(file: UploadedFile) -> bytes:
 @router.post("/{agent_id}/publish-checklist", response=PublishChecklistOutput)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def publish_checklist(request, agent_id: UUID, payload: PublishChecklistInput):
+    """What still has to be fixed before an agent can go live.
+
+    Used by: web Agent Studio, checklist beside Publish.
+    """
+
     try:
         result = await PublishChecklistService(
             organisation_id=request.auth.organisation_id,
@@ -302,12 +371,18 @@ async def publish_checklist(request, agent_id: UUID, payload: PublishChecklistIn
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return PublishChecklistOutput(**result)
 
 
 @router.post("/{agent_id}/refine-prompt", response=RefinePromptOutput)
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def refine_prompt(request, agent_id: UUID, payload: RefinePromptInput):
+    """Suggest better instructions for an agent. Saves nothing.
+
+    Used by: web Agent Studio > Basics, Improve.
+    """
+
     try:
         result = await RefinePromptService(
             organisation_id=request.auth.organisation_id,
@@ -316,12 +391,18 @@ async def refine_prompt(request, agent_id: UUID, payload: RefinePromptInput):
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return RefinePromptOutput(**result)
 
 
 @router.get("/{agent_id}/scenarios", response=list[ScenarioGroupRead])
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def list_scenarios(request, agent_id: UUID):
+    """An agent's older scenario groups. The studio uses the ``/suite`` routes instead.
+
+    Used by: no app calls it now.
+    """
+
     rows = await ListScenarioGroupsService(
         organisation_id=request.auth.organisation_id, agent_id=agent_id
     ).process()
@@ -339,6 +420,13 @@ async def list_scenarios(request, agent_id: UUID):
 @router.post("/{agent_id}/scenarios", response={201: ScenarioGroupRead})
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def create_scenario(request, agent_id: UUID, payload: ScenarioGroupCreateInput):
+    """Add an older-style scenario group.
+
+    The studio uses the ``/suite`` routes instead.
+
+    Used by: no app calls it now.
+    """
+
     try:
         row = await CreateScenarioGroupService(
             organisation_id=request.auth.organisation_id,
@@ -347,6 +435,7 @@ async def create_scenario(request, agent_id: UUID, payload: ScenarioGroupCreateI
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, ScenarioGroupRead(
         id=row.id,
         name=row.name,
@@ -358,6 +447,11 @@ async def create_scenario(request, agent_id: UUID, payload: ScenarioGroupCreateI
 @router.post("/{agent_id}/scenarios/derive", response={201: ScenarioGroupRead})
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def derive_scenario(request, agent_id: UUID, payload: DeriveScenarioInput):
+    """Turn a past conversation into an older-style scenario group.
+
+    Used by: no app calls it now; the console uses ``/suite/scenarios/derive``.
+    """
+
     try:
         row = await DeriveScenarioService(
             organisation_id=request.auth.organisation_id,
@@ -366,6 +460,7 @@ async def derive_scenario(request, agent_id: UUID, payload: DeriveScenarioInput)
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, ScenarioGroupRead(
         id=row.id,
         name=row.name,
@@ -377,10 +472,16 @@ async def derive_scenario(request, agent_id: UUID, payload: DeriveScenarioInput)
 @router.get("/{agent_id}/scenarios/export", response=ScenariosExportOutput)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def export_scenarios(request, agent_id: UUID):
+    """Download an agent's older scenario groups.
+
+    Used by: no app calls it now.
+    """
+
     try:
         result = await ExportScenariosService(
             organisation_id=request.auth.organisation_id, agent_id=agent_id
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return ScenariosExportOutput(**result)

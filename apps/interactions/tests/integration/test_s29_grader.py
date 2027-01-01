@@ -9,8 +9,8 @@ from django.utils import timezone
 
 from apps.ai_core.quality_grader import DIMENSIONS
 from apps.interactions.models import PostCallPipelineJob, QualityEvaluation
-from apps.interactions.services.grading import grade_interaction
-from apps.interactions.services.postcall import grade_qa
+from apps.interactions.services.postcall.enrichment import grade_qa
+from apps.interactions.services.postcall.grading import grade_interaction
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -67,9 +67,11 @@ def _model(monkeypatch, *answers, calls=None):
         async def ainvoke(self, messages):
             if calls is not None:
                 calls.append(messages)
+
             answer = queue.pop(0) if len(queue) > 1 else queue[0]
             if isinstance(answer, Exception):
                 raise answer
+
             return _Message(answer)
 
     monkeypatch.setattr(
@@ -84,6 +86,7 @@ def finished(interaction):
     interaction.started_at = start
     interaction.ended_at = start + timedelta(seconds=40)
     interaction.save(update_fields=["started_at", "ended_at"])
+
     return interaction
 
 
@@ -95,8 +98,9 @@ def transcript(monkeypatch, finished):
         return payload
 
     monkeypatch.setattr(
-        "apps.interactions.services.grading._transcript_payload", _payload
+        "apps.interactions.services.postcall.grading._transcript_payload", _payload
     )
+
     return payload
 
 
@@ -129,6 +133,7 @@ async def test_grade_persists_final_scores_with_valid_evidence(
         assert item["dimension"] in DIMENSIONS
         assert item["turn"] == 1
         assert 0 <= item["start_ms"] <= item["end_ms"] <= duration_ms
+
     assert row.evidence[0]["start_ms"] == 6000
     assert row.evidence[0]["end_ms"] == 21000
     assert row.input_tokens == 1000 and row.output_tokens == 200
@@ -166,6 +171,7 @@ async def test_failure_records_reason_and_no_score_then_retry_finalises(
         "reason": "invalid_json",
         "retryable": True,
     }
+
     row = await QualityEvaluation.objects.aget(interaction=finished)
     assert row.status == "failed"
     assert row.total_score is None
@@ -200,7 +206,7 @@ async def test_conversation_without_text_fails_honestly(monkeypatch, finished):
         return {}
 
     monkeypatch.setattr(
-        "apps.interactions.services.grading._transcript_payload", _empty
+        "apps.interactions.services.postcall.grading._transcript_payload", _empty
     )
     _model(monkeypatch, _answer())
 
@@ -267,12 +273,13 @@ async def test_second_workspace_cannot_grade_anothers_call(finished):
     from apps.common.exceptions import NotFoundError
 
     other = await factories.OrganisationFactory.create()
+
     with pytest.raises(NotFoundError):
         await grade_interaction(interaction_id=finished.id, organisation_id=other.id)
 
 
 def test_tool_results_never_include_what_the_caller_typed_or_said():
-    from apps.interactions.services.grading import build_tool_results
+    from apps.interactions.services.postcall.grading import build_tool_results
 
     results = build_tool_results(
         {
@@ -305,8 +312,9 @@ def test_tool_results_never_include_what_the_caller_typed_or_said():
 @pytest.mark.parametrize("verified", [True, False])
 def test_no_kora_check_is_not_reported_as_a_failed_one(verified):
     """The business's own tool may have confirmed the person instead."""
+
     from apps.interactions.models import Interaction
-    from apps.interactions.services.grading import _context
+    from apps.interactions.services.postcall.grading import _context
 
     context = _context(Interaction(customer_verified=verified))
     assert "customer_passed_identity_check" not in context

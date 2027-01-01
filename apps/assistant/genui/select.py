@@ -54,12 +54,15 @@ def points(value: float | None) -> str | None:
 def duration(seconds: float | None) -> str:
     if seconds is None:
         return "—"
+
     seconds = round(seconds)
     if seconds < 60:
         return f"{seconds}s"
+
     minutes, rest = divmod(seconds, 60)
     if minutes < 60:
         return f"{minutes}m {rest:02d}s"
+
     hours, minutes = divmod(minutes, 60)
     return f"{hours}h {minutes:02d}m"
 
@@ -87,6 +90,7 @@ def bucket_labels(frm: str, to: str, buckets: int) -> list[str]:
     for index in range(buckets):
         at = start + width * index
         labels.append(at.strftime("%H:%M") if hourly else at.strftime("%-d %b"))
+
     return labels
 
 
@@ -138,10 +142,12 @@ def _summary_row(data, args, title, source) -> Piece:
             "good": good(delta.get("avg_handle_seconds"), "down"),
         },
     ]
+
     clean = [
         {key: value for key, value in item.items() if value is not None}
         for item in items
     ]
+
     return Piece("StatRow", {"items": clean, "source": source})
 
 
@@ -150,8 +156,10 @@ def _metric(key: str, label: str, better_when: str, fmt: Callable[[Any], str]):
         value = data["current"][key]
         change = (data.get("delta") or {}).get(key)
         delta = None
+
         if change is not None:
             delta = points(change) if key.endswith("_rate") else f"{change:+,.0f}"
+
         return Piece(
             "MetricCard",
             {
@@ -209,6 +217,12 @@ def _table(columns: list[tuple[str, str, str]], link=None, rows=None):
     shown by ``rows`` (a function of the item) or as they are."""
 
     def build(data, args, title, source) -> Piece:
+        """Fill a table from the lookup's rows.
+
+        Only the columns shown, and the key the row links with, are sent. The rest of
+        each row stays on the server.
+        """
+
         items = data["items"]
         shaped = [rows(item) if rows else item for item in items[:TABLE_ROWS]]
         keep = {key for key, _, _ in columns} | ({link[1]} if link else set())
@@ -225,8 +239,10 @@ def _table(columns: list[tuple[str, str, str]], link=None, rows=None):
             "totalCount": len(items) if len(items) > TABLE_ROWS else None,
             "source": source,
         }
+
         if link:
             props["rowLink"] = {"type": link[0], "key": link[1]}
+
         return Piece("DataTable", props)
 
     return build
@@ -422,6 +438,7 @@ def _change(key: str, delta: float | None) -> str | None:
         return points(delta)
     if key == "avg_handle_seconds":
         return f"{delta:+.0f}s"
+
     return f"{delta:+,.0f}"
 
 
@@ -437,7 +454,9 @@ def _figures_row(data, args, title, source) -> Piece:
             "trend": trend(delta.get(key)),
             "good": good(delta.get(key), better_when),
         }
+
         items.append({k: v for k, v in item.items() if v is not None})
+
     return Piece("StatRow", {"items": items, "source": source})
 
 
@@ -453,18 +472,22 @@ def every_day(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
     end = datetime.fromisoformat(data["to"]) - timedelta(microseconds=1)
     quiet = 0 if key == "conversations" else None
     days = []
+
     while day <= end.date():
         value = found.get(day.isoformat(), {}).get(key, quiet)
         days.append({"label": f"{day:%-d %b}", key: value})
         day += timedelta(days=1)
+
     return days
 
 
 def _group_chart(key: str):
     def build(data, args, title, source) -> Piece:
         groups = data["groups"]
+
         if data["group_by"] == "day":
             groups = every_day(data, key)
+
         label = METRICS[key][0]
         return Piece(
             "Chart",
@@ -501,7 +524,14 @@ def _group_table(data, args, title, source) -> Piece:
 
 
 def _metrics_query(data, args) -> list[Candidate]:
+    """Ways to show a metrics lookup: figures, charts and a table.
+
+    Time groups become lines and other groups become bars. Bars are left out when
+    there are too many to read, and at most two metrics get a chart.
+    """
+
     candidates = []
+
     if data.get("delta") is not None or len(data["metrics"]) > 1:
         candidates.append(
             Candidate(
@@ -512,11 +542,13 @@ def _metrics_query(data, args) -> list[Candidate]:
                 _figures_row,
             )
         )
+
     groups = data.get("groups") or []
     if groups:
         by = data["group_by"].replace("_", " ")
         timed = data["group_by"] in TIME_GROUPS
         shape = "line" if timed else "bar"
+
         if timed or len(groups) <= MAX_BARS:
             for key in data["metrics"][:2]:
                 label = METRICS[key][0]
@@ -528,11 +560,13 @@ def _metrics_query(data, args) -> list[Candidate]:
                         _group_chart(key),
                     )
                 )
+
         candidates.append(
             Candidate(
                 "table", f"table of the figures by {by}", f"By {by}", _group_table
             )
         )
+
     return candidates
 
 
@@ -551,12 +585,15 @@ def excerpt_lines(text: str, query: str) -> tuple[list[dict[str, str]], int | No
             lines.append({"speaker": match.group(1), "text": match.group(2)})
         elif line.strip():
             lines.append({"text": line.strip()})
+
     if not lines:
         return [], None
+
     # The same line the search tool timed as t_match.
     best = best_line([line["text"] for line in lines], query)
     start = max(0, min((best or 0) - 2, len(lines) - EXCERPT_LINES))
     shown = lines[start : start + EXCERPT_LINES]
+
     return shown, None if best is None else best - start
 
 
@@ -588,6 +625,7 @@ def _matched_conversations(data, args, title, source) -> Piece:
     seen: dict[str, dict[str, Any]] = {}
     for item in data["items"]:
         seen.setdefault(item["interaction_id"], item | {"id": item["interaction_id"]})
+
     return _interaction_list({"items": list(seen.values())}, {}, title, source)
 
 
@@ -603,6 +641,7 @@ def _semantic_search(data, args) -> list[Candidate]:
         for item in data["items"]
         if item["kind"] in {"transcript", "messages"}
     ][:EXCERPTS]
+
     candidates.append(
         Candidate(
             "list",
@@ -670,6 +709,8 @@ LIVE_CARDS = 3
 
 
 def _live_props(item: dict[str, Any], as_of: str | None, source: str) -> dict:
+    """Props for the live conversation card, without the empty ones."""
+
     state = item.get("summary") or {}
     recent = item.get("recent_lines") or []
     props = {
@@ -696,6 +737,7 @@ def _live_props(item: dict[str, Any], as_of: str | None, source: str) -> dict:
         "asOf": as_of,
         "source": source,
     }
+
     return {key: value for key, value in props.items() if value is not None}
 
 
@@ -780,6 +822,7 @@ def _floor(data, args) -> list[Candidate]:
         )
         for number, item in enumerate(flagged[:LIVE_CARDS], start=1)
     ]
+
     if data["live"]:
         candidates.append(
             Candidate(
@@ -789,6 +832,7 @@ def _floor(data, args) -> list[Candidate]:
                 _live_table,
             )
         )
+
     return candidates
 
 
@@ -888,6 +932,7 @@ def _reasons(data, args) -> list[Candidate]:
                 _bars("label", "count", "Escalations", "conversations"),
             )
         ]
+
     return [
         Candidate(
             "table",
@@ -907,6 +952,7 @@ def _reasons(data, args) -> list[Candidate]:
 
 def _by_agent(data, args) -> list[Candidate]:
     candidates = []
+
     if len(data["items"]) <= MAX_BARS:
         candidates += [
             Candidate(
@@ -936,11 +982,13 @@ def _by_agent(data, args) -> list[Candidate]:
                 ),
             ),
         ]
+
     candidates.append(
         Candidate(
             "table", "table of every AI agent's figures", "AI agents", AGENT_TABLE
         )
     )
+
     return candidates
 
 
@@ -1082,7 +1130,9 @@ def _day_label(value: Any) -> str:
 
     if not value:
         return "—"
+
     text = str(value)
+
     try:
         from datetime import datetime as _dt
 
@@ -1150,6 +1200,7 @@ def _campaign_stats(data, args) -> list[Candidate]:
         )
 
     found = [Candidate("stat_row", "row of the campaign's totals", "", row)]
+
     if len(data.get("items") or []) > 1:
         found.append(
             Candidate(
@@ -1159,6 +1210,7 @@ def _campaign_stats(data, args) -> list[Candidate]:
                 chart,
             )
         )
+
     return found
 
 
@@ -1196,8 +1248,10 @@ def _forecast(data, args) -> list[Candidate]:
             "burnPerDay": f"{data['burn_per_day']:,} credits",
             "source": source,
         }
+
         if data.get("run_out_date"):
             props["runOutDate"] = data["run_out_date"]
+
         return Piece("BillingSummary", props)
 
     return [
@@ -1231,6 +1285,7 @@ def _usage(data, args) -> list[Candidate]:
         )
 
     found = []
+
     if data.get("items"):
         found.append(
             Candidate(
@@ -1242,6 +1297,7 @@ def _usage(data, args) -> list[Candidate]:
                 ),
             )
         )
+
     if any(day["credits"] for day in data.get("ask_kora_by_day") or []):
         found.append(
             Candidate(
@@ -1251,6 +1307,7 @@ def _usage(data, args) -> list[Candidate]:
                 chart,
             )
         )
+
     return found
 
 
@@ -1422,6 +1479,7 @@ def candidates_for(tool: str, data: Any, args: dict[str, Any]) -> list[Candidate
         return []
     if "items" in data and not data["items"]:
         return []
+
     try:
         return offer(data, args)
     except KeyError, TypeError, ValueError:

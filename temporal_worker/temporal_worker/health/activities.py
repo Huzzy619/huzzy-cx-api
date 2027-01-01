@@ -15,4 +15,5 @@ async def ping(token: str, delay_seconds: int) -> str:
         await asyncio.sleep(1)
         remaining -= 1
         activity.heartbeat(remaining)
+
     return f"pong:{token}"

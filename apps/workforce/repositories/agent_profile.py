@@ -1,3 +1,5 @@
+"""Database access for agent profiles and teams."""
+
 from django.db.models import Count
 
 from apps.common.base_repository import BaseRepository

@@ -13,12 +13,12 @@ from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import NoArgs, ToolContext
 from apps.common.exceptions import NotFoundError
 from apps.common.permissions import Permission
-from apps.voice_agents.services import studio
 from apps.voice_agents.services.control import (
     GetVoiceAgentService,
     ListVoiceAgentsService,
 )
-from apps.voice_agents.services.studio_operations import ListSuiteRunsService
+from apps.voice_agents.services.studio import drafts as studio
+from apps.voice_agents.services.studio.operations import ListSuiteRunsService
 
 STUDIO = "apps.voice_agents.views.studio"
 VOICE_AGENTS = {"permission": Permission.VOICE_AGENTS_READ}
@@ -211,12 +211,15 @@ async def suite_results(ctx: ToolContext, args: AgentArgs) -> dict:
     mirrors=f"{STUDIO}.get_draft",
 )
 async def get_voice_agent_settings(ctx: ToolContext, args: AgentArgs) -> dict:
+    """An agent's settings, from its draft when there is one, else from what is live."""
+
     agent = await voice_agent(ctx, args.voice_agent_id)
     state = await studio.studio_state(voice_agent=agent)
     version = state["draft"] or state["live"]
     config = dict(version.config or {}) if version else {}
     escalation = config.get("escalation_config") or {}
     name_of = await ability_names(ctx.organisation_id)
+
     return {
         "agent": agent.name,
         "from": "draft" if state["draft"] else "live" if version else "nothing saved",

@@ -94,15 +94,18 @@ def instruction_problems(system_prompt: str, tools: list[str]) -> list[str]:
     """Why these instructions can't be a template, in words for the admin."""
 
     problems = []
+
     if not system_prompt.strip().lower().startswith("you are"):
         problems.append('Start the instructions with who the agent is: "You are…".')
     if len(system_prompt) > PROMPT_MAX:
         problems.append(f"Keep the instructions under {PROMPT_MAX:,} characters.")
+
     for name in sorted(tools_named_in(system_prompt, APPROVED_TOOL_NAMES - set(tools))):
         label = STARTING_ABILITIES.get(name, (name, ""))[0]
         problems.append(
             f'The instructions mention "{name}", but "{label}" is not ticked.'
         )
+
     return problems
 
 

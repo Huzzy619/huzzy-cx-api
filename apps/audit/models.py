@@ -131,8 +131,10 @@ def _audit_kwargs(
         "occurred_at": timezone.now(),
         "metadata": metadata or {},
     }
+
     if correlation_id is not None:
         kwargs["correlation_id"] = correlation_id
+
     return kwargs
 
 

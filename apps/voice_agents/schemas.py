@@ -167,6 +167,7 @@ class EscalationConfig(BaseModel):
             return None
         if _TRANSFER_TARGET.fullmatch(value):
             return value
+
         raise ValueError(
             "Use an E.164 number such as +2348031234567, or a tel: or sip: URI."
         )
@@ -241,6 +242,7 @@ class VoiceAgentConfig(BaseModel):
         unknown = set(self.tools) - APPROVED_TOOL_NAMES
         if unknown:
             raise ValueError(f"Unsupported tools: {sorted(unknown)}")
+
         # A sub-agent may use platform tools and the agent's own integrations.
         known = APPROVED_TOOL_NAMES | set(self.integration_tools)
         for sub in self.sub_agents:

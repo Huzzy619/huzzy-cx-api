@@ -14,8 +14,10 @@ from apps.interactions.models import Interaction
 from apps.messaging.models import MessagingChannel
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion, VoiceSession
 from apps.voice_agents.schemas import VERIFICATION_REQUIRED_TOOLS
-from apps.voice_agents.services.identity_methods import apply_identity_choice_now
-from apps.voice_agents.services.session_init import get_active_voice_agent
+from apps.voice_agents.services.sessions.identity_methods import (
+    apply_identity_choice_now,
+)
+from apps.voice_agents.services.sessions.initialisation import get_active_voice_agent
 
 TEXT_ENGINE = "text"
 LEFT_TO_WORKFLOW = "workflow_continues"
@@ -48,6 +50,7 @@ def _answering_version(
     pinned = _workflow_version(interaction)
     if pinned is not None:
         return pinned
+
     agent = answering_agent(channel)
     return agent.active_version if agent else None
 
@@ -56,6 +59,7 @@ def _workflow_version(interaction: Interaction) -> VoiceAgentVersion | None:
     version_id = (interaction.metadata or {}).get("workflow_agent_version_id")
     if not version_id:
         return None
+
     return VoiceAgentVersion.objects.filter(
         pk=version_id,
         voice_agent__organisation_id=interaction.organisation_id,
@@ -76,6 +80,7 @@ def open_text_session(*, interaction_id, channel_id) -> VoiceSession | None:
         .select_related("organisation")
         .get(pk=interaction_id)
     )
+
     session = (
         VoiceSession.objects.select_related("voice_agent_version", "interaction")
         .filter(interaction=interaction, engine_provider=TEXT_ENGINE)
@@ -83,10 +88,12 @@ def open_text_session(*, interaction_id, channel_id) -> VoiceSession | None:
         .order_by("-created_at")
         .first()
     )
+
     run_id, node_id = _workflow_step(interaction)
     if session is not None and session.workflow_run_id == run_id:
         if session.workflow_node_id == node_id:
             return session
+
     channel = MessagingChannel.objects.select_related(
         "organisation", "contact_centre"
     ).get(pk=channel_id)
@@ -95,6 +102,7 @@ def open_text_session(*, interaction_id, channel_id) -> VoiceSession | None:
         return None
     if session is not None:
         close_text_session(session, reason="workflow_moved_on")
+
     return _start(interaction, version, run_id=run_id, node_id=node_id)
 
 
@@ -102,6 +110,7 @@ def _workflow_step(interaction: Interaction) -> tuple[UUID | None, str]:
     metadata = interaction.metadata or {}
     if not metadata.get("workflow_agent_version_id"):
         return None, ""
+
     run_id = metadata.get("workflow_run_id")
     return (
         UUID(str(run_id)) if run_id else None,
@@ -134,7 +143,9 @@ def _start(
         workflow_node_id=node_id,
         started_at=timezone.now(),
     )
+
     apply_identity_choice_now(session, interaction)
+
     record_audit_event(
         organisation=interaction.organisation,
         actor_type="system",
@@ -143,6 +154,7 @@ def _start(
         resource_id=str(session.id),
         metadata={"voice_agent_version_id": str(version.id)},
     )
+
     return session
 
 

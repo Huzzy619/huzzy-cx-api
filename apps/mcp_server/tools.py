@@ -69,21 +69,34 @@ class KoraTool(Tool):
             ),
             auth=_allowed(spec),
         )
+
         tool._spec = spec
+
         return tool
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        """Run a tool for a connected app, with the access of the person who signed in.
+
+        Access is checked on every call, so losing a role takes effect at once. Tools
+        that change things only make a draft for the person to approve in Kora. Results
+        are redacted, and unexpected errors are logged and answered with a safe
+        message.
+        """
+
         spec = self._spec
         token = get_access_token()
         principal = principal_of(token) if token else None
         scope = await scope_for(spec, principal) if principal else None
         if token is None or principal is None or scope is None:
             raise ToolError("This person isn't allowed to use that.")
+
         try:
             args = spec.args_model.model_validate(arguments)
         except ValidationError as error:
             raise ToolError(_what_to_fix(error)) from None
+
         context = ToolContext(principal, scope, token.claims["timezone"])
+
         try:
             if is_draft(spec):
                 data = await asyncio.wait_for(
@@ -100,6 +113,7 @@ class KoraTool(Tool):
             if not isinstance(error, Http404 | HttpError | KoraError | TimeoutError):
                 logger.exception("connected app tool failed tool=%s", spec.name)
             raise ToolError(error_message(error)) from None
+
         safe = redact_result(_with_full_links(data)).value
         return ToolResult(content=for_model(safe, Permitted(spec, scope)))
 
@@ -123,6 +137,7 @@ async def make_draft(spec: ToolSpec, context: ToolContext, args: Any, *, app_id:
     """Check the draft, then make it, once however often the app retries."""
 
     assert spec.write is not None
+
     if spec.name in SAFE_TO_REPEAT:
         await spec.write.dry_run(context, args)
         return await spec.write.execute(context, args, f"mcp:{uuid4()}")
@@ -136,8 +151,10 @@ async def make_draft(spec: ToolSpec, context: ToolContext, args: Any, *, app_id:
         made = await spec.write.observe(context, args, f"mcp:{digest}:{recent}")
         if made is not None:
             return {**made, "note": "Already made a moment ago, so not made again."}
+
     if not await cache.aadd(f"mcp-draft:{digest}", 1, timeout=DRAFT_TIMEOUT_SECONDS):
         raise StepBlocked("This draft is already being made. Check again shortly.")
+
     try:
         await spec.write.dry_run(context, args)
         return await spec.write.execute(context, args, f"mcp:{digest}:{window}")
@@ -162,11 +179,13 @@ def _parameters(spec: ToolSpec) -> dict[str, Any]:
             return {key: plain(item) for key, item in value.items()}
         if isinstance(value, list):
             return [plain(item) for item in value]
+
         return _PLAN_REFERENCE.sub("", value) if isinstance(value, str) else value
 
     schema = plain(spec.args_model.model_json_schema())
     schema.pop("title", None)
     schema.pop("description", None)
+
     return schema
 
 
@@ -188,6 +207,8 @@ def _with_full_links(value: Any) -> Any:
             else _with_full_links(item)
             for key, item in value.items()
         }
+
     if isinstance(value, list | tuple):
         return [_with_full_links(item) for item in value]
+
     return value

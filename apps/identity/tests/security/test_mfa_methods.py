@@ -10,7 +10,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from apps.identity.models import MfaFactor, OrganisationMembership, WebAuthnCredential
-from apps.identity.services import mfa
+from apps.identity.services.factors import mfa
 from apps.notifications.messaging.email.handlers.console_sender import (
     outbox as email_outbox,
 )
@@ -43,11 +43,15 @@ def _isolate():
     cache.clear()
     email_outbox.clear()
     sms_outbox.clear()
+
     with (
         override_settings(**SETTINGS),
-        mock.patch("apps.identity.services.otp.generate_code", return_value=CODE),
+        mock.patch(
+            "apps.identity.services.factors.otp.generate_code", return_value=CODE
+        ),
     ):
         yield
+
     cache.clear()
 
 
@@ -58,6 +62,7 @@ def member(db):
     factories.MembershipFactory(
         organisation=organisation, user=user, role=OrganisationMembership.Role.ADMIN
     )
+
     return user, organisation
 
 
@@ -141,11 +146,13 @@ async def test_login_with_totp_and_legacy_field(member):
     secret = await aenroll_totp(user)
     challenge = await _login(user)
     assert challenge["mfa_required"] is True
+
     response = await _post(
         _anonymous(),
         "/api/v1/auth/mfa/challenge",
         {"temp_token": challenge["temp_token"], "totp_code": totp_code(secret)},
     )
+
     assert response.status_code == 200
     assert response.json()["access_token"]
 
@@ -168,11 +175,13 @@ async def test_email_factor_enrol_and_login(member):
     challenge = await _login(user)
     assert challenge["methods"] == ["email"]
     assert challenge["masked_email"]
+
     sent = await _post(
         _anonymous(),
         "/api/v1/auth/mfa/send",
         {"temp_token": challenge["temp_token"], "method": "email"},
     )
+
     assert sent.status_code == 200
     assert email_outbox[-1].recipient_list == [user.email]
 
@@ -181,12 +190,15 @@ async def test_email_factor_enrol_and_login(member):
         "/api/v1/auth/mfa/verify",
         {"temp_token": challenge["temp_token"], "method": "email", "code": "999999"},
     )
+
     assert wrong.status_code == 401
+
     ok = await _post(
         _anonymous(),
         "/api/v1/auth/mfa/verify",
         {"temp_token": challenge["temp_token"], "method": "email", "code": CODE},
     )
+
     assert ok.status_code == 200
     assert ok.json()["access_token"]
 
@@ -208,17 +220,21 @@ async def test_sms_factor_enrol_and_login(member):
     challenge = await _login(user)
     assert challenge["methods"] == ["sms"]
     assert challenge["masked_phone"].endswith("78")
+
     await _post(
         _anonymous(),
         "/api/v1/auth/mfa/send",
         {"temp_token": challenge["temp_token"], "method": "sms"},
     )
+
     assert sms_outbox[-1][0] == "+2348012345678"
+
     ok = await _post(
         _anonymous(),
         "/api/v1/auth/mfa/verify",
         {"temp_token": challenge["temp_token"], "method": "sms", "code": CODE},
     )
+
     assert ok.status_code == 200
 
 
@@ -231,6 +247,7 @@ async def test_cannot_send_code_for_method_not_set_up(member):
         "/api/v1/auth/mfa/send",
         {"temp_token": challenge["temp_token"], "method": "sms"},
     )
+
     assert response.status_code == 400
 
 
@@ -258,11 +275,13 @@ async def test_passkey_registration_and_login(member):
         await _post(client, "/api/v1/auth/me/mfa/passkeys/register/options")
     ).json()
     assert options["rp"]["id"] == "localhost"
+
     registered = await _post(
         client,
         "/api/v1/auth/me/mfa/passkeys/register/verify",
         {"credential": authenticator.register(options), "name": "MacBook"},
     )
+
     assert registered.status_code == 200, registered.content
     assert registered.json()["label"] == "MacBook"
     stored = await WebAuthnCredential.objects.aget(user=user)
@@ -270,6 +289,7 @@ async def test_passkey_registration_and_login(member):
 
     challenge = await _login(user)
     assert challenge["methods"] == ["passkey"]
+
     login_options = (
         await _post(
             _anonymous(),
@@ -277,7 +297,9 @@ async def test_passkey_registration_and_login(member):
             {"temp_token": challenge["temp_token"]},
         )
     ).json()
+
     assert login_options["allowCredentials"][0]["id"] == authenticator.credential_b64
+
     verified = await _post(
         _anonymous(),
         "/api/v1/auth/mfa/passkey/verify",
@@ -286,6 +308,7 @@ async def test_passkey_registration_and_login(member):
             "credential": authenticator.assert_(login_options),
         },
     )
+
     assert verified.status_code == 200, verified.content
     assert verified.json()["access_token"]
     await stored.arefresh_from_db()
@@ -304,18 +327,21 @@ async def test_passkey_assertion_with_wrong_challenge_is_rejected(member):
         "/api/v1/auth/me/mfa/passkeys/register/verify",
         {"credential": authenticator.register(options)},
     )
+
     challenge = await _login(user)
     await _post(
         _anonymous(),
         "/api/v1/auth/mfa/passkey/options",
         {"temp_token": challenge["temp_token"]},
     )
+
     forged = authenticator.assert_({"challenge": "bm90LXRoZS1jaGFsbGVuZ2U"})
     response = await _post(
         _anonymous(),
         "/api/v1/auth/mfa/passkey/verify",
         {"temp_token": challenge["temp_token"], "credential": forged},
     )
+
     assert response.status_code == 401
 
 
@@ -331,6 +357,7 @@ async def test_passkey_from_wrong_origin_is_rejected(member):
         "/api/v1/auth/me/mfa/passkeys/register/verify",
         {"credential": phishing.register(options)},
     )
+
     assert response.status_code >= 400
     assert not await WebAuthnCredential.objects.filter(user=user).aexists()
 
@@ -392,6 +419,7 @@ async def test_other_users_factor_is_not_found(member):
         f"/api/v1/auth/me/mfa/{factor.id}/remove",
         {"password": PASSWORD},
     )
+
     assert response.status_code == 404
 
 
@@ -428,6 +456,7 @@ async def test_confirming_a_factor_clears_the_snooze(member):
         "/api/v1/auth/me/mfa/totp/confirm",
         {"code": totp_code(setup.json()["secret"])},
     )
+
     await user.arefresh_from_db()
     assert user.mfa_prompt_snoozed_until is None
     assert user.mfa_prompt_skip_count == 0
@@ -455,11 +484,13 @@ async def test_confirm_factor_rolls_back_when_activation_fails(member):
     user, _ = member
     await aenroll_totp(user)
     pending = await MfaFactor.objects.acreate(user=user, kind=MfaFactor.Kind.TOTP)
+
     with (
         mock.patch.object(mfa, "activate_factor", side_effect=RuntimeError("boom")),
         pytest.raises(RuntimeError),
     ):
         await mfa._confirm_factor(user, pending)
+
     # The old confirmed factor survives because the delete rolled back.
     assert await MfaFactor.objects.filter(
         user=user, kind=MfaFactor.Kind.TOTP, confirmed_at__isnull=False

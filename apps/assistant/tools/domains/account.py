@@ -41,7 +41,9 @@ LIMIT = 25
     mirrors="apps.messaging.views.channels.list_channels",
 )
 async def messaging_channels(ctx: ToolContext, args: NoArgs) -> dict:
-    channels = await connect.list_channels(organisation_id=ctx.organisation_id)
+    channels = await connect.list_channels(
+        organisation_id=UUID(str(ctx.organisation_id))
+    )
     return {
         "items": [
             {
@@ -139,6 +141,7 @@ async def support_case(ctx: ToolContext, args: CaseArgs) -> dict:
         )
     except NotFoundError:
         raise NotFoundError("Support case not found.") from None
+
     return {
         "id": str(row.id),
         "reference": row.reference,

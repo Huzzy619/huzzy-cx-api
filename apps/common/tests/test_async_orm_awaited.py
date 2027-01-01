@@ -57,17 +57,21 @@ def _unawaited(path: Path) -> list[str]:
             continue
         if node.func.attr not in ASYNC_ORM:
             continue
+
         parent = parents.get(node)
         # A lambda's body is its return value (e.g. a thunk handed to a guard).
         if isinstance(parent, (ast.Await, ast.Return, ast.Lambda)):
             continue
+
         if (
             isinstance(parent, ast.Call)
             and getattr(parent.func, "attr", getattr(parent.func, "id", ""))
             in SCHEDULERS
         ):
             continue
+
         found.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+
     return found
 
 
@@ -80,4 +84,5 @@ def test_async_orm_calls_are_awaited():
             offenders += _unawaited(path)
         except SyntaxError:
             continue
+
     assert not offenders, "Un-awaited async ORM calls:\n" + "\n".join(offenders)

@@ -20,7 +20,7 @@ from apps.messaging.models import (
     MessageAsset,
     MessagingChannel,
 )
-from apps.messaging.services.desk_uploads import sniff
+from apps.messaging.services.attachments.desk_uploads import sniff
 from apps.notifications.messaging.push.handlers.console import sent as push_sent
 from apps.routing.services import request_human_handoff, timeout_assignment
 from testkit import factories
@@ -53,7 +53,9 @@ def _env():
             "apps.agents.services.desk_messaging.require_plan_entitlement",
             return_value=None,
         ),
-        mock.patch("apps.messaging.services.desk_uploads._put", return_value=None),
+        mock.patch(
+            "apps.messaging.services.attachments.desk_uploads._put", return_value=None
+        ),
     ):
         yield
 
@@ -73,12 +75,14 @@ async def _agent(organisation, queue):
         user=user,
         role=OrganisationMembership.Role.AGENT,
     )
+
     agent = await factories.AgentProfileFactory.create(
         organisation=organisation, membership=membership
     )
     await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
+
     return user, agent
 
 
@@ -88,9 +92,11 @@ async def _phone(user, *, register=True) -> AuthenticatedTestAsyncClient:
         json={"email": user.email, "password": PASSWORD},
         headers=_mobile(),
     )
+
     assert response.status_code == 200, response.content
     access = response.json()["access_token"]
     client = AuthenticatedTestAsyncClient(token=access)
+
     if register:
         registered = await client.put(
             "/api/v1/notifications/devices",
@@ -98,6 +104,7 @@ async def _phone(user, *, register=True) -> AuthenticatedTestAsyncClient:
             headers=_mobile(),
         )
         assert registered.status_code == 200, registered.content
+
     return client
 
 
@@ -107,6 +114,7 @@ async def _available(client, organisation):
         json={"status": "available"},
         headers=_mobile(),
     )
+
     assert response.status_code == 200, response.content
     return response.json()
 
@@ -204,10 +212,12 @@ async def test_voice_offers_ring_instead_of_the_digital_push(
 ):
     """M08: voice offers go through the ring path (apps.routing.rings). This iPhone has
     no VoIP token, so its ring is the notification fallback."""
+
     from apps.routing.models import RingAttempt
 
     user, _agent_profile = await _agent(organisation, queue)
     await _available(await _phone(user), organisation)
+
     interaction = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -288,6 +298,7 @@ async def _simulated_thread(organisation, contact_centre, channel_connection):
         name="WA",
         status=MessagingChannel.Status.ACTIVE,
     )
+
     interaction = await _whatsapp(
         organisation,
         contact_centre,
@@ -298,6 +309,7 @@ async def _simulated_thread(organisation, contact_centre, channel_connection):
         is_simulation=True,
         metadata={"messaging_channel_id": str(channel.id)},
     )
+
     from django.utils import timezone
 
     now = timezone.now()
@@ -309,6 +321,7 @@ async def _simulated_thread(organisation, contact_centre, channel_connection):
         window_started_at=now - timedelta(hours=1),
         window_expires_at=now + timedelta(hours=2),
     )
+
     return interaction
 
 
@@ -327,6 +340,7 @@ async def test_photo_upload_then_send_attaches_it_to_the_message(
         FILES={"file": _file("card.png", PNG)},
         headers=_mobile(),
     )
+
     assert uploaded.status_code == 201, uploaded.content
     upload = uploaded.json()
     assert upload["kind"] == "image" and upload["mime_type"] == "image/png"
@@ -336,6 +350,7 @@ async def test_photo_upload_then_send_attaches_it_to_the_message(
         json={"body": "Here is the form", "upload_id": upload["upload_id"]},
         headers={**_mobile(), "Idempotency-Key": "m06-send-photo-1"},
     )
+
     assert sent.status_code == 200, sent.content
 
     thread = (await phone.get(f"{base}/conversation", headers=_mobile())).json()
@@ -350,6 +365,7 @@ async def test_photo_upload_then_send_attaches_it_to_the_message(
         json={"body": "again", "upload_id": upload["upload_id"]},
         headers=_mobile(),
     )
+
     assert reused.status_code == 404  # an upload is sent once
 
 

@@ -56,20 +56,23 @@ async def _load(organisation_id, agent_id) -> dict[str, Surface]:
             out[sid] = Surface(**value)
         except TypeError:
             continue
+
     return out
 
 
 async def _describe(device_session_id: str) -> tuple[str, str, str, bool] | None:
     from apps.identity.models import DeviceSession
     from apps.notifications.models import PushDevice
-    from apps.notifications.services.push import app_environment
+    from apps.notifications.services.delivery.push import app_environment
 
     session = await DeviceSession.objects.filter(
         pk=device_session_id, revoked_at__isnull=True
     ).afirst()
     if session is None:
         return None
+
     push = False
+
     if session.kind == DeviceSession.Kind.MOBILE:
         push = await PushDevice.objects.filter(
             device_session_id=session.pk,
@@ -77,6 +80,7 @@ async def _describe(device_session_id: str) -> tuple[str, str, str, bool] | None
             token_kind=PushDevice.TokenKind.FCM,
             app_environment=app_environment(),
         ).aexists()
+
     name = session.name or ("Phone" if session.kind == "mobile" else "Browser")
     return session.kind, session.platform, name, push
 
@@ -86,9 +90,11 @@ async def record_surface(*, organisation_id, agent_id, device_session_id) -> Non
 
     if not device_session_id:
         return
+
     described = await _describe(str(device_session_id))
     if described is None:
         return
+
     kind, platform, name, push = described
     surfaces = await _load(organisation_id, agent_id)
     surfaces[str(device_session_id)] = Surface(
@@ -99,6 +105,7 @@ async def record_surface(*, organisation_id, agent_id, device_session_id) -> Non
         seen=time.time(),
         push=push,
     )
+
     now = time.time()
     live = {sid: s for sid, s in surfaces.items() if s.remaining(now) > 0}
     await cache.aset(
@@ -112,6 +119,7 @@ async def live_surfaces(*, organisation_id, agent_id) -> list[Surface]:
     now = time.time()
     surfaces = await _load(organisation_id, agent_id)
     live = [s for s in surfaces.values() if s.remaining(now) > 0]
+
     return sorted(live, key=lambda s: (s.kind != "mobile", s.name))
 
 

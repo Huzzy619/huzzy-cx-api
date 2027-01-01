@@ -83,11 +83,13 @@ class MyAgentProfileService(BaseService):
     async def process(self, *args: Any, **kwargs: Any) -> AgentProfile | None:
         if not self.user_id:
             return None
+
         profile = await agent_profile_repository.afor_principal(
             organisation_id=self.organisation_id, user_id=self.user_id
         )
         if profile is None:
             return None
+
         return await agent_profile_repository.in_organisation(
             organisation_id=self.organisation_id, profile_id=profile.id
         )

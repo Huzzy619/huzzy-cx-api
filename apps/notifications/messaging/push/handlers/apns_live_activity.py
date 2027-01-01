@@ -45,6 +45,7 @@ def live_activity_request(
         "apns-topic": f"{bundle_id}.push-type.liveactivity",
         "apns-priority": str(priority),
     }
+
     return f"{host}/3/device/{token}", headers, body
 
 
@@ -56,6 +57,7 @@ class ApnsLiveActivityHandler:
             token=token, app_environment=app_environment, body=body, priority=priority
         )
         headers["authorization"] = f"bearer {apns_voip._provider_token()}"
+
         try:
             with httpx.Client(http2=True, timeout=10.0) as client:
                 response = client.post(
@@ -63,13 +65,16 @@ class ApnsLiveActivityHandler:
                 )
         except httpx.HTTPError as exc:
             raise ProviderError(str(exc)) from exc
+
         if response.status_code == 200:
             return response.headers.get("apns-id", "")
+
         reason = apns_voip._reason(response)
         if response.status_code == 410 or reason in apns_voip.DEAD_TOKEN_REASONS:
             raise InvalidPushToken(f"apns {response.status_code} {reason}")
         if reason in {"ExpiredProviderToken", "InvalidProviderToken"}:
             cache.delete(apns_voip.TOKEN_CACHE_KEY)
+
         raise ProviderError(f"apns {response.status_code} {reason}")
 
 

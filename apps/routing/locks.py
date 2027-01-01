@@ -64,8 +64,10 @@ async def reserve_agent(
             str(interaction_id),
             str(lock_ttl),
         )
+
     ok = int(result[0]) == 1
     reason = str(result[1])
+
     return ok, reason
 
 
@@ -83,6 +85,7 @@ async def unlock_agent(
             str(interaction_id),
             str(idle_score),
         )
+
     return int(result) == 1
 
 
@@ -101,6 +104,7 @@ async def write_available(
             mapping={"state": "available", "updated_at": str(idle_score)},
         )
         await client.expire(presence_key(agent_id), ttl_seconds)
+
         for queue_id in queue_ids:
             await client.zadd(queue_key(queue_id), {str(agent_id): idle_score})
 
@@ -114,6 +118,7 @@ async def write_unavailable(
         else:
             await client.hset(presence_key(agent_id), mapping={"state": state})
             await client.expire(presence_key(agent_id), ttl_seconds)
+
         for queue_id in queue_ids:
             await client.zrem(queue_key(queue_id), str(agent_id))
 

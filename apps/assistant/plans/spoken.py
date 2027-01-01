@@ -153,6 +153,7 @@ def normalise(utterance: str) -> str:
     text = utterance.lower().replace("’", "'")
     text = re.sub(r"[^a-z' ]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
+
     # Politeness at the end changes nothing.
     return re.sub(r"( thanks| thank you)$", "", text).strip()
 
@@ -165,6 +166,7 @@ def by_phrase(utterance: str) -> Decision | None:
         return "reject"
     if text in APPROVE:
         return "approve"
+
     return None
 
 
@@ -206,6 +208,7 @@ async def model_judge(utterance: str, plan_title: str) -> Decision:
             HumanMessage(content=utterance[:300]),
         ]
     )
+
     return verdict.decision if verdict.confident else "other"
 
 
@@ -219,10 +222,12 @@ async def classify(
         return phrase
     if is_unclear(utterance):
         return "other"
+
     try:
         decision = await (judge or model_judge)(utterance, plan_title)
         if decision == "approve" and not AFFIRMING & set(normalise(utterance).split()):
             return "other"
+
         return decision
     except Exception:  # noqa: BLE001 - a failed judgment must never approve
         logger.warning("Spoken decision model failed", exc_info=True)
@@ -235,15 +240,19 @@ def needs_tap_reason(
     """Why this plan can't be approved by voice, or "" when it can."""
 
     included = [step for step in steps if step.included]
+
     if plan.origin != AssistantPlan.Origin.CHAT:
         return "This one is approved on its card."
     if plan.needs_step_up:
         return "This one needs you to confirm it's you, so tap approve."
+
     if any(step.risk != PlanStep.Risk.LOW for step in included):
         return (
             "This changes things for customers or needs another person's "
             "approval, so tap approve."
         )
+
     if any(step.tool_name in high_risk_tools for step in included):
         return "Your organisation sends this for approval, so tap approve."
+
     return ""

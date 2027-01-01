@@ -1,3 +1,5 @@
+"""Sends email through the MailerSend API."""
+
 import logging
 import re
 
@@ -22,6 +24,7 @@ class MailerSender(HttpEmailSender):
         api_key = str(getattr(settings, "MAILERSEND_API_KEY", "") or "")
         if not api_key:
             raise ProviderNotConfiguredError("MAILERSEND_API_KEY is not set.")
+
         body = {
             "from": {"email": message.from_email, "name": message.from_name},
             "to": [{"email": recipient} for recipient in message.recipient_list],
@@ -29,21 +32,25 @@ class MailerSender(HttpEmailSender):
             "html": message.html,
             "text": message.text,
         }
+
         if message.reply_to_email:
             body["reply_to"] = {
                 "email": message.reply_to_email,
                 "name": message.reply_to_name or message.from_name,
             }
+
         logger.info(
             "MailerSend request prepared recipient_count=%s has_html=%s has_text=%s",
             len(message.recipient_list),
             bool(message.html),
             bool(message.text),
         )
+
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
+
         return provider_url("MAILERSEND_API_URL", self.API_URL), headers, body
 
     def message_id(self, response: httpx.Response) -> str:
@@ -64,4 +71,5 @@ class MailerSender(HttpEmailSender):
                 response.status_code,
                 detail,
             )
+
         return super().check(response)

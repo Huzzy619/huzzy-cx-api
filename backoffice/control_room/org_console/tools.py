@@ -31,6 +31,7 @@ def handle_org_lookup(ctx: PanelToolContext) -> PanelToolResult:
     query = str((ctx.inputs or {}).get("query") or "").strip()
     if not query:
         return PanelToolResult(success=False, message="query is required", data={})
+
     orgs = list(services.search_organisations(query, limit=20))
     data = [
         {
@@ -42,6 +43,7 @@ def handle_org_lookup(ctx: PanelToolContext) -> PanelToolResult:
         }
         for o in orgs
     ]
+
     return PanelToolResult(
         success=True,
         message=f"Found {len(data)} organisation(s).",
@@ -76,6 +78,7 @@ def handle_interaction_lookup(ctx: PanelToolContext) -> PanelToolResult:
             message="Interaction not found.",
             data={},
         )
+
     payload = services.interaction_investigation(interaction)
     data = {
         "id": str(interaction.id),
@@ -89,6 +92,7 @@ def handle_interaction_lookup(ctx: PanelToolContext) -> PanelToolResult:
         "recording_count": len(payload["recordings"]),
         "event_count": len(payload["events"]),
     }
+
     return PanelToolResult(
         success=True,
         message="Interaction snapshot loaded.",

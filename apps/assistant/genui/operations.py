@@ -39,8 +39,10 @@ def create_surface(
         "catalogId": catalog_id,
         "components": components,
     }
+
     if data_model is not None:
         payload["dataModel"] = data_model
+
     return {"version": A2UI_VERSION, "createSurface": payload}
 
 

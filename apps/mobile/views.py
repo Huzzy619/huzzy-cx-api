@@ -26,7 +26,10 @@ router = Router(tags=["mobile"], auth=UniversalAuthBearer(allow_api_keys=False))
 @router.get("/home", response=HomeOut)
 @require_permission(Permission.ANALYTICS_READ)
 async def get_home(request, period: Period = "today"):
-    """Owner and admin Home in one small response."""
+    """Owner and admin Home in one small response.
+
+    Used by: mobile Home.
+    """
 
     return await service.home(request.auth, period)
 
@@ -34,6 +37,11 @@ async def get_home(request, period: Period = "today"):
 @router.get("/reports", response=ReportsOut)
 @require_permission(Permission.ANALYTICS_READ)
 async def get_reports(request, period: Period = "7d"):
+    """A period's results in one small response.
+
+    Used by: mobile Reports.
+    """
+
     return await service.reports(request.auth, period)
 
 
@@ -41,7 +49,10 @@ async def get_reports(request, period: Period = "7d"):
 async def get_widget_summary(
     request, response: HttpResponse, kind: WidgetKind, queue_id: UUID | None = None
 ):
-    """What a home-screen widget shows. Each kind checks its own permission."""
+    """What a home-screen widget shows. Each kind checks its own permission.
+
+    Used by: mobile home-screen widgets, Home and Floor.
+    """
 
     response["Cache-Control"] = "private, max-age=60"
     return await widgets.summary(request.auth, kind, queue_id)

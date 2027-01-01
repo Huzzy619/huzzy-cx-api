@@ -9,7 +9,7 @@ def fake_lago_client(**returns) -> AsyncMock:
     """An ``async with``-able ``LagoClient`` double.
 
     Patch the class to return it, e.g.
-    ``patch("apps.billing.services.usage.LagoClient", return_value=client)``.
+    ``patch("apps.billing.services.lago.usage.LagoClient", return_value=client)``.
     Keyword arguments set the return value of the named client methods.
     """
 
@@ -18,6 +18,7 @@ def fake_lago_client(**returns) -> AsyncMock:
     client.__aexit__.return_value = False
     for method, value in returns.items():
         getattr(client, method).return_value = value
+
     return client
 
 

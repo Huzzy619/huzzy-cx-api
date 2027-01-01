@@ -18,7 +18,7 @@ from apps.customers.repositories import (
     customer_identifier_repository,
     customer_repository,
 )
-from apps.identity.services.otp import mask_email, mask_phone
+from apps.identity.services.factors.otp import mask_email, mask_phone
 from apps.interactions.repositories import interaction_repository
 from apps.organisations.repositories import organisation_repository
 
@@ -38,6 +38,7 @@ def _create_customer(
         external_reference=external_reference,
         email=email,
     )
+
     _add_phone(customer, phone)
     return customer
 
@@ -45,6 +46,7 @@ def _create_customer(
 def _add_phone(customer: Customer, phone: str) -> None:
     if not phone.strip():
         return
+
     normalised = require_phone(
         phone, "Enter a valid phone number, including country code."
     )
@@ -55,6 +57,7 @@ def _add_phone(customer: Customer, phone: str) -> None:
     ).first()
     if owner is not None and owner.customer_id == customer.pk:
         return
+
     try:
         customer_identifier_repository.create(
             organisation_id=customer.organisation_id,
@@ -79,11 +82,15 @@ def update_customer(
     )
     if customer is None:
         raise NotFoundError("Customer not found.")
+
     phone = changes.pop("phone", "")
+
     for name, value in changes.items():
         setattr(customer, name, value.strip())
+
     customer.save()
     _add_phone(customer, phone)
+
     record_audit_event(
         organisation=customer.organisation,
         actor_type="user",
@@ -94,6 +101,7 @@ def update_customer(
         # Which fields, never the values.
         metadata={"fields": sorted([*changes, *(["phone"] if phone else [])])},
     )
+
     return customer
 
 
@@ -139,6 +147,7 @@ class GetCustomerService(BaseService):
         )
         if customer is None:
             raise Http404
+
         return customer
 
 
@@ -159,10 +168,12 @@ def mask_identifier(identifier_type: str, value: str) -> str:
     """Phones keep the country prefix and last two digits; other ids their last four."""
 
     value = value or ""
+
     if identifier_type == CustomerIdentifier.Type.PHONE:
         return mask_phone(value)
     if len(value) <= 4:
         return "•" * len(value)
+
     return f"{'•' * min(len(value) - 4, 8)}{value[-4:]}"
 
 
@@ -210,6 +221,7 @@ async def _crm_person(customer: Customer) -> dict[str, Any] | None:
     )
     if person is None:
         return None
+
     return {
         "crm": person.connection.get_provider_display(),
         "name": person.name,
@@ -230,6 +242,7 @@ async def reveal_identifier(
     ).afirst()
     if row is None:
         raise Http404
+
     await arecord_audit_event(
         organisation=await organisation_repository.aget(pk=principal.organisation_id),
         actor_type="user",
@@ -243,6 +256,7 @@ async def reveal_identifier(
             "client": client,
         },
     )
+
     return {
         "id": row.id,
         "identifier_type": row.identifier_type,

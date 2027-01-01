@@ -1,3 +1,5 @@
+"""Database access for tickets, ticket types and the help desk connection."""
+
 from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
 
@@ -33,6 +35,7 @@ class HelpDeskRepository(BaseRepository[HelpDeskConnection]):
             provider_account=OuterRef("account"),
             delivery_status=SupportCase.Delivery.SENT,
         ).exclude(external_reference="")
+
         rows = self.filter(
             provider__in=providers, status=HelpDeskConnection.Status.CONNECTED
         ).filter(Exists(sent))
@@ -70,12 +73,14 @@ class TicketRepository(BaseRepository[SupportCase]):
         rows = self.filter(
             organisation_id=organisation_id, related_objects=self._related
         )
+
         if delivery:
             rows = rows.filter(delivery_status=delivery)
         if interaction_id:
             rows = rows.filter(interaction_id=interaction_id)
         if customer_id:
             rows = rows.filter(customer_id=customer_id)
+
         if query.strip():
             text = query.strip()
             rows = rows.filter(
@@ -84,6 +89,7 @@ class TicketRepository(BaseRepository[SupportCase]):
                 | Q(subject__icontains=text)
                 | Q(customer__display_name__icontains=text)
             )
+
         return rows.order_by("-created_at", "-id")
 
     def _in_help_desk(self, connection: HelpDeskConnection):

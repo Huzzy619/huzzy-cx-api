@@ -17,8 +17,10 @@ def problem_trunks(
         | Q(connection_status__icontains="error")
         | Q(connection_status__icontains="fail")
     )
+
     if org is not None:
         qs = qs.filter(organisation=org)
+
     return qs.order_by("-updated_at")[:limit]
 
 
@@ -26,8 +28,10 @@ def search_trunks(
     query: str = "", *, org: Organisation | None = None, limit: int = 50
 ) -> QuerySet[SipTrunk]:
     qs = SipTrunk.objects.select_related("organisation").order_by("-updated_at")
+
     if org is not None:
         qs = qs.filter(organisation=org)
+
     query = (query or "").strip()
     if query:
         qs = qs.filter(
@@ -36,6 +40,7 @@ def search_trunks(
             | Q(twilio_trunk_sid__icontains=query)
             | Q(organisation__slug__icontains=query)
         )
+
     return qs[:limit]
 
 
@@ -43,13 +48,16 @@ def search_dids(
     query: str = "", *, org: Organisation | None = None, limit: int = 50
 ) -> QuerySet[InboundDid]:
     qs = InboundDid.objects.select_related("organisation", "trunk").order_by("e164")
+
     if org is not None:
         qs = qs.filter(organisation=org)
+
     query = (query or "").strip()
     if query:
         qs = qs.filter(
             Q(e164__icontains=query) | Q(organisation__slug__icontains=query)
         )
+
     return qs[:limit]
 
 
@@ -60,8 +68,10 @@ def whatsapp_problems(
         Q(status=WhatsAppVoiceConnection.Status.ERROR)
         | Q(status=WhatsAppVoiceConnection.Status.PENDING)
     )
+
     if org is not None:
         qs = qs.filter(organisation=org)
+
     return qs.order_by("-updated_at")[:limit]
 
 
@@ -69,10 +79,12 @@ def telephony_metrics(*, org: Organisation | None = None) -> dict[str, int]:
     trunks = SipTrunk.objects.all()
     dids = InboundDid.objects.all()
     wa = WhatsAppVoiceConnection.objects.all()
+
     if org is not None:
         trunks = trunks.filter(organisation=org)
         dids = dids.filter(organisation=org)
         wa = wa.filter(organisation=org)
+
     return {
         "error_trunks": trunks.filter(status=SipTrunk.Status.ERROR).count(),
         "pending_trunks": trunks.filter(status=SipTrunk.Status.PENDING).count(),

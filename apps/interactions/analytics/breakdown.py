@@ -44,6 +44,7 @@ def _outcome(row, escalated: set) -> str:
         return "in_progress"
     if is_direct_call(row):
         return DIRECT_CALL
+
     return metrics.ai_outcome(row, False) or "unresolved"
 
 
@@ -72,6 +73,7 @@ async def _versions(rows) -> dict:
         version = session.voice_agent_version
         if version is None:
             continue
+
         found.setdefault(
             session.interaction_id,
             (
@@ -81,6 +83,7 @@ async def _versions(rows) -> dict:
                 version.version,
             ),
         )
+
     return found
 
 
@@ -97,16 +100,23 @@ async def _summaries(rows) -> dict:
     ):
         if interaction_id in found:
             continue
+
         deep = (outcome or {}).get("deep") or {}
         found[interaction_id] = {
             "issue_category": category or None,
             "primary_intent": intent or None,
             "sentiment": deep.get("customer_sentiment"),
         }
+
     return found
 
 
 async def _reasons(rows, escalated: set) -> dict:
+    """The handover reason for each escalated row.
+
+    Older rows have none saved, so it is read from the agent's decision trace.
+    """
+
     from apps.routing.context import handoff_reason
     from apps.voice_agents.models import VoiceSession
 
@@ -116,15 +126,18 @@ async def _reasons(rows, escalated: set) -> dict:
             interaction_id__in=list(escalated)
         ).order_by("started_at")
     }
+
     found = {}
     for row in rows:
         if row.id not in escalated:
             continue
+
         meta = row.metadata or {}
         text = meta.get("escalation_reason") or handoff_reason(traces.get(row.id, []))
         found[row.id] = (
             meta.get("escalation_reason_key") or classify_reason(text) or "other"
         )
+
     return found
 
 
@@ -174,6 +187,7 @@ async def _keys(rows, escalated: set, group_by: GroupBy, zone: ZoneInfo):
         keys = {row.id: f"{at(row).hour:02d}:00" for row in rows}
     else:
         keys = {row.id: at(row).date().isoformat() for row in rows}
+
     labels.setdefault(NONE, "None")
     return keys, labels
 
@@ -193,11 +207,14 @@ async def grouped(
     groups: dict[str, list] = defaultdict(list)
     for row in rows:
         groups[keys[row.id]].append(row)
+
     out = [
         {"key": key, "label": labels.get(key, key)}
         | metrics.figures(members, escalated, scores)
         for key, members in groups.items()
     ]
+
     if dimension in TIME_ORDERED:
         return sorted(out, key=lambda group: group["key"])
+
     return sorted(out, key=lambda group: group["conversations"], reverse=True)

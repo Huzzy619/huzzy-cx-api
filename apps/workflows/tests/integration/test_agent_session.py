@@ -11,11 +11,13 @@ from apps.workflows.models import (
     WorkflowDefinitionVersion,
     WorkflowRun,
 )
-from apps.workflows.services.agent_session import complete_agent_session
+from apps.workflows.services.execution.agent_session import complete_agent_session
 
 pytestmark = pytest.mark.integration
 
-_SIGNAL = "apps.workflows.services.agent_session.temporal_bridge.signal_workflow"
+_SIGNAL = (
+    "apps.workflows.services.execution.agent_session.temporal_bridge.signal_workflow"
+)
 
 
 async def _running_run(organisation, state: dict) -> WorkflowRun:

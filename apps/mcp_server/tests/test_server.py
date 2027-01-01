@@ -43,6 +43,7 @@ async def member_with(role, organisation=None):
     await ConnectedAppsSetting.objects.aget_or_create(
         organisation_id=member.organisation_id, defaults={"enabled": True}
     )
+
     return member
 
 
@@ -56,10 +57,12 @@ async def acting_as(member):
         name="Claude",
         connected_at=timezone.now(),
     )
+
     issued = await sync_to_async(tokens._issue)(app)
     access = await KoraTokenVerifier().verify_token(issued.access_token)
     assert access is not None
     reset = auth_context_var.set(AuthenticatedUser(access))
+
     try:
         async with Client(build_server(None)) as client:
             yield client
@@ -87,6 +90,7 @@ def owner(db):
 def test_the_only_tools_that_change_anything_are_the_listed_drafts():
     writes = {spec.name for spec in offered_tools() if spec.kind == ToolKind.WRITE}
     assert writes == set(DRAFTS)
+
     assert writes == {
         "create_voice_agent_draft",
         "update_voice_agent_draft",
@@ -162,18 +166,21 @@ async def test_drafts_follow_the_workspaces_change_setting(owner):
     async with acting_as(owner) as client:
         offered = {tool.name for tool in await client.list_tools()}
         assert not offered & set(DRAFTS)
+
         with pytest.raises(ToolError):
             await client.call_tool("create_campaign_draft", {})
 
 
 async def test_another_workspaces_records_are_not_found(owner):
     stranger = await factories.InteractionFactory.create()
+
     async with acting_as(owner) as client:
         with pytest.raises(ToolError, match="Not found"):
             await client.call_tool(
                 "get_interaction", {"interaction_id": str(stranger.id)}
             )
         found = data_of(await client.call_tool("list_voice_agents", {}))
+
     assert str(stranger.organisation_id) not in json.dumps(found)
 
 
@@ -184,8 +191,10 @@ async def test_contact_details_are_masked(owner):
     await factories.CustomerFactory.create(
         organisation=owner.organisation, display_name="Ada 08031234567"
     )
+
     async with acting_as(owner) as client:
         result = await client.call_tool("find_customer", {"query": "Ada"})
+
     assert "Ada" in result.content[0].text
     assert "08031234567" not in result.content[0].text
 
@@ -205,9 +214,11 @@ async def test_an_unexpected_failure_is_an_error_without_the_details(
         raise RuntimeError("secret-host refused")
 
     monkeypatch.setitem(spec.__dict__, "function", broken)
+
     async with acting_as(owner) as client:
         with pytest.raises(ToolError) as error:
             await client.call_tool("list_teams", {})
+
     assert "failed" in str(error.value) and "secret-host" not in str(error.value)
 
 
@@ -216,6 +227,7 @@ async def test_requests_are_limited_for_each_person(owner, settings):
     async with acting_as(owner) as client:
         await client.call_tool("get_current_time", {})
         await client.call_tool("get_current_time", {})
+
         with pytest.raises(ToolError, match="Too many requests"):
             await client.call_tool("get_current_time", {})
 
@@ -223,6 +235,7 @@ async def test_requests_are_limited_for_each_person(owner, settings):
 async def test_each_call_is_audited_without_what_was_asked(owner):
     async with acting_as(owner) as client:
         await client.call_tool("get_current_time", {})
+
     event = await AuditEvent.objects.aget(action="connected_app.tool_used")
     assert event.metadata == {
         "app": "Claude",
@@ -245,6 +258,7 @@ def campaign_args(owner):
         channel="voice",
         status="active",
     )
+
     agent = async_to_sync(factories.VoiceAgentFactory.create)(
         organisation=owner.organisation, contact_centre=centre, status="active"
     )
@@ -253,6 +267,7 @@ def campaign_args(owner):
     )
     agent.active_version = version
     agent.save()
+
     return {"name": "Renewals", "voice_agent_id": str(agent.id)}
 
 
@@ -260,9 +275,11 @@ async def test_a_retried_draft_is_made_once_and_links_to_the_console(
     owner, campaign_args, settings
 ):
     settings.FRONTEND_URL = "https://kora.test"
+
     async with acting_as(owner) as client:
         first = data_of(await client.call_tool("create_campaign_draft", campaign_args))
         again = data_of(await client.call_tool("create_campaign_draft", campaign_args))
+
     campaign = await OutboundCampaign.objects.aget()
     assert campaign.status == "draft"
     assert first["link"] == f"https://kora.test/app/designer/campaigns/{campaign.id}"
@@ -277,4 +294,5 @@ async def test_a_draft_that_cannot_be_made_says_why(owner):
                 "create_campaign_draft",
                 {"name": "Renewals", "voice_agent_id": str(uuid4())},
             )
+
     assert await OutboundCampaign.objects.acount() == 0

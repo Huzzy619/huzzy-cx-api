@@ -21,6 +21,7 @@ class VectorStore(Protocol):
         """Write chunks. Each row has ``id``, ``organisation_id``, ``source_id``,
         ``document_id``, ``title``, ``snippet`` and ``embedding``. Creates the
         collection on first write, sized to the embedding."""
+
         ...
 
     def delete_document(self, *, organisation_id, document_id: str) -> None: ...
@@ -68,4 +69,5 @@ class ChunkIndex(Protocol):
         self, *, vector: list[float], where: ChunkFilter, limit: int
     ) -> list[str]:
         """Chunk ids, best match first."""
+
         ...

@@ -16,6 +16,7 @@ async def _caller(organisation):
         user=user,
         role=OrganisationMembership.Role.ADMIN,
     )
+
     client = AuthenticatedTestAsyncClient()
 
     async def call(method: str, path: str, **params):
@@ -40,6 +41,7 @@ async def test_create_team_and_agent_profile():
         user=agent_user,
         role=OrganisationMembership.Role.AGENT,
     )
+
     call = await _caller(organisation)
 
     team = await call("POST", "/teams", json={"name": "Tier 2"})
@@ -56,6 +58,7 @@ async def test_create_team_and_agent_profile():
             "max_concurrent_voice": 2,
         },
     )
+
     assert created.status_code == 201, created.content
     assert created.json()["full_name"] == "Agent One"
     profile_id = created.json()["id"]
@@ -90,4 +93,5 @@ async def test_agent_profile_requires_agent_role_and_own_team():
         "/agents",
         json={"membership_id": str(agent.pk), "team_id": str(foreign_team.pk)},
     )
+
     assert foreign.status_code == 404

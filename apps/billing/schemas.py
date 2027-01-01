@@ -1,8 +1,12 @@
+"""Request and response shapes for the billing endpoints."""
+
+from typing import Any
+
 from ninja import Schema
 from pydantic import AliasChoices, Field
 
 
-def _internal(public: str, internal: str, default=...):
+def _internal(public: str, internal: str, default: Any = ...):
     """A field sent as ``public`` but filled from the billing code's ``internal`` key.
 
     Responses never name the billing or payment provider.
@@ -74,13 +78,13 @@ class CreditLedgerEntryRead(Schema):
 
     @staticmethod
     def resolve_reason_label(obj) -> str:
-        from apps.billing.services.credits import REASON_LABELS
+        from apps.billing.services.wallet.credits import REASON_LABELS
 
         return REASON_LABELS.get(obj.reason, str(obj.reason).replace("_", " ").title())
 
     @staticmethod
     def resolve_direction(obj) -> str:
-        from apps.billing.services.credits import ledger_entry_direction
+        from apps.billing.services.wallet.credits import ledger_entry_direction
 
         return ledger_entry_direction(obj.delta)
 

@@ -14,8 +14,8 @@ from langchain_core.messages import AIMessage
 
 from apps.assistant.agent import make_agent, set_agent_for_tests
 from apps.assistant.models import AssistantMessage, AssistantRun, AssistantThread
-from apps.assistant.services import limits, projection
-from apps.assistant.services.runs import active_runs
+from apps.assistant.services.runs import limits, projection
+from apps.assistant.services.runs.run import active_runs
 from apps.assistant.tests.fakes import (
     ScriptedModel,
     costed,
@@ -86,10 +86,12 @@ async def _token(role=OrganisationMembership.Role.AGENT):
 
 async def _post(body, *, token=None, runtime_key=RUNTIME_KEY):
     headers = {"accept": "text/event-stream"}
+
     if runtime_key:
         headers["x-kora-runtime-key"] = runtime_key
     if token:
         headers["authorization"] = f"Bearer {token}"
+
     return await AsyncClient().post(
         URL, data=body, content_type="application/json", headers=headers
     )
@@ -196,12 +198,14 @@ async def test_a_run_streams_and_is_recorded_projected_and_titled():
     assert thread.user_id == user.membership.user_id
     assert thread.title == "About how is the queue"
     assert thread.last_message_at is not None
+
     roles = [
         message.role
         async for message in AssistantMessage.objects.filter(thread=thread).order_by(
             "created_at"
         )
     ]
+
     assert roles == ["user", "assistant"]
     run = await AssistantRun.objects.aget(thread=thread)
     assert run.status == AssistantRun.Status.COMPLETED
@@ -370,12 +374,14 @@ async def test_threads_list_shows_only_my_threads_pinned_first():
         last_message_at=now - timedelta(hours=2),
         pinned=True,
     )
+
     newer = await AssistantThread.objects.acreate(
         organisation_id=me.org,
         user_id=me.membership.user_id,
         title="newer",
         last_message_at=now,
     )
+
     await AssistantThread.objects.acreate(
         organisation_id=me.org, user_id=colleague.membership.user_id, title="theirs"
     )
@@ -426,11 +432,13 @@ async def test_another_users_thread_is_not_found_in_the_threads_api():
 
 async def test_history_returns_the_thread_with_its_surfaces_in_place(monkeypatch):
     stub_agent_figures(monkeypatch)
+
     _use_agent(
         tool_call("analytics_by_agent", {"period": "last_30_days"}),
         tool_call("show", {"parts": [{"candidate": "c1"}]}),
         AIMessage(content="The billing agent escalates most."),
     )
+
     user = await _user(OrganisationMembership.Role.OWNER)
     thread_id = str(uuid.uuid4())
     question = "Escalation rate by agent last 30 days"
@@ -451,6 +459,7 @@ async def test_history_returns_the_thread_with_its_surfaces_in_place(monkeypatch
         "activity",  # the surface, right after show's result
         "assistant",
     ]
+
     surface = body["messages"][5]
     assert surface["id"].startswith("genui:")
     assert surface["activityType"] == "generative-ui-surface"

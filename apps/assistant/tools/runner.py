@@ -54,6 +54,7 @@ def row_count(data: Any) -> int | None:
         return len(data)
     if isinstance(data, dict) and isinstance(data.get("items"), list):
         return len(data["items"])
+
     return None
 
 
@@ -64,14 +65,17 @@ def error_message(error: BaseException) -> str:
         return "Not found, or not something this user can see."
     if isinstance(error, PermissionDeniedError):
         return "This user isn't allowed to see that."
+
     if isinstance(error, HttpError):
         if error.status_code == 403:
             return "This user isn't allowed to see that."
         return str(error)
+
     if isinstance(error, KoraError):
         return error.message
     if isinstance(error, TimeoutError):
         return "The lookup took too long. Say so; don't guess."
+
     return "The lookup failed. Say so; don't guess."
 
 
@@ -87,11 +91,14 @@ def jsonable(data: Any) -> Any:
 
 def for_model(data: Any, permitted: Permitted) -> str:
     body: dict[str, Any] = {"data": data}
+
     if permitted.scope.value == "own":
         body["visible_to_user"] = "only their own records"
+
     text = json.dumps(body, default=str)
     if len(text) > RESULT_LIMIT:
         text = text[:RESULT_LIMIT] + ' … [cut: ask a narrower question]"'
+
     return text
 
 
@@ -141,7 +148,9 @@ async def run_call(
                 tool_call_id=call["id"],
             )
         )
+
     spec = permitted.spec
+
     if run.tool_seconds >= RUN_TOOL_BUDGET_SECONDS:
         return ToolRun(
             ToolMessage(
@@ -150,14 +159,18 @@ async def run_call(
                 tool_call_id=call["id"],
             )
         )
+
     outcome = ToolRun(ToolMessage(content="", tool_call_id=call["id"], name=spec.name))
+
     entry: dict[str, Any] = {
         "tool": spec.name,
         "args_hash": args_hash(call["args"]),
         "scope": permitted.scope.value,
     }
+
     started = time.monotonic()
     await _status(call, permitted, "running", config)
+
     try:
         args = spec.args_model.model_validate(call["args"])
         context = ToolContext(run.principal, permitted.scope, run.timezone)
@@ -173,6 +186,7 @@ async def run_call(
             "masked": redacted.masked,
             "removed": redacted.removed,
         }
+
         outcome.data = jsonable(redacted.value)
         outcome.args = args.model_dump(mode="json")
         outcome.provenance = provenance.entry(
@@ -183,6 +197,7 @@ async def run_call(
             rows=rows,
             tz=run.timezone,
         )
+
         await _status(call, permitted, "done", config)
         await adispatch_custom_event(
             provenance.PROVENANCE_EVENT, outcome.provenance, config=config
@@ -194,14 +209,17 @@ async def run_call(
     except Exception as error:
         if not isinstance(error, Http404 | HttpError | KoraError | TimeoutError):
             logger.exception("Ask Kora tool failed", extra={"tool": spec.name})
+
         content = error_message(error)
         entry["status"] = "error"
         await _status(call, permitted, "failed", config)
+
     elapsed = time.monotonic() - started
     run.tool_seconds += elapsed
     entry["ms"] = int(elapsed * 1000)
     run.tool_calls.append(entry)
     outcome.message.content = content
+
     return outcome
 
 

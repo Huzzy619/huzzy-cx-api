@@ -90,5 +90,6 @@ async def test_rate_limited_per_ip(db):
         ).status_code
         for _ in range(6)
     ]
+
     assert statuses[:5] == [201] * 5
     assert statuses[5] == 429

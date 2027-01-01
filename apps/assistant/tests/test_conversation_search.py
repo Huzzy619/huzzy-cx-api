@@ -47,6 +47,7 @@ def test_windows_keep_whole_turns_overlap_and_their_times():
     windows = chunker.windows(turns, kind="transcript")
 
     assert len(windows) > 1
+
     for window in windows:
         assert len(window.text) <= chunker.WINDOW_CHARS + 400
         # Each line is a whole turn with its speaker.
@@ -55,6 +56,7 @@ def test_windows_keep_whole_turns_overlap_and_their_times():
             for line in window.text.splitlines()
         )
         assert window.t_start is not None and window.t_end >= window.t_start
+
     # Windows overlap: the next one starts at or before the last one's end.
     assert windows[1].t_start <= windows[0].t_end
     # Every turn is in some window.
@@ -137,6 +139,7 @@ async def _world():
             answered_at=started + timedelta(seconds=5),
             ended_at=started + timedelta(minutes=3),
         )
+
         if taken_by is not None:
             await InteractionAssignment.objects.acreate(
                 interaction=interaction,
@@ -144,11 +147,13 @@ async def _world():
                 queue=queue,
                 status=InteractionAssignment.Status.ENDED,
             )
+
         await InteractionSummary.objects.acreate(
             organisation=org,
             interaction=interaction,
             executive_summary=summary,
         )
+
         await _replace(
             interaction.id,
             org.id,
@@ -157,9 +162,11 @@ async def _world():
                 Chunk("transcript", text, 30.0, 60.0, (30.0, 60.0)),
             ],
         )
+
         return interaction
 
     other = await factories.OrganisationFactory.create()
+
     return SimpleNamespace(
         organisation=organisation,
         supervisor=supervisor,
@@ -255,6 +262,7 @@ async def test_a_chat_is_indexed_from_its_messages():
         status=Interaction.Status.COMPLETED,
         started_at=timezone.now() - timedelta(minutes=30),
     )
+
     channel = await MessagingChannel.objects.acreate(
         organisation=organisation,
         contact_centre_id=chat.contact_centre_id,
@@ -263,6 +271,7 @@ async def test_a_chat_is_indexed_from_its_messages():
         provider_type=MessagingChannel.ProviderType.GENERIC_WEBHOOK,
         status=MessagingChannel.Status.ACTIVE,
     )
+
     for direction, body in (
         ("inbound", "Where is my refund?"),
         ("outbound", "Sent today."),
@@ -303,12 +312,14 @@ async def test_purging_a_transcript_removes_its_chunks_but_keeps_the_summary():
     )()
 
     assert purged == 1
+
     kinds = [
         kind
         async for kind in InteractionChunk.objects.filter(
             interaction=world.charge
         ).values_list("kind", flat=True)
     ]
+
     assert kinds == ["summary"]
     # Another conversation's quotes are untouched.
     assert await InteractionChunk.objects.filter(
@@ -324,11 +335,13 @@ async def test_the_sweep_indexes_finished_conversations_once():
         started_at=timezone.now() - timedelta(minutes=20),
         ended_at=timezone.now() - timedelta(minutes=15),
     )
+
     await InteractionSummary.objects.acreate(
         organisation=organisation,
         interaction=call,
         executive_summary="Asked for a refund.",
     )
+
     since = timezone.now() - sweep.RECENT
 
     first = await sweep.index_pending(
@@ -395,7 +408,9 @@ async def test_metrics_query_matches_the_reports_figures_for_every_metric():
             datetime.fromisoformat(result["from"]),
             datetime.fromisoformat(result["to"]),
         )
+
         assert result["current"] == {key: reports[key] for key in wanted}
+
     assert result["freshness"]["still_processing"] == 0
 
 
@@ -410,6 +425,7 @@ async def test_groups_add_up_to_the_total_and_an_agent_sees_their_own():
         group_by="channel",
         compare_previous=True,
     )
+
     own = await use(await _ada(world), "metrics_query", metrics=["conversations"])
 
     assert grouped["current"]["conversations"] == 2

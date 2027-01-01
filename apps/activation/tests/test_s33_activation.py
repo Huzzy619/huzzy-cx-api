@@ -44,6 +44,7 @@ async def _client(organisation, role="owner"):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return AuthenticatedTestAsyncClient(token=token)
 
 
@@ -112,6 +113,7 @@ async def test_every_template_creates_agent_with_five_scenario_suite(
         "payment_reminders",
         "clinic_day_and_night",
     }
+
     for key in keys:
         response = await client.post(
             f"/api/v1/{organisation.id}/voice-agents/from-template",
@@ -149,6 +151,7 @@ async def test_mock_tool_blocks_publish_until_confirmed(
             f"{org}/voice-agents/from-template", json={"template_key": "card_block"}
         )
     ).json()
+
     agent_id = created["agent_id"]
     assert created["mock_tools"] == ["getTransaction"]
 
@@ -159,6 +162,7 @@ async def test_mock_tool_blocks_publish_until_confirmed(
             json={"config": latest["config"]},
         )
     ).json()
+
     assert checklist["ready"] is False
     assert any(item["key"] == "mock_tools" for item in checklist["required"])
 
@@ -229,6 +233,7 @@ async def test_sample_mode_is_excluded_removable_and_ends_on_first_real_conversa
         contact_centre=contact_centre,
         channel_connection=channel_connection,
     )
+
     after = await OnboardingProfile.objects.aget(organisation=organisation)
     assert after.sample_mode is False
     assert after.sample_auto_off_at is not None

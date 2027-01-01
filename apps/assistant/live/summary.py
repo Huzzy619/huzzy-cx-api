@@ -62,6 +62,7 @@ def is_due(state: dict[str, Any] | None, said: int, now: float) -> bool:
         return False
     if state is None or new >= EVERY_LINES:
         return True
+
     return now - state["at"] >= EVERY_SECONDS
 
 
@@ -96,6 +97,7 @@ async def refresh(
     recent = await asyncio.to_thread(lines.recent, interaction_id, LINES_READ)
     if not recent or not await asyncio.to_thread(_lock, interaction_id):
         return None
+
     transcript = "\n".join(f"{line['speaker']}: {line['text']}" for line in recent)
     model = structured_model((model_factory or _fast_model)(), LiveSummary)
     result = await model.ainvoke([("system", PROMPT), ("human", fence(transcript))])
@@ -106,12 +108,15 @@ async def refresh(
         "said": said,
         "at": time.time(),
     }
+
     await asyncio.to_thread(_store, interaction_id, state)
+
     await apublish(
         lines.live_group(interaction_id),
         "assistant.live.summary",
         {"interaction_id": str(interaction_id), "summary": state},
     )
+
     return state
 
 
@@ -133,6 +138,7 @@ async def refresh_watched(
         state = await asyncio.to_thread(current, interaction_id)
         if not live or not is_due(state, said, now):
             continue
+
         try:
             if await refresh(interaction_id, model_factory=model_factory):
                 refreshed += 1
@@ -141,4 +147,5 @@ async def refresh_watched(
             logger.warning(
                 "live summary failed interaction=%s", interaction_id, exc_info=True
             )
+
     return {"refreshed": refreshed, "failed": failed}

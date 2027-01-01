@@ -1,3 +1,5 @@
+"""Staff pages for customers' connected sources."""
+
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -26,6 +28,7 @@ def index(request):
         sources=list(services.search_sources(search_query, org=org)),
         failed_invocations=list(services.recent_failed_invocations(org=org)),
     )
+
     return render(request, "admin/dcr_integrations_ops/index.html", context)
 
 
@@ -42,6 +45,7 @@ def source_detail(request, source_id):
         source=source,
         tools=tools,
     )
+
     return render(request, "admin/dcr_integrations_ops/source_detail.html", context)
 
 
@@ -49,6 +53,7 @@ def source_detail(request, source_id):
 @panel_config.permission_required("source_rediscover")
 def source_rediscover(request, source_id):
     source = get_object_or_404(IntegrationSource, pk=source_id)
+
     try:
         count = services.rediscover(source)
         record_staff_ops_action(
@@ -59,12 +64,14 @@ def source_rediscover(request, source_id):
             organisation=source.organisation,
             metadata={"tool_count": count},
         )
+
         messages.success(
             request,
             f"Rediscovered {count} tool(s) for {source.name}.",
         )
     except Exception as exc:  # noqa: BLE001
         messages.error(request, f"Rediscover failed: {exc}")
+
     return redirect(
         reverse("dcr_integrations_ops:source_detail", kwargs={"source_id": source.id})
     )

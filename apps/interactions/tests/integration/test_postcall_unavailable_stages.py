@@ -5,7 +5,7 @@ import importlib
 import pytest
 
 from apps.interactions.models import InteractionSummary, QualityEvaluation
-from apps.interactions.services.postcall import extract_deep
+from apps.interactions.services.postcall.enrichment import extract_deep
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -76,6 +76,7 @@ def _cleanup_migration() -> str:
 
     folder = Path(__file__).resolve().parents[2] / "migrations"
     (match,) = folder.glob("*_remove_placeholder_quality_reviews.py")
+
     return match.stem
 
 

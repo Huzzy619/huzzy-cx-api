@@ -61,9 +61,11 @@ class HubSpot:
                 "redirect_uri": return_to,
             }
         )
+
         hub_id = str(signed_in.secret.get("hub_id") or "")
         if not hub_id:
             raise SignInRefusedError(f"HubSpot didn't say which account. {_AGAIN}")
+
         return SignIn(
             secret=signed_in.secret,
             expires_at=signed_in.expires_at,
@@ -78,6 +80,7 @@ class HubSpot:
                 "refresh_token": secret.get("refresh_token", ""),
             }
         )
+
         # Keep what a renewal doesn't repeat.
         kept = {key: value for key, value in renewed.secret.items() if value}
         return SignIn(secret={**secret, **kept}, expires_at=renewed.expires_at)
@@ -95,9 +98,11 @@ class HubSpot:
         )
         if response.status_code >= 500 or response.status_code == 429:
             raise UnavailableError("HubSpot isn't available right now.")
+
         body = json_of(response)
         if response.status_code >= 400 or not body.get("access_token"):
             raise SignInRefusedError(f"HubSpot refused the sign-in. {_AGAIN}")
+
         return SignIn(
             secret={
                 "access_token": body["access_token"],
@@ -113,10 +118,19 @@ class HubSpot:
     async def people(
         self, secret: dict, *, since: datetime | None, cursor: str
     ) -> PeoplePage:
+        """One page of contacts, all of them or only those changed since a time.
+
+        HubSpot's search stops at a fixed number of results. When a change set reaches
+        that, ``read_everyone`` asks the caller to start a full read instead of
+        silently missing people.
+        """
+
         if since is None:
             params = {"limit": 100, "properties": ",".join(_FIELDS)}
+
             if cursor:
                 params["after"] = cursor
+
             body = await self._call(
                 secret, "GET", f"{_OBJECTS}/contacts", params=params
             )
@@ -126,6 +140,7 @@ class HubSpot:
                 "operator": "GT",
                 "value": str(int(since.timestamp() * 1000)),
             }
+
             search = {
                 "filterGroups": [{"filters": [changed]}],
                 "sorts": [
@@ -134,22 +149,28 @@ class HubSpot:
                 "properties": _FIELDS,
                 "limit": 200,
             }
+
             if cursor:
                 search["after"] = cursor
+
             body = await self._call(
                 secret, "POST", f"{_OBJECTS}/contacts/search", json=search
             )
             if int(body.get("total") or 0) >= _SEARCH_LIMIT:
                 return PeoplePage(people=[], read_everyone=True)
+
         rows = body.get("results") or []
         owners = await self._owners(secret) if rows else {}
         after = ((body.get("paging") or {}).get("next") or {}).get("after") or ""
+
         return PeoplePage(
             people=[self._person(secret, row, owners) for row in rows],
             next_cursor=str(after),
         )
 
     async def _owners(self, secret: dict) -> dict[str, str]:
+        """Owner names by id. The loop is limited in case paging never ends."""
+
         owners: dict[str, str] = {}
         after = ""
         for _ in range(20):
@@ -160,15 +181,18 @@ class HubSpot:
             for row in body.get("results") or []:
                 name = f"{row.get('firstName') or ''} {row.get('lastName') or ''}"
                 owners[str(row["id"])] = name.strip() or str(row.get("email") or "")
+
             after = ((body.get("paging") or {}).get("next") or {}).get("after") or ""
             if not after:
                 break
+
         return owners
 
     def _person(self, secret: dict, row: dict, owners: dict[str, str]) -> Person:
         values = row.get("properties") or {}
         name = f"{values.get('firstname') or ''} {values.get('lastname') or ''}"
         page = f"{secret.get('hub_id')}/record/0-1/{row['id']}"
+
         return Person(
             outside_id=str(row["id"]),
             name=name.strip(),
@@ -187,9 +211,11 @@ class HubSpot:
             json={"properties": {"firstname": first, "lastname": last, "phone": phone}},
             saves=True,
         )
+
         row.setdefault("properties", {}).update(
             {"firstname": first, "lastname": last, "phone": phone}
         )
+
         return self._person(secret, row, {})
 
     # --- Conversations ------------------------------------------------------
@@ -197,6 +223,13 @@ class HubSpot:
     async def find_conversation(
         self, secret: dict, *, person_id: str, conversation: Conversation
     ) -> str:
+        """Find a conversation already written to HubSpot, so it is not added twice.
+
+        It is recognised by our link in the text, among the hundred linked records with
+        the highest ids. Ids are sorted by length first, because they are numbers kept
+        as text.
+        """
+
         kind, body_field, _ = self._kind(conversation)
         linked = await self._call(
             secret,
@@ -204,6 +237,7 @@ class HubSpot:
             f"{_OBJECTS}/contacts/{person_id}/associations/{kind}",
             params={"limit": 500},
         )
+
         ids = [
             str(row.get("toObjectId") or row.get("id"))
             for row in linked.get("results") or []
@@ -212,6 +246,7 @@ class HubSpot:
         ids = sorted(ids, key=lambda value: (len(value), value))[-100:]
         if not ids:
             return ""
+
         found = await self._call(
             secret,
             "POST",
@@ -221,10 +256,12 @@ class HubSpot:
                 "inputs": [{"id": outside_id} for outside_id in ids],
             },
         )
+
         for row in found.get("results") or []:
             text = (row.get("properties") or {}).get(body_field) or ""
             if conversation.link in html.unescape(text):
                 return str(row["id"])
+
         return ""
 
     async def add_conversation(
@@ -238,6 +275,7 @@ class HubSpot:
             ),
             body_field: text,
         }
+
         if conversation.is_call:
             values |= {
                 "hs_call_title": conversation.title,
@@ -252,6 +290,7 @@ class HubSpot:
                 "hs_communication_channel_type": "WHATS_APP",
                 "hs_communication_logged_from": "CRM",
             }
+
         link = {
             "to": {"id": person_id},
             "types": [
@@ -261,6 +300,7 @@ class HubSpot:
                 }
             ],
         }
+
         row = await self._call(
             secret,
             "POST",
@@ -268,6 +308,7 @@ class HubSpot:
             json={"properties": values, "associations": [link]},
             saves=True,
         )
+
         return str(row["id"])
 
     @staticmethod
@@ -288,6 +329,7 @@ class HubSpot:
             headers={"Authorization": f"Bearer {secret['access_token']}"},
             **kwargs,
         )
+
         status = response.status_code
         check_sign_in_and_limits(
             status,
@@ -295,13 +337,17 @@ class HubSpot:
             sign_in_help=_AGAIN,
             retry_after=response.headers.get("Retry-After", ""),
         )
+
         if status >= 500:
             if saves:
                 raise UnclearError("HubSpot had a problem and gave no clear answer.")
             raise UnavailableError("HubSpot isn't available right now.")
+
         body = json_of(response)
+
         if status >= 400:
             raise RefusedError("HubSpot didn't accept this.")
         if saves and not body.get("id"):
             raise UnclearError("HubSpot gave no clear answer.")
+
         return body

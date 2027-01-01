@@ -25,7 +25,7 @@ from apps.interactions.models import (
     InteractionAssignment,
     InteractionSummary,
 )
-from apps.interactions.services.access import ListTranscriptsService
+from apps.interactions.services.reading.access import ListTranscriptsService
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,7 @@ async def _summary(interaction: Interaction) -> Chunk | None:
     )
     if summary is None:
         return None
+
     return summary_chunk(
         executive_summary=summary.executive_summary,
         primary_intent=summary.primary_intent,
@@ -57,6 +58,7 @@ async def _transcript_turns(interaction: Interaction) -> list[Turn]:
     ).process()
     if not rows:
         return []
+
     turns = getattr(rows[0], "turns", None) or []
     if turns:
         return [
@@ -64,6 +66,7 @@ async def _transcript_turns(interaction: Interaction) -> list[Turn]:
             for turn in turns
             if turn.get("text")
         ]
+
     text = getattr(rows[0], "text", "") or ""
     return [Turn("", line, None) for line in text.splitlines() if line.strip()]
 
@@ -92,10 +95,12 @@ async def build_chunks(interaction: Interaction) -> list[Chunk]:
     summary = await _summary(interaction)
     if summary:
         chunks.append(summary)
+
     if interaction.channel == Interaction.Channel.VOICE:
         chunks += windows(await _transcript_turns(interaction), kind="transcript")
     else:
         chunks += windows(await _message_turns(interaction), kind="messages")
+
     return [
         Chunk(c.kind, redact_result(c.text).value, c.t_start, c.t_end, c.times)
         for c in chunks
@@ -105,6 +110,7 @@ async def build_chunks(interaction: Interaction) -> list[Chunk]:
 @atomic_core
 def _replace(interaction_id: UUID, organisation_id: UUID, chunks: list[Chunk]):
     InteractionChunk.objects.filter(interaction_id=interaction_id).delete()
+
     rows = InteractionChunk.objects.bulk_create(
         InteractionChunk(
             organisation_id=organisation_id,
@@ -118,10 +124,12 @@ def _replace(interaction_id: UUID, organisation_id: UUID, chunks: list[Chunk]):
         )
         for position, chunk in enumerate(chunks)
     )
+
     InteractionChunk.objects.filter(interaction_id=interaction_id).update(
         search=SearchVector("text", config=SEARCH_CONFIG)
     )
     Interaction.objects.filter(id=interaction_id).update(indexed_at=timezone.now())
+
     return rows
 
 
@@ -138,17 +146,27 @@ async def _handlers(interaction_id) -> list[str]:
 
 
 async def _write_vectors(interaction: Interaction, rows: list[InteractionChunk]) -> str:
+    """Replace this conversation's vectors in the search index.
+
+    Old vectors are deleted first, so text that was edited or removed cannot be
+    found. Returns ``off``, ``failed`` or ``written``. A failure is not raised,
+    since word search still works without vectors.
+    """
+
     index = build_chunk_index()
     client = build_embedding_client()
     if index is None or client is None:
         return "off"
+
     organisation_id = str(interaction.organisation_id)
+
     try:
         index.delete_interaction(
             organisation_id=organisation_id,
             interaction_id=str(interaction.id),
             kinds=tuple(kind.value for kind in ALL_KINDS),
         )
+
         handled_by = await _handlers(interaction.id)
         started = interaction.started_at or interaction.created_at
         for first in range(0, len(rows), EMBED_BATCH):
@@ -175,6 +193,7 @@ async def _write_vectors(interaction: Interaction, rows: list[InteractionChunk])
             "interaction vectors failed interaction=%s", interaction.id, exc_info=True
         )
         return "failed"
+
     return "written"
 
 
@@ -187,6 +206,7 @@ async def index_interaction(*, interaction_id, organisation_id) -> dict:
     chunks = await build_chunks(interaction)
     rows = await _replace(interaction.id, interaction.organisation_id, chunks)
     vectors = await _write_vectors(interaction, rows)
+
     return {
         "interaction_id": str(interaction.id),
         "chunks": len(rows),
@@ -209,6 +229,7 @@ def delete_conversation_chunks(*, organisation_id, interaction_id) -> None:
         index = build_chunk_index()
         if index is None:
             return
+
         try:
             index.delete_interaction(
                 organisation_id=str(organisation_id),

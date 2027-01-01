@@ -14,4 +14,5 @@ class TemporalWorkerAuth(AsyncHttpBearer):
             return None
         if not hmac.compare_digest(token, expected):
             return None
+
         return {"worker": "temporal"}

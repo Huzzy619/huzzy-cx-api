@@ -49,6 +49,7 @@ class HighRiskActionDefinition(BaseModel):
             )
             if previous is not None and previous != self.tiers:
                 self.policy_version += 1
+
         super().save(*args, **kwargs)
 
 

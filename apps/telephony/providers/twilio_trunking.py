@@ -26,6 +26,7 @@ class TwilioTrunkingClient:
         url = f"{API_BASE}/Accounts/{self.account_sid}/IncomingPhoneNumbers.json"
         data = await self._get(url)
         rows = data.get("incoming_phone_numbers") or []
+
         return [
             {
                 "sid": str(row.get("sid") or ""),
@@ -116,6 +117,7 @@ class TwilioTrunkingClient:
                 response = await client.delete(url)
         except httpx.HTTPError as exc:
             raise ValidationError(f"Twilio request failed: {exc}") from exc
+
         # Already gone counts as deleted.
         if response.status_code >= 400 and response.status_code != 404:
             raise ValidationError(
@@ -129,6 +131,7 @@ class TwilioTrunkingClient:
                 response = await client.get(url)
         except httpx.HTTPError as exc:
             raise ValidationError(f"Twilio request failed: {exc}") from exc
+
         return self._parse(response)
 
     async def _post(self, url: str, *, data: dict[str, str]) -> dict[str, Any]:
@@ -138,6 +141,7 @@ class TwilioTrunkingClient:
                 response = await client.post(url, data=data)
         except httpx.HTTPError as exc:
             raise ValidationError(f"Twilio request failed: {exc}") from exc
+
         return self._parse(response)
 
     def _parse(self, response: httpx.Response) -> dict[str, Any]:
@@ -146,10 +150,13 @@ class TwilioTrunkingClient:
             raise ValidationError(
                 f"Twilio rejected the request ({response.status_code}): {detail}"
             )
+
         try:
             payload = response.json()
         except ValueError as exc:
             raise ValidationError("Twilio returned a non-JSON response.") from exc
+
         if not isinstance(payload, dict):
             raise ValidationError("Twilio returned an unexpected payload.")
+
         return payload

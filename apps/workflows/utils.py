@@ -10,6 +10,7 @@ async def definition_body(row: WorkflowDefinition) -> dict[str, Any]:
     trigger = bindings[0].event_type if bindings else ""
     active = row.active_version
     version = active.version_int if active is not None else None
+
     return {
         "id": str(row.id),
         "name": row.name,
@@ -26,6 +27,8 @@ async def definition_body(row: WorkflowDefinition) -> dict[str, Any]:
 
 
 async def run_body(row: WorkflowRun, *, detail: bool = False) -> dict[str, Any]:
+    """A run as the API returns it. ``detail`` adds its steps and state."""
+
     snapshot = row.snapshot or {"node_id": None, "phase": row.status}
     body: dict[str, Any] = {
         "id": str(row.id),
@@ -40,6 +43,7 @@ async def run_body(row: WorkflowRun, *, detail: bool = False) -> dict[str, Any]:
         "updated_at": row.updated_at.isoformat(),
         "outcome": str((row.state_json or {}).get("outcome") or ""),
     }
+
     if detail:
         body["nodes"] = [
             {
@@ -55,6 +59,7 @@ async def run_body(row: WorkflowRun, *, detail: bool = False) -> dict[str, Any]:
             async for item in row.nodes.all()
         ]
         body["state"] = row.state_json or {}
+
     return body
 
 
@@ -66,6 +71,8 @@ def version_body(row, *, document: bool = False) -> dict[str, Any]:
         "published_at": row.published_at.isoformat(),
         "published_by": (by.full_name or by.email) if by else None,
     }
+
     if document:
         body["document"] = row.dag_json or {}
+
     return body

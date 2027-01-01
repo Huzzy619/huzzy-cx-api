@@ -30,5 +30,6 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         report = async_to_sync(SetUpPublicDemoService(docs=options["docs"]).process)()
         self.stdout.write(f"Live: {', '.join(report.live)}")
+
         for warning in report.warnings:
             self.stdout.write(self.style.WARNING(warning))

@@ -1,3 +1,5 @@
+"""Database access for push devices, live queue cards and preferences."""
+
 from django.db.models import QuerySet
 from django.utils import timezone
 

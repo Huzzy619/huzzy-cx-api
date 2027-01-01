@@ -30,6 +30,7 @@ def _walk(value: Any, change) -> Any:
         return [_walk(item, change) for item in value]
     if isinstance(value, str):
         return change(value)
+
     return value
 
 
@@ -42,6 +43,7 @@ def _tokens(args: Any) -> list[str]:
         return text
 
     _walk(args, collect)
+
     return found
 
 
@@ -59,6 +61,7 @@ def with_placeholders(args: Any) -> tuple[Any, dict[str, str]]:
     for slot, token in enumerate(_tokens(args), start=1):
         step = int(TOKEN.match(token).group(1))  # type: ignore[union-attr]
         swaps[token] = _PLACEHOLDER.format(step=step, slot=slot)
+
     replaced = _walk(args, lambda text: swaps.get(text, text))
     return replaced, {placeholder: token for token, placeholder in swaps.items()}
 
@@ -77,10 +80,12 @@ def pending_step(value: Any) -> int | None:
     text = str(value)
     if not text.startswith("00000000-0000-4000-8000-"):
         return None
+
     try:
         UUID(text)
     except ValueError:
         return None
+
     return int(text[-12:-6]) or None
 
 
@@ -92,10 +97,12 @@ def resolve(args: Any, results: dict[int, dict[str, Any]]) -> Any:
         match = TOKEN.match(text)
         if match is None:
             return text
+
         step, field = int(match.group(1)), match.group(2)
         value = (results.get(step) or {}).get(field)
         if value in (None, ""):
             raise UnknownReference(f"Step {step} didn't return a {field}.")
+
         return str(value)
 
     return _walk(args, value_for)

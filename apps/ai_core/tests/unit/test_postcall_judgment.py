@@ -66,11 +66,13 @@ async def test_postcall_judgment_composes_sentiment_and_followup(monkeypatch):
             }
         ),
     )
+
     judgment = await decide_postcall_outcome(
         timeline=[{"event_type": "agent.said", "text": "I am furious about this fee"}],
         disposition_code="callback_requested",
         disposition_notes="Customer wants a call tomorrow",
     )
+
     assert judgment.sentiment == "negative"
     assert judgment.needs_followup is True
     assert judgment.followup_kind == "callback"
@@ -113,6 +115,7 @@ async def test_summarizer_uses_prose_llm_and_jev(monkeypatch):
         "apps.ai_core.postcall_summary.build_chat_model",
         lambda **kwargs: _FakeChatModel(),  # noqa: ARG005
     )
+
     monkeypatch.setattr(
         "apps.ai_core.decisions.get_jev_client",
         lambda: _Client(
@@ -131,6 +134,7 @@ async def test_summarizer_uses_prose_llm_and_jev(monkeypatch):
         disposition_code="callback_requested",
         has_human_handoff=False,
     )
+
     assert "callback" in result.summary.lower() or "fee" in result.summary.lower()
     assert result.structured_outcome["sentiment"] == "negative"
     assert result.structured_outcome["needs_followup"] is True
@@ -144,6 +148,7 @@ async def test_summarizer_uses_prose_llm_and_jev(monkeypatch):
 @pytest.mark.parametrize("kind", ["none", "callback"])
 async def test_a_followup_always_says_what_to_do(monkeypatch, kind):
     """The judge can be sure a follow-up is due and unsure which kind."""
+
     monkeypatch.setattr(
         "apps.ai_core.decisions.get_jev_client",
         lambda: _Client(
@@ -154,6 +159,7 @@ async def test_a_followup_always_says_what_to_do(monkeypatch, kind):
             }
         ),
     )
+
     judgment = await decide_postcall_outcome(timeline=[])
     assert judgment.needs_followup is True
     assert judgment.followup_kind == "review_disposition"
@@ -177,6 +183,7 @@ async def test_the_summary_knows_a_chat_is_not_a_call(monkeypatch):
     monkeypatch.setattr(
         "apps.ai_core.postcall_summary.build_chat_model", lambda **_: _Model()
     )
+
     await PostCallSummarizer().summarize(
         organisation_id="org",
         timeline=[],
@@ -184,6 +191,7 @@ async def test_the_summary_knows_a_chat_is_not_a_call(monkeypatch):
         disposition_code="",
         channel="webchat",
     )
+
     assert "voice calls" not in sent[0].content
     assert "Channel: webchat" in sent[1].content
 
@@ -195,6 +203,7 @@ def test_deterministic_summary_includes_judgment_metadata():
         duration_seconds=42,
         has_human_handoff=True,
     )
+
     assert result.structured_outcome["judgment_source"] == "deterministic"
     assert result.structured_outcome["needs_followup"] is True
     assert "followup_kind" in result.structured_outcome

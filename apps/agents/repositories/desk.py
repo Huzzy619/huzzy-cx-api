@@ -1,3 +1,5 @@
+"""Database access for each agent's desk layout choices."""
+
 from apps.agents.models import DeskPreference
 from apps.common.base_repository import BaseRepository
 

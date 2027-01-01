@@ -10,6 +10,12 @@ DAYS = 30
 
 
 async def detect(window: Window) -> list[Candidate]:
+    """Good news: the day beat every earlier day for AI resolution.
+
+    Needs at least seven other days with enough conversations, so a quiet or new
+    organisation is not told that every day is its best.
+    """
+
     days = await breakdown.grouped(
         window.organisation_id,
         window.frm - timedelta(days=DAYS - 1),
@@ -18,18 +24,22 @@ async def detect(window: Window) -> list[Candidate]:
         timezone=window.zone,
         **window.flags(),
     )
+
     enough = [
         day
         for day in days
         if day["finished"] >= MIN_VOLUME and day["ai_resolved_rate"] is not None
     ]
+
     today = next((day for day in enough if day["key"] == window.day.isoformat()), None)
     earlier = [day for day in enough if day["key"] != window.day.isoformat()]
     if today is None or len(earlier) < 7:
         return []
+
     best = max(day["ai_resolved_rate"] for day in earlier)
     if today["ai_resolved_rate"] <= best:
         return []
+
     return [
         Candidate(
             kind="best_day",

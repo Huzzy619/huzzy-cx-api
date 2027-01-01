@@ -16,11 +16,14 @@ from apps.billing.models import (
     OrgCreditWallet,
     UsageEmissionAudit,
 )
-from apps.billing.services.credits import hold_credits, top_up_credits
-from apps.billing.services.provision import provision_organisation_billing
-from apps.billing.services.topup import request_top_up
-from apps.billing.services.usage import push_usage_metric, record_usage
-from apps.billing.services.webhooks import handle_lago_webhook, verify_lago_signature
+from apps.billing.services.lago.provision import provision_organisation_billing
+from apps.billing.services.lago.usage import push_usage_metric, record_usage
+from apps.billing.services.lago.webhooks import (
+    handle_lago_webhook,
+    verify_lago_signature,
+)
+from apps.billing.services.wallet.credits import hold_credits, top_up_credits
+from apps.billing.services.wallet.topup import request_top_up
 from apps.common.exceptions import ValidationError
 from apps.common.outbox import OutboxEvent
 from testkit.billing import fake_lago_client
@@ -53,9 +56,11 @@ async def test_record_usage_writes_outbox_once(organisation):
         idempotency_key="telephony_minute_20260101_x_call1",
         ref="call1",
     )
+
     a1 = await record_usage(**usage)
     a2 = await record_usage(**usage)
     assert a1.id == a2.id
+
     assert (
         await OutboxEvent.objects.filter(
             organisation=organisation, event_type="billing.usage_recorded"
@@ -67,7 +72,7 @@ async def test_record_usage_writes_outbox_once(organisation):
 async def test_record_usage_rolls_back_audit_when_outbox_fails(organisation):
     with (
         patch(
-            "apps.billing.services.usage.write_outbox_event",
+            "apps.billing.services.lago.usage.write_outbox_event",
             side_effect=RuntimeError("outbox down"),
         ),
         pytest.raises(RuntimeError),
@@ -77,6 +82,7 @@ async def test_record_usage_rolls_back_audit_when_outbox_fails(organisation):
             metric_code="llm_token",
             idempotency_key="rolled-back",
         )
+
     assert not await UsageEmissionAudit.objects.filter(
         idempotency_key="rolled-back"
     ).aexists()
@@ -85,20 +91,23 @@ async def test_record_usage_rolls_back_audit_when_outbox_fails(organisation):
 @override_settings(LAGO_API_URL="http://lago.test", LAGO_API_KEY="key")
 async def test_push_usage_metric_idempotent(organisation):
     await _link(organisation, lago_wallet_id="w1")
+
     await record_usage(
         organisation=organisation,
         metric_code="llm_token",
         properties={"tokens": 10},
         idempotency_key=USAGE_KEY,
     )
+
     client = fake_lago_client()
-    with patch("apps.billing.services.usage.LagoClient", return_value=client):
+    with patch("apps.billing.services.lago.usage.LagoClient", return_value=client):
         await push_usage_metric(
             organisation_id=str(organisation.id), payload=USAGE_PAYLOAD
         )
         await push_usage_metric(
             organisation_id=str(organisation.id), payload=USAGE_PAYLOAD
         )
+
     assert client.create_event.await_count == 1
     audit = await UsageEmissionAudit.objects.aget(
         organisation=organisation, idempotency_key=USAGE_KEY
@@ -113,12 +122,13 @@ async def test_push_usage_metric_records_rejection(organisation):
     client = fake_lago_client()
     client.create_event.side_effect = LagoAPIError("bad", status_code=422, body="nope")
     with (
-        patch("apps.billing.services.usage.LagoClient", return_value=client),
+        patch("apps.billing.services.lago.usage.LagoClient", return_value=client),
         pytest.raises(LagoAPIError),
     ):
         await push_usage_metric(
             organisation_id=str(organisation.id), payload=USAGE_PAYLOAD
         )
+
     audit = await UsageEmissionAudit.objects.aget(idempotency_key=USAGE_KEY)
     assert audit.status == UsageEmissionAudit.Status.REJECTED
     assert audit.last_error == "nope"
@@ -128,15 +138,17 @@ async def test_push_usage_metric_records_rejection(organisation):
 def test_outbox_consumer_pushes_usage_through_async_to_sync(organisation):
     async_to_sync(_link)(organisation, lago_wallet_id="w1")
     client = fake_lago_client()
-    with patch("apps.billing.services.usage.LagoClient", return_value=client):
+    with patch("apps.billing.services.lago.usage.LagoClient", return_value=client):
         outbox_tasks._on_billing_usage_recorded(
             {"organisation_id": str(organisation.id), "payload": USAGE_PAYLOAD}
         )
+
     assert client.create_event.await_count == 1
 
 
 async def test_wallet_transaction_webhook_tops_up_once(organisation):
     await _link(organisation, lago_wallet_id="wallet-abc")
+
     payload = {
         "webhook_type": "wallet_transaction.created",
         "wallet_transaction": {
@@ -146,12 +158,14 @@ async def test_wallet_transaction_webhook_tops_up_once(organisation):
             "status": "settled",
         },
     }
+
     r1 = await handle_lago_webhook(payload)
     r2 = await handle_lago_webhook(payload)
     assert r1["handled"] is True
     assert r2["handled"] is True
     wallet = await OrgCreditWallet.objects.aget(organisation=organisation)
     assert wallet.balance == 150
+
     assert (
         await CreditLedgerEntry.objects.filter(
             organisation=organisation, idempotency_key="lago:txn-99"
@@ -162,6 +176,7 @@ async def test_wallet_transaction_webhook_tops_up_once(organisation):
 
 async def test_unsettled_wallet_transaction_does_not_top_up(organisation):
     await _link(organisation, lago_wallet_id="wallet-abc")
+
     result = await handle_lago_webhook(
         {
             "webhook_type": "wallet_transaction.created",
@@ -173,11 +188,13 @@ async def test_unsettled_wallet_transaction_does_not_top_up(organisation):
             },
         }
     )
+
     assert result == {
         "handled": False,
         "reason": "wallet_transaction_not_settled",
         "status": "pending",
     }
+
     assert not await OrgCreditWallet.objects.filter(organisation=organisation).aexists()
 
 
@@ -218,7 +235,7 @@ def test_signup_provisioning_task_creates_the_wallet_link(organisation):
         create_subscription={"subscription": {"lago_id": "sub-task"}},
         create_wallet={"wallet": {"lago_id": "wallet-task"}},
     )
-    with patch("apps.billing.services.provision.LagoClient", return_value=lago):
+    with patch("apps.billing.services.lago.provision.LagoClient", return_value=lago):
         result = provision_billing_link(str(organisation.id))
 
     assert result["ok"] is True
@@ -251,6 +268,7 @@ async def test_hold_after_bridged_top_up(organisation):
         idempotency_key="lago:bridge-1",
         reason=CreditLedgerEntry.Reason.TOP_UP,
     )
+
     hold = await hold_credits(
         reason=CreditLedgerEntry.Reason.CLOUD_SIM_HOLD,
         organisation=organisation,
@@ -259,6 +277,7 @@ async def test_hold_after_bridged_top_up(organisation):
         ref_type="cloud_simulation_run",
         ref_id="r1",
     )
+
     assert hold.delta == -25
     assert (await OrgCreditWallet.objects.aget(organisation=organisation)).balance == 0
 
@@ -269,6 +288,7 @@ async def test_provision_creates_link_once(organisation):
         create_subscription={"subscription": {"lago_id": "sub-1"}},
         create_wallet={"wallet": {"lago_id": "wal-1"}},
     )
+
     link = await provision_organisation_billing(
         organisation=organisation, currency="NGN", client=client
     )

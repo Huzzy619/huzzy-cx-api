@@ -24,8 +24,10 @@ def leave_when_a_person_joins(job: Any, *, on_takeover: Callable[[], None]) -> N
 
     def _check(participant: Any) -> None:
         nonlocal taken_over
+
         if taken_over or not str(participant.identity).startswith(DESK_AGENT_PREFIX):
             return
+
         taken_over = True
         logger.info("A person joined the call; leaving it to them")
         on_takeover()
@@ -34,8 +36,10 @@ def leave_when_a_person_joins(job: Any, *, on_takeover: Callable[[], None]) -> N
 
     def _leave(reason: str) -> None:
         nonlocal taken_over
+
         if taken_over:
             return
+
         taken_over = True
         logger.info("%s; leaving it to them", reason)
         on_takeover()
@@ -51,5 +55,6 @@ def leave_when_a_person_joins(job: Any, *, on_takeover: Callable[[], None]) -> N
 
     job.room.on("participant_connected", _check)
     job.room.on("participant_attributes_changed", _attributes)
+
     for participant in list(job.room.remote_participants.values()):
         _check(participant)

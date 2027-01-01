@@ -12,8 +12,8 @@ from apps.assistant.agent import make_agent
 from apps.assistant.genui import sanitize, select, surfaces
 from apps.assistant.genui.catalog import CatalogError, validate_components
 from apps.assistant.graph import build_shown, offer
-from apps.assistant.services.history import provenance_by_question, thread_messages
-from apps.assistant.services.projection import answer_extras
+from apps.assistant.services.runs.history import provenance_by_question, thread_messages
+from apps.assistant.services.runs.projection import answer_extras
 from apps.assistant.tests.fakes import (
     BY_AGENT,
     ScriptedModel,
@@ -488,6 +488,7 @@ def test_every_candidate_builds_a_valid_surface(tool):
     candidates = select.candidates_for(tool, SAMPLES[tool], {"view": "escalated"})
 
     assert candidates, f"{tool} offers nothing"
+
     for candidate in candidates:
         piece = candidate.build(SAMPLES[tool], {}, candidate.title or "Title", "call-1")
         (operation,) = surfaces.surface([piece])
@@ -599,10 +600,12 @@ def _by_day(kind):
             for k, n, rate in (("2026-12-06", 3, 0.0), ("2026-12-08", 16, 12.5))
         ],
     }
+
     chart = select.find("metrics_query", data, {}, kind)
     assert chart is not None
     props = chart.build(data, {}, "", "call-4").props
     assert props["kind"] == "line"
+
     return [(point["x"], point["y"]) for point in props["series"][0]["points"]]
 
 
@@ -675,6 +678,7 @@ def test_a_stack_of_pieces_is_one_surface_with_children():
         "gap": "md",
         "children": ["p0", "p1"],
     }
+
     assert components[1]["text"] == {"@path": "/p0/text"}
 
 
@@ -754,6 +758,7 @@ def _offered(tool: str):
     data = SAMPLES[tool]
     line = offer(tool, "call-1", data, {}, candidates)
     lookups = {"call-1": {"tool": tool, "args": {}, "data": data}}
+
     return line, lookups, candidates
 
 
@@ -827,7 +832,9 @@ async def test_a_turn_shows_a_server_built_chart_with_how_i_got_this(monkeypatch
         ],
         calls=[],
     )
+
     agent = make_agent(scripted_graph(model))
+
     with running_as("owner") as run:
         events = await collect(
             agent.clone(),
@@ -883,6 +890,7 @@ async def test_a_turn_shows_a_server_built_chart_with_how_i_got_this(monkeypatch
 
 async def test_a_new_question_cannot_show_the_last_answers_lookups(monkeypatch):
     stub_agent_figures(monkeypatch)
+
     model = ScriptedModel(
         responses=[
             tool_call("analytics_by_agent", {}),
@@ -892,7 +900,9 @@ async def test_a_new_question_cannot_show_the_last_answers_lookups(monkeypatch):
         ],
         calls=[],
     )
+
     agent = make_agent(scripted_graph(model))
+
     with running_as("owner"):
         await collect(agent.clone(), run_input("Compare AI agents", thread_id="ui-2"))
         events = await collect(agent.clone(), run_input("Chart it", thread_id="ui-2"))
@@ -922,6 +932,7 @@ def test_a_clarifying_question_left_unanswered_gets_a_result_for_the_model():
         "ToolMessage",
         "HumanMessage",
     ]
+
     assert kept[2].content == UNANSWERED
     # An answered call is left as it is.
     answered = [*messages[:2], ToolMessage(content="today", tool_call_id="ask-1")]

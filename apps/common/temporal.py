@@ -13,10 +13,12 @@ from django.conf import settings
 
 def _pem(value: str) -> bytes | None:
     """Accept either inline PEM text or a path to a PEM file."""
+
     if not value:
         return None
     if value.lstrip().startswith("-----BEGIN"):
         return value.encode()
+
     return Path(value).read_bytes()
 
 
@@ -34,6 +36,7 @@ def temporal_tls(
     ``tls=None`` means "decide for me": on when an API key or client
     certificate is configured, off otherwise (local dev server).
     """
+
     from temporalio.service import TLSConfig
 
     wants_tls = tls if tls is not None else bool(api_key or client_cert)
@@ -41,6 +44,7 @@ def temporal_tls(
         return False
     if not (client_cert or server_root_ca or domain):
         return True
+
     return TLSConfig(
         client_cert=_pem(client_cert),
         client_private_key=_pem(client_key),
@@ -67,6 +71,7 @@ def temporal_connect_kwargs() -> dict[str, Any]:
 
 async def connect_temporal():
     """Open a Temporal client for the configured address and credentials."""
+
     from temporalio.client import Client
 
     return await Client.connect(settings.TEMPORAL_ADDRESS, **temporal_connect_kwargs())

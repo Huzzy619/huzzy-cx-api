@@ -19,8 +19,8 @@ from apps.contact_centres.models import ChannelConnection
 from apps.contact_centres.repositories.contact_centre import (
     channel_connection_repository,
 )
-from apps.voice_agents.services import studio
 from apps.voice_agents.services.control import GetVoiceAgentService
+from apps.voice_agents.services.studio import drafts as studio
 
 
 async def agent_for(ctx: ToolContext, agent_id: UUID):
@@ -69,6 +69,7 @@ async def _voice_line(ctx: ToolContext, agent):
         raise StepBlocked(
             f"{agent.name}'s contact centre has no active phone line for calls."
         )
+
     return line
 
 
@@ -95,18 +96,21 @@ async def campaign_execute(ctx: ToolContext, args: CampaignDraftArgs, key: str):
         purpose=args.purpose,
         description=args.description,
     )
+
     try:
         campaign = await CreateCampaignService(
             organisation_id=ctx.organisation_id, payload=payload, actor=ctx.principal
         ).process()
     except (Http404, KoraError) as error:
         raise blocked_by(error, "Couldn't create the campaign.") from None
+
     result = {
         "campaign_id": str(campaign.id),
         "name": campaign.name,
         "status": campaign.status,
         "link": f"/app/designer/campaigns/{campaign.id}",
     }
+
     return await effects.record(ctx, key, "create_campaign_draft", result)
 
 
@@ -157,6 +161,7 @@ async def scenario_preview(ctx: ToolContext, args: ScenarioArgs) -> Preview:
     ).aexists()
     if not found:
         raise StepBlocked("That conversation isn't in your organisation.")
+
     name = args.name or f"From conversation {str(args.interaction_id)[:8]}"
     return Preview(
         description=f"Add a test scenario '{name}' to {agent.name}'s tests",
@@ -178,11 +183,13 @@ async def scenario_execute(ctx: ToolContext, args: ScenarioArgs, key: str):
         ).process()
     except (Http404, KoraError) as error:
         raise blocked_by(error, "Couldn't make the test scenario.") from None
+
     result = {
         "scenario_group_id": str(group.id),
         "name": group.name,
         "voice_agent_id": str(args.voice_agent_id),
     }
+
     return await effects.record(
         ctx, key, "create_test_scenario_from_interaction", result
     )
@@ -235,6 +242,7 @@ async def _base(agent) -> tuple[dict, str | None, int | None]:
     state = await studio.studio_state(voice_agent=agent)
     draft, live = state["draft"], state["live"]
     base = draft or live
+
     return (
         dict(base.config or {}) if base else {},
         state["draft_hash"],
@@ -246,6 +254,7 @@ async def prompt_preview(ctx: ToolContext, args: PromptChangeArgs) -> Preview:
     agent = await agent_for(ctx, args.voice_agent_id)
     _config, draft_hash, live = await _base(agent)
     before = f"v{live} live" if live else "Not published yet"
+
     return Preview(
         description=(
             f"Draft a change to {agent.name}'s instructions: {args.instruction}"
@@ -260,10 +269,11 @@ async def prompt_preview(ctx: ToolContext, args: PromptChangeArgs) -> Preview:
 
 
 async def prompt_execute(ctx: ToolContext, args: PromptChangeArgs, key: str):
-    from apps.voice_agents.services.refine import refine_prompt
+    from apps.voice_agents.services.studio.refine import refine_prompt
 
     agent = await agent_for(ctx, args.voice_agent_id)
     config, draft_hash, _live = await _base(agent)
+
     try:
         suggestion = await refine_prompt(
             current_prompt=str(config.get("system_prompt") or ""),
@@ -276,6 +286,7 @@ async def prompt_execute(ctx: ToolContext, args: PromptChangeArgs, key: str):
         )
     except KoraError as error:
         raise blocked_by(error, "Couldn't draft the change.") from None
+
     draft = state["draft"]
     result = {
         "voice_agent_id": str(agent.id),
@@ -283,6 +294,7 @@ async def prompt_execute(ctx: ToolContext, args: PromptChangeArgs, key: str):
         "published": False,
         "link": f"/app/designer/voice-agents/{agent.id}",
     }
+
     return await effects.record(ctx, key, "draft_voice_agent_prompt_change", result)
 
 

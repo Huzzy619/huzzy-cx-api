@@ -56,6 +56,7 @@ class ProviderLogAdmin(ReadOnlyAdminMixin, BaseAdmin):
         from backoffice.control_room.billing_ops import services
 
         log = get_object_or_404(ProviderLog, pk=object_id)
+
         try:
             task_id = services.enqueue_provider_log_retry(log)
         except Exception as exc:  # noqa: BLE001
@@ -74,6 +75,7 @@ class ProviderLogAdmin(ReadOnlyAdminMixin, BaseAdmin):
                 f"Queued {log.provider} retry (task {task_id}).",
                 messages.SUCCESS,
             )
+
         return action_redirect(request, admin_change_url(log))
 
     @admin.action(
@@ -172,6 +174,7 @@ class OutboxEventAdmin(ReadOnlyAdminMixin, BaseAdmin):
             organisation=None,
             metadata={"count": count, "ids": ids[:50], "via": "admin"},
         )
+
         return count
 
     @action(
@@ -197,6 +200,7 @@ class OutboxEventAdmin(ReadOnlyAdminMixin, BaseAdmin):
             self.message_user(
                 request, "Only FAILED or DEAD events can be requeued.", messages.WARNING
             )
+
         return action_redirect(request, admin_change_url(event))
 
     @admin.action(

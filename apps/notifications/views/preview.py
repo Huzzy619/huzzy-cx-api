@@ -17,6 +17,7 @@ def preview_index(request) -> HttpResponse:
         f" &mdash; {escape(spec['subject'])}</li>"
         for key, spec in EMAIL_FIXTURES.items()
     )
+
     sms_links = "".join(
         f'<li><a href="sms/{key}">sms/{key}</a></li>' for key in SMS_FIXTURES
     )
@@ -34,12 +35,17 @@ def preview_template(request, template: str) -> HttpResponse:
         key = template.removeprefix("sms/")
         if key not in SMS_FIXTURES:
             raise Http404
+
         body = render_sms(SMSConfig(template=key), SMS_FIXTURES[key])
         return HttpResponse(body, content_type="text/plain; charset=utf-8")
+
     spec = EMAIL_FIXTURES.get(template)
     if spec is None:
         raise Http404
+
     html, text = render_email(template, spec["context"])
+
     if request.GET.get("format") == "txt":
         return HttpResponse(text, content_type="text/plain; charset=utf-8")
+
     return HttpResponse(html)

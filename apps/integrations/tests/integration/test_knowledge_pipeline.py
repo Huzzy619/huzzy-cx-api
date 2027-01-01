@@ -9,19 +9,17 @@ from django.utils import timezone
 
 from apps.common.exceptions import ServiceUnavailableError, ValidationError
 from apps.integrations.models import KnowledgeDocument, KnowledgeSource
-from apps.integrations.services import (
-    knowledge_conversion,
-    knowledge_ingest,
-    knowledge_storage,
-)
-from apps.integrations.services.docling_client import (
+from apps.integrations.services.knowledge import conversion as knowledge_conversion
+from apps.integrations.services.knowledge import ingest as knowledge_ingest
+from apps.integrations.services.knowledge import storage as knowledge_storage
+from apps.integrations.services.knowledge.docling_client import (
     DoclingBusy,
     DoclingNotConfigured,
     DoclingRejected,
     DoclingTaskLost,
     DoclingUnavailable,
 )
-from apps.integrations.services.knowledge_fetch import (
+from apps.integrations.services.knowledge.fetch import (
     FetchBlocked,
     FetchedDocument,
     FetchFailed,
@@ -72,8 +70,10 @@ class FakeStorage:
     def store(self, *, document_id, data, **kwargs):
         if not self.available:
             return ""
+
         key = f"knowledge/{document_id}"
         self.objects[key] = data
+
         return key
 
     def read(self, key):
@@ -115,6 +115,7 @@ def storage(monkeypatch):
     monkeypatch.setattr(knowledge_storage, "store_original", fake.store)
     monkeypatch.setattr(knowledge_storage, "read_original", fake.read)
     monkeypatch.setattr(knowledge_storage, "delete_original", fake.delete)
+
     return fake
 
 
@@ -131,6 +132,7 @@ def search(monkeypatch):
     monkeypatch.setattr(knowledge_ingest, "knowledge_search_configured", lambda: True)
     monkeypatch.setattr(knowledge_ingest, "build_vector_store", lambda: store)
     monkeypatch.setattr(knowledge_ingest, "build_embedding_client", lambda: embedder)
+
     return store, embedder
 
 
@@ -207,9 +209,12 @@ def test_upload_enqueues_only_after_the_row_is_committed(
     with patch.object(knowledge_tasks.convert_knowledge_document, "delay") as delay:
         with django_capture_on_commit_callbacks(execute=False) as callbacks:
             document = async_to_sync(_upload)(source)
+
         delay.assert_not_called()
+
         for callback in callbacks:
             callback()
+
     delay.assert_called_once_with(str(document.id))
 
 
@@ -223,6 +228,7 @@ def test_a_broker_outage_does_not_fail_the_upload(
     ):
         with django_capture_on_commit_callbacks(execute=True):
             document = async_to_sync(_upload)(source)
+
     assert document.status == Status.PENDING
 
 
@@ -246,8 +252,10 @@ async def test_without_storage_the_upload_is_refused_and_nothing_is_left(
     source, storage
 ):
     storage.available = False
+
     with pytest.raises(ServiceUnavailableError):
         await _upload(source)
+
     assert not await KnowledgeDocument.objects.aexists()
 
 
@@ -370,6 +378,7 @@ async def test_running_conversion_is_polled_with_backoff(
     docling.states = ["started"]
     document = await _upload(source)
     await _convert(document)
+
     for delay, expected in ((5, 10), (25, 30), (30, 30)):
         await _poll(document, delay=delay)
         assert scheduled["poll"].call_args.kwargs == {
@@ -499,11 +508,13 @@ async def test_a_poll_for_a_deleted_document_does_nothing(
     store, _ = search
     document = await _upload(source)
     await _convert(document)
+
     await knowledge_ingest.delete_document(
         organisation_id=source.organisation_id,
         source_id=source.id,
         document_id=document.id,
     )
+
     scheduled["poll"].reset_mock()
     await _poll(document)
     await _convert(document)
@@ -531,6 +542,7 @@ async def test_deleting_during_a_poll_leaves_no_vectors(
         docling.on_result = delete
     else:
         embedder.during_embed = delete
+
     await _poll(document)
     assert store.vectors == set()
     assert not await KnowledgeDocument.objects.filter(pk=document_id).aexists()
@@ -552,11 +564,13 @@ async def test_vectors_are_removed_after_the_rows(
         )
 
     monkeypatch.setattr(store, f"delete_{what}", removed)
+
     monkeypatch.setattr(
         knowledge_ingest,
         "sync_to_async",
         lambda fn, thread_sensitive=True: sync_to_async(fn, thread_sensitive=True),
     )
+
     if what == "document":
         await knowledge_ingest.delete_document(
             organisation_id=source.organisation_id,
@@ -567,6 +581,7 @@ async def test_vectors_are_removed_after_the_rows(
         await knowledge_ingest.delete_source(
             organisation_id=source.organisation_id, source_id=source.id
         )
+
     assert rows_when_vectors_removed == [False]
 
 
@@ -583,10 +598,12 @@ def test_sweeper_fails_only_stale_conversions(source, storage, settings):
             status=status,
             **fields,
         )
+
         if stale:
             KnowledgeDocument.objects.filter(pk=document.pk).update(
                 updated_at=stale_time
             )
+
         return document
 
     expected = {
@@ -597,7 +614,9 @@ def test_sweeper_fails_only_stale_conversions(source, storage, settings):
         # Pasted text is indexed inside its request; nothing to time out.
         row("pasted"): "",
     }
+
     assert knowledge_tasks.sweep_stale_conversions() == 2
+
     for document, code in expected.items():
         document.refresh_from_db()
         assert document.last_error_class == code, document.title

@@ -41,6 +41,7 @@ class AgentOpsConsumer(SecureConsumer):
         principal, agent = self._require_session()
         await self.join(f"org.{principal.organisation_id}.agents")
         await self.join(f"agent.{agent.id}")
+
         await self.send_json(
             {
                 "type": "agent.hello",
@@ -54,6 +55,7 @@ class AgentOpsConsumer(SecureConsumer):
         agent = self._agent
         if agent is None:
             raise RuntimeError("Agent websocket is not connected.")
+
         return self.require_principal, agent
 
     async def _current_presence(self) -> PresenceStatus:
@@ -65,6 +67,7 @@ class AgentOpsConsumer(SecureConsumer):
 
     async def handle_frame(self, frame: ClientFrame) -> None:
         principal, agent = self._require_session()
+
         if frame.type == "presence.heartbeat":
             await touch_presence(
                 organisation_id=principal.organisation_id,
@@ -72,6 +75,7 @@ class AgentOpsConsumer(SecureConsumer):
             )
             await self._send_presence()
             return
+
         if frame.type == "presence.set":
             try:
                 requested = PresenceStatus(frame.payload.get("status"))
@@ -82,6 +86,7 @@ class AgentOpsConsumer(SecureConsumer):
                     request_id=frame.request_id,
                 )
                 return
+
             effective = effective_status(
                 requested=requested,
                 agent_enabled=agent.is_active,
@@ -91,9 +96,12 @@ class AgentOpsConsumer(SecureConsumer):
                 agent_id=agent.id,
                 status=effective,
             )
+
             await self._broadcast_presence(effective)
             await self._send_presence(effective)
+
             return
+
         await super().handle_frame(frame)
 
     async def _send_presence(self, status: PresenceStatus | None = None) -> None:

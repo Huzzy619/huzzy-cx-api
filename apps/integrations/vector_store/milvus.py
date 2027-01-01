@@ -8,10 +8,12 @@ from apps.integrations.vector_store.base import ChunkFilter, VectorHit
 def milvus_configured() -> bool:
     if not settings.MILVUS_URI:
         return False
+
     try:
         import pymilvus  # noqa: F401
     except ImportError:
         return False
+
     return True
 
 
@@ -40,6 +42,7 @@ class MilvusVectorStore:
         client = self._client()
         if client.has_collection(self._collection):
             return
+
         schema = client.create_schema(auto_id=False, enable_dynamic_field=False)
         schema.add_field("id", DataType.VARCHAR, is_primary=True, max_length=128)
         schema.add_field("organisation_id", DataType.VARCHAR, max_length=64)
@@ -54,6 +57,7 @@ class MilvusVectorStore:
             index_type="AUTOINDEX",
             metric_type="COSINE",
         )
+
         client.create_collection(
             collection_name=self._collection,
             schema=schema,
@@ -63,6 +67,7 @@ class MilvusVectorStore:
     def upsert_chunks(self, rows: list[dict]) -> None:
         if not rows:
             return
+
         client = self._client()
         self.ensure_collection(dim=len(rows[0]["embedding"]))
         client.upsert(collection_name=self._collection, data=rows)
@@ -71,6 +76,7 @@ class MilvusVectorStore:
         client = self._client()
         if not client.has_collection(self._collection):
             return
+
         client.delete(
             collection_name=self._collection,
             filter=(
@@ -83,6 +89,7 @@ class MilvusVectorStore:
         client = self._client()
         if not client.has_collection(self._collection):
             return
+
         client.delete(
             collection_name=self._collection,
             filter=(
@@ -98,13 +105,22 @@ class MilvusVectorStore:
         limit: int,
         source_ids: list[str] | None = None,
     ) -> list[VectorHit]:
+        """Nearest passages within one organisation.
+
+        The organisation filter is always applied. A collection that does not exist yet
+        means nothing has been added.
+        """
+
         client = self._client()
         if not client.has_collection(self._collection):
             return []
+
         clauses = [f'organisation_id == "{organisation_id}"']
+
         if source_ids:
             quoted = ", ".join(f'"{sid}"' for sid in source_ids)
             clauses.append(f"source_id in [{quoted}]")
+
         results = client.search(
             collection_name=self._collection,
             data=[vector],
@@ -112,6 +128,7 @@ class MilvusVectorStore:
             filter=" and ".join(clauses),
             output_fields=["document_id", "source_id", "title", "snippet"],
         )
+
         hits: list[VectorHit] = []
         for hit_group in results or []:
             for hit in hit_group:
@@ -124,6 +141,7 @@ class MilvusVectorStore:
                         snippet=str(entity.get("snippet", "")),
                     )
                 )
+
         return hits
 
 
@@ -159,6 +177,7 @@ class MilvusChunkIndex:
 
         if client.has_collection(self._collection):
             return
+
         schema = client.create_schema(auto_id=False, enable_dynamic_field=False)
         schema.add_field("id", DataType.VARCHAR, is_primary=True, max_length=64)
         schema.add_field("organisation_id", DataType.VARCHAR, max_length=64)
@@ -167,6 +186,7 @@ class MilvusChunkIndex:
         schema.add_field("channel", DataType.VARCHAR, max_length=20)
         schema.add_field("started_at", DataType.INT64)
         schema.add_field("is_simulation", DataType.BOOL)
+
         schema.add_field(
             "handled_by",
             DataType.ARRAY,
@@ -174,6 +194,7 @@ class MilvusChunkIndex:
             max_capacity=self.MAX_HANDLERS,
             max_length=64,
         )
+
         schema.add_field("embedding", DataType.FLOAT_VECTOR, dim=dim)
         index_params = client.prepare_index_params()
         index_params.add_index(
@@ -186,10 +207,13 @@ class MilvusChunkIndex:
     def upsert(self, rows: list[dict]) -> None:
         if not rows:
             return
+
         client = self._client()
         self._ensure(client, dim=len(rows[0]["embedding"]))
+
         for row in rows:
             row["handled_by"] = list(row.get("handled_by") or [])[: self.MAX_HANDLERS]
+
         client.upsert(collection_name=self._collection, data=rows)
 
     def delete_interaction(
@@ -198,6 +222,7 @@ class MilvusChunkIndex:
         client = self._client()
         if not client.has_collection(self._collection):
             return
+
         client.delete(
             collection_name=self._collection,
             filter=(
@@ -211,18 +236,21 @@ class MilvusChunkIndex:
     def expression(where: ChunkFilter) -> str:
         if not where.organisation_id:
             raise ValueError("A conversation search needs an organisation.")
+
         clauses = [
             f'organisation_id == "{where.organisation_id}"',
             f"kind in [{_quoted(where.kinds)}]",
             f"started_at >= {int(where.started_from)}",
             f"started_at < {int(where.started_to)}",
         ]
+
         if not where.include_simulation:
             clauses.append("is_simulation == false")
         if where.channel:
             clauses.append(f'channel == "{where.channel}"')
         if where.handled_by:
             clauses.append(f'array_contains(handled_by, "{where.handled_by}")')
+
         return " and ".join(clauses)
 
     def search(
@@ -231,6 +259,7 @@ class MilvusChunkIndex:
         client = self._client()
         if not client.has_collection(self._collection):
             return []
+
         results = client.search(
             collection_name=self._collection,
             data=[vector],
@@ -238,10 +267,12 @@ class MilvusChunkIndex:
             filter=self.expression(where),
             output_fields=["id"],
         )
+
         ids: list[str] = []
         for group in results or []:
             for hit in group:
                 found = hit.get("id") if isinstance(hit, dict) else None
                 if found:
                     ids.append(str(found))
+
         return ids

@@ -95,7 +95,9 @@ class PostCallSummarizer:
                 has_human_handoff=has_human_handoff,
                 channel=channel,
             )
+
         summary_text, topic, note = split_memory(written)
+
         judgment = await decide_postcall_outcome(
             timeline=timeline,
             direction=direction,
@@ -103,6 +105,7 @@ class PostCallSummarizer:
             disposition_notes=disposition_notes,
             has_human_handoff=has_human_handoff,
         )
+
         structured = {
             "sentiment": judgment.sentiment,
             "needs_followup": judgment.needs_followup,
@@ -112,6 +115,7 @@ class PostCallSummarizer:
             "judgment_confidence": judgment.confidence,
             "judgment_signals": judgment.signals,
         }
+
         return SummaryResult(
             summary=summary_text,
             structured_outcome=structured,
@@ -137,9 +141,12 @@ class PostCallSummarizer:
             f"Disposition: {disposition_code or 'none recorded'}",
             f"Handed to a person: {'yes' if has_human_handoff else 'no'}",
         ]
+
         if disposition_notes:
             facts.append(f"Disposition notes: {disposition_notes[:2000]}")
+
         call = "\n".join([*facts, "", "Timeline:", conversation_text(timeline)])
+
         try:
             from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -147,12 +154,14 @@ class PostCallSummarizer:
                 model=self._model, temperature=0.2, timeout=30, effort="low"
             )
             await release_db_connection()
+
             response = await llm.ainvoke(
                 [
                     SystemMessage(content=_SYSTEM_PROMPT),
                     HumanMessage(content=call),
                 ]
             )
+
             summary_text = message_text(response)
         except LlmUnavailable:
             raise
@@ -162,6 +171,7 @@ class PostCallSummarizer:
 
         if not summary_text:
             raise LlmUnavailable("AI provider returned an empty summary.")
+
         return summary_text
 
 
@@ -177,10 +187,12 @@ def split_memory(written: str) -> tuple[str, str, str]:
     found = _MEMORY_LINES.search(f"\n{written}")
     if found is None:
         return written.strip(), "", ""
+
     paragraph = f"\n{written}"[: found.start()].strip()
     topic = found["topic"].strip().strip(".'\"*")
     if topic.lower() in {"", "none"} or len(topic) > 80 or re.search(r"\d", topic):
         topic = ""
+
     note = hide_numbers(" ".join(found["note"].split()))[:600] if topic else ""
     return paragraph or written.strip(), topic, note
 
@@ -195,12 +207,14 @@ def deterministic_summary(
     """Honest, rule-based fallback when no AI provider is configured."""
 
     parts = [f"Voice call ({direction}) completed."]
+
     if duration_seconds is not None and duration_seconds >= 0:
         parts.append(f"Lasted {duration_seconds} seconds.")
     if disposition_code:
         parts.append(f"Outcome recorded: {disposition_code}.")
     if has_human_handoff:
         parts.append("A human colleague was involved.")
+
     needs_followup = bool(disposition_code)
     followup_kind = "review_disposition" if needs_followup else "none"
     structured = {
@@ -212,6 +226,7 @@ def deterministic_summary(
         "judgment_confidence": 0.0,
         "judgment_signals": {},
     }
+
     return SummaryResult(
         summary=" ".join(parts),
         structured_outcome=structured,

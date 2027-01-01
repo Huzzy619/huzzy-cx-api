@@ -1,5 +1,5 @@
 """Ask Kora threads of the signed-in user: list, create, rename, pin,
-archive, delete, load history and stop a run. Logic: ``services/threads.py``;
+archive, delete, load history and stop a run. Logic: ``services/runs/threads.py``;
 domain errors map to HTTP through the API's ``KoraError`` handler."""
 
 from uuid import UUID
@@ -14,7 +14,7 @@ from apps.assistant.schemas import (
     ThreadPage,
     ThreadPatch,
 )
-from apps.assistant.services.threads import (
+from apps.assistant.services.runs.threads import (
     CreateThreadService,
     DeleteThreadService,
     ListThreadsService,
@@ -33,7 +33,10 @@ router = Router(tags=["assistant"], auth=UniversalAuthBearer())
 @require_permission(Permission.ASSISTANT_USE)
 async def list_threads(request, page: int = 1, page_size: int = 30, q: str = ""):
     """Pinned first, then the most recent conversation. ``q`` searches titles
-    and messages."""
+    and messages.
+
+    Used by: web Ask Kora (/app/ask) and the side panel; mobile Ask Kora.
+    """
 
     return await ListThreadsService(
         **thread_owner(request), page=page, page_size=page_size, q=q
@@ -43,6 +46,11 @@ async def list_threads(request, page: int = 1, page_size: int = 30, q: str = "")
 @router.post("", response={201: ThreadOut})
 @require_permission(Permission.ASSISTANT_USE)
 async def create_thread(request, payload: ThreadIn):
+    """Create an empty Ask Kora conversation. The apps let the first message create it.
+
+    Used by: no app calls it yet.
+    """
+
     thread = await CreateThreadService(
         **thread_owner(request), title=payload.title
     ).process()
@@ -52,6 +60,11 @@ async def create_thread(request, payload: ThreadIn):
 @router.patch("/{thread_id}", response=ThreadOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def update_thread(request, thread_id: UUID, payload: ThreadPatch):
+    """Rename, pin or archive a conversation.
+
+    Used by: web Ask Kora, conversation list; mobile Ask Kora.
+    """
+
     return await UpdateThreadService(
         **thread_owner(request),
         thread_id=thread_id,
@@ -64,7 +77,10 @@ async def update_thread(request, thread_id: UUID, payload: ThreadPatch):
 @router.delete("/{thread_id}", response={204: None})
 @require_permission(Permission.ASSISTANT_USE)
 async def delete_thread(request, thread_id: UUID):
-    """Delete the conversation's content. It leaves the list for good."""
+    """Delete the conversation's content. It leaves the list for good.
+
+    Used by: web Ask Kora, conversation list; mobile Ask Kora.
+    """
 
     await DeleteThreadService(**thread_owner(request), thread_id=thread_id).process()
     return 204, None
@@ -73,7 +89,10 @@ async def delete_thread(request, thread_id: UUID):
 @router.get("/{thread_id}/messages", response=ThreadHistoryOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def thread_history(request, thread_id: UUID):
-    """The thread from the checkpoint, for the client to seed its agent with."""
+    """The thread from the checkpoint, for the client to seed its agent with.
+
+    Used by: web Ask Kora and the side panel; mobile Ask Kora.
+    """
 
     return await ThreadHistoryService(
         **thread_owner(request), thread_id=thread_id
@@ -84,7 +103,10 @@ async def thread_history(request, thread_id: UUID):
 @require_permission(Permission.ASSISTANT_USE)
 async def stop_thread_run(request, thread_id: UUID):
     """Ask the thread's running answer to stop. The run ends within a second
-    on whichever API process runs it."""
+    on whichever API process runs it.
+
+    Used by: web Ask Kora, Stop button (through the web server).
+    """
 
     return await StopThreadRunService(
         **thread_owner(request), thread_id=thread_id

@@ -37,13 +37,16 @@ async def revert_step(step: PlanStep) -> bool:
         logger.warning("revert skipped: no access plan=%s step=%s", plan.id, step.index)
         await PlanStep.objects.filter(pk=step.pk).aupdate(revert_at=None)
         return False
+
     ctx = ToolContext(principal=principal, scope=scope)
     args = spec.args_model.model_validate(inverse.get("args") or {})
     key = f"{step.idempotency_key}:revert"
     result = await spec.write.observe(ctx, args, key)
     if result is None:
         result = await spec.write.execute(ctx, args, key)
+
     await PlanStep.objects.filter(pk=step.pk).aupdate(reverted_at=timezone.now())
+
     await arecord_audit_event(
         organisation=Organisation(pk=plan.organisation_id),
         actor_type=AuditEvent.ActorType.USER,
@@ -60,7 +63,9 @@ async def revert_step(step: PlanStep) -> bool:
             "reason": "until",
         },
     )
+
     await events.publish_plan(plan.id)
+
     return True
 
 
@@ -76,10 +81,12 @@ async def revert_due_steps() -> int:
             inverse__isnull=False,
         ).order_by("revert_at")[:BATCH]
     ]
+
     reverted = 0
     for step in due:
         try:
             reverted += await revert_step(step)
         except Exception:  # noqa: BLE001 - one bad step never blocks the rest
             logger.warning("revert failed step=%s", step.pk, exc_info=True)
+
     return reverted

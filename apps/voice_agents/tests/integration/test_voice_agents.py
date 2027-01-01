@@ -18,7 +18,7 @@ from apps.customers.models import Customer
 from apps.integrations.services.seed import seed_demo_openapi_source
 from apps.routing.services import request_human_handoff
 from apps.voice_agents.models import VoiceAgent, VoiceSession, VoiceToolInvocation
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     allowed_tools_for_session,
     end_voice_session,
     initialize_voice_session,
@@ -52,6 +52,7 @@ def published_agent(db, organisation, contact_centre):
     version = factories.VoiceAgentVersionFactory(voice_agent=agent, version=1)
     publish_voice_agent_version.sync(version=version)
     agent.refresh_from_db()
+
     return agent
 
 
@@ -171,6 +172,7 @@ async def test_knowledge_tool_allowed_without_verification(voice_session):
         idempotency_key="idem-knowledge",
         payload={"query": "card blocked"},
     )
+
     assert result.status == "succeeded"
     assert result.output["matches"] == []
 
@@ -187,6 +189,7 @@ async def test_tool_not_in_config_is_denied(voice_session, organisation):
         idempotency_key="idem-end",
         payload={},
     )
+
     assert result.status == "denied"
     assert result.output["error"] == "tool_not_enabled"
 
@@ -203,6 +206,7 @@ async def test_tool_execution_is_idempotent(voice_session, organisation):
         idempotency_key="idem-replay",
         payload={"reference": "CASE-3"},
     )
+
     second = await execute_voice_tool(
         session=voice_session,
         tool_name="get_support_case",
@@ -243,13 +247,16 @@ async def test_integration_tool_requires_verification(
         provider_call_id="provider-call-int-idv",
         room_name="room-int-idv",
     )
+
     session_token, _ = issue_voice_worker_token(
         organisation_id=organisation.id,
         voice_agent_id=agent.id,
         session_id=session.id,
     )
+
     client = AuthenticatedTestAsyncClient(token=session_token)
     url = f"/api/v1/{organisation.id}/internal/voice/tools/run"
+
     payload = {
         "voice_session_id": str(session.id),
         "tool_name": "getTransaction",
@@ -265,6 +272,7 @@ async def test_integration_tool_requires_verification(
     await mark_authentication_verified(session=session, customer=customer)
 
     payload["idempotency_key"] = "int-idv-post"
+
     with respx.mock:
         respx.get(TXN).mock(return_value=httpx.Response(200, json=REVERSED))
         response = await client.post(url, json=payload)
@@ -334,8 +342,10 @@ async def test_replay_of_a_running_tool_does_not_run_it_again(
 
     async def handler(*, session, payload) -> dict:
         runs.append("run")
+
         if len(runs) == 1:
             replays.append(await _search(voice_session, "idem-running"))
+
         return {"ok": True}
 
     _fake_tool(monkeypatch, handler)

@@ -63,6 +63,7 @@ def elapsed_seconds(started_at: str | datetime | None) -> float | None:
         return None
     if isinstance(started_at, str):
         started_at = datetime.fromisoformat(started_at)
+
     return max(0.0, (timezone.now() - started_at).total_seconds())
 
 
@@ -85,6 +86,7 @@ async def with_signals(
         typical_seconds=typical,
         wait_limit_seconds=wait_limit,
     )
+
     return row | {
         "elapsed_seconds": elapsed_seconds(row.get("started_at")),
         "summary": state,
@@ -113,4 +115,5 @@ async def rank(
         for row in live
         if not row.get("is_simulation")
     ]
+
     return sorted(rows, key=lambda row: row["attention"], reverse=True)

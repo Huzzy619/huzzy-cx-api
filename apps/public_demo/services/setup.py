@@ -25,11 +25,13 @@ class SetUpPublicDemoService(BaseService):
         # Once there are agents, the admin decides: one deleted there stays gone.
         if not await DemoAgent.objects.aexists():
             await add_starting_agents()
+
         report = SetUpReport()
         async for agent in DemoAgent.objects.all():
             problems = await PublishDemoAgentService(agent, docs=self.docs).process()
             report.live.append(agent.name)
             report.warnings += [f"{agent.name}: {problem}" for problem in problems]
+
         return report
 
 

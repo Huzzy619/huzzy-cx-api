@@ -83,6 +83,7 @@ def _error(description: str, example: dict[str, Any]) -> dict[str, Any]:
 def _errors(operation: PublicOperation) -> dict[str, Any]:
     if operation.scope is None:
         return {}
+
     errors = {
         "401": _error(
             "The API key is missing, wrong, expired or revoked.",
@@ -98,15 +99,18 @@ def _errors(operation: PublicOperation) -> dict[str, Any]:
             {"code": "rate_limited", "message": "Too many requests.", "context": {}},
         ),
     }
+
     if operation.method in ("post", "patch"):
         errors["400"] = _error(
             "The request is not allowed, or not in the current state.",
             BAD_REQUESTS[operation.tag],
         )
+
     if operation.path.count("{") > 1:
         errors["404"] = _error(
             "Nothing with this ID exists in your workspace.", {"detail": "Not Found"}
         )
+
     return errors
 
 
@@ -125,8 +129,10 @@ def _parameters(operation: PublicOperation, source: dict) -> list[dict[str, Any]
         key = f"{operation.operation_id}.{name}"
         if key in PARAMETER_VALUES:
             _set_values(parameter["schema"], PARAMETER_VALUES[key])
+
         parameter["description"] = parameter_description(operation.operation_id, name)
         parameters.append(parameter)
+
     return parameters
 
 
@@ -136,27 +142,33 @@ def _success(operation: PublicOperation, source: dict) -> dict[str, Any]:
     schema = content.get("application/json", {}).get("schema")
     if schema is None and operation.operation_id not in examples.RESPONSES:
         return {str(code): {"description": "Success. Nothing is returned."}}
+
     documented = DICT_RESPONSES.get(operation.operation_id)
     if documented:
         schema = {"$ref": f"{SCHEMA_REF}{documented.__name__}"}
+
     body: dict[str, Any] = {
         "application/json": {
             "schema": schema,
             "example": examples.RESPONSES[operation.operation_id],
         }
     }
+
     if operation.operation_id == "exportInteractions":
         body["text/csv"] = {
             "schema": {"type": "string"},
             "example": examples.EXPORT_CSV,
         }
+
     return {str(code): {"description": "Success", "content": body}}
 
 
 def _build_operation(operation: PublicOperation, source: dict) -> dict[str, Any]:
     description = operation.description
+
     if operation.scope:
         description += f"\n\nRequires the `{operation.scope}` scope."
+
     built = {
         "operationId": operation.operation_id,
         "tags": [operation.tag],
@@ -166,12 +178,14 @@ def _build_operation(operation: PublicOperation, source: dict) -> dict[str, Any]
         "responses": {**_success(operation, source), **_errors(operation)},
         "security": [{SECURITY_SCHEME: []}] if operation.scope else [],
     }
+
     if "requestBody" in source:
         body = source["requestBody"]
         body["content"]["application/json"]["example"] = examples.REQUESTS[
             operation.operation_id
         ]
         built["requestBody"] = body
+
     return built
 
 
@@ -192,6 +206,7 @@ def _used_schemas(paths: dict, schemas: dict[str, Any]) -> dict[str, Any]:
         if name not in used:
             used[name] = schemas[name]
             waiting |= _references(schemas[name])
+
     return dict(sorted(used.items()))
 
 
@@ -203,8 +218,10 @@ def _describe_fields(schemas: dict[str, Any]) -> None:
     for name, schema in schemas.items():
         if name == "Error":
             continue
+
         # Docstrings are written for developers of Kora, not for readers.
         schema.pop("description", None)
+
         for field, body in schema.get("properties", {}).items():
             body["description"] = field_description(name, field)
             choices = CHOICES.get(f"{name}.{field}")

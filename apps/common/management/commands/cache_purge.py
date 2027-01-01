@@ -30,4 +30,5 @@ class Command(BaseCommand):
             removed = purge_pattern(keys.everything_pattern())
         else:  # pragma: no cover - argparse requires one
             raise CommandError("Choose --org, --domain or --all.")
+
         self.stdout.write(f"Removed {removed} cached entries.")

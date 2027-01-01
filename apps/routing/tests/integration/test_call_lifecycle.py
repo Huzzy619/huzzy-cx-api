@@ -13,9 +13,9 @@ from apps.routing.bridge import ai_participant_identities
 from apps.routing.services import request_human_handoff
 from apps.routing.services.desk import accept_offer, wrap_up_interaction
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services.ingress import ingest_livekit_events
+from apps.telephony.services.ingress.livekit import ingest_livekit_events
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.sessions import end_voice_session, end_worker_leg
+from apps.voice_agents.services.sessions.facade import end_voice_session, end_worker_leg
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -37,7 +37,7 @@ def _livekit_settings():
 @pytest.fixture(autouse=True)
 def _no_object_storage():
     with patch(
-        "apps.voice_agents.services.session_events._after_hangup",
+        "apps.voice_agents.services.sessions.events._after_hangup",
         new_callable=AsyncMock,
     ) as follow_ups:
         yield follow_ups
@@ -64,20 +64,25 @@ async def _offer(organisation, queue, interaction):
     await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
+
     await set_presence(
         organisation_id=organisation.id,
         agent_id=agent.id,
         status=PresenceStatus.AVAILABLE,
     )
+
     outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+
     return agent, outcome.assignment_id
 
 
 async def _handed_off_call(organisation, queue, interaction) -> VoiceSession:
     session = await _live_call(organisation, interaction)
     agent, assignment_id = await _offer(organisation, queue, interaction)
+
     with patch(_DROP, new_callable=AsyncMock, return_value=["agent-job"]):
         await accept_offer(assignment_id=assignment_id, agent=agent)
+
     await session.arefresh_from_db()
     return session
 
@@ -134,6 +139,7 @@ async def test_handoff_is_recorded_before_the_assistant_is_removed(
         seen.append(row.ai_leg_ended_at)
         # The worker reacts at once, before accept has returned.
         await end_worker_leg(session=row, reason="completed")
+
         return ["agent-job"]
 
     with patch(_DROP, side_effect=_drop):
@@ -162,6 +168,7 @@ async def test_caller_hangup_after_handoff_goes_to_after_call_then_completes_onc
         interaction_id=interaction.id,
         code="resolved",
     )
+
     await end_voice_session(session=session, reason="late")
 
     assert await _status(interaction) == Interaction.Status.COMPLETED
@@ -223,7 +230,7 @@ async def test_what_people_say_after_a_handoff_is_transcribed(
     organisation, queue, interaction
 ):
     with patch(
-        "apps.telephony.services.person_call.send_scribe",
+        "apps.telephony.services.direct_calls.person_call.send_scribe",
         new_callable=AsyncMock,
         return_value=True,
     ) as send_scribe:

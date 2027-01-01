@@ -30,6 +30,13 @@ def submit_action(
     is_service: bool,
     workflow_run_id=None,
 ) -> ActionRequest:
+    """Record a high-risk action so people can approve it. Nothing is run here.
+
+    The approval rules are copied onto the request, and later policy changes do not
+    touch it. The event that starts the approval is written in the same
+    transaction, so a request can never be saved without being asked about.
+    """
+
     payload = payload or {}
     interaction = Interaction.objects.filter(
         pk=interaction_id,
@@ -37,6 +44,7 @@ def submit_action(
     ).first()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
+
     definition = HighRiskActionDefinition.objects.filter(
         organisation_id=organisation_id,
         code=code,
@@ -44,17 +52,21 @@ def submit_action(
     ).first()
     if definition is None:
         raise NotFoundError("Action definition not found.")
+
     initiator_user_id, kind = _initiator(
         definition=definition,
         user_id=user_id,
         initiated_by=initiated_by,
         is_service=is_service,
     )
+
     if definition.requires_verified_customer and not interaction.customer_verified:
         raise IdvRequiredError("Identity verification is required.")
     if amount > definition.maximum_amount:
         raise ValidationError("Amount is above the definition maximum.")
+
     _validate(definition.input_schema or {"type": "object"}, payload)
+
     request = ActionRequest.objects.create(
         organisation_id=organisation_id,
         interaction=interaction,
@@ -69,6 +81,7 @@ def submit_action(
         correlation_id=interaction.correlation_id,
         workflow_run_id=workflow_run_id,
     )
+
     write_outbox_event(
         organisation=interaction.organisation,
         aggregate_type="action_request",
@@ -81,6 +94,7 @@ def submit_action(
         },
         correlation_id=interaction.correlation_id,
     )
+
     return request
 
 
@@ -89,8 +103,10 @@ def _initiator(*, definition, user_id, initiated_by: str, is_service: bool):
         if not definition.allow_ai_initiation:
             raise PermissionDeniedError("AI initiation is not allowed.")
         return None, ActionRequest.Initiator.AI_AGENT
+
     if user_id is None:
         raise PermissionDeniedError("A user is required to submit this action.")
+
     return user_id, ActionRequest.Initiator.USER
 
 

@@ -1,3 +1,5 @@
+"""Clears cached channel data when a messaging channel or voice agent changes."""
+
 from apps.common.cache_layer import invalidates_on
 from apps.messaging.cache import messaging_channels_cache
 from apps.messaging.models import MessagingChannel

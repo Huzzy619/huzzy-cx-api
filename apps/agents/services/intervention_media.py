@@ -29,7 +29,7 @@ from livekit.protocol.room import (
 
 from apps.common.db import release_db_connection
 from apps.routing.bridge import SCRIBE_PREFIX
-from apps.telephony.services.media_plane import MediaPlane
+from apps.telephony.services.livekit.media_plane import MediaPlane
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,7 @@ def mint_intervention_token(
         can_publish_data=False,
         hidden=not speaking,
     )
+
     return (
         AccessToken(plane.api_key, plane.api_secret)
         .with_identity(identity)
@@ -97,16 +98,20 @@ class InterventionMedia:
 
     async def _client(self) -> LiveKitAPI:
         await release_db_connection()
+
         if not (self.plane.url and self.plane.api_key and self.plane.api_secret):
             raise ConnectionError(f"LiveKit ({self.plane.name}) is not configured")
+
         return LiveKitAPI(self.plane.url, self.plane.api_key, self.plane.api_secret)
 
     async def participants(self, room: str) -> list[Participant]:
         lk = await self._client()
+
         try:
             listed = await lk.room.list_participants(ListParticipantsRequest(room=room))
         finally:
             await lk.aclose()
+
         rows = []
         for info in listed.participants:
             audio = [
@@ -120,6 +125,7 @@ class InterventionMedia:
                     identity=info.identity, kind=info.kind, audio_track_sids=audio
                 )
             )
+
         return rows
 
     async def set_speaking(self, room: str, identity: str, *, mode: str) -> None:
@@ -131,7 +137,9 @@ class InterventionMedia:
             can_publish_sources=[TrackSource.MICROPHONE] if speaking else [],
             hidden=not speaking,
         )
+
         lk = await self._client()
+
         try:
             await lk.room.update_participant(
                 UpdateParticipantRequest(
@@ -175,6 +183,7 @@ def hears_supervisor(participant: Participant, mode: str) -> bool:
         return True
     if mode == "whisper":
         return participant.is_desk_agent
+
     return False
 
 
@@ -194,15 +203,18 @@ async def apply_mode(
         if exc.code != "not_found":
             raise
         participants = []
+
     supervisor = next((p for p in participants if p.identity == identity), None)
     others = [p for p in participants if p.identity != identity]
     removed: list[str] = []
+
     if mode == "takeover":
         for participant in others:
             if participant.is_desk_agent or participant.is_ai:
                 await media.remove(room, participant.identity)
                 removed.append(participant.identity)
         others = [p for p in others if p.identity not in removed]
+
     if supervisor is None:
         return {"joined": False, "audience": [], "removed": removed}
 
@@ -215,6 +227,7 @@ async def apply_mode(
             audience.append(participant.identity)
         if tracks:
             await media.set_subscribed(room, participant.identity, tracks, hears)
+
     return {
         "joined": True,
         "audience": audience,

@@ -78,6 +78,7 @@ async def test_admin_without_mfa_is_not_forced_to_enrol(db):
         user=user,
         role=OrganisationMembership.Role.OWNER,
     )
+
     response = await _login(user.email, "secret-pass")
     assert response.status_code == 200
     body = response.json()
@@ -91,6 +92,7 @@ async def test_admin_login_requires_mfa_challenge(db):
     organisation = await factories.OrganisationFactory.create()
     user = await factories.UserFactory.create(password="secret-pass")
     secret = await aenroll_totp(user)
+
     await factories.MembershipFactory.create(
         organisation=organisation,
         user=user,
@@ -127,6 +129,7 @@ async def test_admin_login_requires_mfa_challenge(db):
             "code": totp_code(secret, step_offset=1),
         },
     )
+
     assert reused.status_code == 401
 
 
@@ -134,11 +137,13 @@ async def test_admin_login_requires_mfa_challenge(db):
 async def test_api_key_authenticates_as_service(db):
     organisation = await factories.OrganisationFactory.create()
     await factories.BillingCustomerLinkFactory.create(organisation=organisation)
+
     _, plaintext = await APIKey.agenerate(
         organisation=organisation,
         name="test",
         scopes=["interactions:read"],
     )
+
     response = await _client().get("/api/v1/auth/me", token=plaintext)
     assert response.status_code == 200
     body = response.json()
@@ -156,6 +161,7 @@ async def test_agent_cannot_invite_users(db):
         user=user,
         role=OrganisationMembership.Role.AGENT,
     )
+
     response = await _client().post(
         f"/api/v1/{organisation.id}/organisations/me/users/invite",
         json={
@@ -165,6 +171,7 @@ async def test_agent_cannot_invite_users(db):
         },
         token=await _token(user, organisation),
     )
+
     assert response.status_code == 403
     assert await SecurityAuditEvent.objects.filter(
         action=SecurityAuditEvent.Action.TENANT_ISOLATION_VIOLATION
@@ -181,12 +188,14 @@ async def test_admin_can_invite_and_suspend(db):
         user=admin,
         role=OrganisationMembership.Role.ADMIN,
     )
+
     agent_user = await factories.UserFactory.create()
     membership = await factories.MembershipFactory.create(
         organisation=organisation,
         user=agent_user,
         role=OrganisationMembership.Role.AGENT,
     )
+
     admin_token = await _token(admin, organisation)
 
     invite = await _client().post(
@@ -198,6 +207,7 @@ async def test_admin_can_invite_and_suspend(db):
         },
         token=admin_token,
     )
+
     assert invite.status_code == 200
     assert invite.json()["status"] == OrganisationMembership.Status.INVITED
 
@@ -237,11 +247,15 @@ STRONG = "N3w-Passw0rd!x"
 def messaging():
     cache.clear()
     email_outbox.clear()
+
     with (
         override_settings(**MESSAGING),
-        mock.patch("apps.identity.services.otp.generate_code", return_value=CODE),
+        mock.patch(
+            "apps.identity.services.factors.otp.generate_code", return_value=CODE
+        ),
     ):
         yield email_outbox
+
     cache.clear()
 
 
@@ -253,6 +267,7 @@ async def _drain(event_type: str) -> list[OutboxEvent]:
     rows = [row async for row in OutboxEvent.objects.filter(event_type=event_type)]
     for row in rows:
         await dispatch_event(row.envelope())
+
     return rows
 
 
@@ -263,6 +278,7 @@ async def _member(role=OrganisationMembership.Role.OWNER):
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=role
     )
+
     return user, organisation
 
 
@@ -374,6 +390,7 @@ async def test_verify_email_after_registration(db, messaging):
             "country_code": "NG",
         },
     )
+
     assert response.status_code == 200, response.content
     body = response.json()
     assert body["email_verified"] is False
@@ -415,6 +432,7 @@ async def test_invite_sends_email_and_resend_rotates_token(db, messaging):
         },
         token=token,
     )
+
     assert invite.status_code == 200
     membership = await OrganisationMembership.objects.aget(
         user__email="new.agent@example.com"
@@ -448,6 +466,7 @@ async def test_expired_invitation_is_gone(db, messaging):
         json={"email": "late@example.com", "role": "agent", "full_name": "Late"},
         token=await _token(admin, organisation),
     )
+
     membership = await OrganisationMembership.objects.aget(
         user__email="late@example.com"
     )
@@ -464,12 +483,14 @@ async def test_new_device_login_sends_alert(db, messaging):
     user, _ = await _member()
     await _login(user.email, "secret-pass")
     await OutboxEvent.objects.filter(event_type="auth.new_login").adelete()
+
     await _post(
         "/api/v1/auth/login",
         {"email": user.email, "password": "secret-pass"},
         META={"REMOTE_ADDR": "198.51.100.4"},
         headers={"User-Agent": "Firefox on Windows"},
     )
+
     events = await _drain("auth.new_login")
     assert events
     assert messaging[-1].recipient_list == [user.email]

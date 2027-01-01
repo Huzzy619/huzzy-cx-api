@@ -38,6 +38,12 @@ class _MarkdownWriter(HTMLParser):
         self.lists: list[dict] = []
 
     def handle_starttag(self, tag, attrs):
+        """Start the Markdown for an HTML tag.
+
+        Lists keep a stack, because an inner list is indented by the width of the sign
+        above it ("10. " is wider than "- ").
+        """
+
         if tag in _LISTS:
             self._finish()
             above = self.lists[-1]["inner"] if self.lists else ""
@@ -75,10 +81,12 @@ class _MarkdownWriter(HTMLParser):
         lines = [line.strip() for line in _tidy_signs(self.text).split("\n")]
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
         self.text = ""
+
         if not text:
             return
         if self.lists:
             text = text.replace("\n", f"\n{self.lists[-1]['inner']}")
+
         self.blocks.append(("list" if self.lists else "text", self.prefix + text))
         self.prefix = ""
 
@@ -89,8 +97,10 @@ class _MarkdownWriter(HTMLParser):
         for kind, text in self.blocks:
             if previous:
                 out += "\n" if kind == previous == "list" else "\n\n"
+
             out += text
             previous = kind
+
         return out
 
 
@@ -112,6 +122,7 @@ def to_markdown(html: str) -> str:
     writer = _MarkdownWriter()
     writer.feed(html)
     writer.close()
+
     return writer.markdown()
 
 
@@ -120,7 +131,8 @@ class InstructionsWidget(WysiwygWidget):
 
     template_name = "backoffice/widgets/instructions.html"
 
-    class Media:
+    # Django merges this with the parent's Media, so it does not inherit from it.
+    class Media:  # pyright: ignore[reportIncompatibleVariableOverride]
         js = ("backoffice/js/instructions-editor.js",)
 
 

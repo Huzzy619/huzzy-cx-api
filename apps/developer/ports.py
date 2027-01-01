@@ -74,6 +74,7 @@ class WebhookDispatcher(Protocol):
 
     def ensure_application(self, *, uid: str, name: str) -> str:
         """Idempotently create the per-organisation application; returns its id."""
+
         ...
 
     def create_message(
@@ -86,6 +87,7 @@ class WebhookDispatcher(Protocol):
         idempotency_key: str,
     ) -> SentMessage:
         """Send one message. Must be safe to repeat with the same idempotency key."""
+
         ...
 
     def list_endpoints(self, *, app_uid: str) -> list[WebhookEndpoint]: ...
@@ -98,12 +100,14 @@ class WebhookDispatcher(Protocol):
         self, *, app_uid: str, endpoint_id: str, changes: dict[str, Any]
     ) -> WebhookEndpoint:
         """Apply only the given fields: url, description, event_types, disabled."""
+
         ...
 
     def delete_endpoint(self, *, app_uid: str, endpoint_id: str) -> None: ...
 
     def endpoint_secret(self, *, app_uid: str, endpoint_id: str) -> str:
         """The signing secret customers use to verify our signatures."""
+
         ...
 
     def rotate_endpoint_secret(self, *, app_uid: str, endpoint_id: str) -> str: ...
@@ -112,6 +116,7 @@ class WebhookDispatcher(Protocol):
         self, *, app_uid: str, endpoint_id: str, event_type: str
     ) -> str:
         """Send an example of ``event_type`` to one endpoint; returns the message id."""
+
         ...
 
     def list_deliveries(
@@ -124,4 +129,5 @@ class WebhookDispatcher(Protocol):
 
     def ensure_event_types(self, event_types: Iterable[Any]) -> list[str]:
         """Upsert catalog event types in the provider environment."""
+
         ...

@@ -97,6 +97,7 @@ async def explain(
     from langchain_core.messages import HumanMessage, SystemMessage
 
     finding = _finding(candidate)
+
     try:
         model = structured_model(
             (model_factory or default_model)(), CardText, include_raw=True
@@ -107,15 +108,18 @@ async def explain(
     except Exception:
         logger.warning("Insight explanation failed", exc_info=True)
         return Explained(plain(candidate), False)
+
     tokens = _tokens(reply.get("raw")) if isinstance(reply, dict) else 0
     written = reply.get("parsed") if isinstance(reply, dict) else reply
     if not isinstance(written, CardText):
         return Explained(plain(candidate), False, tokens)
+
     text = " ".join(
         [written.headline, written.summary]
         + [d.text for d in written.drivers]
         + [a.text for a in written.actions]
     )
+
     missing = grounding.ungrounded(text, [finding])
     if missing:
         logger.info(
@@ -123,6 +127,7 @@ async def explain(
             extra={"kind": candidate.kind, "figures": missing},
         )
         return Explained(plain(candidate), False, tokens)
+
     evidence = [d.get("evidence") for d in candidate.drivers]
     text = {
         "headline": written.headline[:120],
@@ -139,6 +144,7 @@ async def explain(
         ]
         or candidate.actions,
     }
+
     return Explained(text, True, tokens)
 
 

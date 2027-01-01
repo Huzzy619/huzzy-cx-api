@@ -17,6 +17,7 @@ async def mint_worker_token(*, client_id: str, client_secret: str) -> dict:
     )
     if account is None or not account.organisation.is_active:
         raise HttpError(401, "Invalid client credentials.")
+
     ttl = int(getattr(settings, "AUTH_ACCESS_TOKEN_TTL_SECONDS", 900))
     token = issue_access_token(
         subject=account.client_id,
@@ -26,6 +27,7 @@ async def mint_worker_token(*, client_id: str, client_secret: str) -> dict:
         service_type=account.service_type,
         ttl_seconds=ttl,
     )
+
     return {
         "access_token": token,
         "expires_in": ttl,

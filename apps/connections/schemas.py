@@ -1,3 +1,5 @@
+"""Request and response shapes for the CRM connection endpoints."""
+
 from datetime import datetime
 from typing import Literal
 from uuid import UUID

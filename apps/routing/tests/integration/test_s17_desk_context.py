@@ -38,6 +38,7 @@ async def _client(agent, organisation):
 @override_settings(**AUTH, OFFER_TIMEOUT_SECONDS=45)
 async def test_offers_carry_context_before_accept(db, organisation, queue, interaction):
     agent = await factories.AgentProfileFactory.create(organisation=organisation)
+
     await factories.VoiceSessionFactory.create(
         organisation=organisation,
         interaction=interaction,
@@ -47,12 +48,14 @@ async def test_offers_carry_context_before_accept(db, organisation, queue, inter
             {"handoff_reason": "refund_over_ai_limit"},
         ],
     )
+
     offer = await InteractionAssignment.objects.acreate(
         interaction=interaction,
         agent=agent,
         queue=queue,
         status=InteractionAssignment.Status.OFFERED,
     )
+
     response = await (await _client(agent, organisation)).get(
         f"/api/v1/{organisation.id}/workspace/offers"
     )
@@ -77,22 +80,27 @@ async def test_stale_offers_time_out_and_fresh_ones_stay(
         queue=queue,
         status=InteractionAssignment.Status.OFFERED,
     )
+
     await InteractionAssignment.objects.filter(pk=stale.pk).aupdate(
         created_at=timezone.now() - timedelta(seconds=90)
     )
+
     other = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=interaction.contact_centre,
         channel_connection=interaction.channel_connection,
     )
+
     fresh = await InteractionAssignment.objects.acreate(
         interaction=other,
         agent=agent,
         queue=queue,
         status=InteractionAssignment.Status.OFFERED,
     )
+
     with patch("apps.routing.services._retry_next", new_callable=AsyncMock):
         expired = await expire_stale_offers()
+
     assert expired == 1
     await stale.arefresh_from_db()
     await fresh.arefresh_from_db()
@@ -109,6 +117,7 @@ async def test_screen_pop_has_verification_state_and_recent_conversations(
     interaction.customer = customer
     interaction.customer_verified = True
     await interaction.asave(update_fields=["customer", "customer_verified"])
+
     for _ in range(4):
         await factories.InteractionFactory.create(
             organisation=organisation,
@@ -116,6 +125,7 @@ async def test_screen_pop_has_verification_state_and_recent_conversations(
             channel_connection=interaction.channel_connection,
             customer=customer,
         )
+
     pop = await (await _client(agent, organisation)).get(
         f"/api/v1/{organisation.id}/workspace/interactions/{interaction.id}/screen-pop"
     )
@@ -163,6 +173,7 @@ async def test_warm_transfer_needs_a_note_and_records_it(
             "handover_note": "Wants a refund of ₦45k",
         },
     )
+
     assert ok.status_code == 202, ok.content
     event = await InteractionEvent.objects.aget(
         interaction=interaction, event_type="transfer.requested"

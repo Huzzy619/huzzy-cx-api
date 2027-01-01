@@ -13,8 +13,8 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.billing.models import CreditLedgerEntry
-from apps.billing.services.credits import hold_credits, release_hold, settle_hold
-from apps.billing.services.usage import emit_whatsapp_voice_usage
+from apps.billing.services.lago.usage import emit_whatsapp_voice_usage
+from apps.billing.services.wallet.credits import hold_credits, release_hold, settle_hold
 from apps.common.db import atomic_core
 from apps.common.exceptions import (
     NotFoundError,
@@ -24,14 +24,20 @@ from apps.common.exceptions import (
 )
 from apps.common.tenancy import assert_same_organisation
 from apps.contact_centres.models import ChannelConnection, ContactCentre
-from apps.integrations.services.vault import aload_secret, store_secret
+from apps.integrations.services.security.vault import aload_secret, store_secret
 from apps.interactions.models import Interaction
-from apps.interactions.services.events import DomainEventInput, apply_interaction_event
+from apps.interactions.services.lifecycle.events import (
+    DomainEventInput,
+    apply_interaction_event,
+)
 from apps.organisations.models import Organisation
 from apps.telephony.models import WhatsAppVoiceConnection
-from apps.telephony.services.capabilities import whatsapp_voice_settings_for
-from apps.telephony.services.events import mark_session_ended, open_inbound_interaction
-from apps.telephony.services.livekit_control import get_livekit_cloud_control
+from apps.telephony.services.ingress.events import (
+    mark_session_ended,
+    open_inbound_interaction,
+)
+from apps.telephony.services.livekit.control import get_livekit_cloud_control
+from apps.telephony.services.setup.capabilities import whatsapp_voice_settings_for
 from apps.voice_agents.models import VoiceSession
 
 logger = logging.getLogger(__name__)
@@ -57,12 +63,19 @@ async def connect_whatsapp(
     cloud_api_version: str = "26.0",
     voice_agent_name: str = "",
 ) -> dict:
+    """Connect a WhatsApp number for calls.
+
+    Both the deployment and the organisation must have this switched on. The
+    webhook address and token are returned for the person to enter at Meta.
+    """
+
     organisation = await _organisation(organisation_id)
     wa = whatsapp_voice_settings_for(organisation)
     if not wa["platform_enabled"]:
         raise ServiceUnavailableError(
             "WhatsApp voice is not available on this deployment."
         )
+
     if not wa["org_flag"]:
         raise ValidationError(
             "WhatsApp voice is not enabled for this workspace. "
@@ -87,9 +100,11 @@ async def connect_whatsapp(
         cloud_api_version=cloud_api_version.strip() or "26.0",
         agent_name=agent_name,
     )
+
     payload = _payload(row)
     payload["webhook_url"] = _webhook_url(row.id)
     payload["webhook_verify_token"] = row.webhook_verify_token
+
     return payload
 
 
@@ -130,6 +145,7 @@ def _save_connection(
         credential_reference=vault_ref,
         status=ChannelConnection.Status.ACTIVE,
     )
+
     fields = {
         "contact_centre": centre,
         "name": label,
@@ -142,12 +158,16 @@ def _save_connection(
         "status": WhatsAppVoiceConnection.Status.ACTIVE,
         "last_error": "",
     }
+
     if existing is not None:
         for key, value in fields.items():
             setattr(existing, key, value)
+
         existing.save()
         existing.organisation = organisation
+
         return existing
+
     try:
         with transaction.atomic():
             return WhatsAppVoiceConnection.objects.create(
@@ -169,6 +189,7 @@ async def verify_webhook(
         raise NotFoundError("WhatsApp voice connection not found.")
     if mode != "subscribe" or not token or token != row.webhook_verify_token:
         raise PermissionDeniedError("Webhook verification failed.")
+
     return challenge
 
 
@@ -178,6 +199,11 @@ async def handle_webhook(
     headers: dict,
     body: bytes,
 ) -> dict:
+    """Check a WhatsApp call webhook and act on the calls in it.
+
+    The signature is checked on the raw bytes, before they are read.
+    """
+
     row = await (
         WhatsAppVoiceConnection.objects.select_related(
             "organisation",
@@ -206,17 +232,27 @@ async def handle_webhook(
         elif event in {"terminate", "disconnect"}:
             await _handle_terminate(row=row, call=call)
             accepted += 1
+
     return {"accepted": accepted}
 
 
 async def _handle_connect(*, row: WhatsAppVoiceConnection, call: dict) -> None:
+    """Answer an incoming WhatsApp call with a voice agent.
+
+    Credits are held before the call is accepted and given back if anything fails,
+    so an answered call is always paid for. Calls the business started are ignored
+    here.
+    """
+
     call_id = str(call.get("id") or call.get("call_id") or "")
     session = call.get("session") or {}
     sdp = str(session.get("sdp") or "")
     sdp_type = str(session.get("sdp_type") or session.get("type") or "offer").lower()
     direction = str(call.get("direction") or "").lower()
+
     if not call_id or not sdp:
         raise ValidationError("WhatsApp connect webhook missing call id or SDP.")
+
     # An answer means a business-initiated call, which the platform never
     # places. Calls it did not place are not its to connect.
     if sdp_type == "answer" or direction == "business_initiated":
@@ -313,6 +349,7 @@ def _record_inbound_call(
         to_number=to_number,
         causation_id=provider_call_id,
     )
+
     session = _get_or_create_session(interaction=interaction, room_name=room_name)
     return interaction, session
 
@@ -321,6 +358,7 @@ async def _handle_terminate(*, row: WhatsAppVoiceConnection, call: dict) -> None
     call_id = str(call.get("id") or call.get("call_id") or "")
     if not call_id:
         return
+
     control = get_livekit_cloud_control()
     if control is not None:
         try:
@@ -331,6 +369,7 @@ async def _handle_terminate(*, row: WhatsAppVoiceConnection, call: dict) -> None
         except Exception:  # noqa: BLE001
             # LiveKit auto-cleans after 30s; do not fail the webhook.
             pass
+
     await _settle_terminated_call(row=row, call_id=call_id, call=call)
     await _finish_handed_off_call(row=row, call_id=call_id)
 
@@ -338,7 +377,7 @@ async def _handle_terminate(*, row: WhatsAppVoiceConnection, call: dict) -> None
 async def _finish_handed_off_call(
     *, row: WhatsAppVoiceConnection, call_id: str
 ) -> None:
-    from apps.voice_agents.services.sessions import end_human_leg
+    from apps.voice_agents.services.sessions.facade import end_human_leg
 
     async for session in VoiceSession.objects.filter(
         organisation_id=row.organisation_id,
@@ -386,6 +425,7 @@ def _settle_terminated_call(
             correlation_id=interaction.correlation_id,
         ),
     )
+
     session = (
         VoiceSession.objects.select_for_update()
         .filter(interaction=interaction)
@@ -404,16 +444,19 @@ async def _attach_cloud_hooks(
     room_name: str,
 ) -> None:
     errors: list[str] = []
+
     metadata = {
         "interaction_id": str(interaction.id),
         "correlation_id": str(interaction.correlation_id),
         "channel": "whatsapp",
         "provider_call_id": interaction.provider_call_id,
     }
+
     try:
         await control.set_room_metadata(room_name=room_name, metadata=metadata)
     except Exception as exc:  # noqa: BLE001
         errors.append(f"metadata: {exc}")
+
     session.hook_error = " ".join(errors)[:2000]
     # The worker may already be recording: leave egress_id to the recording service.
     await VoiceSession.objects.filter(pk=session.pk).aupdate(
@@ -432,6 +475,7 @@ def _get_or_create_session(
     ).first()
     if existing is not None:
         return existing
+
     return VoiceSession.objects.create(
         organisation=interaction.organisation,
         interaction=interaction,
@@ -446,6 +490,7 @@ def _get_or_create_session(
 async def access_token(row: WhatsAppVoiceConnection) -> str:
     if not row.access_token_vault_ref:
         raise ValidationError("WhatsApp access token is missing.")
+
     secret = await aload_secret(
         organisation_id=row.organisation_id,
         ref=row.access_token_vault_ref,
@@ -453,10 +498,13 @@ async def access_token(row: WhatsAppVoiceConnection) -> str:
     token = str(secret.get("access_token") or "")
     if not token:
         raise ValidationError("WhatsApp access token is missing.")
+
     return token
 
 
 def _iter_calls(payload: dict) -> list[dict]:
+    """The calls inside Meta's nested webhook."""
+
     calls: list[dict] = []
     for entry in payload.get("entry") or []:
         for change in entry.get("changes") or []:
@@ -464,6 +512,7 @@ def _iter_calls(payload: dict) -> list[dict]:
             for call in value.get("calls") or []:
                 if isinstance(call, dict):
                     calls.append(call)
+
     return calls
 
 
@@ -475,10 +524,12 @@ def _verify_signature(*, headers: dict, body: bytes) -> None:
         raise PermissionDeniedError(
             "WhatsApp webhooks need META_APP_SECRET to be verified."
         )
+
     header_map = {str(k).lower(): v for k, v in headers.items()}
     signature = str(header_map.get("x-hub-signature-256") or "")
     if not signature.startswith("sha256="):
         raise PermissionDeniedError("Missing Meta signature.")
+
     expected = hmac.new(
         app_secret.encode("utf-8"),
         body,
@@ -525,6 +576,7 @@ async def _centre(organisation: Organisation, centre_id: UUID) -> ContactCentre:
     ).afirst()
     if centre is None:
         raise NotFoundError("Contact centre not found.")
+
     assert_same_organisation(
         organisation=organisation,
         objects=[("contact_centre", centre)],

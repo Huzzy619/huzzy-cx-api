@@ -8,7 +8,7 @@ import respx
 
 from apps.common.exceptions import ValidationError
 from apps.integrations.models import IntegrationSource, ToolDefinition
-from apps.integrations.services.dispatch import call_openapi
+from apps.integrations.services.tools.transports import call_openapi
 
 BASE = "http://mockoon:3001/food"
 
@@ -40,6 +40,7 @@ async def test_write_methods_send_non_path_parameters_as_json_body(method):
                 "note": "hot",
             },
         )
+
     assert status == 201
     assert body == {"ok": True}
     request = route.calls.last.request
@@ -58,6 +59,7 @@ async def test_get_sends_non_path_parameters_as_query_and_no_body():
         status, body = await call_openapi(
             _source(), _tool("GET", "/v1/menu"), {"q": "rice", "limit": 3}
         )
+
     assert status == 200
     assert body == {"result": [{"sku": "jollof"}]}
     request = route.calls.last.request
@@ -75,6 +77,7 @@ async def test_post_without_extra_parameters_sends_no_body():
             _tool("POST", "/v1/orders/{order_id}/cancel"),
             {"order_id": "ord_1"},
         )
+
     assert route.calls.last.request.content == b""
 
 

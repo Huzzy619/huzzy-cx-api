@@ -35,6 +35,7 @@ async def _client(organisation, role, user=None):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return AuthenticatedTestAsyncClient(token=token), membership
 
 
@@ -72,6 +73,7 @@ async def _handled_interaction(organisation, contact_centre, channel_connection,
         started_at=start,
         ended_at=start + timedelta(minutes=3),
     )
+
     await InteractionAssignment.objects.acreate(
         interaction=interaction,
         agent=agent,
@@ -79,6 +81,7 @@ async def _handled_interaction(organisation, contact_centre, channel_connection,
         status=InteractionAssignment.Status.ENDED,
         assigned_at=start,
     )
+
     return interaction
 
 
@@ -97,11 +100,13 @@ async def test_review_flow_notes_then_agent_acknowledges(
     mine = await _handled_interaction(
         organisation, contact_centre, channel_connection, agent
     )
+
     other = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
         channel_connection=channel_connection,
     )
+
     evaluation = await _evaluation(organisation, mine)
     hidden = await _evaluation(organisation, other)
     supervisor, _ = await _client(organisation, "supervisor")
@@ -196,6 +201,7 @@ async def test_failed_grade_has_no_score_and_can_be_retried(
         status="failed",
         failure_reason="invalid_json",
     )
+
     queued: list = []
     monkeypatch.setattr(
         "workers.ai_tasks.grade_interaction_quality.delay", queued.append

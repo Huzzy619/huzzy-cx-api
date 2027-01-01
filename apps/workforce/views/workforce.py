@@ -31,12 +31,22 @@ router = Router(tags=["workforce"], auth=UniversalAuthBearer())
 @paginate(PageEnvelope)
 @require_permission(Permission.WORKFORCE_READ)
 async def list_teams(request):
+    """The organisation's teams of agents.
+
+    Used by: no app screen yet.
+    """
+
     return await ListTeamsService(request.auth.organisation_id).process()
 
 
 @router.post("/teams", response={201: TeamRead})
 @require_permission(Permission.WORKFORCE_MANAGE)
 async def post_team(request, payload: TeamCreate):
+    """Create a team.
+
+    Used by: no app screen yet.
+    """
+
     try:
         team = await CreateTeamService(
             request.auth.organisation_id,
@@ -45,6 +55,7 @@ async def post_team(request, payload: TeamCreate):
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, team
 
 
@@ -52,12 +63,22 @@ async def post_team(request, payload: TeamCreate):
 @paginate(PageEnvelope)
 @require_permission(Permission.WORKFORCE_READ)
 async def list_agents(request):
+    """People who handle conversations, with their team and capacity.
+
+    Used by: web Agents (/app/supervisor/agents) and Settings > Team.
+    """
+
     return await ListAgentsService(request.auth.organisation_id).process()
 
 
 @router.post("/agents", response={201: AgentProfileRead})
 @require_permission(Permission.WORKFORCE_MANAGE)
 async def post_agent(request, payload: AgentProfileCreate):
+    """Give a member an agent profile, so conversations can be offered to them.
+
+    Used by: no app screen yet.
+    """
+
     try:
         profile = await CreateAgentService(
             request.auth.organisation_id,
@@ -67,10 +88,16 @@ async def post_agent(request, payload: AgentProfileCreate):
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, profile
 
 
 @router.get("/agents/{profile_id}", response=AgentProfileRead)
 @require_permission(Permission.WORKFORCE_READ)
 async def get_agent(request, profile_id: UUID):
+    """One person's agent profile.
+
+    Used by: web agent page (/app/supervisor/agents/[id]).
+    """
+
     return await GetAgentService(request.auth.organisation_id, profile_id).process()

@@ -1,3 +1,5 @@
+"""Integration and webhook figures for the backoffice dashboard."""
+
 from django.db.models import Avg, Count, Q
 from django.urls import reverse
 
@@ -22,6 +24,8 @@ _FAILED = [
 
 
 def build(days: int) -> dict:
+    """Connected sources, tool failures and speed, and webhook sends."""
+
     start = start_of_window(days)
     sources = IntegrationSource.objects.all()
     invocations = ToolInvocation.objects.filter(created_at__gte=start)
@@ -139,4 +143,5 @@ def build(days: int) -> dict:
             "wide": True,
         },
     ]
+
     return {"kpis": kpis, "panels": panels}

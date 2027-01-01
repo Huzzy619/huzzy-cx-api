@@ -5,7 +5,7 @@ from apps.interactions.models import Interaction, InteractionAssignment
 from apps.routing.services import request_human_handoff
 from apps.routing.services.escalate import offer_when_someone_is_free
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.sessions import mark_ai_leg_ended
+from apps.voice_agents.services.sessions.facade import mark_ai_leg_ended
 from apps.voice_agents.tools import default_queue_for, on_handoff
 
 PERSON = "person"
@@ -49,10 +49,12 @@ async def who_has(interaction_id) -> str:
     }
     if InteractionAssignment.Status.ACCEPTED in open_statuses:
         return PERSON
+
     if await Interaction.objects.filter(
         pk=interaction_id, status__in=_WITH_A_PERSON
     ).aexists():
         return PERSON
+
     return OFFERED if open_statuses else AI
 
 
@@ -74,9 +76,11 @@ async def pass_to_people(
     )
     if session is not None and outcome.status != "rejected":
         await on_handoff(session=session, reason=reason)
+
     if outcome.status == RESERVED:
         await set_waiting(interaction.pk, False)
         return RESERVED
+
     await set_waiting(interaction.pk, True, reason=reason)
     return NOBODY_FREE
 
@@ -89,11 +93,13 @@ async def offer_again(*, interaction: Interaction) -> bool:
         await leave_to_person(interaction.pk)
         await set_waiting(interaction.pk, False)
         return True
+
     if holder == AI and not interaction.is_terminal:
         waiting = (interaction.metadata or {}).get(_WAITING) or {}
         await offer_when_someone_is_free(
             interaction=interaction, reason=str(waiting.get("reason") or "")
         )
+
     return False
 
 
@@ -105,9 +111,11 @@ def is_waiting(interaction: Interaction) -> bool:
 def set_waiting(interaction_id, waiting: bool, *, reason: str = "") -> None:
     interaction = Interaction.objects.select_for_update().get(pk=interaction_id)
     metadata = dict(interaction.metadata or {})
+
     if waiting:
         metadata[_WAITING] = {"reason": reason[:500]}
     elif metadata.pop(_WAITING, None) is None:
         return
+
     interaction.metadata = metadata
     interaction.save(update_fields=["metadata", "updated_at"])

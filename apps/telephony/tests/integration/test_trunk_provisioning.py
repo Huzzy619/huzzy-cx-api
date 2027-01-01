@@ -30,6 +30,7 @@ class FakeControl:
     async def provision_inbound(self, **kwargs) -> tuple[str, str]:
         if self.fail == "provision_inbound":
             raise RuntimeError("livekit down")
+
         self.inbound.append(kwargs)
         return f"ST_{len(self.inbound)}", f"SDR_{len(self.inbound)}"
 
@@ -41,6 +42,7 @@ class FakeControl:
     async def create_outbound_trunk(self, **kwargs) -> str:
         if self.fail == "create_outbound_trunk":
             raise RuntimeError("bad address")
+
         self.outbound.append(kwargs)
         return "ST_out"
 
@@ -95,6 +97,7 @@ def owner(organisation):
         user=user,
         role=OrganisationMembership.Role.OWNER,
     )
+
     client = AuthenticatedTestAsyncClient()
 
     async def call(method: str, path: str, **params):
@@ -113,7 +116,7 @@ def owner(organisation):
 
 def _use_control(monkeypatch, control: FakeControl) -> FakeControl:
     monkeypatch.setattr(
-        "apps.telephony.services.provision.get_livekit_control", lambda: control
+        "apps.telephony.services.setup.provision.get_livekit_control", lambda: control
     )
     return control
 
@@ -173,6 +176,7 @@ async def test_failed_livekit_update_unbinds_the_new_did(
     owner, organisation, contact_centre, monkeypatch
 ):
     _use_control(monkeypatch, FakeControl(fail="add_inbound_number"))
+
     trunk = await SipTrunk.objects.acreate(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -195,6 +199,7 @@ async def test_bind_did_updates_livekit_with_every_number(
     owner, organisation, contact_centre, monkeypatch
 ):
     control = _use_control(monkeypatch, FakeControl())
+
     trunk = await SipTrunk.objects.acreate(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -217,7 +222,7 @@ async def test_connect_twilio_wires_both_trunks(
     control = _use_control(monkeypatch, FakeControl())
     FakeTwilio.calls = []
     monkeypatch.setattr(
-        "apps.telephony.services.provision.TwilioTrunkingClient", FakeTwilio
+        "apps.telephony.services.setup.provision.TwilioTrunkingClient", FakeTwilio
     )
 
     response = await owner(
@@ -305,6 +310,7 @@ async def test_digest_credentials_alone_protect_a_trunk(
 
 async def test_generic_trunk_can_dial_out(owner, contact_centre, monkeypatch):
     control = _use_control(monkeypatch, FakeControl())
+
     body = {
         "contact_centre_id": str(contact_centre.id),
         "name": "Carrier",
@@ -315,6 +321,7 @@ async def test_generic_trunk_can_dial_out(owner, contact_centre, monkeypatch):
         "outbound_auth_username": "kora",
         "outbound_auth_password": "s3cret",
     }
+
     response = await owner("POST", "/trunks", json=body)
     assert response.status_code == 201, response.content
     trunk = await SipTrunk.objects.aget(pk=response.json()["id"])
@@ -329,6 +336,7 @@ async def test_rejected_outbound_leg_disables_the_trunk(
     owner, contact_centre, monkeypatch
 ):
     control = _use_control(monkeypatch, FakeControl(fail="create_outbound_trunk"))
+
     response = await owner(
         "POST",
         "/trunks",
@@ -340,6 +348,7 @@ async def test_rejected_outbound_leg_disables_the_trunk(
             "outbound_address": "sip.carrier.example",
         },
     )
+
     assert response.status_code == 400
     assert control.inbound == []  # nothing half-provisioned in LiveKit
     trunk = await SipTrunk.objects.aget(name="Carrier")
@@ -356,6 +365,7 @@ async def _live_trunk(organisation, contact_centre) -> SipTrunk:
         livekit_outbound_trunk_id="ST_out",
         livekit_dispatch_rule_id="SDR_1",
     )
+
     connection = await ChannelConnection.objects.acreate(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -365,12 +375,14 @@ async def _live_trunk(organisation, contact_centre) -> SipTrunk:
         inbound_number=DID,
         credential_reference="",
     )
+
     await InboundDid.objects.acreate(
         organisation=organisation,
         trunk=trunk,
         e164=DID,
         channel_connection=connection,
     )
+
     return trunk
 
 
@@ -426,8 +438,9 @@ def _twilio_setup(monkeypatch, settings, twilio=FakeTwilio, *, fail: str = ""):
     settings.LIVEKIT_SIP_URI = "sip:kora.sip.livekit.cloud"
     twilio.calls = []
     monkeypatch.setattr(
-        "apps.telephony.services.provision.TwilioTrunkingClient", twilio
+        "apps.telephony.services.setup.provision.TwilioTrunkingClient", twilio
     )
+
     return _use_control(monkeypatch, FakeControl(fail=fail))
 
 

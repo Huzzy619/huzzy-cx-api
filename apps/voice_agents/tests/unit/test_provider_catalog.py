@@ -53,6 +53,7 @@ def test_normalize_legacy_model_into_pipeline():
             "speech_config": {"ambient_sound": "city"},
         }
     )
+
     assert raw["pipeline"]["llm"]["provider"] == "openai"
     assert raw["pipeline"]["llm"]["model"] == "gpt-6-luna"
     assert raw["pipeline"]["stt"]["provider"] == "deepgram"
@@ -102,6 +103,7 @@ def test_worker_catalog_is_a_copy_of_the_platform_catalog():
         / "config"
         / "provider_catalog.py"
     )
+
     spec = importlib.util.spec_from_file_location("worker_provider_catalog", path)
     assert spec and spec.loader
     worker = importlib.util.module_from_spec(spec)
@@ -172,6 +174,7 @@ def test_migration_moves_agents_to_current_models():
     migration = importlib.import_module(
         "apps.voice_agents.migrations.0013_current_provider_models"
     )
+
     config = {
         "greeting": "Hi",
         "model": "openai/gpt-4o-mini",
@@ -186,6 +189,7 @@ def test_migration_moves_agents_to_current_models():
         },
         "tools": [],
     }
+
     updated = migration.updated_config(config)
     assert updated["model"] == "openai/gpt-6-sol"
     assert updated["pipeline"]["llm"]["model"] == "gpt-6-sol"
@@ -227,6 +231,7 @@ def test_each_provider_offers_one_budget_model():
         for provider, entry in catalog[layer].items():
             if entry.get("requires_endpoint") or provider == "cartesia":
                 continue  # Cartesia sells no cheaper current model.
+
             budget = [row["id"] for row in entry["models"] if row.get("budget")]
             assert len(budget) == 1, (layer, provider, budget)
 
@@ -241,6 +246,7 @@ def test_reasoning_llms_take_no_temperature():
         "anthropic/claude-haiku-5-5",
     ):
         assert takes_temperature(model) is False, model
+
     # Unknown or test models keep their temperature.
     assert takes_temperature("test-model") is True
     assert takes_temperature(None) is True

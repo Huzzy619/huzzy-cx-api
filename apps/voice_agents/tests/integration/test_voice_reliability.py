@@ -9,10 +9,10 @@ from django.utils import timezone
 from livekit.api import TwirpError
 
 from apps.integrations.models import IntegrationSource, ToolDefinition
-from apps.telephony.services.livekit_control import LiveKitControl
+from apps.telephony.services.livekit.control import LiveKitControl
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.stale_sessions import fail_stale_sessions
-from apps.voice_agents.services.tool_specs import integration_tool_specs
+from apps.voice_agents.services.sessions.stale import fail_stale_sessions
+from apps.voice_agents.services.tools.specs import integration_tool_specs
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -46,6 +46,7 @@ async def test_worker_gets_each_tools_own_schema(organisation):
         description="Look up one transaction.",
         input_schema=_SCHEMA,
     )
+
     await _tool(organisation, "ping")
     await _tool(organisation, "disabled", status=ToolDefinition.Status.DISABLED)
     other = await factories.OrganisationFactory.create()
@@ -97,9 +98,9 @@ def _unreachable():
 async def _dispatch(fake):
     control = LiveKitControl(url="ws://lk", api_key="k", api_secret="s" * 32)
     with (
-        patch("apps.telephony.services.livekit_control.LiveKitAPI", return_value=fake),
+        patch("apps.telephony.services.livekit.control.LiveKitAPI", return_value=fake),
         patch(
-            "apps.telephony.services.livekit_control.asyncio.sleep",
+            "apps.telephony.services.livekit.control.asyncio.sleep",
             new_callable=AsyncMock,
         ),
     ):
@@ -118,8 +119,10 @@ async def test_dispatch_retries_when_the_server_never_took_it(error):
 
 async def test_dispatch_gives_up_after_three_attempts():
     fake = _Dispatcher([_unreachable() for _ in range(5)])
+
     with pytest.raises(aiohttp.ClientConnectorError):
         await _dispatch(fake)
+
     assert fake.calls == 3
 
 
@@ -133,8 +136,10 @@ async def test_dispatch_gives_up_after_three_attempts():
 )
 async def test_dispatch_does_not_retry_ambiguous_or_permanent_errors(error):
     fake = _Dispatcher([error])
+
     with pytest.raises(type(error)):
         await _dispatch(fake)
+
     assert fake.calls == 1
 
 
@@ -167,6 +172,7 @@ async def test_old_sessions_without_a_room_are_failed(_livekit):
     active = await _session(
         "talking", age_minutes=90, status=VoiceSession.Status.ACTIVE
     )
+
     with patch.object(
         LiveKitControl,
         "existing_rooms",
@@ -176,12 +182,14 @@ async def test_old_sessions_without_a_room_are_failed(_livekit):
         failed = await fail_stale_sessions()
 
     assert failed == 1
+
     assert await _statuses(stale, live, young, active) == [
         "failed",
         "initializing",
         "initializing",
         "active",
     ]
+
     stale = await VoiceSession.objects.aget(pk=stale.pk)
     assert stale.termination_reason == "never_started"
     assert stale.ended_at is not None
@@ -189,8 +197,10 @@ async def test_old_sessions_without_a_room_are_failed(_livekit):
 
 async def test_nothing_is_failed_while_livekit_cannot_be_asked(_livekit):
     stale = await _session("gone", age_minutes=30)
+
     with patch.object(
         LiveKitControl, "existing_rooms", side_effect=ConnectionError("down")
     ):
         assert await fail_stale_sessions() == 0
+
     assert await _statuses(stale) == ["initializing"]

@@ -178,6 +178,7 @@ class RevokedAccessTokenRepository(BaseRepository[RevokedAccessToken]):
         )
         # Write the revocation into the cache so the very next request fails.
         await revoked_token_cache.amark_revoked(jti, expires_at)
+
         return result
 
 

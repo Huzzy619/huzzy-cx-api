@@ -76,6 +76,7 @@ async def test_interaction_workflows_are_scoped_to_the_organisation(
         await _resolve(workflow_id=workflow_id, organisation_id=organisation.id)
         == prefix
     )
+
     with pytest.raises(NotFoundError):
         await _resolve(workflow_id=workflow_id, organisation_id=other.id)
 
@@ -91,6 +92,7 @@ async def test_approval_workflows_are_scoped_to_the_organisation(
         await _resolve(workflow_id=workflow_id, organisation_id=organisation.id)
         == "hra"
     )
+
     with pytest.raises(NotFoundError):
         await _resolve(workflow_id=workflow_id, organisation_id=other.id)
 
@@ -121,6 +123,7 @@ async def test_members_cannot_inject_approval_signals_over_http(
             f"/api/v1/{organisation.id}/internal/temporal/workflows/hra:{request.id}/signal/{name}",
             json={"payload": {"role": "supervisor"}},
         )
+
     assert response.status_code == 403
     assert "/actions/" in response.json()["detail"]
     connect.assert_not_awaited()
@@ -141,6 +144,7 @@ async def test_non_approval_signals_still_reach_the_workflow(
             "/signal/message.received",
             json={"payload": {"text": "hello"}},
         )
+
     assert response.status_code == 200
     handle.signal.assert_awaited_once_with("message.received", {"text": "hello"})
 
@@ -161,5 +165,6 @@ async def test_only_workflow_managers_control_a_running_workflow(
             f"/digital:{interaction.id}{path}",
             json={"payload": {}, "text": "x"},
         )
+
     assert response.status_code == 403
     connect.assert_not_awaited()

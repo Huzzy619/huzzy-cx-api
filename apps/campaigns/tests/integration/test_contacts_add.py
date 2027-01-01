@@ -15,8 +15,8 @@ from apps.campaigns.models import (
     OutboundCampaign,
     SuppressionEntry,
 )
-from apps.campaigns.services import audience_columns
-from apps.campaigns.services.dialler import create_campaign
+from apps.campaigns.services.audience import columns as audience_columns
+from apps.campaigns.services.dialling.facade import create_campaign
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -39,13 +39,16 @@ def campaign(db, organisation, contact_centre, channel_connection):
         contact_centre=contact_centre,
         status=VoiceAgent.Status.ACTIVE,
     )
+
     version = async_to_sync(factories.VoiceAgentVersionFactory.create)(
         voice_agent=agent,
         status=VoiceAgentVersion.Status.PUBLISHED,
         published_at=timezone.now(),
     )
+
     agent.active_version = version
     async_to_sync(agent.asave)(update_fields=["active_version"])
+
     return async_to_sync(create_campaign)(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -79,6 +82,7 @@ def _contact(**overrides):
         "time_zone": "Africa/Lagos",
         "consent_attested": True,
     }
+
     body.update(overrides)
     return body
 
@@ -116,6 +120,7 @@ async def test_filled_template_imports_without_mapping_and_skips_example(
         FILES={"file": SimpleUploadedFile("t.csv", filled.encode(), "text/csv")},
         token=token,
     )
+
     assert response.status_code == 201, response.content
     body = response.json()
     assert body["total_rows"] == 2
@@ -191,6 +196,7 @@ async def test_add_validates_like_the_importer(
         json=_contact(**overrides),
         token=token,
     )
+
     assert response.status_code == 400, response.content
     assert message.lower() in response.json()["detail"].lower()
     assert response.json()["field"] == field
@@ -261,6 +267,7 @@ async def test_remove_refuses_contacts_already_called(db, organisation, campaign
         campaign_contact_id=created["id"],
         status=DialAttempt.Status.COMPLETED,
     )
+
     response = await client.delete(f"{url}/{created['id']}", token=token)
     assert response.status_code == 400
     assert "already been called" in response.json()["detail"]

@@ -23,13 +23,16 @@ def test_runs_steps_in_order_and_retries(monkeypatch):
         if path.endswith("/outline"):
             calls.append("outline")
             return {"status": "running", "steps": [0, 2]}
+
         if path.endswith("/run-step"):
             index = body["index"]
             if index == 2 and index not in failed_once:
                 failed_once.add(index)
                 raise RuntimeError("worker lost the connection")
+
             calls.append(f"step:{index}")
             return {"status": "succeeded"}
+
         calls.append("finish")
         return {"status": "succeeded"}
 
@@ -74,20 +77,25 @@ def test_waits_for_approval_and_holds_back_steps_that_need_it(monkeypatch):
                     {"index": 2, "depends_on": []},
                 ],
             }
+
         if path.endswith("/run-step"):
             index = body["index"]
             calls.append(f"step:{index}")
+
             if index == 0:
                 checks["count"] += 1
                 if checks["count"] < 3:
                     return {"status": "awaiting_approval"}
+
             return {"status": "succeeded"}
+
         calls.append("finish")
         return {"status": "succeeded"}
 
     monkeypatch.setattr("temporal_worker.assistant.activities.activity_post", _post)
     result = asyncio.run(_run())
     assert result == {"status": "succeeded"}
+
     assert calls == [
         "step:0",
         "step:2",

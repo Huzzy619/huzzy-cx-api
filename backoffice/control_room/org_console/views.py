@@ -1,3 +1,5 @@
+"""Staff pages for looking up an organisation and its conversations."""
+
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -20,6 +22,7 @@ def index(request):
                     kwargs={"interaction_id": interaction.id},
                 )
             )
+
     organisations = list(services.search_organisations(search_query))
     total = Organisation.objects.count()
     context = panel_config.get_context(
@@ -32,6 +35,7 @@ def index(request):
         interaction_query=interaction_query,
         interaction_not_found=bool(interaction_query),
     )
+
     return render(request, "admin/dcr_org_console/index.html", context)
 
 
@@ -44,6 +48,7 @@ def detail(request, org_id):
         title=organisation.name,
         **snapshot,
     )
+
     return render(request, "admin/dcr_org_console/detail.html", context)
 
 
@@ -61,4 +66,5 @@ def interaction_detail(request, interaction_id):
         title=f"Interaction {interaction.id}",
         **payload,
     )
+
     return render(request, "admin/dcr_org_console/interaction_detail.html", context)

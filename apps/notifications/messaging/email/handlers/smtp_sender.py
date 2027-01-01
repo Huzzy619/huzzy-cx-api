@@ -1,3 +1,5 @@
+"""Sends email through any SMTP server. The Gmail sender builds on it."""
+
 import smtplib
 import ssl
 import uuid
@@ -39,8 +41,10 @@ class SmtpSender(BaseEmailSender):
         host = settings.EMAIL_SMTP_HOST
         if not host:
             raise ProviderNotConfiguredError("EMAIL_SMTP_HOST is not set.")
+
         security = settings.EMAIL_SMTP_SECURITY
         default_port = {"ssl": 465, "starttls": 587}.get(security, 25)
+
         return SmtpServer(
             host=host,
             port=settings.EMAIL_SMTP_PORT or default_port,
@@ -55,19 +59,24 @@ class SmtpSender(BaseEmailSender):
         email["To"] = ", ".join(message.recipient_list)
         email["Subject"] = message.subject
         email["Message-ID"] = f"<{uuid.uuid4()}@{message.from_email.split('@')[-1]}>"
+
         if message.reply_to_email:
             email["Reply-To"] = formataddr(
                 (message.reply_to_name or "", message.reply_to_email)
             )
+
         email.set_content(message.text or "")
+
         if message.html:
             email.add_alternative(message.html, subtype="html")
+
         return email
 
     def deliver(self, message: OutgoingEmail) -> str:
         server = self.server()
         email = self.build_message(message)
         context = ssl.create_default_context()
+
         try:
             if server.security == "ssl":
                 connection = smtplib.SMTP_SSL(
@@ -77,14 +86,17 @@ class SmtpSender(BaseEmailSender):
                 connection = smtplib.SMTP(
                     server.host, server.port, timeout=TIMEOUT_SECONDS
                 )
+
             with connection as smtp:
                 if server.security == "starttls":
                     smtp.starttls(context=context)
                 if server.user:
                     smtp.login(server.user, server.password)
+
                 smtp.send_message(email)
         except (smtplib.SMTPException, OSError) as exc:
             raise ProviderError(str(exc)) from exc
+
         return str(email["Message-ID"])
 
     async def adeliver(self, message: OutgoingEmail) -> str:
@@ -92,6 +104,7 @@ class SmtpSender(BaseEmailSender):
 
         server = self.server()
         email = self.build_message(message)
+
         try:
             await release_db_connection()
             await aiosmtplib.send(
@@ -106,4 +119,5 @@ class SmtpSender(BaseEmailSender):
             )
         except (aiosmtplib.SMTPException, OSError) as exc:
             raise ProviderError(str(exc)) from exc
+
         return str(email["Message-ID"])

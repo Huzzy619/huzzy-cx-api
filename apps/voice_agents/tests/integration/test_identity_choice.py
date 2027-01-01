@@ -9,16 +9,16 @@ from django.test import override_settings
 from apps.connections.models import CrmConnection, CrmPerson
 from apps.customers.models import Customer, CustomerIdentifier, IdentityCheck
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.identity_methods import (
+from apps.voice_agents.services.sessions.facade import (
+    initialize_voice_session,
+    publish_voice_agent_version,
+)
+from apps.voice_agents.services.sessions.identity_methods import (
     apply_identity_choice,
     keypad_digits,
     rules_for,
 )
-from apps.voice_agents.services.session_init import allowed_tools_for_session
-from apps.voice_agents.services.sessions import (
-    initialize_voice_session,
-    publish_voice_agent_version,
-)
+from apps.voice_agents.services.sessions.initialisation import allowed_tools_for_session
 from apps.voice_agents.tools import execute_voice_tool
 from testkit import factories
 
@@ -62,14 +62,17 @@ def call(db, organisation, contact_centre, channel_connection):
             await IdentityCheck.objects.aupdate_or_create(
                 organisation=organisation, defaults={"method": method}
             )
+
         name = f"call-{next(calls)}"
         session = await initialize_voice_session(
             provider_connection_id=channel_connection.provider_account_id,
             provider_call_id=name,
             room_name=name,
         )
+
         session.interaction.from_number = number
         await session.interaction.asave(update_fields=["from_number"])
+
         return await apply_identity_choice(session)
 
     return start
@@ -125,6 +128,7 @@ async def test_a_number_two_people_share_is_nobodys(call, ada, organisation):
     crm = await _crm(organisation)
     for outside_id, name in (("1", "Bola"), ("2", "Chidi")):
         await _person(crm, outside_id, name)
+
     assert not (await call("phone")).knows_customer()
 
 
@@ -142,6 +146,7 @@ async def test_a_text_message_code(call, ada):
     sms = AsyncMock()
     with patch(SMS, return_value=sms):
         first = await _check(session)
+
     assert first.output["status"] == "code_sent"
     assert sms.send_sms_async.await_args.kwargs["to"] == PHONE
     code = re.match(r"\d{6}", sms.send_sms_async.await_args.kwargs["text"]).group()
@@ -167,13 +172,16 @@ async def test_a_text_that_fails_is_not_the_customers_fault(call, ada):
     sms.send_sms_async.side_effect = RuntimeError("down")
     with patch(SMS, return_value=sms):
         result = await _check(session)
+
     assert result.output["status"] == "unavailable"
 
 
 async def test_no_code_is_sent_to_a_stranger(call, ada):
     session = await call("code", "+2348099999999")
+
     with patch(SMS) as sms:
         result = await _check(session)
+
     assert result.output["status"] == "not_recognised"
     sms.assert_not_called()
 
@@ -183,6 +191,7 @@ async def test_codes_to_one_number_are_limited(call, ada):
     with patch(SMS, return_value=sms):
         for turn in range(6):
             result = await _check(await call("code"), key=str(turn))
+
     assert result.output["status"] == "locked_out"
     assert sms.send_sms_async.await_count == 5
 
@@ -191,8 +200,10 @@ async def test_a_test_call_never_texts_anyone(call, ada):
     session = await call("code")
     session.interaction.is_simulation = True
     await session.interaction.asave(update_fields=["is_simulation"])
+
     with patch(SMS) as sms:
         first = await _check(session)
+
     sms.assert_not_called()
     assert "123456" in first.output["message"]
     assert (await _check(session, "123456")).output["status"] == "verified"
@@ -209,6 +220,7 @@ async def test_a_wrong_customer_number_locks_after_three(call, ada):
     session = await call("reference")
     for guess in ("1", "2", "3"):
         assert (await _check(session, guess)).output["status"] == "failed"
+
     assert (await _check(session, "AC-1042")).output["status"] == "locked_out"
 
 
@@ -217,6 +229,7 @@ async def test_calling_back_is_not_a_way_to_keep_guessing(call, ada):
         session = await call("reference")
         for guess in range(3):
             await _check(session, f"{number}{guess}")
+
     result = await _check(await call("reference"), "AC-1042")
     assert result.output["status"] == "locked_out"
 

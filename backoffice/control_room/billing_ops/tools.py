@@ -33,6 +33,7 @@ def handle_billing_summary(ctx: PanelToolContext) -> PanelToolResult:
         return PanelToolResult(
             success=False, message=f"Organisation not found: {org_query}", data={}
         )
+
     metrics = services.billing_metrics(org=org)
     return PanelToolResult(
         success=True,

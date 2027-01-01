@@ -48,11 +48,13 @@ async def eligible_approvers(row: ActionRequest) -> list:
     from apps.identity.models import OrganisationMembership
 
     decided = {uid async for uid in row.decisions.values_list("approver_id", flat=True)}
+
     users = OrganisationMembership.objects.filter(
         organisation_id=row.organisation_id,
         role__in=required_roles(row),
         status=OrganisationMembership.Status.ACTIVE,
     ).values_list("user_id", flat=True)
+
     return [
         uid
         async for uid in users
@@ -72,11 +74,12 @@ async def notify_pending(*, request_id, organisation_id) -> int:
     """Inbox + push + frame for every eligible approver. Returns how many."""
 
     from apps.notifications.models import NotificationInboxItem
-    from apps.notifications.services.dispatch import deliver_notification
+    from apps.notifications.services.delivery.dispatch import deliver_notification
 
     row = await load_request(request_id=request_id, organisation_id=organisation_id)
     if row.status != ActionRequest.Status.PENDING_APPROVAL:
         return 0
+
     summary = await action_summary(row, Viewer(user_id=None, role=None))
     await _to_approvers(row, "approval.created", summary)
 
@@ -101,6 +104,7 @@ async def notify_pending(*, request_id, organisation_id) -> int:
             )
         except Exception:  # noqa: BLE001 - one approver's phone never blocks the rest
             logger.warning("approval push failed request=%s", row.id)
+
     logger.info("approval requested request=%s approvers=%s", row.id, len(users))
     return len(users)
 
@@ -113,12 +117,15 @@ def _words(row: ActionRequest, summary: dict) -> tuple[str, str]:
         if row.initiated_by == ActionRequest.Initiator.AI_AGENT
         else summary["initiator_name"] or "An agent"
     )
+
     if row.origin == ActionRequest.Origin.ASK_KORA:
         # A step of someone's Ask Kora plan: no money, just the change.
         change = (row.payload or {}).get("description") or "a change"
         return f"Approve: {change}?", f"Requested by {who} via Ask Kora."
+
     action = (summary["code"] or "action").replace("_", " ")
     title = f"Approve {action} of {_money(row.amount, row.currency)}?"
+
     return title, f"Requested by {who}. Review it in Kora."
 
 
@@ -131,6 +138,7 @@ def _money(amount, currency: str) -> str:
     whole = amount == int(amount)
     number = f"{amount:,.0f}" if whole else f"{amount:,.2f}"
     symbol = CURRENCY_SYMBOL.get(currency)
+
     return f"{symbol}{number}" if symbol else f"{currency} {number}"
 
 
@@ -161,13 +169,14 @@ async def notify_decided(*, request_id, organisation_id, decided_by=None) -> Non
     """Frame for every approver; once it stops waiting, replace the pushes."""
 
     from apps.notifications.models import NotificationInboxItem
-    from apps.notifications.services.push import push_approval_closed
+    from apps.notifications.services.delivery.push import push_approval_closed
 
     row = await load_request(request_id=request_id, organisation_id=organisation_id)
     latest = (
         await row.decisions.select_related("approver").order_by("-decided_at").afirst()
     )
     await _to_approvers(row, "approval.decided", _decided_payload(row, latest))
+
     if row.status == ActionRequest.Status.PENDING_APPROVAL:
         return
 
@@ -177,8 +186,10 @@ async def notify_decided(*, request_id, organisation_id, decided_by=None) -> Non
         payload__request_id=str(row.id),
         read_at__isnull=True,
     )
+
     users = {uid async for uid in open_items.values_list("user_id", flat=True)}
     await open_items.aupdate(read_at=timezone.now())
+
     for user_id in users:
         if str(user_id) == str(decided_by):
             continue  # their own phone already knows
@@ -204,6 +215,8 @@ def _decided_payload(row: ActionRequest, latest: ApprovalDecision | None) -> dic
 def _closed_title(row: ActionRequest, latest: ApprovalDecision | None) -> str:
     if latest is None:
         return "Approval closed"
+
     name = latest.approver.full_name.split(" ")[0] if latest.approver.full_name else ""
     verb = "Rejected" if row.status == ActionRequest.Status.REJECTED else "Approved"
+
     return f"{verb} by {name}" if name else verb

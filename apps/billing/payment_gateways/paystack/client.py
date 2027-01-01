@@ -42,6 +42,7 @@ def _headers() -> dict[str, str]:
     secret = getattr(settings, "PAYSTACK_SECRET_KEY", "") or ""
     if not secret:
         raise PaystackNotConfiguredError("PAYSTACK_SECRET_KEY is not set.")
+
     return {
         "Authorization": f"Bearer {secret}",
         "Content-Type": "application/json",
@@ -65,6 +66,13 @@ class PaystackGateway:
         callback_url: str = "",
         metadata: dict[str, Any] | None = None,
     ) -> CheckoutSession:
+        """Start a Paystack payment and return the page to send the payer to.
+
+        Every failure becomes a ``PaystackError`` with a status, so callers can tell a
+        timeout from a refusal. Paystack may answer 200 with ``status: false``, so the
+        body is checked too.
+        """
+
         if amount_cents <= 0:
             raise PaystackError("amount_cents must be positive")
 
@@ -80,6 +88,7 @@ class PaystackGateway:
             "channels": ["card", "bank", "ussd", "qr", "mobile_money", "bank_transfer"],
             "metadata": metadata or {},
         }
+
         if callback_url:
             payload["callback_url"] = callback_url
 
@@ -99,6 +108,7 @@ class PaystackGateway:
             raise PaystackError(
                 "Paystack initialize is unavailable.", status_code=503
             ) from exc
+
         try:
             body = response.json() if response.content else {}
         except ValueError as exc:
@@ -106,6 +116,7 @@ class PaystackGateway:
                 "Paystack initialize returned an invalid response.",
                 status_code=response.status_code,
             ) from exc
+
         if response.status_code >= 400 or not body.get("status"):
             provider_message = body.get("message")
             detail = (
@@ -113,11 +124,13 @@ class PaystackGateway:
                 if isinstance(provider_message, str)
                 else ""
             )
+
             raise PaystackError(
                 f"Paystack initialize failed ({response.status_code}){detail}",
                 status_code=response.status_code,
                 body=body,
             )
+
         parsed = PaystackTransaction.model_validate(body)
         data = parsed.data
         if data is None or not data.authorization_url or not data.reference:
@@ -126,6 +139,7 @@ class PaystackGateway:
                 status_code=response.status_code,
                 body=body,
             )
+
         return CheckoutSession(
             reference=data.reference,
             authorization_url=data.authorization_url,
@@ -134,6 +148,12 @@ class PaystackGateway:
         )
 
     async def verify_transaction(self, reference: str) -> VerifiedTransaction:
+        """Ask Paystack what really happened to a payment.
+
+        A webhook only says something happened. This is the answer that money decisions
+        rely on.
+        """
+
         if not paystack_configured():
             raise PaystackNotConfiguredError("PAYSTACK_SECRET_KEY is not set.")
 
@@ -152,6 +172,7 @@ class PaystackGateway:
             raise PaystackError(
                 "Paystack verification is unavailable.", status_code=503
             ) from exc
+
         try:
             body = response.json() if response.content else {}
         except ValueError as exc:
@@ -159,12 +180,14 @@ class PaystackGateway:
                 "Paystack verification returned an invalid response.",
                 status_code=response.status_code,
             ) from exc
+
         if response.status_code >= 400 or not body.get("status"):
             raise PaystackError(
                 f"Paystack verify failed ({response.status_code})",
                 status_code=response.status_code,
                 body=body,
             )
+
         parsed = PaystackTransactionVerify.model_validate(body)
         data = parsed.data
         if data is None:
@@ -173,6 +196,7 @@ class PaystackGateway:
                 status_code=response.status_code,
                 body=body,
             )
+
         return VerifiedTransaction(
             reference=data.reference or reference,
             status=str(data.status or ""),
@@ -187,11 +211,13 @@ class PaystackGateway:
             return bool(getattr(settings, "DEBUG", False))
         if not signature_header:
             return False
+
         digest = hmac.new(
             secret.encode("utf-8"),
             msg=body,
             digestmod=hashlib.sha512,
         ).hexdigest()
+
         return hmac.compare_digest(digest, signature_header)
 
 

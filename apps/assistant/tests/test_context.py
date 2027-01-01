@@ -13,8 +13,8 @@ from apps.assistant.context import envelope, pages
 from apps.assistant.context import note as context_note
 from apps.assistant.models import AssistantMessage, AssistantRun, AssistantThread
 from apps.assistant.run_context import RunContext, set_current_run
-from apps.assistant.services import projection
-from apps.assistant.services.history import context_labels
+from apps.assistant.services.runs import projection
+from apps.assistant.services.runs.history import context_labels
 from apps.assistant.tests.fakes import ScriptedModel, collect, run_input, scripted_graph
 from apps.assistant.tests.test_tool_data import _member, _organisation, principal_for
 from apps.common.permissions import permissions_for_role
@@ -43,12 +43,14 @@ def test_the_envelope_keeps_ids_and_drops_what_does_not_fit():
         selection={"kind": "text", "text": "x" * 5000},
         unknown_key="ignored",
     )
+
     context = envelope.parse(raw)
     assert context is not None
     assert context.page == "reports"
     assert context.selection and len(context.selection.text or "") == 2000
     stored = context.stored()
     assert "text" not in stored["selection"]
+
     assert stored["dateRange"] == {
         "from": "2026-12-06",
         "to": "2026-12-12",
@@ -90,6 +92,7 @@ async def test_replay_context_tells_kora_about_the_call_on_screen():
             entity={"type": "interaction", "id": str(world.ada_call.id)},
         )
     )
+
     resolved = await context_note.resolve(
         context, principal_for(world.supervisor), "UTC"
     )
@@ -105,12 +108,14 @@ async def test_replay_context_tells_kora_about_the_call_on_screen():
 async def test_an_agent_on_a_colleagues_call_gets_cant_access():
     world = await _organisation()
     ada = principal_for(await _member(world.ada))
+
     context = envelope.parse(
         _envelope(
             page="replay",
             entity={"type": "interaction", "id": str(world.tunde_call.id)},
         )
     )
+
     resolved = await context_note.resolve(context, ada, "UTC")
 
     assert resolved.denied == ["interaction"]
@@ -128,6 +133,7 @@ async def test_a_forged_entity_id_is_denied(forged):
         "not_a_uuid": "itr_123",
         "missing": str(uuid.uuid4()),
     }[forged]
+
     context = envelope.parse(
         _envelope(page="replay", entity={"type": "interaction", "id": record_id})
     )
@@ -149,7 +155,9 @@ async def test_each_record_type_resolves_for_a_supervisor_and_hides_from_finance
         "agent": str(world.ada.id),
         "team": str(world.team.id),
     }
+
     supervisor = principal_for(world.supervisor)
+
     finance = SecurityContext(
         user_id=str(world.supervisor.user_id),
         organisation_id=str(world.organisation.id),
@@ -190,6 +198,7 @@ def test_page_filters_become_tool_defaults():
             dateRange={"from": "2026-12-06", "to": "2026-12-12"},
         )
     )
+
     assert context is not None
     lines = "\n".join(context_note._defaults(context))
     assert "channel = voice" in lines
@@ -224,6 +233,7 @@ async def test_a_page_change_is_noted_and_each_message_keeps_its_page():
             set_current_run(None)
 
     await ask("hi", _envelope(page="reports", route="/app/reports"))
+
     await ask(
         "and here?",
         _envelope(
@@ -265,6 +275,7 @@ async def test_projection_keeps_each_user_messages_context():
             "contexts": {"u1": {"label": "Reports", "context": {"page": "reports"}}},
         },
     )
+
     rows = {
         row.message_id: row
         async for row in AssistantMessage.objects.filter(thread=thread)
@@ -303,6 +314,7 @@ async def test_suggestions_depend_on_the_page_and_the_role():
             f"/api/v1/{finance.organisation_id}/assistant/suggestions?page=replay"
         )
     ).json()
+
     assert body["starters"] == []
 
 
@@ -342,23 +354,27 @@ async def test_deleting_a_thread_removes_its_content_but_keeps_its_usage():
     await AssistantMessage.objects.acreate(
         thread=thread, message_id="u1", role="user", text="private question"
     )
+
     await AssistantRun.objects.acreate(
         organisation_id=member.organisation_id,
         thread=thread,
         user_id=member.user_id,
         credits=7,
     )
+
     from apps.assistant.agent import set_agent_for_tests
 
     set_agent_for_tests(
         make_agent(scripted_graph(ScriptedModel(responses=[], calls=[])))
     )
+
     try:
         response = await client.delete(
             f"/api/v1/{member.organisation_id}/assistant/threads/{thread.id}"
         )
     finally:
         set_agent_for_tests(None)
+
     assert response.status_code == 204
     await thread.arefresh_from_db()
     assert thread.title == "" and thread.archived_at is not None

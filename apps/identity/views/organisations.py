@@ -18,14 +18,14 @@ from apps.identity.schemas import (
     SuspendOut,
     UserInviteInput,
 )
-from apps.identity.services.membership import (
+from apps.identity.services.people.membership import (
     CurrentOrganisationService,
     InviteMemberService,
     ListMembersService,
     ResendInvitationService,
     SuspendMemberService,
 )
-from apps.identity.services.team import UpdateOrganisationService, desk_presence
+from apps.identity.services.people.team import UpdateOrganisationService, desk_presence
 from apps.identity.utils import membership_out, organisation_body
 from apps.identity.views.auth import auth_bearer
 
@@ -40,6 +40,12 @@ _MANAGERS = [
 @router.get("/me", response=OrganisationOut, summary="Current organisation")
 @require_permission(Permission.ORGANISATIONS_READ)
 async def current_organisation(request):
+    """The current organisation's details and settings.
+
+    Used by: web on every signed-in page (session store) and Settings >
+    Organisation; mobile app start.
+    """
+
     organisation_id = request.auth.organisation_id
 
     async def build() -> OrganisationOut:
@@ -54,6 +60,11 @@ async def current_organisation(request):
 )
 @require_permission(Permission.ORGANISATIONS_MANAGE)
 async def update_organisation(request, payload: OrganisationUpdate):
+    """Change the organisation's name and other details.
+
+    Used by: web Settings > Organisation.
+    """
+
     organisation = await UpdateOrganisationService(
         organisation_id=request.auth.organisation_id, payload=payload
     ).process()
@@ -66,12 +77,20 @@ async def update_organisation(request, payload: OrganisationUpdate):
     summary="Invite a new user to the organization",
 )
 async def invite_user(request, payload: UserInviteInput):
+    """Invite a person to the organisation by email, with a role.
+
+    Owners and managers only.
+
+    Used by: web Settings > Team; mobile Team.
+    """
+
     context = await aenforce_authorize(
         request,
         roles=_MANAGERS,
         permissions=["workforce:manage"],
         allow_service_accounts=False,
     )
+
     membership = await InviteMemberService(
         request,
         organisation_id=context.organisation_id,
@@ -90,12 +109,18 @@ async def invite_user(request, payload: UserInviteInput):
     summary="Resend a pending invitation with a fresh link",
 )
 async def resend_invite(request, membership_id: UUID):
+    """Send a pending invitation again.
+
+    Used by: mobile Team.
+    """
+
     context = await aenforce_authorize(
         request,
         roles=_MANAGERS,
         permissions=["workforce:manage"],
         allow_service_accounts=False,
     )
+
     membership = await ResendInvitationService(
         request,
         organisation_id=context.organisation_id,
@@ -109,6 +134,11 @@ async def resend_invite(request, membership_id: UUID):
 @router.get("/me/users", response=list[MembershipOut])
 @paginate(PageEnvelope)
 async def list_members(request):
+    """Everyone in the organisation, including invitations not yet accepted.
+
+    Used by: web Overview, Settings and Settings > Team; mobile Team.
+    """
+
     context = await aenforce_authorize(
         request,
         roles=_MANAGERS,
@@ -125,6 +155,7 @@ async def list_members(request):
     members = await members_cache.aget_or_build(build, scope_id=context.organisation_id)
     # Presence is live, so it is added after the cached list.
     presence = await desk_presence(organisation_id=context.organisation_id)
+
     return [
         member.model_copy(update={"presence": presence.get(member.id)})
         for member in members
@@ -137,12 +168,18 @@ async def list_members(request):
     summary="Suspend an active member and terminate all sessions",
 )
 async def suspend_user(request, membership_id: UUID):
+    """Suspend a member, which ends their access.
+
+    Used by: web Settings > Team; mobile Team.
+    """
+
     context = await aenforce_authorize(
         request,
         roles=_MANAGERS,
         permissions=["workforce:manage"],
         allow_service_accounts=False,
     )
+
     await SuspendMemberService(
         request,
         organisation_id=context.organisation_id,

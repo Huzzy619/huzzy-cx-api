@@ -26,13 +26,13 @@ from apps.telephony.ports import (
     OutboundCallResult,
     ProviderCapabilities,
 )
-from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
+from apps.telephony.services.livekit.media_plane import SELF_HOSTED, media_plane
 
 # LiveKit creates the room before this webhook arrives. participant_joined
 # opens the interaction; it is not the platform's "call.started" -> CREATED map.
 _SIP_KINDS = {"SIP", "PARTICIPANT_KIND_SIP", 3}
 OUTBOUND_ROOM_PREFIX = "out-"
-# Ask Kora voice mode and dictation rooms (apps/assistant/services/voice.py).
+# Ask Kora voice mode and dictation rooms (apps/assistant/services/voice/sessions.py).
 ASSISTANT_ROOM_PREFIX = "assistant-"
 
 
@@ -54,6 +54,7 @@ class LiveKitTelephonyAdapter:
         token = _bearer_token(_get_header(headers, "authorization"))
         if not token or not self._api_secret:
             return False
+
         receiver = WebhookReceiver(
             TokenVerifier(
                 api_key=self._api_key,
@@ -61,15 +62,27 @@ class LiveKitTelephonyAdapter:
                 leeway=timedelta(seconds=settings.TELEPHONY_WEBHOOK_TOLERANCE_SECONDS),
             )
         )
+
         try:
             receiver.receive(body.decode(), token)
         except Exception:
             return False
+
         return True
 
     def parse_webhook(
         self, *, headers: dict[str, str], body: bytes
     ) -> list[CanonicalVoiceEvent]:
+        """Turn a LiveKit webhook into call events, or nothing when it is not one.
+
+        Ask Kora voice rooms are ignored. Only phone participants count as a call
+        starting or ending, not agents or browsers. An outbound room does not start a
+        call here, because the dialler already made its record.
+
+        Phone events use the SIP call id; a finished room and a finished recording use
+        their own ids.
+        """
+
         import json
 
         payload = json.loads(body)
@@ -90,22 +103,27 @@ class LiveKitTelephonyAdapter:
         if event_name in {"participant_joined", "participant_left"}:
             if participant.get("kind") not in _SIP_KINDS:
                 return []
+
             call_id = str(attributes.get("sip.callID") or "")
             trunk_phone = attributes.get("sip.trunkPhoneNumber")
             connection_id = str(attributes.get("sip.trunkID") or trunk_phone or "")
+
             if event_name == "participant_joined":
                 # The number an outbound call dials is a SIP participant too.
                 if room_name.startswith(OUTBOUND_ROOM_PREFIX):
                     return []
                 if not call_id or not trunk_phone or not connection_id:
                     return []
+
                 event_type = "call.initiated"
             else:
                 if not room_name and not call_id:
                     return []
+
                 event_type = "call.ended"
                 connection_id = connection_id or room_name
                 call_id = call_id or room_name
+
             return [
                 CanonicalVoiceEvent(
                     provider_connection_id=connection_id,
@@ -123,11 +141,13 @@ class LiveKitTelephonyAdapter:
         if event_name == "room_finished":
             if not room_name and not room.get("sid"):
                 return []
+
             metadata = _metadata(room.get("metadata"))
             connection_id = str(
                 metadata.get("provider_connection_id") or room_name or room.get("sid")
             )
             call_id = str(room.get("sid") or room_name)
+
             return [
                 CanonicalVoiceEvent(
                     provider_connection_id=connection_id,
@@ -144,11 +164,13 @@ class LiveKitTelephonyAdapter:
             egress = payload.get("egressInfo") or payload.get("egress_info") or {}
             if not isinstance(egress, dict):
                 return []
+
             status = str(egress.get("status") or "")
             # Accept both enum names and numeric COMPLETE codes from older payloads.
             if status and "COMPLETE" not in status.upper() and status not in {"2", "3"}:
                 # Still surface failed egress so we can log; mark only on success below.
                 pass
+
             filepath = _egress_filepath(egress)
             room_name = str(
                 egress.get("roomName") or egress.get("room_name") or room_name
@@ -156,6 +178,7 @@ class LiveKitTelephonyAdapter:
             egress_id = str(egress.get("egressId") or egress.get("egress_id") or "")
             if not filepath and not egress_id:
                 return []
+
             return [
                 CanonicalVoiceEvent(
                     provider_connection_id=egress_id or room_name or "egress",
@@ -202,6 +225,7 @@ class LiveKitTelephonyAdapter:
         control = media_plane(SELF_HOSTED).control()
         if control is None:
             return _not_configured(target_number=target_number)
+
         metadata = metadata or {}
         attempt_id = str(metadata.get("attempt_id") or "")
         trunk_id = await _outbound_trunk_id(connection)
@@ -230,12 +254,15 @@ class LiveKitTelephonyAdapter:
                 "trunk_id": trunk_id,
             },
         }
+
         if connection.inbound_number:
             # The caller ID. A trunk can carry several numbers; without this
             # LiveKit dials from whichever comes first.
             job["outbound"]["from_number"] = connection.inbound_number
+
         if metadata.get("voice_agent_version_id"):
             job["voice_agent_version_id"] = str(metadata["voice_agent_version_id"])
+
         try:
             await control.create_agent_dispatch(
                 room_name=room_name,
@@ -249,6 +276,7 @@ class LiveKitTelephonyAdapter:
                 error_code="dispatch_failed",
                 error_message=f"{type(exc).__name__}: {exc}",
             )
+
         return OutboundCallResult(
             status="accepted",
             provider_call_id=room_name,
@@ -266,6 +294,7 @@ class LiveKitTelephonyAdapter:
         control = media_plane(SELF_HOSTED).control()
         if control is None:
             return _not_configured(provider_call_id=provider_call_id)
+
         try:
             await control.delete_room(provider_call_id)
         except Exception as exc:  # noqa: BLE001
@@ -276,6 +305,7 @@ class LiveKitTelephonyAdapter:
                     error_code="provider_error",
                     error_message=f"{type(exc).__name__}: {exc}",
                 )
+
         return OutboundCallResult(
             status="accepted",
             provider_call_id=provider_call_id,
@@ -322,6 +352,7 @@ def _occurred_at(value: Any) -> str | None:
         return datetime.fromtimestamp(value, tz=UTC).isoformat()
     if isinstance(value, str) and value:
         return value
+
     return None
 
 
@@ -330,10 +361,12 @@ def _metadata(raw: Any) -> dict[str, Any]:
 
     if not isinstance(raw, str) or not raw:
         return {}
+
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError:
         return {}
+
     return parsed if isinstance(parsed, dict) else {}
 
 
@@ -347,9 +380,11 @@ def _get_header(headers: dict[str, str], name: str) -> str | None:
 def _bearer_token(value: str | None) -> str:
     if not value:
         return ""
+
     parts = value.split(" ", 1)
     if len(parts) == 2 and parts[0].lower() == "bearer":
         return parts[1].strip()
+
     return value.strip()
 
 
@@ -368,6 +403,7 @@ def _egress_filepath(egress: dict[str, Any]) -> str:
                 or first.get("location")
                 or ""
             )
+
     if isinstance(file_info, dict):
         return str(
             file_info.get("filename")
@@ -375,4 +411,5 @@ def _egress_filepath(egress: dict[str, Any]) -> str:
             or file_info.get("location")
             or ""
         )
+
     return str(egress.get("filepath") or egress.get("filename") or "")

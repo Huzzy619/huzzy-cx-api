@@ -35,6 +35,7 @@ class KoraVoiceAgent(Agent):
     async def open_call(self, *, welcome: bool = True) -> None:
         """Recording, disclosure and, unless the other side speaks first,
         the welcome."""
+
         config = self._ctx.config
         started_egress = False
 
@@ -56,6 +57,7 @@ class KoraVoiceAgent(Agent):
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("Failed to speak recording disclosure")
+
             if not started_egress:
                 try:
                     await self._ctx.client.start_egress(
@@ -67,6 +69,7 @@ class KoraVoiceAgent(Agent):
 
         if not welcome:
             return
+
         try:
             await speak_welcome(self.session, config)
         except Exception:  # noqa: BLE001
@@ -79,6 +82,7 @@ class AgentClassBuilder:
 
     def build(self) -> KoraVoiceAgent:
         agent = KoraVoiceAgent(self._ctx)
+
         logger.info(
             "Built agent for organisation=%s session=%s (tools=%d)",
             self._ctx.organisation_id,

@@ -20,10 +20,12 @@ def test_approval_wait_branches(monkeypatch):
 
     async def _post(path: str, body: dict) -> dict:
         calls.append(f"{body['request_id']}:{path}")
+
         if path.endswith("/validate"):
             return {"ok": True, "roles": ["supervisor"], "sla_hours": 1}
         if path.endswith("/execute"):
             return {"outcome": "succeeded"}
+
         return {"ok": True, "status": "rejected"}
 
     monkeypatch.setattr("temporal_worker.hra.activities.activity_post", _post)
@@ -57,17 +59,20 @@ async def _run() -> None:
             id="hra:approve",
             task_queue="kora.actions",
         )
+
         await granted.signal(
             "approval.granted",
             {"role": "supervisor", "decision": "approved", "approver_user_id": "u"},
         )
         assert (await granted.result())["outcome"] == "succeeded"
+
         rejected = await env.client.start_workflow(
             HighRiskActionWorkflow.run,
             args=["reject", "org", "corr"],
             id="hra:reject",
             task_queue="kora.actions",
         )
+
         await rejected.signal(
             "approval.rejected",
             {"role": "supervisor", "decision": "rejected", "approver_user_id": "u"},

@@ -53,6 +53,7 @@ async def test_openapi_connect_propose_accept_rotate_delete(organisation):
             "auth_type": "none",
         },
     )
+
     assert created.status_code == 201, created.content
     source_id = created.json()["id"]
 
@@ -61,6 +62,7 @@ async def test_openapi_connect_propose_accept_rotate_delete(organisation):
             return_value=httpx.Response(200, json={"ok": True})
         )
         tested = await call("POST", f"/sources/{source_id}/test")
+
     assert tested.status_code == 200, tested.content
     assert tested.json()["status"] == "connected"
 
@@ -82,6 +84,7 @@ async def test_openapi_connect_propose_accept_rotate_delete(organisation):
         ),
         None,
     )
+
     if high_risk is not None:
         refused = await call(
             "POST", f"/sources/{source_id}/tools/{high_risk['id']}/accept"
@@ -93,6 +96,7 @@ async def test_openapi_connect_propose_accept_rotate_delete(organisation):
         f"/sources/{source_id}/credentials",
         json={"auth_type": "bearer", "secret": {"token": "secret-token"}},
     )
+
     assert rotated.status_code == 200
     assert rotated.json()["status"] == "draft"
     assert rotated.json()["auth_type"] == "bearer"
@@ -132,6 +136,7 @@ async def test_knowledge_catalog_without_milvus(organisation):
         "/knowledge/sources",
         json={"name": "Policies", "description": "FAQs"},
     )
+
     assert created.status_code == 201, created.content
     source_id = created.json()["id"]
 
@@ -143,6 +148,7 @@ async def test_knowledge_catalog_without_milvus(organisation):
             "content": "Refunds are processed within 5 business days.",
         },
     )
+
     assert doc.status_code == 201, doc.content
     body = doc.json()
     assert body["status"] == "failed"
@@ -165,7 +171,7 @@ async def test_knowledge_catalog_without_milvus(organisation):
 
 @pytest.mark.django_db
 async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
-    from apps.integrations.services import knowledge_storage
+    from apps.integrations.services.knowledge import storage as knowledge_storage
 
     call = await _member(organisation)
     created = await call(
@@ -173,6 +179,7 @@ async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
         "/knowledge/sources",
         json={"name": "Library", "description": "Docs"},
     )
+
     assert created.status_code == 201, created.content
     source_id = created.json()["id"]
 
@@ -193,6 +200,7 @@ async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
         },
         data={"title": "Policy MD"},
     )
+
     assert uploaded.status_code == 201, uploaded.content
     up_body = uploaded.json()
     assert up_body["title"] == "Policy MD"
@@ -205,6 +213,7 @@ async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
         f"/knowledge/sources/{source_id}/documents/from-url",
         json={"url": "https://93.184.216.34/help.html", "title": "Help"},
     )
+
     assert from_url.status_code == 201, from_url.content
     url_body = from_url.json()
     assert url_body["title"] == "Help"
@@ -216,14 +225,17 @@ async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
         f"/knowledge/sources/{source_id}/documents/from-url",
         json={"url": "https://169.254.169.254/latest/meta-data/"},
     )
+
     assert refused.status_code == 400, refused.content
 
     monkeypatch.setattr(knowledge_storage, "store_original", lambda **kwargs: "")
+
     unstored = await call(
         "POST",
         f"/knowledge/sources/{source_id}/documents/upload",
         FILES={"file": SimpleUploadedFile("b.md", b"# B\n")},
     )
+
     assert unstored.status_code == 503, unstored.content
 
     listed = await call("GET", f"/knowledge/sources/{source_id}/documents")
@@ -240,7 +252,7 @@ async def test_knowledge_upload_and_from_url(organisation, monkeypatch):
 @pytest.mark.django_db(transaction=True)  # the file is read after the commit
 async def test_a_failed_document_can_be_tried_again(organisation, monkeypatch):
     from apps.integrations.models import KnowledgeDocument
-    from apps.integrations.services import knowledge_ingest
+    from apps.integrations.services.knowledge import ingest as knowledge_ingest
 
     sent = []
     monkeypatch.setattr(knowledge_ingest, "_enqueue_conversion", sent.append)
@@ -313,12 +325,14 @@ async def test_knowledge_handler_scopes_by_source_id(organisation, interaction):
 
     original = voice_tools.get_knowledge_provider
     voice_tools.get_knowledge_provider = lambda: FakeProvider()  # type: ignore[assignment]
+
     try:
         # Provider already filters; handler should pass source_ids through.
         # Use a provider that respects source_ids:
         class ScopedProvider:
             async def search(self, *, organisation, query, limit=3, source_ids=None):
                 allowed = {str(sid) for sid in (source_ids or [])}
+
                 rows = [
                     KnowledgeMatch(
                         document_id="d1",
@@ -333,8 +347,10 @@ async def test_knowledge_handler_scopes_by_source_id(organisation, interaction):
                         source_id="src-b",
                     ),
                 ]
+
                 if not allowed:
                     return rows
+
                 return [row for row in rows if row.source_id in allowed]
 
         voice_tools.get_knowledge_provider = lambda: ScopedProvider()  # type: ignore[assignment]
@@ -363,12 +379,15 @@ async def test_a_hand_set_classification_survives_rediscovery(organisation):
             "auth_type": "none",
         },
     )
+
     source_id = created.json()["id"]
+
     with respx.mock:
         respx.get(f"{MOCK}/health").mock(
             return_value=httpx.Response(200, json={"ok": True})
         )
         await call("POST", f"/sources/{source_id}/test")
+
     tools = (await call("POST", f"/sources/{source_id}/propose")).json()
     txn = next(tool for tool in tools if tool["name"] == "getTransaction")
     guessed = txn["requires_idv"]
@@ -378,6 +397,7 @@ async def test_a_hand_set_classification_survives_rediscovery(organisation):
         f"/sources/{source_id}/tools/{txn['id']}",
         json={"requires_idv": not guessed},
     )
+
     assert changed.status_code == 200, changed.content
     assert changed.json()["requires_idv"] is (not guessed)
     assert changed.json()["classification_locked"] is True
@@ -392,7 +412,9 @@ async def test_a_hand_set_classification_survives_rediscovery(organisation):
         f"/sources/{source_id}/tools/{txn['id']}",
         json={"action_tier": "high_risk"},
     )
+
     assert refused.status_code == 200  # still proposed, so not yet enforced
+
     await HighRiskActionDefinition.objects.acreate(
         organisation=organisation,
         code="refund",
@@ -400,11 +422,13 @@ async def test_a_hand_set_classification_survives_rediscovery(organisation):
         requires_verified_customer=True,
         allow_ai_initiation=True,
     )
+
     linked = await call(
         "PATCH",
         f"/sources/{source_id}/tools/{txn['id']}",
         json={"hra_code": "refund", "requires_idv": False},
     )
+
     body = linked.json()
     assert body["action_tier"] == "high_risk" and body["requires_idv"] is False
     assert body["requires_verified_customer"] is True

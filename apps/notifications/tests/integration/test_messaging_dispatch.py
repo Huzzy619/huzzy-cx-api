@@ -54,6 +54,7 @@ async def test_email_is_rendered_sent_and_logged(db):
 async def test_opted_out_channel_is_skipped(db, organisation):
     user = await factories.UserFactory.create()
     await _opt_out(user, organisation, email_opt_out=True)
+
     [log] = await send_notification(
         user_id=user.id,
         contact=user.email,
@@ -61,6 +62,7 @@ async def test_opted_out_channel_is_skipped(db, organisation):
         email_config=EMAIL,
         organisation_id=organisation.id,
     )
+
     assert log.status == MessageLog.Status.SKIPPED
     assert log.provider == "opt-out"
     assert not email_outbox
@@ -70,6 +72,7 @@ async def test_opted_out_channel_is_skipped(db, organisation):
 async def test_security_messages_bypass_opt_out(db, organisation):
     user = await factories.UserFactory.create(phone_number="+2348012345678")
     await _opt_out(user, organisation, email_opt_out=True, sms_opt_out=True)
+
     logs = await send_notification(
         user_id=user.id,
         contact=user.phone_number,
@@ -79,6 +82,7 @@ async def test_security_messages_bypass_opt_out(db, organisation):
         bypass_preferences=True,
         organisation_id=organisation.id,
     )
+
     assert [log.status for log in logs] == [MessageLog.Status.QUEUED]
     await logs[0].arefresh_from_db()
     assert logs[0].status == MessageLog.Status.SENT
@@ -106,6 +110,7 @@ async def test_dedupe_key_sends_once(db):
         email_config=EMAIL,
         dedupe_key="k1",
     )
+
     second = await send_notification(
         user_id=user.id,
         contact=user.email,
@@ -113,6 +118,7 @@ async def test_dedupe_key_sends_once(db):
         email_config=EMAIL,
         dedupe_key="k1",
     )
+
     assert first[0].id == second[0].id
     assert len(email_outbox) == 1
     assert await MessageLog.objects.filter(dedupe_key="k1").acount() == 1
@@ -131,6 +137,7 @@ async def test_channel_without_config_is_rejected(db):
 @override_settings(**CONSOLE)
 async def test_provider_failure_marks_the_log_failed(db):
     user = await factories.UserFactory.create()
+
     with mock.patch(
         "apps.notifications.messaging.email.handlers.console_sender."
         "ConsoleEmailSender.deliver",
@@ -139,6 +146,7 @@ async def test_provider_failure_marks_the_log_failed(db):
         [log] = await send_notification(
             user_id=user.id, contact=user.email, data=DATA, email_config=EMAIL
         )
+
     await log.arefresh_from_db()
     assert log.status == MessageLog.Status.FAILED
     assert "boom" in log.error

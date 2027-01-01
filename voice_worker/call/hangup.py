@@ -36,12 +36,15 @@ async def _platform_hang_up(client: Any, voice_session_id: str) -> bool:
         except Exception:
             logger.exception("Platform hang-up failed for %s", voice_session_id)
             continue
+
         # "handed_off": a person has the call, so it is not ours to end.
         if result.get("hung_up") or result.get("error") == "handed_off":
             return True
+
         logger.warning(
             "Platform could not hang up %s: %s", voice_session_id, result.get("error")
         )
+
     return False
 
 
@@ -55,6 +58,7 @@ async def enforce_max_duration(
 ) -> None:
     await asyncio.sleep(seconds)
     logger.info("Max call duration of %ss reached; hanging up", seconds)
+
     try:
         await hang_up(job, client, voice_session_id=voice_session_id, channel=channel)
     except Exception:

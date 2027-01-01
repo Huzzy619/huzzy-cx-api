@@ -24,12 +24,14 @@ async def main() -> None:
 
     client = await connect_temporal(config)
     print(f"workflow_id={workflow_id}", flush=True)
+
     result = await client.execute_workflow(
         HealthPingWorkflow.run,
         args=[args.token, args.delay_seconds],
         id=workflow_id,
         task_queue=config.temporal_task_queue,
     )
+
     print(result, flush=True)
 
 

@@ -43,6 +43,7 @@ async def test_mint_returns_session_bound_token(db, voice_session, voice_agent_v
                 "room_name": voice_session.room_name,
             },
         )
+
         assert response.status_code == 200
         body = response.json()
         claims = decode_token(body["token"])
@@ -70,6 +71,7 @@ async def test_minted_credential_authenticates_internal_api(
                 "payload": {},
             },
         )
+
     assert response.status_code in (200, 202)
 
 
@@ -84,6 +86,7 @@ async def test_credential_rejected_for_other_session(
         voice_agent_version=voice_agent_version,
         room_name="room-other-session",
     )
+
     with override_settings(**AUTH_SETTINGS):
         minted = await _mint(voice_session)
 
@@ -91,6 +94,7 @@ async def test_credential_rejected_for_other_session(
             f"/api/v1/{organisation.id}/internal/voice/sessions/{other.id}/end",
             json={"reason": "test"},
         )
+
     assert response.status_code == 403
 
 
@@ -105,6 +109,7 @@ async def test_forged_credential_rejected(db, voice_session):
                 "payload": {},
             },
         )
+
     assert response.status_code in (401, 403)
 
 
@@ -119,16 +124,19 @@ async def test_worker_token_cannot_auth_public_api(db, organisation):
             f"/api/v1/{organisation.id}/agents/presence",
             headers={"X-Organisation-Id": str(organisation.id)},
         )
+
     assert response.status_code in (401, 403)
 
 
 async def test_ended_session_cannot_mint(db, voice_session):
     voice_session.status = VoiceSession.Status.ENDED
     await voice_session.asave(update_fields=["status"])
+
     with override_settings(**AUTH_SETTINGS):
         response = await _client("bootstrap-secret").post(
             "/api/v1/internal/voice/credentials",
             json={"voice_session_id": str(voice_session.id)},
         )
+
     assert response.status_code == 400
     assert "not live" in response.json()["detail"]

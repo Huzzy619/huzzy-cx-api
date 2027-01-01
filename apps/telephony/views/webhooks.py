@@ -7,7 +7,7 @@ from ninja.errors import HttpError
 
 from apps.common.exceptions import KoraError
 from apps.telephony.registry import get_telephony_adapter, is_supported_provider
-from apps.telephony.services.ingest import (
+from apps.telephony.services.ingress.ingest import (
     IngestLiveKitWebhookService,
     IngestProviderEventsService,
 )
@@ -17,6 +17,13 @@ router = Router(tags=["telephony-webhooks"])
 
 @router.post("/{provider}", response={200: dict}, auth=None)
 async def receive_provider_webhook(request, provider: str):
+    """Receive call and recording events from a telephony provider.
+
+    The provider's signature is checked before anything is read.
+
+    Used by: telephony providers, never an app.
+    """
+
     if not is_supported_provider(provider):
         raise HttpError(404, "Unknown provider.")
 
@@ -40,6 +47,7 @@ async def receive_provider_webhook(request, provider: str):
         if provider in {"livekit", "livekit-cloud"}
         else IngestProviderEventsService(events=events)
     )
+
     try:
         summary = await service.process()
     except KoraError as exc:
@@ -53,6 +61,7 @@ async def _observe_desk_agent(body: bytes) -> None:
 
     Never fails the webhook.
     """
+
     import logging
 
     from apps.routing import calls
@@ -62,12 +71,14 @@ async def _observe_desk_agent(body: bytes) -> None:
         event = payload.get("event")
         if event not in {"participant_joined", "participant_left"}:
             return
+
         participant = payload.get("participant") or {}
         identity = str(participant.get("identity") or "")
         reason = str(participant.get("disconnectReason") or "")
         room_name = str((payload.get("room") or {}).get("name") or "")
         if not room_name or not identity.startswith(calls.DESK_PREFIX):
             return
+
         if event == "participant_joined":
             await calls.on_agent_joined(room_name, identity)
         else:

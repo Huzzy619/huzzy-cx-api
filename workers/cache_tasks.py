@@ -24,7 +24,9 @@ def audit_cache_ttls() -> int:
 
     if not settings.CACHE_LAYER_ENABLED:
         return 0
+
     leaked = redis_backend.keys_without_ttl(keys.everything_pattern(), SAMPLE_SIZE)
     for key in leaked:
         logger.error("cache_key_without_ttl key=%s", key)
+
     return len(leaked)

@@ -19,7 +19,9 @@ def configure_observability(*, role: ServiceRole = "api", force: bool = False) -
     Pass ``force=True`` from Celery ``worker_process_init`` so prefork workers
     re-bind exporters after fork.
     """
+
     global _configured
+
     if _configured and not force:
         return True
 
@@ -33,6 +35,7 @@ def configure_observability(*, role: ServiceRole = "api", force: bool = False) -
     from config.tracing_fixes import close_spans_for_cancelled_requests
 
     service_name = getattr(settings, "LOGFIRE_SERVICE_NAME", "huzzy-cx-api")
+
     if role == "celery":
         service_name = getattr(
             settings, "LOGFIRE_CELERY_SERVICE_NAME", "huzzy-cx-celery"
@@ -77,6 +80,7 @@ def configure_observability(*, role: ServiceRole = "api", force: bool = False) -
     # logfire.instrument_redis()
     # logfire.instrument_httpx()
     logfire.instrument_celery()
+
     if getattr(settings, "LOGFIRE_SYSTEM_METRICS", True):
         try:
             logfire.instrument_system_metrics()

@@ -148,6 +148,7 @@ class AgentProfileFactory(AsyncFactory):
         if organisation is None:
             organisation = await OrganisationFactory.create()
             kwargs["organisation"] = organisation
+
         user = kwargs.pop("user", None)
         membership = kwargs.pop("membership", None)
         if membership is None:
@@ -156,6 +157,7 @@ class AgentProfileFactory(AsyncFactory):
                 user=user or await UserFactory.create(),
                 role=OrganisationMembership.Role.AGENT,
             )
+
         kwargs["membership"] = membership
         return await super()._create(model_class, *args, **kwargs)
 

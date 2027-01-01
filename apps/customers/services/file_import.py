@@ -87,8 +87,10 @@ def chosen_columns(raw: str) -> dict[str, str]:
         chosen = json.loads(raw or "{}")
     except ValueError as exc:
         raise ValidationError("The chosen columns must be JSON.") from exc
+
     if not isinstance(chosen, dict):
         raise ValidationError("The chosen columns must be JSON.")
+
     keys = {column["key"] for column in COLUMNS}
     return {key: str(value or "") for key, value in chosen.items() if key in keys}
 
@@ -98,6 +100,7 @@ def template_csv() -> str:
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow([column["label"] for column in COLUMNS])
     writer.writerow([column["example"] for column in COLUMNS])
+
     return out.getvalue()
 
 
@@ -116,9 +119,11 @@ def import_customers(
     known = _known(organisation_id, [row.phone for row in read.rows])
     new = [row for row in read.rows if row.phone not in known]
     found = [row for row in read.rows if row.phone in known]
+
     if not check_only:
         _add(organisation_id, new)
         _update(found, known)
+
         record_audit_event(
             organisation=organisation,
             actor_type="user",
@@ -128,6 +133,7 @@ def import_customers(
             resource_id=str(organisation_id),
             metadata={"added": len(new), "updated": len(found)},
         )
+
     return {
         "headers": read.headers,
         "columns": read.columns,
@@ -144,27 +150,39 @@ def import_customers(
 
 
 def _read(content: bytes, chosen: dict[str, str], country: str) -> _Read:
+    """Read a customer file into rows and problems.
+
+    Files with semicolons, as Excel saves in some countries, are recognised from
+    the first line. An Excel file is told apart by its first bytes, so the person
+    gets advice instead of nonsense rows.
+    """
+
     if len(content) > MAX_BYTES:
         raise ValidationError(
             "The file is larger than 5 MB. Split it and import each part."
         )
+
     if content[:2] == b"PK":
         raise ValidationError(
             "This looks like an Excel file. In Excel, choose Save As and pick CSV."
         )
+
     text = _text(content)
     first_line = text.split("\n", 1)[0]
     delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+
     try:
         headers = [cell.strip() for cell in next(reader, [])]
         if not any(headers):
             raise ValidationError("The first row must hold the column names.")
+
         read = _Read(headers=headers, columns=_columns(headers, chosen))
         if read.columns["phone"]:
             _read_rows(reader, read, country)
     except csv.Error as exc:
         raise ValidationError("This file could not be read as CSV.") from exc
+
     return read
 
 
@@ -186,10 +204,13 @@ def _columns(headers: list[str], chosen: dict[str, str]) -> dict[str, str]:
         if key in chosen:
             if chosen[key] and chosen[key] not in headers:
                 raise ValidationError(f"“{chosen[key]}” is not a column in this file.")
+
             columns[key] = chosen[key]
             continue
+
         names = [_plain(key), _plain(column["label"]), *sorted(column["also"])]
         columns[key] = next((plain[name] for name in names if name in plain), "")
+
     return columns
 
 
@@ -198,11 +219,17 @@ def _plain(value: str) -> str:
 
 
 def _read_rows(reader, read: _Read, country: str) -> None:
+    """Read the file into good rows and problems, with line numbers as in a spreadsheet.
+
+    Empty lines and the template's example row are skipped without a warning.
+    """
+
     places = {
         key: read.headers.index(header)
         for key, header in read.columns.items()
         if header
     }
+
     seen: set[str] = set()
     for line, cells in enumerate(reader, start=2):
         if line - 1 > MAX_ROWS:
@@ -210,25 +237,31 @@ def _read_rows(reader, read: _Read, country: str) -> None:
                 f"The file has more than {MAX_ROWS:,} rows. Split it and import "
                 "each part."
             )
+
         values = {
             key: cells[place].strip() if place < len(cells) else ""
             for key, place in places.items()
         }
         if not any(cell.strip() for cell in cells) or values.get("name") == _EXAMPLE:
             continue
+
         phone = _phone(values["phone"], country)
         email = values.get("email", "")
         reason = ""
+
         if not phone:
             reason = "The phone number isn’t valid"
         elif phone in seen:
             reason = "This phone number is in the file twice"
         elif email and not _is_email(email):
             reason = "The email address isn’t valid"
+
         if reason:
             read.problems.append({"line": line, "reason": reason, "cells": cells})
             continue
+
         seen.add(phone)
+
         read.rows.append(
             _Row(
                 line=line,
@@ -260,6 +293,7 @@ def _problem_file(read: _Read) -> str:
 
     if not read.problems:
         return ""
+
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow([*map(_safe, read.headers), "Problem"])
@@ -267,6 +301,7 @@ def _problem_file(read: _Read) -> str:
     for problem in read.problems:
         cells = [*problem["cells"], *[""] * width][:width]
         writer.writerow([*map(_safe, cells), problem["reason"]])
+
     return out.getvalue()
 
 
@@ -291,6 +326,7 @@ def _known(organisation_id, phones: list[str]) -> dict[str, Customer]:
             normalized_value__in=phones[start : start + _BATCH],
         ).select_related("customer")
         found.update({row.normalized_value: row.customer for row in rows})
+
     return found
 
 
@@ -329,6 +365,7 @@ def _update(rows: list[_Row], known: dict[str, Customer]) -> None:
         customer.display_name = row.name or customer.display_name
         customer.email = row.email or customer.email
         customer.external_reference = row.customer_number or customer.external_reference
+
     Customer.objects.bulk_update(
         customers.values(),
         ["display_name", "email", "external_reference"],

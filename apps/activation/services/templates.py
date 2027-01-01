@@ -29,7 +29,9 @@ from apps.voice_agents.models import (
     VoiceAgentScenarioGroup,
 )
 from apps.voice_agents.repositories import voice_agent_repository
-from apps.voice_agents.services.session_init import create_voice_agent_version
+from apps.voice_agents.services.sessions.initialisation import (
+    create_voice_agent_version,
+)
 
 STARTER_SUITE_NAME = "Starter suite"
 
@@ -41,6 +43,7 @@ async def _mock_tools(organisation_id) -> list[str]:
     configured = (getattr(settings, "ENTERPRISE_MOCK_BASE_URL", "") or "").rstrip("/")
     if configured:
         urls.add(configured)
+
     tools = await tool_definition_repository.enabled(organisation_id)
     return [
         tool.name for tool in tools if (tool.source.base_url or "").rstrip("/") in urls
@@ -119,7 +122,9 @@ async def _contact_centre(organisation_id, contact_centre_id):
         )
         if centre is None:
             raise NotFoundError("That contact centre isn't in your organisation.")
+
         return centre
+
     centre = await (
         contact_centre_repository.filter(
             related_objects=["organisation"], organisation_id=organisation_id
@@ -129,15 +134,18 @@ async def _contact_centre(organisation_id, contact_centre_id):
     )
     if centre is None:
         raise ValidationError("Create a contact centre before adding an agent.")
+
     return centre
 
 
 async def get_template(template_key: str) -> GalleryTemplate:
     if template_key == BLANK:
         return GalleryTemplate(**BLANK_TEMPLATE)
+
     for template in await gallery():
         if template.key == template_key:
             return template
+
     raise NotFoundError("That template is no longer available. Pick another one.")
 
 
@@ -169,6 +177,7 @@ def _create(*, centre, name, template_key, config, mock_tools, tests, via):
         scenarios=starter_tests,
         is_builtin=False,
     )
+
     # The same tests in the studio's Suite tab, where they run before publishing.
     VoiceAgentScenario.objects.bulk_create(
         VoiceAgentScenario(
@@ -183,6 +192,7 @@ def _create(*, centre, name, template_key, config, mock_tools, tests, via):
         )
         for test in starter_tests
     )
+
     binding = AgentTemplateBinding.objects.create(
         organisation=organisation,
         voice_agent=agent,
@@ -190,12 +200,14 @@ def _create(*, centre, name, template_key, config, mock_tools, tests, via):
         mock_tools=mock_tools,
         starter_suite_id=suite.id,
     )
+
     AgentStart.objects.create(
         organisation=organisation,
         voice_agent_id=agent.id,
         via=via,
         **start_of(template_key),
     )
+
     return agent, version, binding
 
 
@@ -213,6 +225,7 @@ async def create_agent(
     centre = await _contact_centre(organisation_id, contact_centre_id)
     mocks: list[str] = []
     tests: list[tuple[str, str]] = []
+
     if setup is not None:
         await _check_setup(organisation_id, setup)
         template_key = DESCRIBED
@@ -224,12 +237,14 @@ async def create_agent(
         mocks = [tool for tool in template.mock_tools if tool in available]
         tests = template.tests
         default_name = template.name
+
         config = agent_config(
             greeting=template.greeting,
             system_prompt=template.system_prompt,
             tools=template.tools,
             integration_tools=mocks,
         )
+
     return await _create(
         centre=centre,
         name=(name.strip() or default_name)[:120],
@@ -246,11 +261,13 @@ async def record_studio_start(*, organisation_id, voice_agent_id, key: str) -> N
 
     if key != DESCRIBED:
         await get_template(key)
+
     agent = await voice_agent_repository.in_organisation(
         organisation_id=organisation_id, agent_id=voice_agent_id
     )
     if agent is None:
         raise NotFoundError("Voice agent not found.")
+
     await record_start(
         organisation_id=organisation_id,
         voice_agent_id=agent.id,
@@ -271,7 +288,9 @@ async def connected_abilities(organisation_id):
         for tool in await tool_definition_repository.enabled(organisation_id)
         if tool.name not in mocks
     ]
+
     read = ToolDefinition.ActionTier.READ
+
     return (
         [tool for tool in tools if tool.action_tier == read],
         [tool for tool in tools if tool.action_tier != read],
@@ -294,6 +313,7 @@ async def unconfirmed_mock_tools(
         return []
     if config is None:
         return list(binding.mock_tools)
+
     bound = set(config.get("integration_tools") or [])
     return [t for t in binding.mock_tools if t in bound]
 
@@ -306,10 +326,12 @@ async def confirm_mock_tools(
     ).afirst()
     if binding is None:
         raise NotFoundError("This agent was not made from a template.")
+
     if binding.mock_confirmed_at is None:
         binding.mock_confirmed_at = timezone.now()
         binding.mock_confirmed_by_id = actor_id
         await binding.asave(
             update_fields=["mock_confirmed_at", "mock_confirmed_by_id", "updated_at"]
         )
+
     return binding

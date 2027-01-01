@@ -1,4 +1,4 @@
-"""Ask Kora working a screen (AK21). Logic: ``services/screen_actions.py``."""
+"""Ask Kora working a screen (AK21). Logic: ``services/changes/screen_actions.py``."""
 
 from ninja import Router
 
@@ -8,7 +8,7 @@ from apps.assistant.schemas import (
     ScreenDecisionIn,
     ScreenDecisionOut,
 )
-from apps.assistant.services.screen_actions import (
+from apps.assistant.services.changes.screen_actions import (
     RecordScreenActionService,
     ScreenDecisionService,
 )
@@ -22,7 +22,10 @@ router = Router(tags=["assistant"], auth=UniversalAuthBearer(allow_api_keys=Fals
 @require_permission(Permission.ASSISTANT_USE)
 async def screen_decision(request, payload: ScreenDecisionIn):
     """What the user said to "Save these changes?": approve, reject or other.
-    Fails closed: unsure is other."""
+    Fails closed: unsure is other.
+
+    Used by: web and mobile Ask Kora, while Kora fills in a screen.
+    """
 
     return await ScreenDecisionService(
         utterance=payload.utterance,
@@ -34,7 +37,10 @@ async def screen_decision(request, payload: ScreenDecisionIn):
 @router.post("", response=ScreenActionOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def record_screen_action(request, payload: ScreenActionIn):
-    """Audit a save, undo, decline or handover Kora made on a screen."""
+    """Audit a save, undo, decline or handover Kora made on a screen.
+
+    Used by: web and mobile Ask Kora, while Kora fills in a screen.
+    """
 
     return await RecordScreenActionService(
         principal=request.auth,

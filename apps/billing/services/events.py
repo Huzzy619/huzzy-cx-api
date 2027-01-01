@@ -21,6 +21,7 @@ def _payment_method(data: dict) -> str:
     last4 = str(authorization.get("last4") or "")
     if brand and last4:
         return f"{brand.strip().title()} •••• {last4}"
+
     return str(data.get("channel") or "").replace("_", " ").title()
 
 
@@ -38,6 +39,7 @@ def _intent_payload(intent: BillingPaymentIntent) -> dict:
 def payment_succeeded(intent: BillingPaymentIntent, data: dict | None = None) -> None:
     if intent.organisation_id is None:
         return
+
     data = data or {}
     write_outbox_event(
         organisation=intent.organisation,
@@ -56,6 +58,7 @@ def payment_succeeded(intent: BillingPaymentIntent, data: dict | None = None) ->
 def payment_failed(intent: BillingPaymentIntent, data: dict | None = None) -> None:
     if intent.organisation_id is None:
         return
+
     data = data or {}
     write_outbox_event(
         organisation=intent.organisation,
@@ -72,8 +75,14 @@ def payment_failed(intent: BillingPaymentIntent, data: dict | None = None) -> No
 
 @atomic_core
 def invoice_ready(intent: BillingPaymentIntent, invoice: dict) -> None:
+    """Announce that an invoice can be paid, and keep its number for later messages.
+
+    Payments with no organisation, such as a public checkout, have nobody to tell.
+    """
+
     if intent.organisation_id is None:
         return
+
     number = str(invoice.get("number") or "")
     if number and (intent.provider_payload or {}).get("invoice_number") != number:
         intent.provider_payload = {
@@ -81,6 +90,7 @@ def invoice_ready(intent: BillingPaymentIntent, invoice: dict) -> None:
             "invoice_number": number,
         }
         intent.save(update_fields=["provider_payload", "updated_at"])
+
     write_outbox_event(
         organisation=intent.organisation,
         aggregate_type="BillingPaymentIntent",
@@ -118,6 +128,7 @@ def low_balance_threshold(organisation) -> int:
     value = profile.get("wallet_threshold")
     if value is None:
         value = getattr(settings, "BILLING_LOW_BALANCE_THRESHOLD", 100)
+
     try:
         return int(value)
     except TypeError, ValueError:
@@ -131,12 +142,14 @@ def check_low_balance(*, organisation, balance: int, wallet_id) -> bool:
     threshold = low_balance_threshold(organisation)
     if threshold <= 0 or balance >= threshold:
         return False
+
     if not cache.add(
         f"billing:low-balance:{organisation.pk}",
         1,
         timeout=LOW_BALANCE_DEBOUNCE_SECONDS,
     ):
         return False
+
     write_outbox_event(
         organisation=organisation,
         aggregate_type="OrgCreditWallet",
@@ -144,6 +157,7 @@ def check_low_balance(*, organisation, balance: int, wallet_id) -> bool:
         event_type="billing.low_balance",
         payload={"balance": balance, "threshold": threshold},
     )
+
     return True
 
 

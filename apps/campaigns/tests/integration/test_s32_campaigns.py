@@ -17,7 +17,7 @@ from apps.campaigns.models import (
     OutboundCampaign,
     SuppressionEntry,
 )
-from apps.campaigns.services.dialler import create_campaign
+from apps.campaigns.services.dialling.facade import create_campaign
 from apps.interactions.models import Interaction
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
 from testkit import factories
@@ -60,7 +60,7 @@ MAPPING = {
 @pytest.fixture(autouse=True)
 def _dial_adapter(monkeypatch):
     monkeypatch.setattr(
-        "apps.campaigns.services.dialler_engine._adapter_for_connection",
+        "apps.campaigns.services.dialling.engine._adapter_for_connection",
         lambda connection: AcceptingDialAdapter(),
     )
 
@@ -72,13 +72,16 @@ def campaign(db, organisation, contact_centre, channel_connection):
         contact_centre=contact_centre,
         status=VoiceAgent.Status.ACTIVE,
     )
+
     version = async_to_sync(factories.VoiceAgentVersionFactory.create)(
         voice_agent=agent,
         status=VoiceAgentVersion.Status.PUBLISHED,
         published_at=timezone.now(),
     )
+
     agent.active_version = version
     async_to_sync(agent.asave)(update_fields=["active_version"])
+
     return async_to_sync(create_campaign)(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -131,12 +134,14 @@ async def test_import_reports_each_rejection_and_imports_only_valid_rows(
     assert body["missing_consent_rows"] == 1
     assert body["suppressed_rows"] == 1
     assert body["has_error_file"] is True
+
     assert {row["reason"] for row in body["report"]["rows"]} == {
         "invalid_phone",
         "duplicate",
         "missing_consent",
         "suppressed",
     }
+
     assert await CampaignContact.objects.filter(campaign=campaign).acount() == 0
 
     path = f"{_base(organisation, campaign)}/audience/imports/{body['id']}"
@@ -151,6 +156,7 @@ async def test_import_reports_each_rejection_and_imports_only_valid_rows(
         json={"name": "Renewals Q4", "consent_attested": True},
         token=token,
     )
+
     assert committed.status_code == 200, committed.content
     assert committed.json()["status"] == "imported"
     contacts = [c async for c in CampaignContact.objects.filter(campaign=campaign)]
@@ -179,6 +185,7 @@ async def test_import_requires_phone_mapping_and_tenancy(db, organisation, campa
         FILES={"file": SimpleUploadedFile("list.csv", CSV.encode(), "text/csv")},
         token=outsider_token,
     )
+
     assert hidden.status_code == 404
     assert await AudienceImport.objects.acount() == 0
 
@@ -192,6 +199,7 @@ async def test_estimate_gives_credits_and_naira(db, organisation, campaign):
         json={"consent_attested": True},
         token=token,
     )
+
     response = await client.get(
         f"{_base(organisation, campaign)}/estimate", token=token
     )
@@ -220,13 +228,16 @@ async def test_limits_patch_validates_window(db, organisation, campaign):
         },
         token=token,
     )
+
     assert ok.status_code == 200
     assert ok.json()["max_concurrent_calls"] == 4
+
     bad = await client.patch(
         path,
         json={"contact_hours_start": "19:00:00", "contact_hours_end": "09:00:00"},
         token=token,
     )
+
     assert bad.status_code == 400
 
 
@@ -247,6 +258,7 @@ async def test_funnel_counts_and_board_columns(
         )
         for i in range(4)
     ]
+
     resolved = await Interaction.objects.acreate(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -255,6 +267,7 @@ async def test_funnel_counts_and_board_columns(
         status="completed",
         disposition_code="resolved",
     )
+
     await DialAttempt.objects.acreate(
         organisation=organisation,
         campaign=campaign,
@@ -263,6 +276,7 @@ async def test_funnel_counts_and_board_columns(
         connected_at=now,
         interaction=resolved,
     )
+
     await DialAttempt.objects.acreate(
         organisation=organisation,
         campaign=campaign,
@@ -270,12 +284,14 @@ async def test_funnel_counts_and_board_columns(
         status="connected",
         connected_at=now,
     )
+
     await DialAttempt.objects.acreate(
         organisation=organisation,
         campaign=campaign,
         campaign_contact=contacts[2],
         status="failed",
     )
+
     client, token = await _client(organisation)
     funnel = (
         await client.get(f"{_base(organisation, campaign)}/funnel", token=token)
@@ -287,6 +303,7 @@ async def test_funnel_counts_and_board_columns(
         funnel["completed"],
         funnel["resolved"],
     ) == (4, 3, 2, 1, 1)
+
     assert {"code": "resolved", "count": 1} in funnel["by_disposition"]
 
     detail = await client.get(
@@ -299,6 +316,7 @@ async def test_funnel_counts_and_board_columns(
         + urlencode({"q": "renew", "page_size": 10}),
         token=token,
     )
+
     assert board.status_code == 200
     row = board.json()["items"][0]
     assert board.json()["count"] == 1
@@ -322,17 +340,20 @@ async def test_test_call_dials_self_without_touching_results(
         json={"phone_number": "+2348099999999"},
         token=token,
     )
+
     assert response.status_code == 200, response.content
     body = response.json()
     assert body["status"] == "dialing"
     attempt = await DialAttempt.objects.aget(pk=body["attempt_id"])
     assert attempt.campaign_id is None
     assert await DialAttempt.objects.filter(campaign=campaign).acount() == 0
+
     bad = await client.post(
         f"{_base(organisation, campaign)}/test-call",
         json={"phone_number": "12"},
         token=token,
     )
+
     assert bad.status_code == 422 or bad.status_code == 400
     agent_client, agent_token = await _client(organisation, role="agent")
     denied = await agent_client.post(
@@ -340,5 +361,6 @@ async def test_test_call_dials_self_without_touching_results(
         json={"phone_number": "+2348099999999"},
         token=agent_token,
     )
+
     assert denied.status_code == 403
     assert campaign.status == OutboundCampaign.Status.DRAFT

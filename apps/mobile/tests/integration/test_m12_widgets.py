@@ -40,6 +40,7 @@ async def _person(organisation, role):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return membership, AuthenticatedTestAsyncClient(token=token)
 
 
@@ -59,14 +60,17 @@ async def _waiting_customer(organisation, contact_centre, channel_connection, qu
         queue=queue,
         customer=customer,
     )
+
     offer = await InteractionAssignment.objects.acreate(
         interaction=interaction,
         queue=queue,
         status=InteractionAssignment.Status.OFFERED,
     )
+
     await InteractionAssignment.objects.filter(pk=offer.pk).aupdate(
         created_at=timezone.now() - timedelta(minutes=3)
     )
+
     return interaction
 
 
@@ -76,12 +80,14 @@ async def test_supervisor_queue_widget_is_small_and_has_no_customer(
     quiet = await factories.QueueFactory.create(
         organisation=organisation, contact_centre=contact_centre, name="Sales"
     )
+
     busy = await factories.QueueFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
         name="Billing",
         max_wait_seconds=60,
     )
+
     await _waiting_customer(organisation, contact_centre, channel_connection, busy)
     _, client = await _person(organisation, Role.SUPERVISOR)
 
@@ -100,6 +106,7 @@ async def test_supervisor_queue_widget_is_small_and_has_no_customer(
         1,
         True,
     )
+
     assert queue["oldest_wait_seconds"] >= 180
 
     chosen = await client.get(_path(organisation, "queue", queue_id=quiet.id))
@@ -122,6 +129,7 @@ async def test_owner_fleet_widget(organisation):
         "credits_balance",
         "credits_low",
     }
+
     assert fleet["credits_low"] is True  # no wallet yet, below the threshold
 
 

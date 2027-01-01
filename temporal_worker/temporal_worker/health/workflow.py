@@ -16,6 +16,8 @@ class HealthPingWorkflow:
             "args": [token, delay_seconds],
             "start_to_close_timeout": timedelta(seconds=max(delay_seconds, 0) + 30),
         }
+
         if delay_seconds > 0:
             activity_kwargs["heartbeat_timeout"] = timedelta(seconds=2)
+
         return await workflow.execute_activity(ping, **activity_kwargs)

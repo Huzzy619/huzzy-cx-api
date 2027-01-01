@@ -9,19 +9,19 @@ from django.utils import timezone
 from apps.billing.lago_client import LagoAPIError
 from apps.billing.models import BillingCustomerLink, BillingPaymentIntent
 from apps.billing.plan_catalog import LEGACY_PLAN, plan_for_code
-from apps.billing.services.entitlements import plan_allows
-from apps.billing.services.seat_charges import compute_seat_charges
-from apps.billing.services.subscriptions import (
+from apps.billing.services.lago.webhooks import handle_lago_webhook
+from apps.billing.services.plans.entitlements import plan_allows
+from apps.billing.services.plans.seat_charges import compute_seat_charges
+from apps.billing.services.plans.subscriptions import (
     cancel_subscription,
     change_plan,
     keep_subscription,
     reconcile_paid_subscription_invoice,
     sync_subscription_seats,
 )
-from apps.billing.services.webhooks import handle_lago_webhook
 from apps.common.exceptions import InvalidTransitionError, PermissionDeniedError
 from apps.identity.models import OrganisationMembership
-from apps.identity.services.membership import _assert_seat_available
+from apps.identity.services.people.membership import _assert_seat_available
 from apps.messaging.services.connect import connect_channel
 from testkit import factories
 from testkit.billing import fake_lago_client
@@ -51,6 +51,7 @@ def test_compute_seat_charges_uses_kora_catalog_not_lago():
         "period_months": 1,
         "amount_cents": 15_200_000,
     }
+
     yearly = compute_seat_charges(plan_code="kora_starter_yearly", seat_count=2)
     assert yearly["period_months"] == 12
     assert yearly["amount_cents"] == 2 * 3_200_000 * 12
@@ -66,12 +67,14 @@ async def test_sync_subscription_seats_is_noop(organisation):
         external_subscription_id=f"org:{organisation.id}:default",
         plan_code="kora_starter_monthly",
     )
+
     client = fake_lago_client()
     with patch(
-        "apps.billing.services.subscriptions.LagoClient",
+        "apps.billing.services.plans.subscriptions.LagoClient",
         return_value=client,
     ):
         await sync_subscription_seats(organisation_id=organisation.id)
+
     assert client.update_subscription_fixed_charge.await_count == 0
     assert client.get_subscription.await_count == 0
 
@@ -82,6 +85,7 @@ def test_free_workspace_seat_cap_blocks_inviting_a_second_member(organisation):
         role=OrganisationMembership.Role.OWNER,
         status=OrganisationMembership.Status.ACTIVE,
     )
+
     link = BillingCustomerLink.objects.create(
         organisation=organisation,
         external_customer_id=f"org:{organisation.id}",
@@ -128,6 +132,7 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
         plan_code=LEGACY_PLAN.code,
         subscription_status="active",
     )
+
     remote_subscriptions = {
         old_external_id: {
             "status": "active",
@@ -149,6 +154,7 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
             "plan": {"code": payload["plan_code"]},
             "current_billing_period_ending_at": None,
         }
+
         remote_subscriptions[payload["external_id"]] = row
         return {"subscription": row}
 
@@ -158,7 +164,7 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
     client.list_invoices.return_value = {"invoices": []}
 
     with patch(
-        "apps.billing.services.checkout.ensure_subscription_checkout",
+        "apps.billing.services.paystack.checkout.ensure_subscription_checkout",
         return_value=None,
     ):
         await change_plan(
@@ -167,6 +173,7 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
             idempotency_key="starter-upgrade-1",
             client=client,
         )
+
     assert client.update_subscription_fixed_charge.await_count == 0
     link = await BillingCustomerLink.objects.aget(organisation=organisation)
     pending_external_id = link.pending_subscription_external_id
@@ -176,7 +183,7 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
     assert plan_allows(plan_code=link.plan_code, entitlement="developer_api") is True
 
     with patch(
-        "apps.billing.services.checkout.ensure_subscription_checkout",
+        "apps.billing.services.paystack.checkout.ensure_subscription_checkout",
         return_value=None,
     ):
         await change_plan(
@@ -185,6 +192,7 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
             idempotency_key="starter-upgrade-1",
             client=client,
         )
+
     assert client.create_subscription.await_count == 1
 
     intent = await BillingPaymentIntent.objects.acreate(
@@ -197,14 +205,16 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
             "lago_subscription_external_ids": [pending_external_id],
         },
     )
+
     with patch(
-        "apps.billing.services.subscriptions.LagoClient",
+        "apps.billing.services.plans.subscriptions.LagoClient",
         return_value=client,
     ):
         activated = await reconcile_paid_subscription_invoice(
             organisation_id=organisation.id,
             lago_invoice_id=intent.lago_invoice_id,
         )
+
     assert activated is False
     link = await BillingCustomerLink.objects.aget(organisation=organisation)
     assert link.plan_code == LEGACY_PLAN.code
@@ -215,8 +225,9 @@ async def test_plan_change_is_idempotent_and_requires_verified_invoice(
     }
     await intent.asave(update_fields=["provider_payload", "updated_at"])
     remote_subscriptions[pending_external_id]["status"] = "active"
+
     with patch(
-        "apps.billing.services.subscriptions.LagoClient",
+        "apps.billing.services.plans.subscriptions.LagoClient",
         return_value=client,
     ):
         activated = await reconcile_paid_subscription_invoice(
@@ -253,6 +264,7 @@ async def test_subscription_termination_webhook_reverts_to_free_plan(organisatio
         "external_subscription_id": external_id,
         "subscription_reconciled": True,
     }
+
     await link.arefresh_from_db()
     assert link.plan_code == LEGACY_PLAN.code
     assert link.subscription_status == "terminated"
@@ -262,6 +274,7 @@ async def test_subscription_termination_webhook_reverts_to_free_plan(organisatio
 async def test_downgrade_is_scheduled_for_current_period_end(organisation):
     external_id = f"org:{organisation.id}:default"
     period_end = timezone.now() + timedelta(days=30)
+
     await BillingCustomerLink.objects.acreate(
         organisation=organisation,
         external_customer_id=f"org:{organisation.id}",
@@ -270,6 +283,7 @@ async def test_downgrade_is_scheduled_for_current_period_end(organisation):
         plan_code="kora_business_monthly",
         subscription_status="active",
     )
+
     remote_subscriptions = {
         external_id: {
             "status": "active",
@@ -289,6 +303,7 @@ async def test_downgrade_is_scheduled_for_current_period_end(organisation):
             "plan": {"code": payload["plan_code"]},
             "current_billing_period_ending_at": None,
         }
+
         remote_subscriptions[payload["external_id"]] = row
         return {"subscription": row}
 
@@ -303,6 +318,7 @@ async def test_downgrade_is_scheduled_for_current_period_end(organisation):
         idempotency_key="starter-downgrade-1",
         client=client,
     )
+
     assert client.update_subscription_fixed_charge.await_count == 0
 
     link = await BillingCustomerLink.objects.aget(organisation=organisation)
@@ -318,6 +334,7 @@ async def test_downgrade_is_scheduled_for_current_period_end(organisation):
 async def test_cancel_and_keep_subscription_use_period_end(organisation):
     external_id = f"org:{organisation.id}:default"
     period_end = timezone.now() + timedelta(days=30)
+
     await BillingCustomerLink.objects.acreate(
         organisation=organisation,
         external_customer_id=f"org:{organisation.id}",
@@ -325,6 +342,7 @@ async def test_cancel_and_keep_subscription_use_period_end(organisation):
         plan_code="kora_starter_monthly",
         subscription_status="active",
     )
+
     client = fake_lago_client(
         get_subscription={
             "subscription": {

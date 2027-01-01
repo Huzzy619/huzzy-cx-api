@@ -117,6 +117,7 @@ class AgentProfile(BaseModel):
     @property
     def max_concurrent_voice_calls(self) -> int:
         """Alias used by presence / routing code."""
+
         return self.max_concurrent_voice
 
 

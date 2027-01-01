@@ -63,6 +63,12 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
+    """Import a builder when it is first used.
+
+    Most builders need LiveKit. Loading them late lets the light helpers be used
+    and tested without it.
+    """
+
     if name in {"AgentClassBuilder", "KoraVoiceAgent"}:
         from voice_worker.builders.agent.class_builder import (
             AgentClassBuilder,
@@ -73,32 +79,40 @@ def __getattr__(name: str) -> Any:
             "AgentClassBuilder": AgentClassBuilder,
             "KoraVoiceAgent": KoraVoiceAgent,
         }[name]
+
     if name == "InstructionsBuilder":
         from voice_worker.builders.agent.instructions import InstructionsBuilder
 
         return InstructionsBuilder
+
     if name in {"ComposedPrompt", "compose_prompt", "compose_prompt_from_config"}:
         from voice_worker.builders.agent import prompting
 
         return getattr(prompting, name)
+
     if name == "VoiceAgentFactory":
         from voice_worker.builders.factory import VoiceAgentFactory
 
         return VoiceAgentFactory
+
     if name in {"LLMBuilder", "STTBuilder", "TTSBuilder", "TurnHandlingBuilder"}:
         from voice_worker.builders import pipeline
 
         return getattr(pipeline, name)
+
     if name == "RoomOptionsBuilder":
         from voice_worker.builders.room import RoomOptionsBuilder
 
         return RoomOptionsBuilder
+
     if name == "SessionBuilder":
         from voice_worker.builders.session import SessionBuilder
 
         return SessionBuilder
+
     if name == "FunctionToolsBuilder":
         from voice_worker.builders.tools import FunctionToolsBuilder
 
         return FunctionToolsBuilder
+
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

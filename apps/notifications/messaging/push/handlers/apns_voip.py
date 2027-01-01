@@ -52,10 +52,12 @@ def _provider_token() -> str:
     cached = cache.get(TOKEN_CACHE_KEY)
     if cached:
         return cached
+
     if not is_configured():
         raise ProviderNotConfiguredError(
             "APNS_AUTH_KEY, APNS_KEY_ID or APNS_TEAM_ID is not set."
         )
+
     # .env files often hold the key on one line with literal "\n".
     key = str(settings.APNS_AUTH_KEY).replace("\\n", "\n")
     token = jwt.encode(
@@ -64,7 +66,9 @@ def _provider_token() -> str:
         algorithm="ES256",
         headers={"kid": settings.APNS_KEY_ID},
     )
+
     cache.set(TOKEN_CACHE_KEY, token, timeout=TOKEN_LIFETIME_SECONDS)
+
     return token
 
 
@@ -78,8 +82,10 @@ def voip_request(device, message) -> tuple[str, dict, dict]:
         "apns-topic": f"{bundle_id}.voip",
         "apns-priority": "10",
     }
+
     if message.ttl_seconds is not None:
         headers["apns-expiration"] = str(int(time.time()) + message.ttl_seconds)
+
     # The app reads the ring details straight from the top level of the payload.
     body = {"aps": {}, **message.data}
     return f"{host}/3/device/{device.token}", headers, body
@@ -91,6 +97,7 @@ class ApnsVoipHandler:
     def send(self, device, message) -> str:
         url, headers, body = voip_request(device, message)
         headers["authorization"] = f"bearer {_provider_token()}"
+
         try:
             with httpx.Client(http2=True, timeout=10.0) as client:
                 response = client.post(url, headers=headers, content=json.dumps(body))
@@ -99,11 +106,13 @@ class ApnsVoipHandler:
 
         if response.status_code == 200:
             return response.headers.get("apns-id", "")
+
         reason = _reason(response)
         if response.status_code == 410 or reason in DEAD_TOKEN_REASONS:
             raise InvalidPushToken(f"apns {response.status_code} {reason}")
         if reason in {"ExpiredProviderToken", "InvalidProviderToken"}:
             cache.delete(TOKEN_CACHE_KEY)
+
         logger.error("apns rejected status=%s reason=%s", response.status_code, reason)
         raise ProviderError(f"apns {response.status_code} {reason}")
 

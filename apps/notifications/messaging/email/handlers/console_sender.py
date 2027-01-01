@@ -1,3 +1,5 @@
+"""Email sender for development. It logs the email instead of sending it."""
+
 import logging
 import uuid
 from collections import deque
@@ -18,6 +20,7 @@ class ConsoleEmailSender(BaseEmailSender):
 
     def deliver(self, message: OutgoingEmail) -> str:
         outbox.append(message)
+
         logger.info(
             "console email to=%s subject=%s\n%s",
             ",".join(message.recipient_list),

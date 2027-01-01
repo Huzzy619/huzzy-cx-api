@@ -35,6 +35,7 @@ def authorize(
             request = bound.arguments.get("request")
             if request is None and args:
                 request = args[0]
+
             return request
 
         @functools.wraps(view_func)
@@ -69,6 +70,7 @@ def authorize(
         mutable = cast(Any, wrapper)
         mutable.__signature__ = signature
         mutable.__annotations__ = dict(getattr(view_func, "__annotations__", {}))
+
         return wrapper
 
     return decorator
@@ -133,6 +135,13 @@ def _check_security_context(
     require_mfa: bool,
     allow_service_accounts: bool,
 ) -> SecurityContext:
+    """Check the caller against a route's rules and return who they are.
+
+    Order: signed in, allowed kind of account, MFA, role, then permissions. Service
+    accounts skip the MFA rule because they have no second factor. ``_Denied``
+    carries a reason for the audit log that the caller is not shown.
+    """
+
     context: SecurityContext | None = getattr(request, "security_context", None)
     if context is None:
         auth = getattr(request, "auth", None)
@@ -168,6 +177,7 @@ def _check_security_context(
                 f"Forbidden: Missing permissions: {missing}",
                 f"Missing required permission scopes: {missing}",
             )
+
     return context
 
 

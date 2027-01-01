@@ -8,8 +8,10 @@ from django.utils import timezone
 
 def frontend_url(path: str = "") -> str:
     base = str(getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
+
     if not path:
         return base
+
     return f"{base}/{path.lstrip('/')}"
 
 

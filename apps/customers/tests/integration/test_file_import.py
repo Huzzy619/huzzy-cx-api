@@ -29,6 +29,7 @@ async def test_checking_saves_nothing_then_importing_does(organisation):
         "Ada Obi,08012345678,ada@example.com,AC-1\n"
         "Bola,2348099999999,,\n"
     )
+
     checked = await _import(organisation, text, check_only=True)
     assert checked["columns"] == {
         "phone": "Mobile",
@@ -36,6 +37,7 @@ async def test_checking_saves_nothing_then_importing_does(organisation):
         "email": "E-mail",
         "customer_number": "Account number",
     }
+
     assert (checked["new"], checked["updated"], checked["skipped"]) == (2, 0, 0)
     assert await Customer.objects.acount() == 0
 
@@ -67,6 +69,7 @@ async def test_bad_rows_are_left_out_with_a_reason(organisation):
         "+2348012345679,Bola,not-an-email\n"
         ",,\n",
     )
+
     assert (result["new"], result["skipped"]) == (1, 3)
     assert [row["line"] for row in result["problems"]] == [2, 4, 5]
     # A cell can't run as a formula when the file is opened again.
@@ -82,6 +85,7 @@ async def test_files_from_excel(organisation):
     result = await _import(organisation, "", raw=text.encode("cp1252"))
     assert result["new"] == 1
     assert (await Customer.objects.aget()).display_name == "Zoë"
+
     with pytest.raises(ValidationError, match="Excel file"):
         await _import(organisation, "", raw=b"PK\x03\x04")
 

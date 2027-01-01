@@ -25,6 +25,7 @@ def shared_ssl_context() -> ssl.SSLContext:
     Loading the CA bundle holds the GIL for tens of milliseconds; done per
     client, it would happen on the event loop at the start of each call.
     """
+
     return httpx.create_ssl_context()
 
 
@@ -47,6 +48,7 @@ class KoraClient:
             timeout=settings.tool_timeout_seconds,
             verify=shared_ssl_context(),
         )
+
         self._organisation_id: str | None = None
         # Set after initialise. The shared token is refused everywhere else.
         self._session_headers: dict[str, str] = {}
@@ -72,6 +74,7 @@ class KoraClient:
         )
         if response.status_code >= 400:
             raise KoraApiError(response.status_code, response.text)
+
         return response.json()
 
     async def initialize_session(
@@ -88,12 +91,19 @@ class KoraClient:
         outbound: dict[str, str] | None = None,
         caller_number: str = "",
     ) -> dict[str, Any]:
+        """Register the call with the API and get the agent's settings.
+
+        The client then switches to a token for this session only, so later requests
+        cannot touch another call.
+        """
+
         payload: dict[str, Any] = {
             "provider_connection_id": provider_connection_id,
             "provider_call_id": provider_call_id,
             "room_name": room_name,
             "simulation": simulation,
         }
+
         if language:
             payload["language"] = language
         if voice_agent_version_id:
@@ -106,11 +116,13 @@ class KoraClient:
             payload["outbound"] = outbound
         if caller_number and simulation:
             payload["caller_number"] = caller_number
+
         result = await self._client.post(
             "/internal/voice/sessions/initialize", json=payload
         )
         if result.status_code >= 400:
             raise KoraApiError(result.status_code, result.text)
+
         body = result.json()
         await self._use_session_token(
             voice_session_id=str(body.get("voice_session_id") or ""),
@@ -119,6 +131,7 @@ class KoraClient:
         organisation_id = body.get("organisation_id")
         if organisation_id:
             self._organisation_id = str(organisation_id)
+
         return body
 
     async def _use_session_token(
@@ -130,6 +143,7 @@ class KoraClient:
         )
         if response.status_code >= 400:
             raise KoraApiError(response.status_code, response.text)
+
         self._session_headers = {"Authorization": f"Bearer {response.json()['token']}"}
 
     async def use_session(
@@ -165,9 +179,11 @@ class KoraClient:
             "query": query,
             "idempotency_key": idempotency_key,
         }
+
         if sub_agent:
             # The platform searches this sub-agent's own sources, if it has any.
             payload["sub_agent"] = sub_agent
+
         return await self._post("/internal/voice/tools/knowledge", payload)
 
     async def verify_identity(
@@ -268,6 +284,7 @@ class KoraClient:
         spoken_at: float | None = None,
     ) -> dict[str, Any]:
         """A final line of the call, for whoever watches it live (AK06)."""
+
         return await self._post(
             f"/internal/voice/sessions/{voice_session_id}/lines",
             {"role": role, "text": text[:4000], "spoken_at": spoken_at},
@@ -331,12 +348,16 @@ class KoraClient:
             },
             headers=self._session_headers,
         )
+
         if response.status_code >= 400:
             try:
                 body = response.json()
             except ValueError:
                 raise KoraApiError(response.status_code, response.text) from None
+
             if body.get("code") in {"idv_required", "tool_timeout"}:
                 return body
+
             raise KoraApiError(response.status_code, response.text)
+
         return response.json()

@@ -35,6 +35,7 @@ def find_sub_agent(ctx: VoiceAgentContext, name: str) -> SubAgentConfig | None:
     for sub in ctx.config.sub_agents or []:
         if sub.name.strip().lower() == wanted:
             return sub
+
     return None
 
 
@@ -49,23 +50,28 @@ def allowed_tools(ctx: VoiceAgentContext) -> list[str]:
     A sub-agent with its own tool list narrows that further; it never adds a
     tool the caller is not yet allowed to use.
     """
+
     base = (
         list(ctx.verified_tools or ctx.config.tools)
         if ctx.scope.verified
         else list(ctx.config.tools)
     )
+
     sub = active_sub_agent(ctx)
     if sub is not None and sub.tools:
         wanted = set(sub.tools) | ALWAYS_AVAILABLE
         base = [name for name in base if name in wanted]
+
     return base
 
 
 def build_instructions(ctx: VoiceAgentContext) -> Any:
     sub = active_sub_agent(ctx)
     update: dict[str, Any] = {"tools": allowed_tools(ctx)}
+
     if sub is not None and sub.system_prompt.strip():
         update["system_prompt"] = sub.system_prompt
+
     return InstructionsBuilder(ctx.config.model_copy(update=update)).build()
 
 
@@ -77,11 +83,13 @@ async def _call(method: Any, value: Any) -> None:
 
 async def apply_scope(ctx: VoiceAgentContext, agent: Any) -> bool:
     """Push the current scope's tools and instructions to the live agent."""
+
     from voice_worker.builders.tools.functions import FunctionToolsBuilder
 
     update_tools = getattr(agent, "update_tools", None)
     if not callable(update_tools):
         return False
+
     tools = FunctionToolsBuilder(ctx, allowed=allowed_tools(ctx)).build()
     await _call(update_tools, tools)
     update_instructions = getattr(agent, "update_instructions", None)
@@ -90,4 +98,5 @@ async def apply_scope(ctx: VoiceAgentContext, agent: Any) -> bool:
             await _call(update_instructions, build_instructions(ctx))
         except Exception:  # noqa: BLE001
             logger.exception("Could not refresh the agent's instructions")
+
     return True

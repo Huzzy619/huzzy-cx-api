@@ -93,11 +93,13 @@ async def _organisation(**config):
         delivery={"inbox": ["owner", "supervisor", "finance"], "push": [], "email": []},
         **config,
     )
+
     template = await factories.InteractionFactory.create(
         organisation_id=organisation_id,
         status=Interaction.Status.CREATED,
         started_at=_at(_day()) - timedelta(days=60),
     )
+
     return owner, template
 
 
@@ -118,6 +120,7 @@ async def _plant_cost_jump(organisation_id, day: date) -> None:
             reason=CreditLedgerEntry.Reason.CLOUD_SIM_SETTLE,
             idempotency_key=f"spend-{n}",
         )
+
         await CreditLedgerEntry.objects.filter(id=entry.id).aupdate(
             created_at=_at(day - timedelta(days=n), 12)
         )
@@ -162,6 +165,7 @@ async def test_a_two_call_day_makes_no_metric_card():
     day = _day()
     for weeks in (1, 2, 3, 4):
         await _calls(template, day - timedelta(days=7 * weeks), 2, 0)
+
     await _calls(template, day, 2, 2)
 
     digest = await pipeline.build_digest(
@@ -265,6 +269,7 @@ async def _built_digest():
         owner.organisation_id, day, model_factory=_no_model
     )
     assert digest is not None
+
     return owner, digest
 
 
@@ -324,6 +329,7 @@ async def test_building_the_same_day_twice_does_nothing_the_second_time():
 
     assert again is None
     assert await InsightItem.objects.filter(insight=digest).acount() == count
+
     assert (
         await DailyInsight.objects.filter(
             organisation_id=owner.organisation_id
@@ -394,6 +400,7 @@ async def test_only_owners_and_admins_change_the_settings_and_changes_are_audite
         organisation=org, role=Role.SUPERVISOR
     )
     admin = await factories.MembershipFactory.create(organisation=org, role=Role.ADMIN)
+
     body = {
         "enabled": True,
         "run_at_local": "07:15",

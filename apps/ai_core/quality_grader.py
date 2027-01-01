@@ -114,20 +114,25 @@ def _turns_text(
     turns: list[dict[str, Any]], tool_results: list[dict[str, Any]] | None = None
 ) -> str:
     """Numbered turns, each followed by the tool results that came after it."""
+
     lines = []
     after: dict[int, list[str]] = {}
     for item in tool_results or []:
         text = str(item["result"])
         if len(text) > MAX_TOOL_CHARS:
             text = f"{text[:MAX_TOOL_CHARS]} [there was more, not shown here]"
+
         after.setdefault(item["after_turn"], []).append(
             f"(tool) {item['name']}: {text}"
         )
+
     lines.extend(after.get(-1, []))
+
     for turn in turns[:MAX_TURNS]:
         text = str(turn.get("text") or "")[:MAX_TURN_CHARS]
         lines.append(f"[{turn['index']}] {turn.get('speaker') or 'unknown'}: {text}")
         lines.extend(after.get(turn["index"], []))
+
     return "\n".join(lines)
 
 
@@ -135,15 +140,26 @@ def _usage(response: Any) -> tuple[int, int]:
     usage = getattr(response, "usage_metadata", None) or {}
     if not isinstance(usage, dict):
         return 0, 0
+
     return int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
 
 
 def _parse(raw: str, *, turn_indexes: set[int]) -> tuple[dict, list]:
+    """Read the grader's JSON and refuse anything incomplete.
+
+    Every dimension needs a score in range, and every piece of evidence must point
+    at a turn that exists. Failing the whole grade is safer than showing a score
+    nobody can trace. ``bool`` is refused by name because Python counts it as an
+    ``int``.
+    """
+
     text = _FENCE.sub("", raw.strip())
+
     try:
         body = json.loads(text)
     except ValueError as exc:
         raise GradingFailed("invalid_json") from exc
+
     dimensions = body.get("dimensions") if isinstance(body, dict) else None
     if not isinstance(dimensions, dict):
         raise GradingFailed("missing_dimensions")
@@ -154,20 +170,24 @@ def _parse(raw: str, *, turn_indexes: set[int]) -> tuple[dict, list]:
         entry = dimensions.get(label)
         if not isinstance(entry, dict):
             raise GradingFailed(f"missing_dimension:{label}")
+
         score = entry.get("score")
         if isinstance(score, bool) or not isinstance(score, (int, float)):
             raise GradingFailed(f"invalid_score:{label}")
         if not 0 <= score <= DIMENSION_MAX:
             raise GradingFailed(f"score_out_of_range:{label}")
+
         scores[label] = round(score)
         for item in entry.get("evidence") or []:
             if not isinstance(item, dict):
                 raise GradingFailed(f"invalid_evidence:{label}")
+
             turn = item.get("turn")
             if isinstance(turn, bool) or not isinstance(turn, int):
                 raise GradingFailed(f"invalid_evidence:{label}")
             if turn not in turn_indexes:
                 raise GradingFailed(f"evidence_turn_out_of_range:{label}")
+
             evidence.append(
                 {
                     "dimension": label,
@@ -175,6 +195,7 @@ def _parse(raw: str, *, turn_indexes: set[int]) -> tuple[dict, list]:
                     "note": str(item.get("note") or "")[:500],
                 }
             )
+
     return scores, evidence
 
 
@@ -212,7 +233,9 @@ class QualityGrader:
                 + _turns_text(turns, tool_results)
             ),
         ]
+
         started = time.monotonic()
+
         try:
             # Fits inside the 30s Temporal activity; a timeout records a failed grade.
             llm = build_chat_model(
@@ -222,6 +245,7 @@ class QualityGrader:
                 max_retries=0,
                 effort="medium",
             )
+
             await release_db_connection()
             response = await llm.ainvoke(messages)
         except LlmUnavailable:
@@ -229,6 +253,7 @@ class QualityGrader:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Quality grader LLM failed: %s", exc)
             raise LlmUnavailable("AI provider failed.") from exc
+
         latency_ms = int((time.monotonic() - started) * 1000)
 
         scores, evidence = _parse(
@@ -236,6 +261,7 @@ class QualityGrader:
             turn_indexes={int(turn["index"]) for turn in turns[:MAX_TURNS]},
         )
         input_tokens, output_tokens = _usage(response)
+
         return GradeResult(
             scores=scores,
             evidence=evidence,
@@ -258,4 +284,5 @@ def estimate_cost_usd(
     if not price_in and not price_out:
         known = cost_usd(model, input_tokens=input_tokens, output_tokens=output_tokens)
         return None if known is None else float(known)
+
     return round((input_tokens * price_in + output_tokens * price_out) / 1e6, 6)

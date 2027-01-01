@@ -68,6 +68,7 @@ async def due_records(limit: int = 200) -> list[str]:
     )
     async for connection in connections:
         await _queue_finished(connection, limit)
+
     now = timezone.now()
     due = (
         CrmRecord.objects.filter(
@@ -78,6 +79,7 @@ async def due_records(limit: int = 200) -> list[str]:
         .order_by("created_at")
         .values_list("id", flat=True)[:limit]
     )
+
     return [str(pk) async for pk in due]
 
 
@@ -99,6 +101,7 @@ async def _queue_finished(connection: CrmConnection, limit: int) -> None:
         .order_by("ended_at")
         .values_list("id", flat=True)[:limit]
     )
+
     rows = [
         CrmRecord(
             organisation_id=connection.organisation_id,
@@ -107,6 +110,7 @@ async def _queue_finished(connection: CrmConnection, limit: int) -> None:
         )
         async for interaction_id in finished
     ]
+
     await CrmRecord.objects.abulk_create(rows, ignore_conflicts=True)
 
 
@@ -119,9 +123,11 @@ async def add_to_crm(record_id) -> str:
     record = await _claim(record_id=record_id)
     if record is None:
         return "not_due"
+
     connection = record.connection
     provider = PROVIDERS[connection.provider]
     maybe_sent = record.maybe_sent
+
     try:
         secret = await current_secret(connection.pk)
         person = record.person
@@ -133,14 +139,18 @@ async def add_to_crm(record_id) -> str:
                 person = await _add_person(provider, secret, record)
             if person is None:
                 return await _finish(record, Status.NOBODY)
+
         entry = await conversation_of(record.interaction)
+
         if maybe_sent:
             found = await provider.find_conversation(
                 secret, person_id=person.outside_id, conversation=entry
             )
             if found:
                 return await _sent(record, person, found)
+
             maybe_sent = False
+
         # Only from here can this conversation be left half-saved.
         try:
             new_id = await provider.add_conversation(
@@ -150,6 +160,7 @@ async def add_to_crm(record_id) -> str:
             maybe_sent = True
             await CrmRecord.objects.filter(pk=record.pk).aupdate(person=person)
             raise
+
         return await _sent(record, person, new_id)
     except SignInRefusedError as exc:
         await mark_broken(connection, exc.message)
@@ -198,9 +209,11 @@ def _claim(*, record_id) -> CrmRecord | None:
     if record.claimed_until is not None:
         # The last worker stopped part-way through.
         record.maybe_sent = True
+
     record.claimed_until = now + _CLAIM
     record.attempts += 1
     record.save(update_fields=["claimed_until", "attempts", "maybe_sent", "updated_at"])
+
     return record
 
 
@@ -215,6 +228,7 @@ def _whose(*, record: CrmRecord) -> tuple[CrmPerson | None, bool]:
         )
         if len(people) == 1:
             return people[0], False
+
     match = recognise_now(record.organisation_id, customer_number(interaction))
     # Two Kora customers can share one CRM person; that is still one person.
     return match.person, match.several and match.person is None
@@ -224,9 +238,11 @@ async def _add_person(provider, secret: dict, record: CrmRecord) -> CrmPerson | 
     number = customer_number(record.interaction)
     if not number:
         return None
+
     customer = record.interaction.customer
     name = (customer.display_name if customer else "") or number
     person = await provider.add_person(secret, name=name, phone=number)
+
     return await _keep_person(connection=record.connection, person=person)
 
 
@@ -241,6 +257,7 @@ async def _sent(record: CrmRecord, person: CrmPerson, outside_id: str) -> str:
     await CrmConnection.objects.filter(pk=record.connection_id).aupdate(
         last_logged_at=now
     )
+
     return await _finish(
         record,
         Status.SENT,
@@ -256,6 +273,7 @@ async def _try_later(record, error: str, *, maybe_sent: bool, wait: int) -> str:
     if record.attempts > len(_WAITS):
         status = Status.CHECK if maybe_sent else Status.FAILED
         return await _finish(record, status, error=error, maybe_sent=maybe_sent)
+
     seconds = max(wait, _WAITS[record.attempts - 1])
     return await _finish(
         record,
@@ -285,6 +303,11 @@ async def _finish(record: CrmRecord, status: str, *, error="", **changes) -> str
 
 
 async def conversation_of(interaction: Interaction) -> Conversation:
+    """The note written into the CRM for a finished conversation.
+
+    Secrets are removed. The link back to Kora is also how the note is found again.
+    """
+
     is_call = interaction.channel == Interaction.Channel.VOICE
     inbound = interaction.direction == Interaction.Direction.INBOUND
     answered = interaction.answered_at is not None or (
@@ -294,18 +317,24 @@ async def conversation_of(interaction: Interaction) -> Conversation:
         interaction.answered_at or interaction.started_at or interaction.created_at
     )
     seconds = 0
+
     if answered and interaction.ended_at:
         seconds = max(0, int((interaction.ended_at - started).total_seconds()))
+
     link = f"{settings.FRONTEND_URL.rstrip('/')}/app/interactions/{interaction.pk}"
     lines = [await _what_happened(interaction, answered)]
+
     if is_call and answered:
         lines.append(f"Length: {seconds // 60} min {seconds % 60} sec")
-    if interaction.assigned_user_id:
-        colleague = interaction.assigned_user
+
+    colleague = interaction.assigned_user
+    if colleague is not None:
         lines.append(f"Handled by: {colleague.full_name or 'a colleague'}")
+
     lines.append(f"Open in Kora: {link}")
     what = "call" if is_call else "WhatsApp chat"
     title = f"{'Incoming' if inbound else 'Outgoing'} {what}"
+
     return Conversation(
         is_call=is_call,
         title=title if answered else f"{title}, not answered",
@@ -330,6 +359,7 @@ async def _what_happened(interaction: Interaction, answered: bool) -> str:
     )
     if row is not None:
         return row.executive_summary or row.summary
+
     return "No summary for this conversation." if answered else "Nobody answered."
 
 
@@ -350,15 +380,18 @@ def try_again(*, organisation_id, record_id, person_id=None) -> CrmRecord:
         raise NotFoundError("This conversation isn't waiting for your CRM.")
     if record.status in {Status.SENT, Status.SENDING}:
         raise ValidationError("This conversation has already been dealt with.")
+
     if person_id is not None:
         record.person = CrmPerson.objects.filter(
             pk=person_id, connection_id=record.connection_id
         ).first()
         if record.person is None:
             raise NotFoundError("That person is no longer in your CRM.")
+
     record.status = Status.SENDING
     record.error = ""
     record.attempts = 0
     record.next_attempt_at = None
     record.save()
+
     return record

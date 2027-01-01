@@ -5,7 +5,8 @@ import io
 
 import pytest
 
-from apps.campaigns.services import audience_columns, audience_import
+from apps.campaigns.services.audience import columns as audience_columns
+from apps.campaigns.services.audience import csv_import as audience_import
 
 pytestmark = pytest.mark.unit
 

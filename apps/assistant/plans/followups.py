@@ -35,6 +35,7 @@ async def _settled_plan(plan_id, principal: SecurityContext) -> AssistantPlan:
         raise NotFoundError("Plan not found.")
     if plan.status not in state.PLAN_SETTLED:
         raise PlanConflict("Wait for this plan to finish first.")
+
     return plan
 
 
@@ -63,6 +64,7 @@ async def _save_follow_up(
         origin=origin,
         source_plan_id=plan.id,
     )
+
     await arecord_audit_event(
         organisation=Organisation(pk=plan.organisation_id),
         actor_type=AuditEvent.ActorType.USER,
@@ -72,6 +74,7 @@ async def _save_follow_up(
         resource_id=str(follow_up.id),
         metadata={"via": "ask_kora", "source_plan_id": str(plan.id)},
     )
+
     return follow_up
 
 
@@ -84,15 +87,18 @@ async def undo_plan(
     existing = await _open_follow_up(plan, Origin.UNDO)
     if existing is not None:
         return await events.load_view(existing.id)
+
     done = [
         step
         async for step in PlanStep.objects.filter(
             plan=plan, status=Step.SUCCEEDED
         ).order_by("-index")
     ]
+
     undoable = [step for step in done if events.can_undo(step)]
     if not undoable:
         raise PlanConflict("Nothing in this plan can be undone now.")
+
     calls = [
         {
             "id": f"undo:{plan.id}:{step.index}",
@@ -101,9 +107,11 @@ async def undo_plan(
         }
         for step in undoable
     ]
+
     steps = await draft_steps(principal, timezone_name, calls)
     for step, source in zip(steps, undoable, strict=True):
         step["preview"] = {**step["preview"], "undoes": source.index}
+
     for source in done:
         if source.inverse:
             continue
@@ -120,6 +128,7 @@ async def undo_plan(
                 "included": False,
             }
         )
+
     follow_up = await _save_follow_up(plan, principal, Origin.UNDO, steps)
     return await events.publish_plan(follow_up.id)
 
@@ -133,6 +142,7 @@ async def retry_plan(
     existing = await _open_follow_up(plan, Origin.RETRY)
     if existing is not None:
         return await events.load_view(existing.id)
+
     failed = [
         step
         async for step in PlanStep.objects.filter(
@@ -141,6 +151,7 @@ async def retry_plan(
     ]
     if not failed:
         raise PlanConflict("Nothing in this plan needs running again.")
+
     calls = [
         {
             "id": f"retry:{plan.id}:{step.index}",
@@ -149,8 +160,10 @@ async def retry_plan(
         }
         for step in failed
     ]
+
     steps = await draft_steps(principal, timezone_name, calls)
     follow_up = await _save_follow_up(plan, principal, Origin.RETRY, steps)
+
     return await events.publish_plan(follow_up.id)
 
 
@@ -160,6 +173,7 @@ async def mark_undone(undo: AssistantPlan) -> None:
 
     if undo.source_plan_id is None:
         return
+
     reversed_indexes = [
         step.preview.get("undoes")
         async for step in PlanStep.objects.filter(plan=undo, status=Step.SUCCEEDED)
@@ -169,6 +183,7 @@ async def mark_undone(undo: AssistantPlan) -> None:
         index__in=[index for index in reversed_indexes if index is not None],
         reverted_at__isnull=True,
     ).aupdate(reverted_at=timezone.now())
+
     source = await AssistantPlan.objects.aget(pk=undo.source_plan_id)
     left = await PlanStep.objects.filter(
         plan=source, status=Step.SUCCEEDED, reverted_at__isnull=True
@@ -178,4 +193,5 @@ async def mark_undone(undo: AssistantPlan) -> None:
     ):
         state.move(source, AssistantPlan.Status.UNDONE)
         await source.asave(update_fields=["status", "updated_at"])
+
     await events.publish_plan(source.id)

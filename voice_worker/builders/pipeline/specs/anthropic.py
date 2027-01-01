@@ -23,11 +23,14 @@ NOTHING_SAID_SINCE = "(The caller has not said anything since.)"
 
 def end_on_the_caller(chat_ctx: llm.ChatContext) -> llm.ChatContext:
     """The same conversation, never ending on an assistant turn."""
+
     messages, _ = chat_ctx.to_provider_format(format="anthropic")
     if not messages or messages[-1]["role"] != "assistant":
         return chat_ctx
+
     out = chat_ctx.copy()
     out.add_message(role="user", content=NOTHING_SAID_SINCE)
+
     return out
 
 
@@ -35,10 +38,14 @@ def _voice_llm(**kwargs: Any) -> llm.LLM:
     from livekit.plugins import anthropic
 
     class VoiceClaude(anthropic.LLM):
-        def chat(self, *, chat_ctx: llm.ChatContext, **options: Any) -> llm.LLMStream:
+        # ``**options`` passes on whatever the plugin's own signature takes.
+        def chat(  # pyright: ignore[reportIncompatibleMethodOverride]
+            self, *, chat_ctx: llm.ChatContext, **options: Any
+        ) -> llm.LLMStream:
             extra = options.pop("extra_kwargs", None)
             extra = dict(extra) if is_given(extra) and extra else {}
             extra.setdefault("output_config", {"effort": EFFORT})
+
             return super().chat(
                 chat_ctx=end_on_the_caller(chat_ctx), extra_kwargs=extra, **options
             )

@@ -54,8 +54,10 @@ def test_connect_passes_cloud_credentials(monkeypatch):
     monkeypatch.setenv("TEMPORAL_ADDRESS", "ns.acct.tmprl.cloud:7233")
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "ns.acct")
     monkeypatch.setenv("TEMPORAL_API_KEY", "secret")
+
     with patch("temporal_worker.config.Client.connect", new=AsyncMock()) as connect:
         asyncio.run(connect_temporal())
+
     connect.assert_awaited_once_with(
         "ns.acct.tmprl.cloud:7233", namespace="ns.acct", api_key="secret", tls=True
     )

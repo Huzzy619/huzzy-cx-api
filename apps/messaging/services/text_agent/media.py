@@ -5,8 +5,8 @@ import logging
 
 from apps.ai_core.transcription import TranscriptionFailed, transcribe
 from apps.messaging.models import Message, MessageAsset
-from apps.messaging.services.desk_uploads import read_object
-from apps.messaging.services.file_types import real_type
+from apps.messaging.services.attachments.desk_uploads import read_object
+from apps.messaging.services.attachments.file_types import real_type
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +36,10 @@ def words_for(mime_type: str, heard: str = "") -> str:
         if heard:
             return f"[Voice note] {heard}"
         return "[Voice note that could not be understood. Ask them to type it.]"
+
     if mime_type in _PHOTOS:
         return PHOTO
+
     return "[File you cannot open. Ask them to describe it or send a photo.]"
 
 
@@ -51,6 +53,7 @@ def describe(message: Message) -> str:
     ]
     if not parts:
         parts.append("[Message you cannot read. Ask them to type it.]")
+
     return "\n".join(parts)
 
 
@@ -72,6 +75,7 @@ async def understand(messages: list[Message]) -> float:
             if _is_audio(asset):
                 seconds += await _transcribe(message, asset)
                 break
+
     return seconds
 
 
@@ -88,8 +92,10 @@ async def _transcribe(message: Message, asset: MessageAsset) -> float:
     else:
         result = {"text": heard.text, "seconds": heard.seconds}
         seconds = heard.seconds
+
     message.raw = {**(message.raw or {}), "transcript": result}
     await message.asave(update_fields=["raw", "updated_at"])
+
     return seconds
 
 
@@ -103,14 +109,18 @@ async def as_model_rows(messages: list[Message]) -> list[dict]:
         for asset in _assets(message):
             if _type(asset) not in _PHOTOS or photos >= _MAX_PHOTOS:
                 continue
+
             photo = await _photo(asset)
             if photo is None:
                 parts.append({"type": "text", "text": UNREADABLE_PHOTO})
                 continue
+
             photos += 1
             parts.append(photo)
+
         content = parts if len(parts) > 1 else parts[0]["text"]
         rows.append({"role": "user", "content": content, "at": message.created_at})
+
     return rows
 
 
@@ -128,6 +138,7 @@ def show_again(rows: list[tuple[dict, list[dict]]]) -> None:
         words = row["content"]
         if len(shown) < words.count(PHOTO):
             words = words.replace(PHOTO, SEEN_BEFORE, words.count(PHOTO) - len(shown))
+
         row["content"] = [{"type": "text", "text": words}, *shown] if shown else words
 
 
@@ -141,11 +152,13 @@ async def photos_in(message: Message) -> list[dict]:
 async def _photo(asset: MessageAsset) -> dict | None:
     if not 0 < asset.size_bytes <= MAX_PHOTO_BYTES:
         return None
+
     try:
         content = await read_object(asset.object_key)
     except Exception:  # noqa: BLE001 - the agent asks them to describe it instead
         logger.exception("photo not readable asset=%s", asset.pk)
         return None
+
     return photo_part(content)
 
 
@@ -158,6 +171,7 @@ def photo_part(content: bytes) -> dict | None:
     mime_type = real_type(content, "")
     if mime_type not in _PHOTOS or len(content) > MAX_PHOTO_BYTES:
         return None
+
     encoded = base64.b64encode(content).decode()
     return {
         "type": "image_url",

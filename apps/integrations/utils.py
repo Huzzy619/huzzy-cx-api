@@ -27,10 +27,11 @@ def source_read(source) -> SourceRead:
 
 
 async def tools_read(organisation_id, tools) -> list[ToolRead]:
-    from apps.integrations.services.execute import tools_needing_verified
+    from apps.integrations.services.tools.execute import tools_needing_verified
 
     tools = list(tools)
     needed = await tools_needing_verified(organisation_id, tools)
+
     return [tool_read(tool, verified=tool.name in needed) for tool in tools]
 
 
@@ -62,6 +63,7 @@ def can_list_knowledge(auth) -> None:
         or auth.has_permission(Permission.VOICE_AGENTS_READ)
     ):
         return
+
     auth.require(Permission.WORKFLOWS_PUBLISH)
 
 

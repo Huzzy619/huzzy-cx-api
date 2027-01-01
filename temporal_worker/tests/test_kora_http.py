@@ -17,6 +17,7 @@ def _install(monkeypatch, handler) -> None:
         "_make_client",
         lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
+
     monkeypatch.setenv("KORA_API_BASE_URL", "http://kora.test/api/v1")
     monkeypatch.setenv("TEMPORAL_WORKER_TOKEN", "worker-secret")
 

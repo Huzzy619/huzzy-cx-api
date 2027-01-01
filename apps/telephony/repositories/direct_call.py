@@ -1,3 +1,5 @@
+"""Database access for calls people place themselves, and the numbers they use."""
+
 from apps.common.base_repository import BaseRepository
 from apps.contact_centres.models import ChannelConnection
 from apps.interactions.models import Interaction

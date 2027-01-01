@@ -20,9 +20,13 @@ from apps.agents.services.intervention_media import (
 from apps.common.cache import cache
 from apps.interactions.models import Interaction, InteractionAssignment
 from apps.notifications.models import NotificationInboxItem
-from apps.notifications.services.push import TIME_SENSITIVE, classify, route_for
+from apps.notifications.services.delivery.push import (
+    TIME_SENSITIVE,
+    classify,
+    route_for,
+)
 from apps.routing import floor_live
-from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
+from apps.telephony.services.livekit.media_plane import SELF_HOSTED, media_plane
 from apps.voice_agents.models import VoiceSession
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -57,6 +61,7 @@ async def _person(organisation, role):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return user, membership, AuthenticatedTestAsyncClient(token=token)
 
 
@@ -65,6 +70,7 @@ async def _person(organisation, role):
 
 async def test_floor_changes_are_coalesced_into_one_send(db, organisation):
     await sync_to_async(cache.delete)(f"floor:pending:{organisation.id}")
+
     with patch("workers.interaction_tasks.publish_floor_metrics.apply_async") as send:
         await sync_to_async(floor_live.floor_changed)(organisation.id)
         await sync_to_async(floor_live.floor_changed)(organisation.id)
@@ -79,6 +85,7 @@ async def test_queue_metrics_is_the_floor_without_people(
     await factories.QueueFactory.create(
         organisation=organisation, contact_centre=contact_centre, name="Tier 2"
     )
+
     with patch("apps.routing.floor_live.apublish", new=AsyncMock()) as publish:
         await floor_live.publish_metrics(organisation.id)
 
@@ -92,6 +99,7 @@ async def test_queue_metrics_is_the_floor_without_people(
 
 async def test_a_presence_change_reaches_the_floor(db, organisation):
     agent = await factories.AgentProfileFactory.create(organisation=organisation)
+
     with patch("apps.routing.floor_live.apublish", new=AsyncMock()) as publish:
         await set_presence(
             organisation_id=organisation.id,
@@ -124,17 +132,20 @@ async def test_a_breached_queue_alerts_its_supervisors_once(
     other_queue = await factories.QueueFactory.create(
         organisation=organisation, contact_centre=contact_centre
     )
+
     interaction = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
         channel_connection=channel_connection,
         queue=queue,
     )
+
     offer = await InteractionAssignment.objects.acreate(
         interaction=interaction,
         queue=queue,
         status=InteractionAssignment.Status.OFFERED,
     )
+
     await InteractionAssignment.objects.filter(pk=offer.pk).aupdate(
         created_at=timezone.now() - timedelta(minutes=2)
     )
@@ -149,7 +160,8 @@ async def test_a_breached_queue_alerts_its_supervisors_once(
     await sync_to_async(cache.delete)(f"floor:sla:{queue.id}")
 
     with patch(
-        "apps.notifications.services.dispatch.deliver_notification", new=AsyncMock()
+        "apps.notifications.services.delivery.dispatch.deliver_notification",
+        new=AsyncMock(),
     ) as deliver:
         assert await floor_live.alert_sla_breaches() == 1
         assert await floor_live.alert_sla_breaches() == 0
@@ -188,6 +200,7 @@ async def _voice_call(organisation, contact_centre, channel_connection):
         channel_connection=channel_connection,
         status=Interaction.Status.IN_PROGRESS,
     )
+
     version = await factories.VoiceAgentVersionFactory.create()
     await factories.VoiceSessionFactory.create(
         organisation=organisation,
@@ -197,6 +210,7 @@ async def _voice_call(organisation, contact_centre, channel_connection):
         status=VoiceSession.Status.ACTIVE,
         media_plane="self_hosted",
     )
+
     return interaction
 
 
@@ -210,6 +224,7 @@ async def test_joining_a_call_a_person_handles_starts_the_transcriber(
     db, organisation, contact_centre, channel_connection
 ):
     interaction = await _voice_call(organisation, contact_centre, channel_connection)
+
     media = MagicMock(
         participants=AsyncMock(
             return_value=[
@@ -218,7 +233,9 @@ async def test_joining_a_call_a_person_handles_starts_the_transcriber(
             ]
         )
     )
+
     dispatch = AsyncMock()
+
     with patch("apps.agents.services.intervention.media_for", return_value=media):
         await _start_live_transcript(_plane_with(dispatch), interaction)
 
@@ -230,6 +247,7 @@ async def test_no_transcriber_when_an_agent_already_publishes_one(
     db, organisation, contact_centre, channel_connection
 ):
     interaction = await _voice_call(organisation, contact_centre, channel_connection)
+
     media = MagicMock(
         participants=AsyncMock(
             return_value=[
@@ -238,7 +256,9 @@ async def test_no_transcriber_when_an_agent_already_publishes_one(
             ]
         )
     )
+
     dispatch = AsyncMock()
+
     with patch("apps.agents.services.intervention.media_for", return_value=media):
         await _start_live_transcript(_plane_with(dispatch), interaction)
 
@@ -260,6 +280,7 @@ async def _whatsapp_with_agent(organisation, contact_centre, channel_connection)
         queue=queue,
         status=Interaction.Status.IN_PROGRESS,
     )
+
     agent = await factories.AgentProfileFactory.create(organisation=organisation)
     await InteractionAssignment.objects.acreate(
         interaction=interaction,
@@ -268,6 +289,7 @@ async def _whatsapp_with_agent(organisation, contact_centre, channel_connection)
         status=InteractionAssignment.Status.ACCEPTED,
         assigned_at=timezone.now(),
     )
+
     return interaction, agent
 
 
@@ -292,12 +314,14 @@ async def test_taking_over_whatsapp_moves_it_to_the_supervisor(
         )
 
     assert response.status_code == 200, response.content
+
     owners = [
         (row.agent_id, row.status)
         async for row in InteractionAssignment.objects.filter(
             interaction=interaction
         ).order_by("created_at")
     ]
+
     assert owners == [
         (agent.id, InteractionAssignment.Status.ENDED),
         (supervisor.id, InteractionAssignment.Status.ACCEPTED),

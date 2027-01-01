@@ -29,6 +29,7 @@ def _ended_interaction(db, organisation, contact_centre, channel_connection):
         disposition_code="resolved",
         ai_enrichment_status=Interaction.AIEnrichmentStatus.PENDING,
     )
+
     InteractionEvent.objects.create(
         organisation=organisation,
         interaction=interaction,
@@ -38,6 +39,7 @@ def _ended_interaction(db, organisation, contact_centre, channel_connection):
         event_type="call.started",
         payload={"status": "started"},
     )
+
     InteractionEvent.objects.create(
         organisation=organisation,
         interaction=interaction,
@@ -47,6 +49,7 @@ def _ended_interaction(db, organisation, contact_centre, channel_connection):
         event_type="call.ended",
         payload={"status": "ended"},
     )
+
     return interaction
 
 
@@ -88,6 +91,7 @@ def test_skips_not_applicable(db, organisation, contact_centre, channel_connecti
         status=Interaction.Status.COMPLETED,
         ai_enrichment_status=Interaction.AIEnrichmentStatus.NOT_APPLICABLE,
     )
+
     result = generate_interaction_summary(str(interaction.id))
     assert result == "skipped: not_applicable"
     assert not InteractionSummary.objects.filter(interaction=interaction).exists()
@@ -100,6 +104,7 @@ def test_deterministic_fallback_shape():
         duration_seconds=42,
         has_human_handoff=True,
     )
+
     assert "callback_requested" in result.summary
     assert result.structured_outcome["needs_followup"] is True
     assert result.structured_outcome["needs_followup"] is True
@@ -123,6 +128,7 @@ def test_summary_waits_for_the_voice_transcript(
     interaction.ended_at = timezone.now() - ended_ago
     interaction.save(update_fields=["ended_at"])
     factories.VoiceSessionFactory(organisation=organisation, interaction=interaction)
+
     if stored:
         CallTranscript.objects.create(
             organisation=organisation, interaction=interaction, storage_key=""

@@ -83,6 +83,7 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
     # ------------------------------------------------------------------
     async def authorise(self, principal: SecurityContext) -> bool:  # noqa: ARG002
         """Extra checks after the role gate. Return False to close with 4003."""
+
         return True
 
     async def on_authenticated(self) -> None:
@@ -123,11 +124,15 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
         details: Any = None,
     ) -> None:
         payload: dict[str, Any] = {"code": code, "message": message}
+
         if details is not None:
             payload["details"] = details
+
         frame: dict[str, Any] = {"type": "error", "payload": payload}
+
         if request_id is not None:
             frame["request_id"] = request_id
+
         await self.send_json(frame)
 
     # ------------------------------------------------------------------
@@ -140,6 +145,7 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
         if token:
             await self._authenticate(token)
             return
+
         self._auth_timer = asyncio.create_task(self._auth_deadline())
 
     async def accept(self, *args, **kwargs) -> None:
@@ -162,8 +168,10 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
         for task in (self._auth_timer, self._monitor):
             if task is not None:
                 task.cancel()
+
         for group in self._joined:
             await self.channel_layer.group_discard(group, self.channel_name)
+
         self._joined = []
         if self.principal is not None:
             await self.on_disconnected(code)
@@ -201,24 +209,35 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
     # Inbound frames
     # ------------------------------------------------------------------
     async def receive(self, text_data=None, bytes_data=None, **kwargs) -> None:  # noqa: ARG002
+        """Check a frame before anything acts on it.
+
+        Sending too fast closes the socket. A bad frame only gets an error back, so one
+        client mistake does not drop the connection.
+        """
+
         if not self._live:
             return
+
         if not self._take_rate_token():
             logger.info(
                 "WebSocket rate limited user=%s path=%s",
                 self.principal.user_id if self.principal else None,
                 self.scope.get("path"),
             )
+
             await self.close(code=CloseCode.RATE_LIMITED)
             return
+
         if text_data is None or len(text_data) > self.MAX_FRAME_BYTES:
             await self.send_error("invalid_frame", "Expected a JSON text frame.")
             return
+
         try:
             content = json.loads(text_data)
         except ValueError:
             await self.send_error("invalid_frame", "Frame is not valid JSON.")
             return
+
         try:
             frame = ClientFrame.model_validate(content)
         except ValidationError as exc:
@@ -228,9 +247,16 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
                 details=json.loads(exc.json(include_input=False, include_url=False)),
             )
             return
+
         await self._handle(frame)
 
     async def _handle(self, frame: ClientFrame) -> None:
+        """Act on a checked frame.
+
+        ``auth`` is the only frame allowed before sign-in. The token's expiry is
+        checked on every later frame, because a socket can outlive its token.
+        """
+
         self.last_activity = time.monotonic()
 
         if frame.type == "auth":
@@ -241,6 +267,7 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
                     request_id=frame.request_id,
                 )
                 return
+
             await self._authenticate(frame.token)
             return
 
@@ -255,8 +282,10 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
 
         if frame.type == "ping":
             pong: dict[str, Any] = {"type": "pong", "payload": {}}
+
             if frame.request_id is not None:
                 pong["request_id"] = frame.request_id
+
             await self.send_json(pong)
             return
 
@@ -278,6 +307,7 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
     # ------------------------------------------------------------------
     async def _authenticate(self, token: str) -> None:
         refreshing = self.principal is not None
+
         try:
             principal = await resolve_security_context_from_token(
                 token=token, allow_api_keys=False
@@ -289,8 +319,10 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
                 refreshing,
                 exc,
             )
+
             await self.send_error("unauthenticated", "Invalid or expired token.")
             await self.close(code=CloseCode.UNAUTHENTICATED)
+
             return
 
         if refreshing:
@@ -300,15 +332,19 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
                     self.require_principal.user_id,
                     self.scope.get("path"),
                 )
+
                 await self.send_error(
                     "unauthenticated", "Refresh token belongs to another session."
                 )
                 await self.close(code=CloseCode.UNAUTHENTICATED)
+
                 return
+
             self.principal = principal
             self._token = token
             self._last_validated = time.monotonic()
             await self._send_auth_ok()
+
             return
 
         if principal.role not in self.ALLOWED_ROLES or not await self.authorise(
@@ -320,13 +356,16 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
                 principal.user_id,
                 self.scope.get("path"),
             )
+
             await self.send_error("forbidden", "This socket is not available to you.")
             await self.close(code=CloseCode.FORBIDDEN)
+
             return
 
         if self._auth_timer is not None:
             self._auth_timer.cancel()
             self._auth_timer = None
+
         self.principal = principal
         self._token = token
         self._last_validated = time.monotonic()
@@ -362,6 +401,7 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
         expires_at = principal.expires_at if principal else None
         if not isinstance(expires_at, datetime):
             return True  # JWTs always carry exp; anything else is invalid.
+
         return timezone.now().timestamp() > expires_at.timestamp() - self.EXPIRY_SKEW_S
 
     async def _close_expired(self) -> None:
@@ -370,8 +410,10 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
 
     async def _still_valid(self) -> bool:
         """Re-run the full token check: catches revocation and lost membership."""
+
         if self._token is None:
             return False
+
         try:
             principal = await resolve_security_context_from_token(
                 token=self._token, allow_api_keys=False
@@ -381,6 +423,7 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
         finally:
             # Runs outside dispatch(), so ReleasesDbConnections does not cover it.
             await release_db_connections()
+
         return self._same_identity(principal)
 
     # ------------------------------------------------------------------
@@ -398,8 +441,10 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
         with contextlib.suppress(asyncio.CancelledError):
             while self._live:
                 await asyncio.sleep(self.HEARTBEAT_INTERVAL_S)
+
                 if not self._live:
                     return
+
                 now = time.monotonic()
                 if now - self.last_activity > allowed_idle:
                     logger.info(
@@ -407,11 +452,14 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
                         self.require_principal.user_id,
                         self.scope.get("path"),
                     )
+
                     await self.close(code=CloseCode.TIMEOUT)
                     return
+
                 if self._expired():
                     await self._close_expired()
                     return
+
                 if now - self._last_validated >= self.REVALIDATE_EVERY_S:
                     self._last_validated = now
                     if not await self._still_valid():
@@ -420,8 +468,10 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
                             self.require_principal.user_id,
                             self.scope.get("path"),
                         )
+
                         await self.send_json({"type": "auth.revoked", "payload": {}})
                         await self.close(code=CloseCode.REVOKED)
+
                         return
 
     def _take_rate_token(self) -> bool:
@@ -433,5 +483,6 @@ class SecureConsumer(ReleasesDbConnections, AsyncJsonWebsocketConsumer):
         self._bucket_at = now
         if self._bucket < 1:
             return False
+
         self._bucket -= 1
         return True

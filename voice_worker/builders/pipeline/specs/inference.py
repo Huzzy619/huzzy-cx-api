@@ -32,6 +32,7 @@ def _inference_id(layer: str, resolved: ResolvedLlm | ResolvedStt | ResolvedTts)
             f"{layer.upper()} {resolved.provider}/{resolved.model} has no LiveKit "
             "Inference model; set VOICE_PIPELINE_MODE=plugins or choose another model"
         )
+
     return inference_id
 
 
@@ -61,12 +62,14 @@ class InferenceSTT(ProviderSpec[ResolvedStt, stt.STT]):
         )
         if language:
             model = f"{model}:{language['language']}"
+
         kwargs: dict[str, Any] = {"model": model}
         extra = (
             _DIARIZATION_KWARGS.get(resolved.provider) if resolved.diarization else None
         )
         if extra:
             kwargs["extra_kwargs"] = extra
+
         return kwargs
 
     def create(self, **kwargs: Any) -> stt.STT:
@@ -83,8 +86,10 @@ class InferenceTTS(ProviderSpec[ResolvedTts, tts.TTS]):
         self, resolved: ResolvedTts, settings: WorkerSettings
     ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {"model": _inference_id(self.layer, resolved)}
+
         if resolved.voice:
             kwargs["voice"] = resolved.voice
+
         kwargs |= self.language_kwarg(
             resolved.model, resolved.language, provider=resolved.provider
         )

@@ -28,6 +28,7 @@ async def _conversation(org, centre, conn, queue, version, *, status, escalate=F
         answered_at=when,
         ended_at=when + timedelta(seconds=60),
     )
+
     session = await factories.VoiceSessionFactory.create(
         organisation=org,
         interaction=row,
@@ -37,6 +38,7 @@ async def _conversation(org, centre, conn, queue, version, *, status, escalate=F
         if escalate
         else [],
     )
+
     if escalate:
         agent = await factories.AgentProfileFactory.create(organisation=org)
         await InteractionAssignment.objects.acreate(
@@ -45,6 +47,7 @@ async def _conversation(org, centre, conn, queue, version, *, status, escalate=F
             queue=queue,
             status=InteractionAssignment.Status.ENDED,
         )
+
     return row, session
 
 
@@ -71,6 +74,7 @@ async def test_agent_performance_is_filtered_and_split_by_version(
         *args, v2, status=Interaction.Status.COMPLETED, escalate=True
     )
     await _conversation(*args, ov, status=Interaction.Status.COMPLETED)
+
     for i, status in enumerate(["succeeded", "failed"]):
         await VoiceToolInvocation.objects.acreate(
             organisation=organisation,
@@ -112,6 +116,7 @@ async def test_agent_performance_is_filtered_and_split_by_version(
             f"/api/v1/{organisation.id}/analytics/summary?{q}&voice_agent_id={other.id}"
         )
     ).json()
+
     assert filtered["current"]["conversations"] == 1
 
     missing = await client.get(

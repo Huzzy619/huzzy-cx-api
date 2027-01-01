@@ -40,6 +40,7 @@ def spec_for(layer: str, provider: str, *, mode: str) -> ProviderSpec[Any, Any]:
         return _INFERENCE_SPECS[layer]
     if plugin is None:
         raise PipelineConfigError(f"Unsupported {layer.upper()} provider {provider!r}")
+
     return plugin
 
 

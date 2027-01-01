@@ -54,6 +54,7 @@ def show_tool_schema() -> dict[str, Any]:
     parameters = ShowArgs.model_json_schema()
     parameters.pop("title", None)
     parameters.pop("description", None)
+
     return {
         "type": "function",
         "function": {
@@ -73,6 +74,7 @@ def clean_text(value: Any, limit: int) -> str:
 
     if not isinstance(value, str):
         return ""
+
     text = _TAGS.sub("", value)
     text = "".join(
         char for char in text if unicodedata.category(char)[0] != "C" or char == " "
@@ -80,6 +82,7 @@ def clean_text(value: Any, limit: int) -> str:
     text = _SPACE.sub(" ", text).strip()
     if len(text) > limit:
         text = text[: limit - 1].rstrip() + "…"
+
     return text
 
 
@@ -99,10 +102,12 @@ def read_show(raw: Any, known: set[str]) -> ShowRequest | None:
 
     if not isinstance(raw, dict):
         return None
+
     try:
         requested = _PARTS.validate_python(raw.get("parts"))
     except ValidationError:
         return None
+
     parts: list[tuple[str, str | None]] = []
     dropped: list[str] = []
     for part in requested:
@@ -110,9 +115,12 @@ def read_show(raw: Any, known: set[str]) -> ShowRequest | None:
         if not usable or len(parts) == MAX_PARTS:
             dropped.append(part.candidate)
             continue
+
         parts.append((part.candidate, clean_text(part.title, TITLE_LIMIT) or None))
+
     if not parts:
         return None
+
     return ShowRequest(parts=parts, note=_note(raw.get("note")), dropped=dropped)
 
 
@@ -121,5 +129,6 @@ def _note(raw: Any) -> tuple[str, str] | None:
         note = ShowNote.model_validate(raw)
     except ValidationError:
         return None
+
     text = clean_text(note.text, NOTE_LIMIT)
     return (note.tone, text) if text else None

@@ -4,7 +4,7 @@ import pytest
 from django.test import override_settings
 
 from apps.voice_agents.models import VoiceAgentVersion
-from apps.voice_agents.services.studio import diff_configs, lint_config
+from apps.voice_agents.services.studio.drafts import diff_configs, lint_config
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
@@ -26,6 +26,7 @@ async def _client(organisation, role="owner"):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return AuthenticatedTestAsyncClient(token=token)
 
 
@@ -94,12 +95,14 @@ async def test_publish_then_changes_ahead_versions_diff_and_rollback(
         json={"config": BASE | {"system_prompt": "Line one\nLine two"}},
     )
     assert (await client.post(_url(organisation, agent, "/publish"))).status_code == 200
+
     state = (
         await client.patch(
             _url(organisation, agent, "/draft"),
             json={"config": BASE | {"system_prompt": "Line one\nLine 2"}},
         )
     ).json()
+
     assert state["draft"]["version"] == 2
     assert state["live"]["version"] == 1
     assert state["changes_ahead"] == 1
@@ -145,6 +148,7 @@ def test_diff_ignores_empty_vs_missing_and_defaults():
         "call_security_config": {"sensitive_data_masking": False},
         "recording_required": False,
     }
+
     assert diff_configs(base, explicit) == []
     [change] = diff_configs(base, base | {"speech_config": {"responsiveness": 7}})
     assert change["field"] == "speech_config.responsiveness"
@@ -162,6 +166,7 @@ def test_lint_rules():
         integration_tools={"refund": {"action_tier": "write", "hra_code": ""}},
         covered_tools=set(),
     )
+
     keys = {row["key"] for row in items}
     assert "no_escalation" in keys
     assert "greeting_too_long" in keys

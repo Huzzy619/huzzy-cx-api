@@ -18,7 +18,7 @@ from apps.notifications.messaging.push.handlers import apns_voip
 from apps.notifications.messaging.push.handlers.console import sent as push_sent
 from apps.notifications.messaging.push.handlers.firebase_push import fcm_message
 from apps.notifications.models import NotificationInboxItem
-from apps.notifications.services import push
+from apps.notifications.services.delivery import push
 from apps.routing import rings
 from apps.routing.models import RingAttempt
 from apps.routing.services import request_human_handoff
@@ -75,6 +75,7 @@ async def _agent(organisation, queue):
     await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
+
     return user, agent
 
 
@@ -89,12 +90,15 @@ async def _available_phone(
         json={"email": user.email, "password": PASSWORD},
         headers=headers,
     )
+
     assert login.status_code == 200, login.content
     phone = AuthenticatedTestAsyncClient(token=login.json()["access_token"])
 
     tokens = [{"token": f"fcm-{device_id}", "token_kind": "fcm"}]
+
     if voip:
         tokens.append({"token": f"voip-{device_id}", "token_kind": "apns_voip"})
+
     for token in tokens:
         registered = await phone.put(
             "/api/v1/notifications/devices",
@@ -108,7 +112,9 @@ async def _available_phone(
         json={"status": "available"},
         headers=headers,
     )
+
     assert presence.status_code == 200, presence.content
+
     return phone
 
 
@@ -126,6 +132,7 @@ async def _voice_offer(organisation, contact_centre, channel_connection, queue):
         channel_connection=channel_connection,
         channel=Interaction.Channel.VOICE,
     )
+
     outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
     return interaction, await InteractionAssignment.objects.aget(
         pk=outcome.assignment_id
@@ -201,6 +208,7 @@ async def test_a_digital_offer_never_rings(
 ):
     user, _agent_profile = await _agent(organisation, queue)
     await _available_phone(user, organisation)
+
     interaction = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -291,6 +299,7 @@ async def test_declining_tells_open_screens_to_stop_ringing(
 
     payload = frame.call_args.kwargs["payload"]
     assert frame.call_args.kwargs["frame"] == "call.ring_cancelled"
+
     assert payload == {
         "assignment_id": str(assignment.pk),
         "interaction_id": str(assignment.interaction_id),
@@ -350,6 +359,7 @@ async def test_only_iphones_register_voip_tokens(db, organisation, queue):
         json={"email": user.email, "password": PASSWORD},
         headers=headers,
     )
+
     phone = AuthenticatedTestAsyncClient(token=login.json()["access_token"])
 
     response = await phone.put(

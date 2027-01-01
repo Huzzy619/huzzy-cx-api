@@ -21,6 +21,7 @@ def _flaky(failures: int):
         calls["n"] += 1
         if calls["n"] <= failures:
             raise OperationalError("connection reset")
+
         return "ok"
 
     return calls, step
@@ -46,6 +47,7 @@ async def test_async_method_gives_up_after_three_attempts():
 
     with pytest.raises(OperationalError):
         await query()
+
     assert calls["n"] == 3
 
 
@@ -70,4 +72,5 @@ async def test_other_errors_are_not_retried():
 
     with pytest.raises(ValueError):
         await query()
+
     assert calls["n"] == 1

@@ -39,6 +39,7 @@ async def test_open_socket_releases_its_db_connection(db, organisation):
         user=user,
         role=OrganisationMembership.Role.AGENT,
     )
+
     await factories.AgentProfileFactory.create(
         organisation=organisation, membership=membership
     )

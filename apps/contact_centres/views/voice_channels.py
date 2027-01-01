@@ -16,4 +16,11 @@ router = Router(tags=["contact-centres"], auth=UniversalAuthBearer())
 @paginate(PageEnvelope)
 @require_permission(Permission.CALLBACKS_READ)
 async def list_voice_channels(request):
+    """Every voice channel in the organisation, across contact centres.
+
+    A callback needs one of these ids.
+
+    Used by: the public API, with an API key. No app screen.
+    """
+
     return await ListVoiceChannelsService(request.auth.organisation_id).process()

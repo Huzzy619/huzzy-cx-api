@@ -6,8 +6,8 @@ import pytest
 from asgiref.sync import sync_to_async
 from django.utils import timezone
 
-from apps.campaigns.services.dialler_engine import _reserve_attempt
-from apps.messaging.services import ingest
+from apps.campaigns.services.dialling.engine import _reserve_attempt
+from apps.messaging.services.conversation import ingest
 from apps.messaging.tests.integration.test_s08_messaging import (
     META_PAYLOAD,
     _meta_channel,
@@ -49,13 +49,16 @@ async def _live(organisation, version, *, fork=False, event="inbound.voice"):
         _node("talk", "agent", agent_version_id=version.id, channel="voice"),
         _node("end", "end"),
     ]
+
     edges = [
         _edge("1", "start", "wait"),
         _edge("2", "wait", "talk"),
         _edge("3", "talk", "end", "fallback"),
     ]
+
     if fork:
         edges.append(_edge("4", "wait", "end"))
+
     definition = await WorkflowDefinition.objects.acreate(
         organisation=organisation, name="Calls", status="active"
     )
@@ -65,7 +68,9 @@ async def _live(organisation, version, *, fork=False, event="inbound.voice"):
         dag_json=_graph(nodes, edges),
         published_at=timezone.now(),
     )
+
     await definition.asave()
+
     return definition
 
 
@@ -74,7 +79,7 @@ async def _call(organisation, contact_centre, monkeypatch, *, number_agent, work
 
     control = RecordingControl()
     monkeypatch.setattr(
-        "apps.telephony.services.ingress.get_livekit_control", lambda: control
+        "apps.telephony.services.ingress.livekit.get_livekit_control", lambda: control
     )
     did = await _did(organisation, contact_centre)
     did.voice_agent_version = number_agent
@@ -87,6 +92,7 @@ async def _call(organisation, contact_centre, monkeypatch, *, number_agent, work
     session = await VoiceSession.objects.aget(organisation=organisation)
     told = control.metadata[-1][1]["voice_agent_version_id"]
     assert told == str(session.voice_agent_version_id)
+
     return told
 
 
@@ -106,6 +112,7 @@ async def test_attached_workflow_decides_who_answers(
         number_agent=number,
         workflow=await _live(organisation, ada),
     )
+
     assert answered == str(ada.id)
 
 
@@ -125,6 +132,7 @@ async def test_number_agent_answers_when_the_workflow_has_none(
         number_agent=number,
         workflow=await _live(organisation, ada, fork=True),
     )
+
     assert answered == str(number.id)
 
 
@@ -133,6 +141,7 @@ async def test_campaign_dials_with_the_workflow_agent(
 ):
     own = await _agent_version(organisation, contact_centre, "Own")
     ada = await _agent_version(organisation, contact_centre, "Ada")
+
     campaign = await factories.OutboundCampaignFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -183,6 +192,7 @@ async def _attached_channel(organisation, contact_centre):
         organisation, ada, event="inbound.message"
     )
     await channel.asave()
+
     return channel
 
 

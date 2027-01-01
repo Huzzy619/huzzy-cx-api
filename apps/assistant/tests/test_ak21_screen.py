@@ -6,7 +6,7 @@ import pytest
 from apps.assistant import prompts
 from apps.assistant.graph import SCREEN_TOOLS, announce_turn
 from apps.assistant.plans import spoken
-from apps.assistant.services.screen_actions import ScreenDecisionService
+from apps.assistant.services.changes.screen_actions import ScreenDecisionService
 from apps.assistant.tests.test_ak15_voice import _client
 from apps.audit.models import AuditEvent
 from apps.identity.models import OrganisationMembership
@@ -96,6 +96,7 @@ async def test_a_save_is_audited_via_ask_kora_with_its_tier():
     assert event.organisation_id == member.organisation_id
     assert event.actor_id == str(member.user_id)
     assert event.resource_id == "organisation"
+
     assert event.metadata == {
         "via": "ask_kora",
         "kind": "form",
@@ -169,6 +170,7 @@ async def test_the_run_says_which_question_it_answers(monkeypatch):
     question = HumanMessage(content="set hours", id="q1")
 
     await announce_turn([question], config={})
+
     await announce_turn(
         [
             question,
@@ -177,6 +179,7 @@ async def test_the_run_says_which_question_it_answers(monkeypatch):
         ],
         config={},
     )
+
     await announce_turn([AIMessage(content="hi", id="a2")], config={})
 
     assert sent == [

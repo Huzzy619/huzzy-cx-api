@@ -5,7 +5,7 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from key_value.aio.stores.memory import MemoryStore
 
-from apps.identity.services import throttle
+from apps.identity.services.sign_in import throttle
 from apps.mcp_server.auth import sign_in
 from apps.mcp_server.server import build_server
 from apps.mcp_server.web import KoraPages, LimitRegistration
@@ -54,6 +54,7 @@ async def test_the_consent_page_is_koras_and_names_the_app():
                 "state": "s",
             },
         )
+
     assert page.status_code == 200
     assert "Claude &lt;b&gt;" in page.text and RETURN_TO in page.text
     assert "Connect an app to Kora" in page.text
@@ -87,6 +88,7 @@ async def test_an_oversized_registration_is_refused_before_it_is_stored():
                 "redirect_uris": ["http://localhost:5000/callback"],
             },
         )
+
     assert response.status_code == 413
 
 
@@ -94,8 +96,10 @@ async def test_one_address_cannot_register_apps_without_end(monkeypatch):
     monkeypatch.setattr("apps.mcp_server.web.REGISTRATIONS_A_MINUTE", 2)
     await throttle.reset("mcp-register:127.0.0.1")
     app = {"client_name": "App", "redirect_uris": ["http://localhost:5000/callback"]}
+
     async with browser() as client:
         codes = [
             (await client.post("/register", json=app)).status_code for _ in range(3)
         ]
+
     assert codes == [201, 201, 429]

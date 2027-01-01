@@ -27,6 +27,7 @@ def one_connection_pool():
         "pool": {"min_size": 1, "max_size": 1, "timeout": 0.5},
     }
     connection.settings_dict["CONN_MAX_AGE"] = 0
+
     try:
         yield
     finally:
@@ -53,8 +54,10 @@ async def _request(*, release: bool) -> int:
     async with ThreadSensitiveContext():
         try:
             await sync_to_async(_query)()
+
             if release:
                 await release_db_connection()
+
             await asyncio.sleep(1)
             return await sync_to_async(_query)()
         finally:
@@ -107,7 +110,9 @@ def test_release_inside_a_transaction_keeps_the_connection(one_connection_pool):
 def test_release_without_a_pool_keeps_the_connection():
     _query()
     held = connection.connection
+
     with patch.object(connection, "close") as close:
         async_to_sync(release_db_connection)()
+
     close.assert_not_called()
     assert connection.connection is held

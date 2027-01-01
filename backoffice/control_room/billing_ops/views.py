@@ -1,3 +1,5 @@
+"""Staff pages for billing: provider logs, retries and billing setup."""
+
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -17,8 +19,10 @@ def index(request):
     org = services.resolve_org(org_query) if org_query else None
     metrics = services.billing_metrics(org=org)
     missing = services.orgs_missing_billing_link()
+
     if org is not None:
         missing = [o for o in missing if o.pk == org.pk]
+
     context = panel_config.get_context(
         request,
         title="Billing Ops",
@@ -30,6 +34,7 @@ def index(request):
         missing_links=missing,
         incomplete_links=list(services.orgs_with_incomplete_lago(org=org)),
     )
+
     return render(request, "admin/dcr_billing_ops/index.html", context)
 
 
@@ -49,6 +54,7 @@ def provider_log_detail(request, log_id):
 @panel_config.permission_required("provider_log_retry")
 def provider_log_retry(request, log_id):
     log = get_object_or_404(ProviderLog, pk=log_id)
+
     try:
         task_id = services.enqueue_provider_log_retry(log)
         record_staff_ops_action(
@@ -59,12 +65,14 @@ def provider_log_retry(request, log_id):
             organisation=services.organisation_for_provider_log(log),
             metadata={"provider": log.provider, "task_id": task_id},
         )
+
         messages.success(
             request,
             f"Queued {log.provider} webhook retry (task {task_id}).",
         )
     except Exception as exc:  # noqa: BLE001
         messages.error(request, f"Retry failed: {exc}")
+
     return redirect(
         reverse("dcr_billing_ops:provider_log_detail", kwargs={"log_id": log.id})
     )
@@ -74,6 +82,7 @@ def provider_log_retry(request, log_id):
 @panel_config.permission_required("billing_provision")
 def provision_org(request, org_id):
     organisation = get_object_or_404(Organisation, pk=org_id)
+
     try:
         link = services.provision_billing(organisation)
         record_staff_ops_action(
@@ -84,6 +93,7 @@ def provision_org(request, org_id):
             organisation=organisation,
             metadata={"lago_wallet_id": link.lago_wallet_id},
         )
+
         messages.success(
             request,
             f"Provisioned Lago for {organisation.slug} "
@@ -91,6 +101,7 @@ def provision_org(request, org_id):
         )
     except Exception as exc:  # noqa: BLE001
         messages.error(request, f"Provisioning failed: {exc}")
+
     return redirect(f"{reverse('dcr_billing_ops:index')}?org={organisation.slug}")
 
 
@@ -113,6 +124,7 @@ def grant_credits(request):
 
     reason = (request.POST.get("reason") or "").strip()
     idempotency_key = (request.POST.get("idempotency_key") or "").strip()
+
     try:
         balance = services.grant_credits(
             organisation=organisation,
@@ -120,6 +132,7 @@ def grant_credits(request):
             reason=reason,
             idempotency_key=idempotency_key,
         )
+
         record_staff_ops_action(
             request=request,
             action="billing.credits.grant",
@@ -133,10 +146,12 @@ def grant_credits(request):
                 "balance": balance,
             },
         )
+
         messages.success(
             request,
             f"Granted {amount} credits to {organisation.slug} (balance {balance}).",
         )
     except Exception as exc:  # noqa: BLE001
         messages.error(request, f"Grant failed: {exc}")
+
     return redirect(f"{reverse('dcr_billing_ops:index')}?org={organisation.slug}")

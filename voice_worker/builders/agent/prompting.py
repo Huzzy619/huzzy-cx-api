@@ -82,6 +82,7 @@ class ComposedPrompt:
         normalised = (mode or "voice").lower()
         if normalised == "text":
             return self.text
+
         return self.audio
 
 
@@ -90,11 +91,13 @@ def _as_mapping(value: Any) -> Mapping[str, Any] | None:
         return None
     if isinstance(value, Mapping):
         return value
+
     dump = getattr(value, "model_dump", None)
     if callable(dump):
         data = dump()
         if isinstance(data, Mapping):
             return data
+
     return None
 
 
@@ -110,6 +113,7 @@ def _escalation_section(escalation: Mapping[str, Any] | None) -> str:
     handoff = str(escalation.get("handoff_message") or "").strip()
     if handoff:
         lines.append(f"When handing off, use this message: {handoff}")
+
     return "\n".join(lines)
 
 
@@ -124,12 +128,14 @@ def _spoken_locale(language: str | None, locale: str | None) -> str:
     A language that already names a region (en-US) wins, and so does one the
     locale is not a variant of: such a locale is stale.
     """
+
     lang = (language or "").strip()
     loc = (locale or "").strip()
     if not loc or "-" in lang:
         return lang
     if not lang or loc.split("-", 1)[0].lower() == lang.lower():
         return loc
+
     return lang
 
 
@@ -140,16 +146,20 @@ def _language_section(language: str | None, locale: str | None = None) -> str:
             "Reply in the language the caller is speaking. If they switch "
             "language, switch with them, and keep to one language per reply."
         )
+
     lang = _spoken_locale(language, locale)
     if not lang:
         return ""
+
     lines = [f"Speak with the caller in the appropriate language for {lang}."]
+
     if lang.lower().startswith("en-ng"):
         lines.append(
             "The caller may speak Nigerian English or Pidgin. "
             "Understand both. Reply in clear English unless the caller "
             "is speaking Pidgin."
         )
+
     return "\n".join(lines)
 
 
@@ -197,6 +207,7 @@ def compose_prompt(
     audio = _join_sections(identity, VOICE_OUTPUT_RULES, shared_tail)
     text = _join_sections(identity, TEXT_OUTPUT_RULES, shared_tail)
     _ = mode
+
     return ComposedPrompt(audio=audio, text=text)
 
 

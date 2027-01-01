@@ -39,6 +39,7 @@ class AsyncFactoryMetaClass(FactoryMetaClass):
             return async_to_sync(cast(Any, cls).build)(**kwargs)
         if meta.strategy == enums.CREATE_STRATEGY:
             return async_to_sync(cast(Any, cls).create)(**kwargs)
+
         return super().__call__(**kwargs)
 
 
@@ -57,8 +58,10 @@ class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMeta
                 f"Ensure {cls.__name__}.Meta.model is set and "
                 f"{cls.__name__}.Meta.abstract is either not set or False."
             )
+
         cls._original_params = params
         step = AsyncStepBuilder(meta, params, strategy)
+
         return await step.build()
 
     @classmethod
@@ -79,7 +82,9 @@ class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMeta
                     "django_get_or_create - Unable to find initialization value "
                     f"for '{field}' in factory {cls.__name__}"
                 )
+
             key_fields[field] = kwargs.pop(field)
+
         key_fields["defaults"] = kwargs
 
         try:
@@ -92,10 +97,12 @@ class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMeta
             }
             if not get_or_create_params:
                 raise e
+
             try:
                 instance = await manager.aget(**get_or_create_params)
             except manager.model.DoesNotExist:
                 raise e from None
+
         return instance
 
     @classmethod
@@ -103,6 +110,7 @@ class AsyncFactory(factory.django.DjangoModelFactory, metaclass=AsyncFactoryMeta
         meta = cast(Any, cls)._meta
         if meta.django_get_or_create:
             return await cls._get_or_create(model_class, *args, **kwargs)
+
         manager = cls._get_manager(model_class)
         return await manager.acreate(*args, **kwargs)
 
@@ -136,6 +144,7 @@ class AsyncBuildStep(BuildStep):
             step=self,
             sequence=self.sequence,
         )
+
         values = self.stub._Resolver__values
         for field_name in declarations:
             value = getattr(self.stub, field_name)
@@ -144,6 +153,7 @@ class AsyncBuildStep(BuildStep):
                 # SelfAttribute("..x") in a later SubFactory reads this cache;
                 # it must hold the instance, not the spent coroutine.
                 values[field_name] = value
+
             self.attributes[field_name] = value
 
 
@@ -181,6 +191,7 @@ class AsyncStepBuilder(StepBuilder):
             )
             if inspect.isawaitable(result):
                 result = await result
+
             postgen_results[declaration_name] = result
 
         postgen = self.factory_meta.use_postgeneration_results(
@@ -190,4 +201,5 @@ class AsyncStepBuilder(StepBuilder):
         )
         if inspect.isawaitable(postgen):
             await postgen
+
         return instance

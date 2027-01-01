@@ -38,11 +38,13 @@ async def conversation_facts(*, organisation_id, interaction_id) -> dict:
 
     if not interaction_id:
         return {}
+
     interaction = await Interaction.objects.filter(
         pk=interaction_id, organisation_id=organisation_id
     ).afirst()
     if interaction is None:
         return {}
+
     voice = interaction.channel == Interaction.Channel.VOICE
     return {
         "verified": interaction.customer_verified,

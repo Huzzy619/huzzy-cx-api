@@ -161,14 +161,17 @@ class ToolSpec:
 
         if not all(principal.has_permission(p) for p in self.also_requires):
             return None
+
         has_own = self.own_permission is not None
         if self.permission is None or (
             principal.has_permission(self.permission)
             and (not has_own or principal.has_permission(ORGANISATION_WIDE))
         ):
             return Scope.ORGANISATION
+
         if has_own and principal.has_permission(self.own_permission or ""):
             return Scope.OWN
+
         return None
 
     def model_schema(self) -> dict[str, Any]:
@@ -177,6 +180,7 @@ class ToolSpec:
         parameters = self.args_model.model_json_schema()
         parameters.pop("title", None)
         parameters.pop("description", None)
+
         return {
             "type": "function",
             "function": {

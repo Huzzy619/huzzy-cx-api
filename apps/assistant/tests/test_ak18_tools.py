@@ -43,6 +43,7 @@ async def _run(member, name: str, **args):
     principal = _principal(member)
     scope = spec.scope_for(principal)
     assert scope is not None, f"{member.role} can't use {name}"
+
     return await spec.function(
         ToolContext(principal, scope, "Africa/Lagos"),
         spec.args_model.model_validate(args),
@@ -97,6 +98,7 @@ async def test_channels_never_show_addresses_tokens_or_secrets():
     text = str(result)
     for secret in ("abc123", "verify-me", "shh-signing", "example.test"):
         assert secret not in text
+
     assert "webhook_url" not in text and "webhook_verify" not in text
 
 
@@ -115,6 +117,7 @@ async def test_support_cases_stay_inside_the_organisation():
 
     with pytest.raises(Exception) as caught:  # noqa: PT011
         await _run(mine, "support_case", case_id=str(theirs.id))
+
     assert "not found" in str(caught.value).lower()
 
 

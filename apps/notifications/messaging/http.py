@@ -45,6 +45,7 @@ def post(
     except httpx.HTTPError as exc:
         logger.error("provider transport failed provider=%s", provider)
         raise ProviderError(str(exc)) from exc
+
     return _check(provider, response)
 
 
@@ -65,12 +66,15 @@ async def apost(
                 "json": json,
                 "data": data,
             }
+
             if auth is not None:
                 request_kwargs["auth"] = auth
+
             response = await client.post(url, **request_kwargs)
     except httpx.HTTPError as exc:
         logger.error("provider transport failed provider=%s", provider)
         raise ProviderError(str(exc)) from exc
+
     return _check(provider, response)
 
 
@@ -82,6 +86,7 @@ def _check(provider: str, response: httpx.Response) -> httpx.Response:
             response.status_code,
         )
         raise ProviderError(f"{provider} {response.status_code}")
+
     return response
 
 
@@ -90,9 +95,12 @@ def json_id(response: httpx.Response, *keys: str) -> str:
         body = response.json()
     except ValueError:
         return ""
+
     if not isinstance(body, dict):
         return ""
+
     for key in keys:
         if body.get(key):
             return str(body[key])
+
     return ""

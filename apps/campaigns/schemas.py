@@ -7,7 +7,7 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import Field
 
-from apps.voice_agents.services.call_variables import MAX_VALUE, MAX_VARIABLES
+from apps.voice_agents.services.sessions.call_variables import MAX_VALUE, MAX_VARIABLES
 
 
 class CampaignCreate(Schema):

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from django.core.cache import cache
 
-from apps.voice_agents.services.escalation_email import (
+from apps.voice_agents.services.handoff.escalation_email import (
     escalation_addresses,
     send_escalation_email_now,
 )
@@ -33,6 +33,7 @@ def session(db, organisation, contact_centre):
     version = factories.VoiceAgentVersionFactory(
         voice_agent=agent, status="published", config=CONFIG
     )
+
     return factories.VoiceSessionFactory(
         organisation=organisation, voice_agent_version=version
     )
@@ -40,11 +41,12 @@ def session(db, organisation, contact_centre):
 
 async def test_each_contact_hears_about_the_handoff_once(session):
     with patch(
-        "apps.notifications.services.providers.send_email",
+        "apps.notifications.services.delivery.providers.send_email",
         AsyncMock(return_value=("console", "m1")),
     ) as send:
         await on_handoff(session=session, reason="wants a manager")
         await on_handoff(session=session, reason="transferred to a phone")
+
     assert sorted(c.kwargs["to"] for c in send.await_args_list) == [
         "lead@example.com",
         "ops@example.com",

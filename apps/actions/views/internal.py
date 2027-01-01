@@ -20,6 +20,12 @@ router = Router(tags=["actions-internal"], auth=TemporalWorkerAuth())
 
 @router.post("/validate", response={200: dict})
 async def post_validate(request, payload: ActionIn):
+    """Approval step 1: check the request against its rule, including whether the
+    customer is verified.
+
+    Used by: the Temporal worker's high-risk action workflow.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await validate_request(
@@ -32,6 +38,11 @@ async def post_validate(request, payload: ActionIn):
 
 @router.post("/open", response={200: dict})
 async def post_open(request, payload: ActionIn):
+    """Approval step 2: open the approvals and tell the approvers.
+
+    Used by: the Temporal worker. The request then shows in Approvals.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await open_approvals(
@@ -44,6 +55,11 @@ async def post_open(request, payload: ActionIn):
 
 @router.post("/execute", response={200: dict})
 async def post_execute(request, payload: ActionIn):
+    """Approval step 3: run the approved action, once.
+
+    Used by: the Temporal worker's high-risk action workflow.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await execute_action(
@@ -56,6 +72,12 @@ async def post_execute(request, payload: ActionIn):
 
 @router.post("/reconcile", response={200: dict})
 async def post_reconcile(request, payload: ActionIn):
+    """Find out what happened when a run ended without a clear answer, instead of
+    running it again.
+
+    Used by: the Temporal worker's high-risk action workflow.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await reconcile_action(
@@ -68,6 +90,11 @@ async def post_reconcile(request, payload: ActionIn):
 
 @router.post("/reject", response={200: dict})
 async def post_reject(request, payload: ActionIn):
+    """Close a request that was rejected or ran out of time.
+
+    Used by: the Temporal worker's high-risk action workflow.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await reject_request(

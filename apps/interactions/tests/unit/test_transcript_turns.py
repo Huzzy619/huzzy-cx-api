@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.interactions.services.artifacts import turns_from_payload
+from apps.interactions.services.transcripts.artifacts import turns_from_payload
 
 pytestmark = pytest.mark.unit
 
@@ -17,8 +17,10 @@ def _said(role, text, started=None, created=None, interrupted=False):
         "interrupted": interrupted,
         "created_at": created if created is not None else (started or START),
     }
+
     if started is not None:
         item["metrics"] = {"started_speaking_at": started}
+
     return item
 
 

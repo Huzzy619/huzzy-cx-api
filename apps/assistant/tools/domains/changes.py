@@ -74,6 +74,7 @@ async def _campaigns(ctx: ToolContext, frm, to) -> list[dict]:
     in_range = Q()
     for field, _, _ in CAMPAIGN_MOMENTS:
         in_range |= Q(**{f"{field}__gte": frm, f"{field}__lt": to})
+
     events = []
     async for campaign in OutboundCampaign.objects.filter(
         in_range, organisation_id=ctx.organisation_id
@@ -89,6 +90,7 @@ async def _campaigns(ctx: ToolContext, frm, to) -> list[dict]:
                         "ref": {"type": "campaign", "id": str(campaign.id)},
                     }
                 )
+
     return events
 
 
@@ -115,13 +117,16 @@ async def change_events(ctx: ToolContext, args: ChangeArgs) -> dict:
     frm, to = resolve(args, ctx.timezone)
     can = ctx.principal.has_permission
     events: list[dict] = []
+
     if can(Permission.VOICE_AGENTS_READ):
         events += await _agent_publishes(ctx, frm, to)
     if can(Permission.WORKFLOWS_READ):
         events += await _workflow_publishes(ctx, frm, to)
     if can(Permission.CAMPAIGNS_READ):
         events += await _campaigns(ctx, frm, to)
+
     events.sort(key=lambda event: event["at"])
+
     return describe(frm, to) | {
         "items": events[:MAX_EVENTS],
         "total": len(events),

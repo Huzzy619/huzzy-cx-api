@@ -44,6 +44,7 @@ async def _member(role=OrganisationMembership.Role.AGENT):
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=role
     )
+
     return user, organisation
 
 
@@ -86,6 +87,7 @@ def test_upgrade_required_thresholds():
         "min_version": "1.3.0",
         "store_url": "https://apps.example/kora",
     }
+
     assert upgrade_required(parse_client_header("mobile/1.3 (ios)")) is None
     assert upgrade_required(parse_client_header("mobile/1.10.0 (ios)")) is None
     assert upgrade_required(parse_client_header("mobile/0.9.0 (android)")) is not None
@@ -98,6 +100,7 @@ def test_middleware_answers_426_except_on_exempt_paths():
 
     def view(request):
         calls.append(request.client)
+
         from django.http import HttpResponse
 
         return HttpResponse("ok")
@@ -158,6 +161,7 @@ async def test_mobile_mfa_verify_returns_body_tokens(db):
         json={"temp_token": login.json()["temp_token"], "code": totp_code(secret)},
         headers=_mobile(),
     )
+
     assert verified.status_code == 200
     assert verified.json()["refresh_token"]
     assert "kora_refresh" not in verified.cookies
@@ -176,6 +180,7 @@ async def test_mobile_refresh_rotates_with_body_token_and_device_id(db):
         json={"refresh_token": refresh, "device_id": PHONE},
         headers=_mobile(),
     )
+
     assert rotated.status_code == 200
     new_refresh = rotated.json()["refresh_token"]
     assert new_refresh and new_refresh != refresh
@@ -186,12 +191,14 @@ async def test_mobile_refresh_rotates_with_body_token_and_device_id(db):
         json={"refresh_token": refresh, "device_id": PHONE},
         headers=_mobile(),
     )
+
     assert replay.status_code == 401
     device = await DeviceSession.objects.aget(user=user)
     assert device.device_id == PHONE
     assert device.platform == "ios"
     assert device.name == "iPhone 16"
     assert device.revoked_at is None
+
     assert (
         await UserSessionToken.objects.filter(
             device_session=device, is_revoked=False
@@ -210,6 +217,7 @@ async def test_refresh_from_another_device_revokes_the_family(db):
         json={"refresh_token": refresh, "device_id": OTHER_PHONE},
         headers=_mobile(OTHER_PHONE),
     )
+
     assert stolen.status_code == 401
 
     device = await DeviceSession.objects.aget(user=user)
@@ -217,6 +225,7 @@ async def test_refresh_from_another_device_revokes_the_family(db):
     assert not await UserSessionToken.objects.filter(
         device_session=device, is_revoked=False
     ).aexists()
+
     assert await SecurityAuditEvent.objects.filter(
         organisation=organisation,
         action=SecurityAuditEvent.Action.SESSION_REVOKED,
@@ -230,6 +239,7 @@ async def test_refresh_from_another_device_revokes_the_family(db):
         json={"refresh_token": refresh, "device_id": PHONE},
         headers=_mobile(),
     )
+
     assert real.status_code == 401
 
 
@@ -253,11 +263,13 @@ async def test_mobile_session_has_an_absolute_cap(db):
     await DeviceSession.objects.filter(user=user).aupdate(
         created_at=timezone.now() - timedelta(hours=2)
     )
+
     expired = await _client().post(
         "/api/v1/auth/refresh",
         json={"refresh_token": login["refresh_token"], "device_id": PHONE},
         headers=_mobile(),
     )
+
     assert expired.status_code == 401
     # The sign-out is kept, not rolled back with the refused refresh.
     device = await DeviceSession.objects.aget(user=user)
@@ -318,6 +330,7 @@ async def test_devices_lists_phone_and_browser_and_flags_this_one(db):
         json={"email": user.email, "password": PASSWORD},
         headers={"User-Agent": "Mozilla/5.0 (Macintosh; Mac OS X) Chrome/131.0"},
     )
+
     phone = (await _mobile_login(user)).json()
 
     listed = await _client().get("/api/v1/auth/devices", token=phone["access_token"])
@@ -343,6 +356,7 @@ async def test_revoking_the_phone_from_web_kills_its_refresh(db):
             "/api/v1/auth/login", json={"email": user.email, "password": PASSWORD}
         )
     ).json()["access_token"]
+
     phone = (await _mobile_login(user)).json()
     phone_device = await DeviceSession.objects.aget(user=user, kind="mobile")
 
@@ -356,14 +370,17 @@ async def test_revoking_the_phone_from_web_kills_its_refresh(db):
         json={"refresh_token": phone["refresh_token"], "device_id": PHONE},
         headers=_mobile(),
     )
+
     assert refresh.status_code == 401
     listed = await _client().get("/api/v1/auth/devices", token=web_access)
     assert [row["platform"] for row in listed.json()] == ["web"]
+
     assert await SecurityAuditEvent.objects.filter(
         organisation=organisation,
         resource_id=str(phone_device.id),
         payload__reason="device_revoked",
     ).aexists()
+
     # The browser itself is still signed in.
     assert (await web.post("/api/v1/auth/refresh")).status_code == 200
 
@@ -380,6 +397,7 @@ async def test_mobile_refresh_ignores_a_web_cookie_in_the_same_jar(db):
             "/api/v1/auth/login", json={"email": user.email, "password": PASSWORD}
         )
     ).json()["access_token"]
+
     phone = (await _mobile_login(user)).json()
     phone_device = await DeviceSession.objects.aget(user=user, kind="mobile")
     await _client().delete(f"/api/v1/auth/devices/{phone_device.id}", token=web_access)
@@ -389,6 +407,7 @@ async def test_mobile_refresh_ignores_a_web_cookie_in_the_same_jar(db):
         json={"refresh_token": phone["refresh_token"], "device_id": PHONE},
         headers=_mobile(),
     )
+
     assert jar.cookies.get("kora_refresh")  # the browser cookie was sent
     assert refresh.status_code == 401
     # ...and the browser session is untouched.
@@ -427,6 +446,7 @@ async def test_mobile_logout_signs_out_only_that_device(db):
         token=phone["access_token"],
         headers=_mobile(),
     )
+
     assert out.status_code == 200
     assert (
         await DeviceSession.objects.aget(user=user, kind="mobile")
@@ -449,14 +469,17 @@ async def test_password_change_signs_out_other_devices(db):
         token=phone["access_token"],
         headers=_mobile(),
     )
+
     assert changed.status_code == 200
     new_refresh = changed.json()["refresh_token"]
     assert new_refresh
 
     assert (await web.post("/api/v1/auth/refresh")).status_code == 401
+
     still = await _client().post(
         "/api/v1/auth/refresh",
         json={"refresh_token": new_refresh, "device_id": PHONE},
         headers=_mobile(),
     )
+
     assert still.status_code == 200

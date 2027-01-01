@@ -1,3 +1,5 @@
+"""Clears cached campaign figures when contacts or dial attempts change."""
+
 from apps.campaigns.cache import campaigns_changed
 from apps.campaigns.models import (
     CampaignAudience,

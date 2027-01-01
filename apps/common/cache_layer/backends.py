@@ -44,6 +44,7 @@ def _require_ttl(ttl: int) -> int:
     ttl = int(ttl)
     if ttl <= 0:
         raise ValueError("Every cache write needs a positive TTL.")
+
     return ttl
 
 
@@ -166,8 +167,10 @@ class RedisBackend:
             if len(batch) >= _SCAN_BATCH:
                 removed += redis.unlink(*batch)
                 batch = []
+
         if batch:
             removed += redis.unlink(*batch)
+
         return removed
 
     def keys_without_ttl(self, pattern: str, limit: int) -> list[str]:
@@ -180,6 +183,7 @@ class RedisBackend:
                 break
             if redis.ttl(key) == -1:
                 found.append(key.decode() if isinstance(key, bytes) else key)
+
         return found
 
     # --- structures (used by repositories through BaseCacheRepository) -----
@@ -256,10 +260,13 @@ class DjangoCacheBackend:
         # an invalidation took it in between, take our (stale) value back out.
         if self.cache.get(lease) != token:
             return False
+
         self.cache.set(key, value, _require_ttl(ttl))
+
         if self.cache.get(lease) != token:
             self.cache.delete(key)
             return False
+
         self.cache.delete(lease)
         return True
 
@@ -268,10 +275,13 @@ class DjangoCacheBackend:
     ) -> bool:
         if await self.cache.aget(lease) != token:
             return False
+
         await self.cache.aset(key, value, _require_ttl(ttl))
+
         if await self.cache.aget(lease) != token:
             await self.cache.adelete(key)
             return False
+
         await self.cache.adelete(lease)
         return True
 

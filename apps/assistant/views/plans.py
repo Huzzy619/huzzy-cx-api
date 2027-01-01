@@ -1,5 +1,5 @@
 """Ask Kora plans of the signed-in user, and the organisation's Ask Kora
-settings. Logic: ``services/plans.py``, ``plans/``, ``services/writes.py``."""
+settings. Logic: ``services/changes/`` and ``plans/``."""
 
 from uuid import UUID
 
@@ -18,7 +18,7 @@ from apps.assistant.schemas import (
     SpokenDecisionIn,
     SpokenDecisionOut,
 )
-from apps.assistant.services.plans import (
+from apps.assistant.services.changes.plans import (
     ApprovePlanService,
     CancelPlanService,
     EditPlanStepService,
@@ -30,7 +30,7 @@ from apps.assistant.services.plans import (
     SpokenDecisionService,
     UndoPlanService,
 )
-from apps.assistant.services.writes import (
+from apps.assistant.services.changes.writes import (
     GetAssistantSettingsService,
     UpdateAssistantSettingsService,
 )
@@ -43,7 +43,10 @@ router = Router(tags=["assistant"], auth=UniversalAuthBearer())
 @router.get("/plans", response=PlanPage)
 @require_permission(Permission.ASSISTANT_USE)
 async def list_plans(request, status: str | None = None, thread_id: UUID | None = None):
-    """Your plans, newest first ("My plans"), or one conversation's."""
+    """Your plans, newest first ("My plans"), or one conversation's.
+
+    Used by: web Ask Kora > My plans; mobile Ask Kora.
+    """
 
     return await ListPlansService(
         principal=request.auth, status=status, thread_id=thread_id
@@ -54,7 +57,10 @@ async def list_plans(request, status: str | None = None, thread_id: UUID | None 
 @require_permission(Permission.ASSISTANT_USE)
 async def spoken_decision(request, plan_id: UUID, payload: SpokenDecisionIn):
     """What the user said after a plan was read aloud: approve, reject or
-    other. A yes only counts for low-risk plans; the rest need a tap."""
+    other. A yes only counts for low-risk plans; the rest need a tap.
+
+    Used by: web and mobile Ask Kora voice mode.
+    """
 
     return await SpokenDecisionService(
         principal=request.auth,
@@ -68,6 +74,11 @@ async def spoken_decision(request, plan_id: UUID, payload: SpokenDecisionIn):
 @router.get("/plans/{plan_id}", response=PlanOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def get_plan(request, plan_id: UUID):
+    """One plan with its steps and their previews.
+
+    Used by: web and mobile Ask Kora, plan card.
+    """
+
     return await GetPlanService(principal=request.auth, plan_id=plan_id).process()
 
 
@@ -75,7 +86,10 @@ async def get_plan(request, plan_id: UUID):
 @require_permission(Permission.ASSISTANT_USE)
 async def edit_plan_step(request, plan_id: UUID, index: int, payload: PlanStepPatch):
     """Change a step's editable fields, or include or leave it out. The step
-    is previewed again and the plan's revision goes up."""
+    is previewed again and the plan's revision goes up.
+
+    Used by: web and mobile Ask Kora, plan card.
+    """
 
     return await EditPlanStepService(
         principal=request.auth,
@@ -90,7 +104,10 @@ async def edit_plan_step(request, plan_id: UUID, index: int, payload: PlanStepPa
 @router.post("/plans/{plan_id}/refresh", response=PlanOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def refresh_plan(request, plan_id: UUID, payload: PlanRevisionIn):
-    """Preview every step again and give the plan another 30 minutes."""
+    """Preview every step again and give the plan another 30 minutes.
+
+    Used by: web and mobile Ask Kora, plan card.
+    """
 
     return await RefreshPlanService(
         principal=request.auth, plan_id=plan_id, revision=payload.revision
@@ -100,7 +117,10 @@ async def refresh_plan(request, plan_id: UUID, payload: PlanRevisionIn):
 @router.post("/plans/{plan_id}/cancel", response=PlanOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def cancel_plan(request, plan_id: UUID):
-    """Stop a plan: steps that haven't started are cancelled."""
+    """Stop a plan: steps that haven't started are cancelled.
+
+    Used by: web and mobile Ask Kora, plan card.
+    """
 
     return await CancelPlanService(principal=request.auth, plan_id=plan_id).process()
 
@@ -109,7 +129,10 @@ async def cancel_plan(request, plan_id: UUID):
 @require_permission(Permission.ASSISTANT_USE)
 async def approve_plan(request, plan_id: UUID, payload: PlanRevisionIn):
     """Approve an undo or retry plan. Plans proposed in a conversation are
-    approved there."""
+    approved there.
+
+    Used by: web and mobile Ask Kora, plan card.
+    """
 
     return await ApprovePlanService(
         principal=request.auth, plan_id=plan_id, revision=payload.revision
@@ -119,7 +142,10 @@ async def approve_plan(request, plan_id: UUID, payload: PlanRevisionIn):
 @router.post("/plans/{plan_id}/undo", response=PlanOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def undo_plan(request, plan_id: UUID):
-    """Draft a plan that reverses this plan's changes, for you to approve."""
+    """Draft a plan that reverses this plan's changes, for you to approve.
+
+    Used by: web and mobile Ask Kora, plan card.
+    """
 
     return await UndoPlanService(principal=request.auth, plan_id=plan_id).process()
 
@@ -127,7 +153,10 @@ async def undo_plan(request, plan_id: UUID):
 @router.post("/plans/{plan_id}/retry", response=PlanOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def retry_plan(request, plan_id: UUID):
-    """Draft a plan that runs this plan's failed steps again."""
+    """Draft a plan that runs this plan's failed steps again.
+
+    Used by: web and mobile Ask Kora, plan card.
+    """
 
     return await RetryPlanService(principal=request.auth, plan_id=plan_id).process()
 
@@ -136,7 +165,10 @@ async def retry_plan(request, plan_id: UUID):
 @require_permission(Permission.ASSISTANT_USE)
 async def plan_step_up(request, plan_id: UUID, payload: PlanStepUpIn):
     """Confirm it's you before approving a plan with a high-risk step: your
-    password on the web, the step-up token from the phone app."""
+    password on the web, the step-up token from the phone app.
+
+    Used by: web and mobile Ask Kora, plan card.
+    """
 
     return await PlanStepUpService(
         client=decision_client(request), plan_id=plan_id, password=payload.password
@@ -146,6 +178,11 @@ async def plan_step_up(request, plan_id: UUID, payload: PlanStepUpIn):
 @router.get("/settings", response=AssistantSettingsOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def get_settings(request):
+    """Whether Ask Kora may make changes, and for which roles.
+
+    Used by: web Settings > Organisation and Ask Kora; mobile Ask Kora.
+    """
+
     return await GetAssistantSettingsService(
         organisation_id=request.auth.organisation_id
     ).process()
@@ -155,7 +192,10 @@ async def get_settings(request):
 @require_permission(Permission.ASSISTANT_USE)
 async def update_settings(request, payload: AssistantSettingsPatch):
     """Turn Ask Kora's changes on or off, and pick the roles that may use them.
-    Owners and admins only."""
+    Owners and admins only.
+
+    Used by: web Settings > Organisation.
+    """
 
     return await UpdateAssistantSettingsService(
         principal=request.auth,

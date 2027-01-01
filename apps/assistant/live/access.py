@@ -31,4 +31,5 @@ async def can_follow(principal: SecurityContext, interaction_id) -> bool:
     ).aexists()
     if not in_organisation:
         return False
+
     return watches_the_floor(principal) or await handles(principal, interaction_id)

@@ -92,12 +92,15 @@ def _memberships(subject, organisation_id, membership_id):
 
     if membership_id:
         return OrganisationMembership.objects.filter(id=membership_id)
+
     filters = {
         "user_id": subject,
         "status": OrganisationMembership.Status.ACTIVE,
     }
+
     if organisation_id:
         filters["organisation_id"] = organisation_id
+
     return OrganisationMembership.objects.filter(**filters)
 
 
@@ -114,6 +117,7 @@ def _mint(
     membership_id: str | None,
 ) -> str:
     claims = dict(extra_claims or {})
+
     if membership is not None:
         organisation_id = str(membership.organisation_id)
         membership_id = str(membership.id)

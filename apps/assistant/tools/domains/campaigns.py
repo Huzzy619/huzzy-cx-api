@@ -8,12 +8,12 @@ from pydantic import BaseModel, Field
 
 from apps.assistant.tools.registry import assistant_tool
 from apps.assistant.tools.spec import ToolContext
-from apps.campaigns.services import insights
 from apps.campaigns.services.board import (
     CampaignMetricsService,
     GetCampaignService,
     ListCampaignsService,
 )
+from apps.campaigns.services.overview import insights
 from apps.common.exceptions import NotFoundError
 from apps.common.permissions import Permission
 
@@ -106,6 +106,7 @@ async def campaign_stats(ctx: ToolContext, args: StatsArgs) -> dict:
         ).process()
     except Http404:
         raise NotFoundError("Campaign not found.") from None
+
     totals = {
         name: sum(getattr(row, f"{name}_count") for row in metrics) for name in COUNTS
     }

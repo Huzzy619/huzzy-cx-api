@@ -28,10 +28,12 @@ pytestmark = pytest.mark.integration
 def _console():
     cache.clear()
     email_outbox.clear()
+
     with override_settings(
         EMAIL_PROVIDER="console", FRONTEND_URL="https://app.kora.test"
     ):
         yield
+
     cache.clear()
 
 
@@ -39,6 +41,7 @@ async def _drain(event_type: str) -> list[OutboxEvent]:
     rows = [row async for row in OutboxEvent.objects.filter(event_type=event_type)]
     for row in rows:
         await dispatch_event(row.envelope())
+
     return rows
 
 
@@ -55,6 +58,7 @@ def _intent_fields(organisation, count: int, **fields) -> dict:
         currency="NGN",
         authorization_url="https://checkout.paystack.test/abc",
     )
+
     defaults.update(fields)
     return defaults
 
@@ -89,6 +93,7 @@ async def _ateam(organisation):
         await factories.MembershipFactory.create(
             organisation=organisation, user=user, role=role
         )
+
     return owner, finance, agent
 
 
@@ -146,6 +151,7 @@ async def test_invoice_ready_records_number(organisation):
 
 async def test_credits_topped_up_email(organisation):
     await _ateam(organisation)
+
     await billing_events.credits_topped_up(
         organisation=organisation,
         credits_added=5000,
@@ -153,6 +159,7 @@ async def test_credits_topped_up_email(organisation):
         reference="topup-1",
         ledger_id=organisation.id,
     )
+
     await _drain("billing.credits_topped_up")
     assert email_outbox[-1].subject.startswith("5,000 credits")
     assert "7,250" in email_outbox[-1].text
@@ -187,6 +194,7 @@ async def test_ai_messaging_notice_goes_to_owners_and_admins(organisation):
         organisation=organisation, role="admin"
     )
     await factories.MembershipFactory.create(organisation=organisation, role="agent")
+
     for percent in (80, 100):
         await billing_events.ai_messaging_allowance(
             organisation=organisation,
@@ -195,6 +203,7 @@ async def test_ai_messaging_notice_goes_to_owners_and_admins(organisation):
             used=percent * 150,
             included=15_000,
         )
+
     await _drain("billing.ai_messaging_allowance")
 
     assert _recipients() == sorted([owner.user.email, admin.user.email] * 2)
@@ -206,12 +215,14 @@ def test_unpaid_invoice_reminders_by_stage(organisation):
     recent = _intent(organisation, reference="fresh")
     three_days = _intent(organisation, reference="three", lago_invoice_id="inv_3")
     week = _intent(organisation, reference="seven", lago_invoice_id="inv_7")
+
     paid = _intent(
         organisation,
         reference="paid",
         lago_invoice_id="inv_paid",
         status=BillingPaymentIntent.Status.SUCCEEDED,
     )
+
     now = timezone.now()
     BillingPaymentIntent.objects.filter(pk=three_days.pk).update(
         created_at=now - timedelta(days=4)
@@ -221,11 +232,13 @@ def test_unpaid_invoice_reminders_by_stage(organisation):
     )
 
     assert reminder_tasks.send_unpaid_invoice_reminders() == 2
+
     dedupe_keys = set(
         MessageLog.objects.filter(
             template="billing/invoice_unpaid_reminder"
         ).values_list("dedupe_key", flat=True)
     )
+
     assert any(key.startswith("invoice-unpaid:inv_3:3") for key in dedupe_keys)
     assert any(key.startswith("invoice-unpaid:inv_7:7") for key in dedupe_keys)
     assert not any(
@@ -257,12 +270,14 @@ def test_invitation_reminder_and_expiry_notice(organisation):
             status=OrganisationMembership.Status.INVITED,
             invitation_token=f"tok-{email}",
         )
+
         OrganisationMembership.objects.filter(pk=membership.pk).update(
             invited_at=now - age
         )
 
     with override_settings(INVITATION_TTL_DAYS=7):
         assert reminder_tasks.send_invitation_reminders() == 2
+
     assert _recipients() == ["expiring@example.com", "waiting@example.com"]
 
 
@@ -273,6 +288,7 @@ def test_mfa_nudge_targets_users_without_mfa_once_a_week(organisation):
     snoozed = factories.UserFactory(email="snoozed@example.com")
     for user in (plain, secured, snoozed):
         factories.MembershipFactory(organisation=organisation, user=user)
+
     enroll_totp(secured)
     User.objects.filter(pk__in=[plain.pk, secured.pk, snoozed.pk]).update(
         created_at=now - timedelta(days=10)

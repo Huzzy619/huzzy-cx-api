@@ -21,6 +21,7 @@ async def detect(window: Window) -> list[Candidate]:
     async for row in today:
         if row.dialed_count < MIN_VOLUME:
             continue
+
         history = [
             past
             async for past in CampaignMetric.objects.filter(
@@ -30,13 +31,21 @@ async def detect(window: Window) -> list[Candidate]:
         ]
         if len(history) < 3:
             continue
+
         candidate = _check(window, row, history)
         if candidate is not None:
             found.append(candidate)
+
     return found
 
 
 def _check(window: Window, row, history) -> Candidate | None:
+    """Whether a campaign connects much less, or gets many more opt-outs, than usual.
+
+    A change must be large in points and also unusual for this campaign. The
+    connect rate is checked first, and at most one finding is returned.
+    """
+
     name = row.campaign.name
     connect = _rate(row.connected_count, row.dialed_count) or 0.0
     connects = [_rate(p.connected_count, p.dialed_count) or 0.0 for p in history]
@@ -45,6 +54,7 @@ def _check(window: Window, row, history) -> Candidate | None:
     threshold = window.threshold("campaign_health")
     drop = usual(connects) - connect
     rise = optout - usual(optouts)
+
     if drop >= MIN_POINTS and -robust_z(connect, connects, 2.0) >= threshold:
         metric, label, value, normal, change = (
             "connect_rate",
@@ -63,6 +73,7 @@ def _check(window: Window, row, history) -> Candidate | None:
         )
     else:
         return None
+
     return Candidate(
         kind="campaign_health",
         key=f"{row.campaign_id}:{metric}",

@@ -63,7 +63,9 @@ async def _decide(
     request = await load_request(request_id=request_id, organisation_id=organisation_id)
     if request.status != ActionRequest.Status.PENDING_APPROVAL:
         raise ValidationError("This action is not waiting for a decision.")
+
     _refuse_initiator(request, user_id)
+
     membership = await OrganisationMembership.objects.filter(
         organisation_id=organisation_id,
         user_id=user_id,
@@ -71,6 +73,7 @@ async def _decide(
     ).afirst()
     if membership is None:
         raise PermissionDeniedError("Approver is not a member of this organisation.")
+
     try:
         status, quorum = await _record_decision(
             request_id=request.id,
@@ -81,6 +84,7 @@ async def _decide(
         )
     except IntegrityError as exc:
         raise ValidationError("This user has already decided.") from exc
+
     await _after(
         request,
         decision=decision,
@@ -88,9 +92,11 @@ async def _decide(
         user_id=user_id,
         role=membership.role,
     )
+
     if quorum and _hra_mode() == "celery":
         await request.arefresh_from_db(fields=["status"])
         status = request.status
+
     await _tell_approvers(request, user_id=user_id)
     return {"id": str(request.id), "status": status}
 
@@ -114,22 +120,34 @@ async def _tell_approvers(request: ActionRequest, *, user_id) -> None:
 def _record_decision(
     *, request_id, user_id, role: str, decision: str, audit: DecisionAudit
 ):
+    """Record one approver's decision and say whether the action now has every approval.
+
+    The request row is locked, so two people deciding at once are handled one after
+    the other. Each required role approves once, and one person decides at most
+    once even when they hold several roles. A single rejection settles the request.
+    """
+
     request = ActionRequest.objects.select_for_update().get(pk=request_id)
     if request.status != ActionRequest.Status.PENDING_APPROVAL:
         raise ValidationError("This action is not waiting for a decision.")
+
     required = list((request.policy_snapshot or {}).get("roles") or [])
+
     granted = set(
         request.decisions.filter(
             decision=ApprovalDecision.Decision.APPROVED
         ).values_list("role", flat=True)
     )
+
     if decision == ApprovalDecision.Decision.APPROVED:
         if role not in required or role in granted:
             raise PermissionDeniedError("This role is not required for the action.")
     elif role not in required:
         raise PermissionDeniedError("This role cannot decide the action.")
+
     if request.decisions.filter(approver_id=user_id).exists():
         raise ValidationError("This user has already decided.")
+
     ApprovalDecision.objects.create(
         request=request,
         approver_id=user_id,
@@ -141,12 +159,15 @@ def _record_decision(
         step_up_method=audit.step_up_method,
         device_session_id=audit.device_session_id,
     )
+
     if decision == ApprovalDecision.Decision.REJECTED:
         request.status = ActionRequest.Status.REJECTED
         request.save(update_fields=["status", "updated_at"])
+
         from apps.actions.services.events import emit_terminal
 
         emit_terminal(request)
+
     quorum = set(required).issubset(granted | {role})
     return request.status, quorum
 
@@ -167,18 +188,33 @@ def _hra_mode() -> str:
 
 
 async def _after(request, *, decision: str, quorum: bool, user_id, role: str) -> None:
+    """Tell whatever is waiting on this action about the decision.
+
+    Ask Kora actions go back to their plan. In Celery mode the action runs here
+    once every approval is in. Otherwise the action's Temporal workflow is
+    signalled, and then the canvas run that asked for it, but only once the request
+    is settled: a canvas run waits for the outcome, not for each vote.
+
+    A missing action workflow is recovered by ``_workflow_missing``. A missing
+    canvas run has simply finished, so that is only logged.
+    """
+
     if request.origin == ActionRequest.Origin.ASK_KORA:
         await _after_plan_step(request, decision=decision, quorum=quorum)
         return
+
     if _hra_mode() == "celery":
         if decision == ApprovalDecision.Decision.REJECTED:
             return
+
         if quorum:
             await execute_action(
                 request_id=request.id,
                 organisation_id=request.organisation_id,
             )
+
         return
+
     from apps.interactions.services import temporal_bridge
 
     name = (
@@ -186,11 +222,13 @@ async def _after(request, *, decision: str, quorum: bool, user_id, role: str) ->
         if decision == ApprovalDecision.Decision.REJECTED
         else "approval.granted"
     )
+
     payload = {
         "approver_user_id": str(user_id),
         "role": role,
         "decision": decision,
     }
+
     from temporalio.service import RPCError, RPCStatusCode
 
     # The decision is already saved by now, so a failure to notify the workflow
@@ -216,10 +254,12 @@ async def _after(request, *, decision: str, quorum: bool, user_id, role: str) ->
     ) as exc:  # Temporal raises RuntimeError on connect failure
         logger.exception("approval workflow unreachable request=%s", request.id)
         raise _workflow_unreachable() from exc
+
     # A canvas run goes on only when everyone needed has said yes.
     settled = quorum or decision == ApprovalDecision.Decision.REJECTED
     if not (settled and request.workflow_run_id and _workflows_temporal()):
         return
+
     try:
         await temporal_bridge.signal_workflow(
             workflow_id=f"dagrun:{request.workflow_run_id}",
@@ -231,6 +271,7 @@ async def _after(request, *, decision: str, quorum: bool, user_id, role: str) ->
         if exc.status == RPCStatusCode.NOT_FOUND:
             logger.warning("canvas run already over request=%s", request.id)
             return
+
         logger.exception("approval signal failed request=%s", request.id)
         raise _workflow_unreachable() from exc
     except (
@@ -253,6 +294,7 @@ async def _after_plan_step(request, *, decision: str, quorum: bool) -> None:
         await ActionRequest.objects.filter(
             pk=request.id, status=ActionRequest.Status.PENDING_APPROVAL
         ).aupdate(status=ActionRequest.Status.APPROVED)
+
     plan_id = (
         await ActionRequest.objects.filter(pk=request.id)
         .values_list("plan_step__plan_id", flat=True)

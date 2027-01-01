@@ -71,8 +71,10 @@ def recent(interaction_id, limit: int = 20) -> list[dict[str, Any]]:
             "live lines unreadable interaction=%s", interaction_id, exc_info=True
         )
         return []
+
     oldest = time.time() - WINDOW_SECONDS
     lines = [json.loads(item) for item in raw]
+
     return [line for line in lines if line.get("ts", 0) >= oldest]
 
 
@@ -92,18 +94,22 @@ def keep_and_send(*, interaction_id, role: str, text: str, at: float | None):
     text = " ".join(str(text or "").split())
     if not text:
         return None
+
     line = {
         "speaker": speaker(role),
         "text": redact_result(text).value,
         "at": round(at, 1) if at is not None else None,
         "ts": time.time(),
     }
+
     append(interaction_id, line)
+
     publish(
         live_group(interaction_id),
         "transcript.delta",
         {"interaction_id": str(interaction_id), "line": line},
     )
+
     return line
 
 

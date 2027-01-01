@@ -16,9 +16,12 @@ def _line(item: dict[str, Any]) -> str:
     text = payload.get("text") if isinstance(payload, dict) else None
     if text:
         return str(text)
+
     kind = item.get("event_type") or item.get("event") or "event"
+
     if not payload:
         return f"[{kind}]"
+
     return f"[{kind}] {json.dumps(payload, default=str)[:_EVENT_CHARS]}"
 
 
@@ -31,6 +34,8 @@ def conversation_text(
     text = "\n".join(_line(item) for item in timeline or [])
     if len(text) <= max_chars:
         return text
+
     start = max_chars // 3
     end = max_chars - start
+
     return f"{text[:start]}\n[… part of the middle left out …]\n{text[-end:]}"

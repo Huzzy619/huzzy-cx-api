@@ -1,3 +1,5 @@
+"""Clears cached tools and knowledge when a source or action definition changes."""
+
 from apps.actions.models import HighRiskActionDefinition
 from apps.common.cache_layer import invalidates_on
 from apps.integrations.cache import integrations_changed

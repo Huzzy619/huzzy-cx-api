@@ -80,6 +80,7 @@ def move(row: AssistantPlan | PlanStep, to: str) -> None:
     if to not in moves.get(row.status, set()):
         kind = type(row).__name__
         raise InvalidMove(f"{kind} can't go from {row.status} to {to}.")
+
     row.status = to
 
 
@@ -94,4 +95,5 @@ def settled_status(steps: list[PlanStep]) -> str:
         return Plan.CANCELLED if not succeeded else Plan.PARTIALLY_SUCCEEDED
     if not failed:
         return Plan.SUCCEEDED
+
     return Plan.PARTIALLY_SUCCEEDED if succeeded else Plan.FAILED

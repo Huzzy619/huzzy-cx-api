@@ -3,7 +3,7 @@
 import pytest
 
 from apps.common.exceptions import ValidationError
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     create_voice_agent,
     create_voice_agent_version,
     publish_voice_agent_version,
@@ -32,6 +32,7 @@ async def test_publish_rejects_an_endpoint_no_worker_has(
 ):
     settings.VOICE_CUSTOM_ENDPOINT_IDS = ["something-else"]
     version = await _draft(organisation, contact_centre)
+
     with pytest.raises(ValidationError, match="yoruba-llm"):
         await publish_voice_agent_version(version=version)
 

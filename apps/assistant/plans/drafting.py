@@ -44,6 +44,7 @@ def args_hash(args: dict[str, Any]) -> str:
 def plan_title(descriptions: list[str]) -> str:
     if not descriptions:
         return "Plan"
+
     if len(descriptions) == 1:
         title = descriptions[0]
     elif len(descriptions) == 2:
@@ -52,6 +53,7 @@ def plan_title(descriptions: list[str]) -> str:
         )
     else:
         title = f"{descriptions[0]}, and {len(descriptions) - 1} more changes"
+
     return title[:200]
 
 
@@ -72,11 +74,13 @@ def bad_args_reason(error: ArgsError) -> str:
     kind = str(first.get("type", ""))
     if kind == "missing":
         return f"The {field} is missing. Edit this step or ask Kora to fill it in."
+
     if kind.startswith("uuid") or location and location[-1].endswith(("_id", "_ids")):
         return (
             f"Kora couldn't find that {field}. Ask Kora to pick an existing one, "
             "or leave this step out."
         )
+
     return f"The {field} isn't valid. Edit this step or ask Kora to fix it."
 
 
@@ -87,6 +91,7 @@ def model_args_error(error: ArgsError) -> str:
     for item in error.errors()[:5]:
         field = ".".join(str(part) for part in item.get("loc", ())) or "arguments"
         problems.append(f"{field}: {item.get('msg', 'not valid')}")
+
     return (
         "Not proposed: the arguments are not valid ("
         + "; ".join(problems)
@@ -108,6 +113,7 @@ def args_mistakes(calls: list[dict[str, Any]]) -> dict[str, str]:
         spec = registry.get(call["name"])
         if spec is None:
             continue
+
         raw = call.get("args") or {}
         later = [step for step in references.steps_used(raw) if step >= number]
         if later:
@@ -117,10 +123,12 @@ def args_mistakes(calls: list[dict[str, Any]]) -> dict[str, str]:
                 "first, or use a real id."
             )
             continue
+
         try:
             spec.args_model.model_validate(references.with_placeholders(raw)[0])
         except ArgsError as error:
             mistakes[str(call["id"])] = model_args_error(error)
+
     return mistakes
 
 
@@ -138,7 +146,9 @@ async def preview_step(
             "status": PlanStep.Status.BLOCKED,
             "blocked_reason": "You don't have access to make this change.",
         }
+
     filled, placeholders = references.with_placeholders(raw)
+
     try:
         args = spec.args_model.model_validate(filled)
     except ArgsError as error:
@@ -149,9 +159,11 @@ async def preview_step(
             "status": PlanStep.Status.BLOCKED,
             "blocked_reason": bad_args_reason(error),
         }
+
     # Steps that use an earlier step's result keep the token until they run.
     stored = references.restore(args.model_dump(mode="json"), placeholders)
     ctx = ToolContext(principal=principal, scope=scope, timezone=timezone_name)
+
     try:
         preview: Preview = await spec.write.dry_run(ctx, args)
     except StepBlocked as blocked:
@@ -162,6 +174,7 @@ async def preview_step(
             "status": PlanStep.Status.BLOCKED,
             "blocked_reason": str(blocked),
         }
+
     return {
         "args": stored,
         "description": preview.description,
@@ -201,6 +214,7 @@ def _save_plan(
         rationale=_MARKDOWN.sub("", rationale)[:1000],
         expires_at=timezone.now() + PLAN_TTL,
     )
+
     PlanStep.objects.bulk_create(
         PlanStep(
             plan=plan,
@@ -236,6 +250,7 @@ async def draft_steps(
         spec = registry.get(call["name"])
         if spec is None:
             continue
+
         fields = await preview_step(spec, principal, timezone_name, call["args"] or {})
         risk = spec.write.risk if spec.write else "low"
         steps.append(
@@ -255,6 +270,7 @@ async def draft_steps(
                 ),
             }
         )
+
     return steps
 
 
@@ -276,7 +292,9 @@ async def draft_plan(
         return existing
     if len(calls) > MAX_STEPS:
         raise PlanTooLarge(f"A plan can have at most {MAX_STEPS} steps.")
+
     steps = await draft_steps(principal, timezone_name, calls)
+
     try:
         return await _save_plan(
             organisation_id=principal.organisation_id,

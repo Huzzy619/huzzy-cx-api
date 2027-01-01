@@ -46,4 +46,5 @@ def watched() -> list[str]:
             live.append(interaction_id)
         else:
             redis.srem(WATCHED, interaction_id)
+
     return live

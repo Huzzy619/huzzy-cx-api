@@ -27,6 +27,12 @@ router = Router(tags=["support-cases"], auth=UniversalAuthBearer())
 async def list_cases(
     request, status: SupportCaseStatus | None = None, customer_id: UUID | None = None
 ):
+    """Support cases, by status or customer.
+
+    Used by: the public API, with an API key. No app screen; the console shows the
+    same records under Tickets.
+    """
+
     return support_cases.cases_for(
         organisation_id=request.auth.organisation_id,
         status=status or "",
@@ -37,6 +43,12 @@ async def list_cases(
 @router.get("/{case_id}", response=CaseOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def get_case(request, case_id: UUID):
+    """One support case.
+
+    Used by: the public API, with an API key. No app screen; the console shows the
+    same records under Tickets.
+    """
+
     try:
         return await support_cases.get_case(
             organisation_id=request.auth.organisation_id, case_id=case_id
@@ -48,6 +60,11 @@ async def get_case(request, case_id: UUID):
 @router.post("", response={201: CaseOut})
 @require_permission(Permission.INTERACTIONS_ACTION)
 async def open_case(request, payload: CaseCreate):
+    """Open a support case for a customer.
+
+    Used by: no app screen; the console raises tickets instead.
+    """
+
     try:
         row = await support_cases.open_case(
             organisation_id=request.auth.organisation_id,
@@ -58,12 +75,18 @@ async def open_case(request, payload: CaseCreate):
         )
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, row
 
 
 @router.patch("/{case_id}", response=CaseOut)
 @require_permission(Permission.INTERACTIONS_ACTION)
 async def update_case(request, case_id: UUID, payload: CaseUpdate):
+    """Change a support case. Only the fields sent are changed.
+
+    Used by: no app screen; the console shows the same records under Tickets.
+    """
+
     try:
         return await support_cases.update_case(
             organisation_id=request.auth.organisation_id,

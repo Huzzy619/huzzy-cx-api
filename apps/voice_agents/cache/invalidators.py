@@ -1,3 +1,5 @@
+"""Clears cached agent settings when an agent or one of its versions changes."""
+
 from apps.common.cache_layer import invalidates_on
 from apps.voice_agents.cache import voice_agents_changed
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion

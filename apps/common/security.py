@@ -74,6 +74,7 @@ def require_permission(*permissions: str) -> Callable[[Any], Any]:
             return func(request, *args, **kwargs)
 
         sync_wrapper.required_permissions = permissions  # type: ignore[attr-defined]
+
         return sync_wrapper
 
     return decorator
@@ -92,9 +93,11 @@ class AsyncHttpBearer(HttpBearer):
         auth_value = request.headers.get(self.header)
         if not auth_value:
             return None
+
         parts = auth_value.split(" ")
         if parts[0].lower() != self.openapi_scheme:
             return None
+
         return await self.authenticate(request, " ".join(parts[1:]))
 
     async def authenticate(self, request, token: str):  # pragma: no cover
@@ -124,6 +127,7 @@ class UniversalAuthBearer(AsyncHttpBearer):
 
         if token.startswith("kora_") and not self.allow_api_keys:
             return None
+
         try:
             if token.startswith("kora_"):
                 context = await self._authenticate_api_key(token)
@@ -135,11 +139,23 @@ class UniversalAuthBearer(AsyncHttpBearer):
 
                 await record_api_outcome(401)
             return None
+
         require_path_organisation(request, context.organisation_id)
         request.security_context = context
+
         return context
 
     async def _authenticate_jwt(self, token: str) -> SecurityContext:
+        """Turn an access token into the caller's identity and permissions.
+
+        Tokens made for one purpose (the MFA step, the voice worker, connected apps)
+        are refused, even though they are validly signed.
+
+        Membership is looked up on every request, through a short cache, so removing
+        someone works before their token expires. Permissions are the token's scopes
+        cut down to what the role allows today, so an old token cannot keep rights the
+        role has lost.
+        """
 
         from apps.identity.cache import (
             membership_snapshot_cache,
@@ -169,6 +185,7 @@ class UniversalAuthBearer(AsyncHttpBearer):
             )
             if not account or account["organisation_id"] != str(org_id):
                 raise PermissionDenied("Service account is not active.")
+
             return SecurityContext(
                 user_id=None,
                 organisation_id=str(org_id),
@@ -194,6 +211,7 @@ class UniversalAuthBearer(AsyncHttpBearer):
             raise PermissionDenied(
                 "User is not an active member of the designated organisation."
             )
+
         if not membership["organisation_active"]:
             raise PermissionDenied("Organisation is not active.")
 
@@ -216,7 +234,7 @@ class UniversalAuthBearer(AsyncHttpBearer):
         )
 
     async def _authenticate_api_key(self, token: str) -> SecurityContext:
-        from apps.billing.services.entitlements import require_plan_entitlement
+        from apps.billing.services.plans.entitlements import require_plan_entitlement
         from apps.developer.models import APIKey
         from apps.identity.cache import api_key_snapshot_cache
 
@@ -228,6 +246,7 @@ class UniversalAuthBearer(AsyncHttpBearer):
             raise PermissionDenied("API key expired.")
         if not api_key["organisation_active"]:
             raise PermissionDenied("Organisation is not active.")
+
         await require_plan_entitlement(
             organisation_id=api_key["organisation_id"],
             entitlement="developer_api",
@@ -260,6 +279,7 @@ def _expires_at(payload: dict):
     raw = payload.get("exp")
     if raw is None:
         return None
+
     return datetime.fromtimestamp(int(raw), tz=UTC)
 
 
@@ -286,4 +306,5 @@ async def resolve_security_context_from_token(
     )
     if context is None:
         raise TokenError("Invalid or expired authentication token.")
+
     return context

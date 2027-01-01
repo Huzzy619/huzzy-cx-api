@@ -46,6 +46,7 @@ async def _client(organisation, role="agent"):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return user, AuthenticatedTestAsyncClient(token=token)
 
 
@@ -59,6 +60,7 @@ async def _whatsapp(organisation, contact_centre, channel_connection, *, open_wi
         name="WA",
         status=MessagingChannel.Status.ACTIVE,
     )
+
     interaction = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -70,6 +72,7 @@ async def _whatsapp(organisation, contact_centre, channel_connection, *, open_wi
         is_simulation=True,
         metadata={"messaging_channel_id": str(channel.id)},
     )
+
     now = timezone.now()
     await ConversationSession.objects.acreate(
         organisation=organisation,
@@ -81,6 +84,7 @@ async def _whatsapp(organisation, contact_centre, channel_connection, *, open_wi
         if open_window
         else now - timedelta(minutes=5),
     )
+
     await Message.objects.acreate(
         organisation=organisation,
         interaction=interaction,
@@ -89,9 +93,11 @@ async def _whatsapp(organisation, contact_centre, channel_connection, *, open_wi
         body="My card was declined",
         status=Message.Status.RECEIVED,
     )
+
     await MessageTemplate.objects.acreate(
         organisation=organisation, channel=channel, name="follow_up", locale="en"
     )
+
     return interaction
 
 
@@ -130,6 +136,7 @@ async def test_agent_reply_inside_the_window_is_stored_and_announced(
             f"/api/v1/{organisation.id}/interactions/{interaction.id}/messages",
             json={"body": "Let me check that for you", "idempotency_key": "k1"},
         )
+
     assert response.status_code == 200, response.content
     assert response.json()["status"] == "sent"
     sent = await Message.objects.aget(interaction=interaction, direction="outbound")
@@ -145,11 +152,13 @@ async def test_free_form_is_blocked_once_the_window_closes_but_templates_send(
     )
     _, client = await _client(organisation)
     url = f"/api/v1/{organisation.id}/interactions/{interaction.id}/messages"
+
     with patch("apps.agents.services.desk_messaging.publish_workspace_frame"):
         blocked = await client.post(url, json={"body": "Hello again"})
         assert blocked.status_code == 400
         assert "24-hour" in blocked.json()["detail"]
         templated = await client.post(url, json={"template_name": "follow_up"})
+
     assert templated.status_code == 200, templated.content
     convo = await client.get(
         f"/api/v1/{organisation.id}/interactions/{interaction.id}/conversation"

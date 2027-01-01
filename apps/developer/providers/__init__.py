@@ -35,6 +35,7 @@ def _selected() -> tuple[str, str]:
 def get_webhook_provider() -> WebhookDispatcher:
     if _override is not None:
         return _override
+
     class_path, _ = _selected()
     return import_string(class_path)()
 
@@ -42,5 +43,6 @@ def get_webhook_provider() -> WebhookDispatcher:
 def webhooks_configured() -> bool:
     if _override is not None:
         return True
+
     _, credential_setting = _selected()
     return bool(getattr(settings, credential_setting, ""))

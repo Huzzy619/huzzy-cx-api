@@ -7,7 +7,7 @@ import pytest
 from django.test import override_settings
 
 from apps.workflows.models import WorkflowDefinition
-from apps.workflows.services import explain as explain_module
+from apps.workflows.services.checks import explain as explain_module
 from apps.workflows.services.publish import check_document
 from apps.workflows.tests.integration.test_publish_checks import _with
 from apps.workflows.tests.integration.test_s12_workflows import _edge, _graph, _node
@@ -56,6 +56,7 @@ async def test_a_queue_saved_under_the_wrong_name_is_one_problem_with_one_fix(
     (problem,) = await _problems(organisation, document)
 
     assert problem["title"] == "Customers handed over here would reach nobody"
+
     assert problem["actions"] == [
         {
             "kind": "set",
@@ -73,6 +74,7 @@ async def test_a_queue_that_cannot_be_used_is_never_offered(db, organisation, wh
         if why == "another workspace"
         else organisation
     )
+
     centre = await factories.ContactCentreFactory.create(organisation=owner)
     queue = await factories.QueueFactory.create(
         organisation=owner,
@@ -80,6 +82,7 @@ async def test_a_queue_that_cannot_be_used_is_never_offered(db, organisation, wh
         name="Secret",
         is_active=why != "switched off",
     )
+
     saved = "old" if why == "gone" else str(queue.id)
 
     found = await _problems(organisation, _with(_node("s", "human", queue_id=saved)))

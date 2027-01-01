@@ -43,6 +43,7 @@ def member(db):
     organisation = factories.OrganisationFactory()
     user = factories.UserFactory()
     factories.MembershipFactory(organisation=organisation, user=user)
+
     return user, organisation
 
 
@@ -97,6 +98,7 @@ async def test_token_cannot_select_foreign_organisation(member):
 async def test_logout_revokes_refresh_sessions(member):
     user, organisation = member
     token = await _token(user, organisation)
+
     # Seed a refresh session so logout has something to revoke.
     await UserSessionToken.objects.acreate(
         user=user,

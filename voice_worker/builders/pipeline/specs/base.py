@@ -31,6 +31,7 @@ class ProviderSpec[R, P](ABC):
     def api_key(self, settings: WorkerSettings) -> dict[str, str]:
         if not self.api_key_field:
             return {}
+
         value = getattr(settings, self.api_key_field, "")
         # Unset: the plugin reads its own environment variable.
         return {"api_key": value} if value else {}
@@ -39,9 +40,12 @@ class ProviderSpec[R, P](ABC):
         self, model: str, language: str | None, *, provider: str | None = None
     ) -> dict[str, str]:
         """The language, only for models that take it as an option."""
+
         if not language:
             return {}
+
         owner = provider or self.provider
         if not has_feature(self.layer, owner, model, "language_param"):
             return {}
+
         return {"language": language}

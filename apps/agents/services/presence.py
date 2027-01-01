@@ -21,12 +21,14 @@ from apps.workforce.repositories import agent_profile_repository
 async def resolve_agent(*, organisation_id, user_id, role: str | None) -> AgentProfile:
     if role not in {"agent", "supervisor"}:
         raise HttpError(403, "No agent profile for this user.")
+
     agent = await agent_profile_repository.afor_principal(
         organisation_id=organisation_id,
         user_id=user_id,
     )
     if agent is None:
         raise HttpError(403, "No agent profile for this user.")
+
     return agent
 
 
@@ -39,6 +41,7 @@ async def presence_read(agent: AgentProfile, device_session_id=None) -> dict:
     active = await get_active_interactions(
         organisation_id=agent.organisation_id, agent_id=agent.id
     )
+
     return {
         "status": status.value,
         "active_interactions": active,
@@ -105,19 +108,23 @@ class UpdatePresenceService(_PrincipalService):
 
     async def process(self, *args: Any, **kwargs: Any) -> dict:
         agent = await self.agent()
+
         try:
             requested = PresenceStatus(self.status)
         except ValueError as exc:
             raise HttpError(422, "Invalid presence status.") from exc
+
         effective = effective_status(requested=requested, agent_enabled=agent.is_active)
         if effective is not PresenceStatus.OFFLINE:
             await self.record(agent)
+
         await set_presence(
             organisation_id=agent.organisation_id,
             agent_id=agent.id,
             status=effective,
             ttl_seconds=self.ttl_seconds,
         )
+
         from apps.agents.broadcast import broadcast_agent_event
 
         await broadcast_agent_event(
@@ -131,6 +138,7 @@ class UpdatePresenceService(_PrincipalService):
                 ),
             },
         )
+
         return await self.read(agent)
 
 
@@ -142,6 +150,7 @@ class HeartbeatPresenceService(_PrincipalService):
             is not PresenceStatus.OFFLINE
         ):
             await self.record(agent)
+
         await touch_presence(organisation_id=agent.organisation_id, agent_id=agent.id)
         return await self.read(agent)
 
@@ -163,6 +172,7 @@ class OverridePresenceService(BaseService):
         )
         if agent is None:
             raise HttpError(404, "Agent not found.")
+
         requested = PresenceStatus(self.status)
         before = await get_presence(
             organisation_id=agent.organisation_id, agent_id=agent.id
@@ -171,6 +181,7 @@ class OverridePresenceService(BaseService):
         await set_presence(
             organisation_id=agent.organisation_id, agent_id=agent.id, status=effective
         )
+
         await broadcast_agent_event(
             organisation_id=agent.organisation_id,
             agent_id=agent.id,
@@ -182,4 +193,5 @@ class OverridePresenceService(BaseService):
                 ),
             },
         )
+
         return {"before": before.value, "after": effective.value}

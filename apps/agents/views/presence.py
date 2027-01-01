@@ -25,11 +25,21 @@ def _principal(request) -> dict:
 
 @router.get("/presence", response=PresenceRead)
 async def get_agent_presence(request):
+    """Whether the signed-in person is available for work.
+
+    Used by: mobile Desk.
+    """
+
     return await GetPresenceService(**_principal(request)).process()
 
 
 @router.put("/presence", response=PresenceRead)
 async def put_agent_presence(request, payload: PresenceStatusInput):
+    """Go available, busy or away. It lapses if the app stops sending heartbeats.
+
+    Used by: web availability control in the header and Omnichannel; mobile Desk.
+    """
+
     return await UpdatePresenceService(
         **_principal(request),
         status=payload.status,
@@ -39,4 +49,9 @@ async def put_agent_presence(request, payload: PresenceStatusInput):
 
 @router.post("/presence/heartbeat", response=PresenceRead)
 async def post_presence_heartbeat(request):
+    """Say the person is still here, so their availability doesn't lapse.
+
+    Used by: web availability control, on a timer; mobile Desk, on a timer.
+    """
+
     return await HeartbeatPresenceService(**_principal(request)).process()

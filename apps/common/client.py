@@ -47,6 +47,7 @@ def parse_client_header(value: str | None) -> ClientInfo:
     match = _HEADER_RE.match((value or "").strip())
     if not match or match["kind"] != "mobile" or match["platform"] not in _PLATFORMS:
         return WEB_CLIENT
+
     return ClientInfo(
         kind="mobile", version=match["version"], platform=match["platform"]
     )
@@ -61,6 +62,7 @@ def client_for(request) -> ClientInfo:
     client = getattr(request, "client", None)
     if isinstance(client, ClientInfo):
         return client
+
     return parse_client_header(getattr(request, "headers", {}).get(CLIENT_HEADER))
 
 
@@ -69,6 +71,7 @@ def device_id_for(request) -> str | None:
 
     if not client_for(request).is_mobile:
         return None
+
     value = (getattr(request, "headers", {}).get(DEVICE_ID_HEADER) or "").strip()
     return value if _DEVICE_ID_RE.match(value) else None
 
@@ -82,9 +85,11 @@ def upgrade_required(client: ClientInfo) -> dict | None:
 
     if not client.is_mobile or not client.version or not client.platform:
         return None
+
     minimum = (getattr(settings, "MOBILE_MIN_VERSION", {}) or {}).get(client.platform)
     if not minimum or version_tuple(client.version) >= version_tuple(minimum):
         return None
+
     store_url = (getattr(settings, "MOBILE_STORE_URLS", {}) or {}).get(
         client.platform, ""
     )
@@ -103,6 +108,7 @@ class ClientMiddleware(_DualModeMiddleware):
         request.client = parse_client_header(request.headers.get(CLIENT_HEADER))
         if request.path.startswith(_UPGRADE_EXEMPT):
             return None
+
         body = upgrade_required(request.client)
         return JsonResponse(body, status=426) if body else None
 

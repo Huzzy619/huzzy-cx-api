@@ -46,8 +46,10 @@ async def my_notifications(ctx: ToolContext, args: InboxArgs) -> dict:
     rows = await ListInboxService(
         organisation_id=ctx.organisation_id, user_id=ctx.user_id
     ).process()
+
     if args.unread_only:
         rows = rows.filter(read_at__isnull=True)
+
     return {
         "items": [
             {
@@ -143,7 +145,9 @@ async def audit_search(ctx: ToolContext, args: AuditArgs) -> dict:
         resource_type=args.resource_type,
         actor_id=str(args.actor_id) if args.actor_id else "",
     )
+
     labels = await actor_labels({row.actor_id for row in rows})
+
     return periods.describe(frm, to) | {
         "items": [
             {

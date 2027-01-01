@@ -122,6 +122,7 @@ class BaseCacheRepository[T]:
     async def _aentry_key(self, ident: object, scope_id: object) -> str:
         if self.generation is None:
             return self.key(ident, scope_id=scope_id)
+
         generation = await self.acurrent_generation(scope_id)
         return self.key(ident, scope_id=scope_id, generation=generation)
 
@@ -138,11 +139,13 @@ class BaseCacheRepository[T]:
     def _guard(self, operation: Callable[[], Any], default: Any = None) -> Any:
         if not self._usable():
             return default
+
         try:
             result = operation()
         except Exception as error:  # noqa: BLE001 - the cache must never fail a request
             metrics.breaker.failed(self.domain, error)
             return default
+
         metrics.breaker.succeeded()
         return result
 
@@ -151,11 +154,13 @@ class BaseCacheRepository[T]:
     ) -> Any:
         if not self._usable():
             return default
+
         try:
             result = await operation()
         except Exception as error:  # noqa: BLE001 - the cache must never fail a request
             metrics.breaker.failed(self.domain, error)
             return default
+
         metrics.breaker.succeeded()
         return result
 
@@ -170,6 +175,7 @@ class BaseCacheRepository[T]:
             if value is None:
                 backend.add(gen_key, _fresh_generation(), GENERATION_TTL)
                 value = backend.get(gen_key)
+
             return int(value)
 
         return self._guard(read, default=_fresh_generation())
@@ -183,6 +189,7 @@ class BaseCacheRepository[T]:
             if value is None:
                 await backend.aadd(gen_key, _fresh_generation(), GENERATION_TTL)
                 value = await backend.aget(gen_key)
+
             return int(value)
 
         return await self._aguard(read, default=_fresh_generation())
@@ -289,6 +296,7 @@ class BaseCacheRepository[T]:
         idents = list(idents)
         entry_keys = [self._entry_key(ident, scope_id) for ident in idents]
         raws = self._guard(lambda: self.backend.get_many(entry_keys), default=[])
+
         return self._found(idents, raws)
 
     async def aget_many(
@@ -299,6 +307,7 @@ class BaseCacheRepository[T]:
         raws = await self._aguard(
             lambda: self.backend.aget_many(entry_keys), default=[]
         )
+
         return self._found(idents, raws)
 
     def _found(self, idents: list, raws: list) -> dict:
@@ -307,6 +316,7 @@ class BaseCacheRepository[T]:
             envelope = self._decode(raw)
             if envelope is not None and not envelope.missing:
                 found[ident] = envelope.value
+
         return found
 
     def set_many(
@@ -323,6 +333,7 @@ class BaseCacheRepository[T]:
             )
             for ident, value in values.items()
         }
+
         self._guard(lambda: self.backend.set_many(encoded, ttl))
 
     async def aset_many(
@@ -339,6 +350,7 @@ class BaseCacheRepository[T]:
             )
             for ident, value in values.items()
         }
+
         await self._aguard(lambda: self.backend.aset_many(encoded, ttl))
 
     def delete(self, ident: object = None, *, scope_id: object = None) -> None:
@@ -403,17 +415,30 @@ class BaseCacheRepository[T]:
         scope_id: object = None,
         ttl: int | None = None,
     ) -> T:
+        """Return the cached value, building it at most once at a time.
+
+        One process takes a lease and builds while the others wait for it. If the wait
+        runs out they build their own copy, so a stuck builder cannot block everyone.
+
+        A value close to expiry is rebuilt early by a single caller while the others
+        keep using it, which avoids a rush when it expires. If the cache itself is
+        down, the value is just built.
+        """
+
         if not self._usable():
             return self._produce(builder)
+
         key = self._entry_key(ident, scope_id)
         envelope = self._read(key)
         if envelope is not None:
             if not self._refresh_early(envelope):
                 metrics.lookup(self.domain, "negative" if envelope.missing else "hit")
                 return envelope.value
+
             token = self._take_lease(key)
             if not isinstance(token, str):
                 return envelope.value
+
             metrics.refreshed(self.domain)
             return self._build_and_store(builder, key, token, ttl)
 
@@ -421,11 +446,14 @@ class BaseCacheRepository[T]:
         token = self._take_lease(key)
         if token is _UNAVAILABLE:
             return self._produce(builder)
+
         if token is None:
             envelope = self._wait_for_other_build(key)
             if envelope is not None:
                 return envelope.value
+
             return self._produce(builder)
+
         return self._build_and_store(builder, key, token, ttl)
 
     async def aget_or_build(
@@ -440,15 +468,18 @@ class BaseCacheRepository[T]:
 
         if not self._usable():
             return await self._aproduce(builder)
+
         key = await self._aentry_key(ident, scope_id)
         envelope = await self._aread(key)
         if envelope is not None:
             if not self._refresh_early(envelope):
                 metrics.lookup(self.domain, "negative" if envelope.missing else "hit")
                 return envelope.value
+
             token = await self._atake_lease(key)
             if not isinstance(token, str):
                 return envelope.value
+
             metrics.refreshed(self.domain)
             return await self._abuild_and_store(builder, key, token, ttl)
 
@@ -456,11 +487,14 @@ class BaseCacheRepository[T]:
         token = await self._atake_lease(key)
         if token is _UNAVAILABLE:
             return await self._aproduce(builder)
+
         if token is None:
             envelope = await self._await_other_build(key)
             if envelope is not None:
                 return envelope.value
+
             return await self._aproduce(builder)
+
         return await self._abuild_and_store(builder, key, token, ttl)
 
     def _produce(self, builder: Builder) -> Any:
@@ -474,6 +508,7 @@ class BaseCacheRepository[T]:
 
         if envelope.missing or envelope.build_seconds <= 0:
             return False
+
         nudge = (
             -envelope.build_seconds
             * self.early_refresh_beta
@@ -490,6 +525,7 @@ class BaseCacheRepository[T]:
         )
         if taken is _UNAVAILABLE:
             return _UNAVAILABLE
+
         return token if taken else None
 
     async def _atake_lease(self, key: str) -> Any:
@@ -501,17 +537,20 @@ class BaseCacheRepository[T]:
         )
         if taken is _UNAVAILABLE:
             return _UNAVAILABLE
+
         return token if taken else None
 
     def _build_and_store(
         self, builder: Builder, key: str, token: str, ttl: int | None
     ) -> Any:
         started = time.perf_counter()
+
         try:
             value = self._produce(builder)
         except BaseException:
             self._guard(lambda: self.backend.delete(keys.lease_key(key)))
             raise
+
         envelope = self._finished(value, started, ttl)
         raw = self.serializer.dumps(envelope)
         lifetime = max(1, round(envelope.expires_at - time.time()))
@@ -520,17 +559,20 @@ class BaseCacheRepository[T]:
                 key, raw, lifetime, keys.lease_key(key), token
             )
         )
+
         return value
 
     async def _abuild_and_store(
         self, builder: Builder, key: str, token: str, ttl: int | None
     ) -> Any:
         started = time.perf_counter()
+
         try:
             value = await self._aproduce(builder)
         except BaseException:
             await self._aguard(lambda: self.backend.adelete(keys.lease_key(key)))
             raise
+
         envelope = self._finished(value, started, ttl)
         raw = self.serializer.dumps(envelope)
         lifetime = max(1, round(envelope.expires_at - time.time()))
@@ -539,13 +581,16 @@ class BaseCacheRepository[T]:
                 key, raw, lifetime, keys.lease_key(key), token
             )
         )
+
         return value
 
     def _finished(self, value: Any, started: float, ttl: int | None) -> Envelope:
         seconds = time.perf_counter() - started
         metrics.built(self.domain, seconds)
+
         if value is None:
             return Envelope(None, time.time() + self.negative_ttl, missing=True)
+
         return Envelope(value, time.time() + self._ttl(ttl), build_seconds=seconds)
 
     def _wait_for_other_build(self, key: str) -> Envelope | None:
@@ -556,6 +601,7 @@ class BaseCacheRepository[T]:
             if envelope is not None:
                 metrics.lease_waited(self.domain, "served")
                 return envelope
+
         metrics.lease_waited(self.domain, "timed_out")
         return None
 
@@ -567,6 +613,7 @@ class BaseCacheRepository[T]:
             if envelope is not None:
                 metrics.lease_waited(self.domain, "served")
                 return envelope
+
         metrics.lease_waited(self.domain, "timed_out")
         return None
 
@@ -644,9 +691,11 @@ class BaseCacheRepository[T]:
         if raw is not None:
             metrics.lookup(self.domain, "hit")
             return int(raw)
+
         metrics.lookup(self.domain, "miss")
         count = int(await _call(builder))
         await self._aguard(lambda: self.backend.aadd(key, count, self._ttl(ttl)))
+
         return count
 
     def delete_counter(self, ident: object = None, *, scope_id: object = None) -> None:
@@ -663,6 +712,7 @@ class BaseCacheRepository[T]:
                 f"{type(self).__name__}: the {self.backend.name} backend "
                 "has no hashes or sets."
             )
+
         return self.backend
 
     def hget(self, field: str, ident: object = None, *, scope_id: object = None) -> Any:
@@ -874,6 +924,7 @@ class BaseCacheRepository[T]:
             ),
             default=[],
         )
+
         return [_text(member) for member in raw]
 
     async def azrange_by_score(
@@ -895,6 +946,7 @@ class BaseCacheRepository[T]:
             ),
             default=[],
         )
+
         return [_text(member) for member in raw]
 
     def zrem(
@@ -923,6 +975,7 @@ class BaseCacheRepository[T]:
         with redis.pipeline(transaction=False) as raw:
             pipe = CachePipeline(self, raw)
             yield pipe
+
             if pipe.queued:
                 self._guard(raw.execute)
 
@@ -932,6 +985,7 @@ class BaseCacheRepository[T]:
         async with redis.pipeline(transaction=False) as raw:
             pipe = CachePipeline(self, raw)
             yield pipe
+
             if pipe.queued:
                 await self._aguard(raw.execute)
 
@@ -966,12 +1020,14 @@ class CachePipeline:
         raw = self.repository.serializer.dumps(_envelope(value, ttl))
         self.raw.set(self._key(ident, scope_id), raw, ex=ttl)
         self.queued += 1
+
         return self
 
     def delete(self, ident: object = None, *, scope_id: object = None):
         key = self._key(ident, scope_id)
         self.raw.unlink(key, keys.lease_key(key))
         self.queued += 1
+
         return self
 
     def incrby(
@@ -986,6 +1042,7 @@ class CachePipeline:
         self.raw.incrby(key, delta)
         self.raw.expire(key, self.repository._ttl(ttl), nx=True)
         self.queued += 1
+
         return self
 
     def hset_many(
@@ -1003,6 +1060,7 @@ class CachePipeline:
         )
         self._expire(key, ttl)
         self.queued += 1
+
         return self
 
     def hincrby(
@@ -1018,6 +1076,7 @@ class CachePipeline:
         self.raw.hincrby(key, field, delta)
         self._expire(key, ttl)
         self.queued += 1
+
         return self
 
     def sadd(
@@ -1031,6 +1090,7 @@ class CachePipeline:
         self.raw.sadd(key, *map(str, members))
         self._expire(key, ttl)
         self.queued += 1
+
         return self
 
     def zadd(
@@ -1045,6 +1105,7 @@ class CachePipeline:
         self.raw.zadd(key, {str(member): score for member, score in scores.items()})
         self._expire(key, ttl)
         self.queued += 1
+
         return self
 
 
@@ -1066,4 +1127,5 @@ async def _call(builder: Builder) -> Any:
     result = builder()
     if inspect.isawaitable(result):
         return await result
+
     return result

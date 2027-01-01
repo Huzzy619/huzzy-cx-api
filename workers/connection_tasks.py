@@ -14,12 +14,15 @@ def read_people(connection_id: str) -> str:
     lock = f"crm-read:{connection_id}"
     if not cache.add(lock, 1, timeout=330):
         return "already_reading"
+
     try:
         result = async_to_sync(read)(connection_id)
     finally:
         cache.delete(lock)
+
     if result == "more":
         read_people.delay(connection_id)
+
     return result
 
 
@@ -31,6 +34,7 @@ def read_everyones_people() -> int:
     for connection_id in connection_ids:
         # Dropped if it waits too long: the next round covers it.
         read_people.apply_async((connection_id,), expires=240)
+
     return len(connection_ids)
 
 
@@ -52,4 +56,5 @@ def add_due_conversations() -> int:
     record_ids = async_to_sync(due_records)()
     for record_id in record_ids:
         add_conversation.delay(record_id)
+
     return len(record_ids)

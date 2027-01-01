@@ -6,7 +6,7 @@ from ninja import Router
 
 from apps.common.permissions import Permission
 from apps.common.security import UniversalAuthBearer, require_permission
-from apps.interactions.services.analytics import (
+from apps.interactions.services.reading.analytics import (
     AgentPerformanceService,
     AgentsAnalyticsService,
     AnalyticsSummaryService,
@@ -27,6 +27,12 @@ async def get_summary(
     mode: str = "real",
     voice_agent_id: UUID | None = None,
 ):
+    """Headline totals for a period, next to the period before it when ``compare`` is
+    on.
+
+    Used by: web Overview and Reports.
+    """
+
     return await AnalyticsSummaryService(
         organisation_id=request.auth.organisation_id,
         frm=request.GET.get("from") or from_,
@@ -47,6 +53,11 @@ async def get_escalation_reasons(
     mode: str = "real",
     voice_agent_id: UUID | None = None,
 ):
+    """Why AI agents handed conversations to people, most common first.
+
+    Used by: web Overview.
+    """
+
     return await EscalationReasonsService(
         organisation_id=request.auth.organisation_id,
         frm=request.GET.get("from"),
@@ -62,6 +73,11 @@ async def get_escalation_reasons(
 async def get_agents(
     request, to: str | None = None, include_simulation: bool = False, mode: str = "real"
 ):
+    """Results for each AI agent over a period.
+
+    Used by: web Overview and Voice agents; mobile Agents.
+    """
+
     return await AgentsAnalyticsService(
         organisation_id=request.auth.organisation_id,
         frm=request.GET.get("from"),
@@ -80,7 +96,10 @@ async def get_agent_performance(
     include_simulation: bool = False,
     mode: str = "real",
 ):
-    """STUDIO-50: the fleet metrics for one agent, split by version."""
+    """STUDIO-50: the fleet metrics for one agent, split by version.
+
+    Used by: web Agent Studio > Performance and Versions; mobile agent page.
+    """
 
     return await AgentPerformanceService(
         organisation_id=request.auth.organisation_id,

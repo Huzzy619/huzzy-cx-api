@@ -12,7 +12,7 @@ from voice_worker.builders.pipeline import (
     TTSBuilder,
     TurnHandlingBuilder,
 )
-from voice_worker.builders.pipeline.vad import build_vad
+from voice_worker.builders.pipeline.components.vad import build_vad
 from voice_worker.builders.utils import resolve_language, resolve_user_away_timeout
 from voice_worker.config.capabilities import resolve_capabilities
 from voice_worker.config.constants import MAX_TOOL_STEPS
@@ -52,4 +52,5 @@ class SessionBuilder:
             # The model actually built: after a fallback it is not the configured one.
             f"{getattr(llm, 'provider', '')}/{getattr(llm, 'model', '')}",
         )
+
         return AgentSession(**session_kwargs)

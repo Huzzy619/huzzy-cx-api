@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from apps.billing.lago_client import get_lago_client, lago_configured
 from apps.billing.models import BillingCustomerLink
-from apps.billing.services.credits import get_or_create_wallet
+from apps.billing.services.wallet.credits import get_or_create_wallet
 from apps.common.exceptions import KoraError
 from apps.interactions.models import Interaction
 from apps.organisations.models import Organisation
@@ -41,7 +41,9 @@ async def billing_summary(*, organisation: Organisation) -> dict:
         .annotate(n=Count("id"))
         .order_by("-n")
     ]
+
     threshold = settings.BILLING_LOW_BALANCE_THRESHOLD
+
     return {
         "balance": wallet.balance,
         "low_balance": wallet.balance < threshold,
@@ -57,6 +59,7 @@ async def list_invoices(*, organisation: Organisation) -> dict:
     ).afirst()
     if not lago_configured() or link is None:
         return {"available": False, "items": []}
+
     try:
         async with get_lago_client() as client:
             body = await client.list_invoices(
@@ -66,6 +69,7 @@ async def list_invoices(*, organisation: Organisation) -> dict:
     except KoraError:
         logger.warning("Lago invoices unavailable", exc_info=True)
         return {"available": False, "items": []}
+
     return {
         "available": True,
         "items": [_invoice(row) for row in body.get("invoices", [])],

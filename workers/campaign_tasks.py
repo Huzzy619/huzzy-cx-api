@@ -9,7 +9,7 @@ outcome.
 
 from asgiref.sync import async_to_sync
 
-from apps.campaigns.services.dialler import (
+from apps.campaigns.services.dialling.facade import (
     drive_dialling,
     reconcile_dial_for_interaction,
 )
@@ -43,6 +43,7 @@ def reconcile_dial_attempts(interaction_id: str, event_type: str) -> list[str] |
 
     if not Interaction.objects.filter(pk=interaction_id).exists():
         return None
+
     return reconcile_dial_for_interaction.sync(
         interaction_id=interaction_id, event_type=event_type
     )

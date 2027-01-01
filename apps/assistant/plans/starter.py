@@ -28,8 +28,10 @@ async def start_plan(*, plan_id, organisation_id) -> str:
 
         await execute_plan_inline(plan_id)
         return "inline"
+
     if mode != "temporal":
         return "skipped"
+
     return await _start(str(plan_id), str(organisation_id))
 
 
@@ -42,6 +44,7 @@ async def _start(plan_id: str, organisation_id: str) -> str:
     workflow_id = plan_workflow_id(plan_id)
     await release_db_connection()
     client = await connect_temporal()
+
     try:
         await client.start_workflow(
             WORKFLOW,
@@ -53,6 +56,7 @@ async def _start(plan_id: str, organisation_id: str) -> str:
     except WorkflowAlreadyStartedError:
         logger.info("plan workflow exists id=%s", workflow_id)
         return "exists"
+
     return "started"
 
 

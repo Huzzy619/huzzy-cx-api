@@ -36,6 +36,7 @@ def run_node_updated(sender, instance: WorkflowRunNode, **kwargs) -> None:
     )
     if run is None:
         return
+
     _publish(
         run["organisation_id"],
         {

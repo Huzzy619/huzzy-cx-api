@@ -13,6 +13,7 @@ def require_service(request: Any) -> SecurityContext:
     context = request.auth
     if context is None or not context.is_service or context.role != "service_account":
         raise HttpError(403, "Service credentials required.")
+
     return context
 
 

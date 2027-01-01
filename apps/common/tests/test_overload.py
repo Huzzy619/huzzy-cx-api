@@ -29,15 +29,18 @@ class Server:
         """The first message sent back: the status and headers."""
 
         sent = asyncio.Queue()
+
         scope = {
             "type": "http",
             "method": method,
             "path": path,
             "headers": [(b"origin", origin.encode())] if origin else [],
         }
+
         running = asyncio.create_task(self.guard(scope, None, sent.put))
         self.tasks = [*getattr(self, "tasks", []), running]
         start = await sent.get()
+
         return start["status"], dict(start["headers"])
 
 
@@ -96,5 +99,6 @@ def test_no_free_database_connection_is_a_503():
     error = OperationalError("couldn't get a connection")
     error.__cause__ = PoolTimeout("couldn't get a connection")
     assert _database_error_handler(None, error).status_code == 503
+
     with pytest.raises(OperationalError):
         _database_error_handler(None, OperationalError("the database is gone"))

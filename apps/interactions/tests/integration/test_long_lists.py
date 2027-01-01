@@ -5,7 +5,7 @@ import pytest
 from apps.customers.models import CustomerIdentifier
 from apps.interactions import cache
 from apps.interactions.repositories import interaction_repository
-from apps.interactions.services import access
+from apps.interactions.services.reading import access
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db]
@@ -28,9 +28,11 @@ async def test_search_finds_name_reference_and_exact_phone_once(
         display_name="Ada 100% Obi",
         external_reference="CRM-7",
     )
+
     other = await factories.CustomerFactory.create(
         organisation=organisation, display_name="Someone else", external_reference="X"
     )
+
     for value in ("+2348030000001", "+2348030000002"):
         await CustomerIdentifier.objects.acreate(
             organisation=organisation,
@@ -38,6 +40,7 @@ async def test_search_finds_name_reference_and_exact_phone_once(
             identifier_type="phone",
             normalized_value=value,
         )
+
     place = (organisation, contact_centre, channel_connection)
     hers = [(await _conversation(*place, ada)).id for _ in range(2)]
     await _conversation(*place, other)
@@ -48,6 +51,7 @@ async def test_search_finds_name_reference_and_exact_phone_once(
 
     for term in ("ada", "100%", "crm-7", "+2348030000002", " Obi "):
         assert await found(term) == sorted(hers), term
+
     assert await found("+23480300000") == []  # a phone must match exactly
     stranger = await factories.OrganisationFactory.create()
     rows = await interaction_repository.for_organisation(stranger.id, q="ada")

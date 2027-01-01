@@ -27,8 +27,8 @@ from apps.assistant.agent import get_agent, make_agent, set_agent_for_tests
 from apps.assistant.context import envelope
 from apps.assistant.context import note as context_note
 from apps.assistant.models import AssistantMessage, AssistantSettings, AssistantThread
-from apps.assistant.services import projection
-from apps.assistant.services.runs import active_runs
+from apps.assistant.services.runs import projection
+from apps.assistant.services.runs.run import active_runs
 from apps.assistant.tests.fakes import ScriptedModel, principal, scripted_graph
 from apps.assistant.tests.test_ak15_voice import _client
 from apps.assistant.tests.test_plans_ak08 import _floor, _move, _plan
@@ -142,6 +142,7 @@ def test_a_picture_by_address_is_never_fetched():
             value="http://169.254.169.254/latest/meta-data", mime_type="image/jpeg"
         )
     )
+
     taken = frames.take_frames(_run(_text(), link), new_message=True, allowed=True)
 
     assert taken.frames == []
@@ -185,6 +186,7 @@ def test_a_plain_text_message_is_untouched():
         context=[],
         forwarded_props={},
     )
+
     taken = frames.take_frames(run, new_message=True, allowed=True)
 
     assert taken.run_input.messages[0].content == "hello"
@@ -214,6 +216,7 @@ def test_the_box_keeps_a_few_records_and_panels_and_only_ids():
             "panels": [{"key": f"panel-{i}"} for i in range(9)],
         },
     }
+
     parsed = envelope.parse(json.dumps(raw))
 
     assert parsed is not None and parsed.area is not None
@@ -239,6 +242,7 @@ async def test_a_record_in_the_box_the_user_may_not_see_is_dropped_and_said():
             "area": {"records": [{"type": "customer", "id": str(foreign.id)}]},
         }
     )
+
     from apps.common.permissions import permissions_for_role
     from apps.common.security import SecurityContext
 
@@ -301,6 +305,7 @@ async def _share(member, *parts, thread_id=None):
         membership_id=str(member.id),
         role=member.role,
     )
+
     body = RunAgentInput(
         thread_id=thread_id or str(uuid.uuid4()),
         run_id="run-1",
@@ -310,9 +315,11 @@ async def _share(member, *parts, thread_id=None):
         context=[],
         forwarded_props={},
     ).model_dump_json(by_alias=True)
+
     response = await _post(body, token=token)
     events = await _events(response)
     await _runs_finished()
+
     return events
 
 
@@ -394,11 +401,13 @@ async def test_with_sharing_off_the_model_never_sees_a_picture(scripted):
     assert "has shared a picture" not in system.content
     assert isinstance(history[-1].content, str)
     assert JPEG_B64 not in json.dumps([m.content for m in scripted.calls[0]])
+
     notices = [
         e["value"]["message"]
         for e in events
         if e["type"] == "CUSTOM" and e.get("name") == "kora.notice"
     ]
+
     assert frames.SHARING_OFF in notices
 
 
@@ -435,6 +444,7 @@ async def test_a_spoken_yes_is_refused_while_a_frame_is_attached():
             "frame_attached": True,
         },
     )
+
     plain = await client.post(
         url, json={"utterance": "yes, do it", "revision": plan.revision}
     )

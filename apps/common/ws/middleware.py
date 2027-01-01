@@ -22,9 +22,11 @@ logger = logging.getLogger(__name__)
 def _normalise_origin(origin: str | None) -> str | None:
     if not origin:
         return None
+
     parsed = urlparse(origin)
     if not parsed.scheme or not parsed.netloc:
         return None
+
     return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
 
 
@@ -47,9 +49,11 @@ def header(scope, name: bytes) -> str:
 
 def bearer_from_headers(scope) -> str | None:
     """``Authorization: Bearer <token>`` for non-browser clients."""
+
     raw = header(scope, b"authorization")
     if raw[:7].lower() == "bearer ":
         return raw[7:].strip() or None
+
     return None
 
 
@@ -85,9 +89,11 @@ class WebSocketOriginGuard:
                 scope.get("path"),
             )
             return await WebsocketDenier.as_asgi()(scope, receive, send)
+
         return await self.inner(scope, receive, send)
 
 
 def websocket_application(inner):
     """Wrap the websocket URLRouter with every connection-level guard."""
+
     return WebSocketOriginGuard(inner)

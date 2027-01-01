@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from apps.common.exceptions import RateLimitedError, ValidationError
 from apps.identity.models import OneTimeCode
-from apps.identity.services import otp
+from apps.identity.services.factors import otp
 from testkit import factories
 
 pytestmark = pytest.mark.integration
@@ -47,6 +47,7 @@ async def test_code_is_single_use(user):
     issued = await otp.issue_otp(user, PURPOSE, "email")
     consumed = await otp.verify_otp(user, PURPOSE, issued.code)
     assert consumed.status == OneTimeCode.Status.CONSUMED
+
     with pytest.raises(ValidationError):
         await otp.verify_otp(user, PURPOSE, issued.code)
 
@@ -56,8 +57,10 @@ async def test_expired_code_is_rejected(user):
     await OneTimeCode.objects.filter(pk=issued.record.pk).aupdate(
         expires_at=timezone.now() - timedelta(seconds=1)
     )
+
     with pytest.raises(ValidationError):
         await otp.verify_otp(user, PURPOSE, issued.code)
+
     await issued.record.arefresh_from_db()
     assert issued.record.status == OneTimeCode.Status.EXPIRED
 
@@ -69,9 +72,11 @@ async def test_code_locks_after_max_attempts(user):
     for _ in range(5):
         with pytest.raises(ValidationError):
             await otp.verify_otp(user, PURPOSE, wrong)
+
     await issued.record.arefresh_from_db()
     assert issued.record.status == OneTimeCode.Status.LOCKED
     assert issued.record.attempts == 5
+
     with pytest.raises(ValidationError):
         await otp.verify_otp(user, PURPOSE, issued.code)
 
@@ -82,9 +87,11 @@ async def test_new_code_supersedes_the_old_one(user):
     second = await otp.issue_otp(user, PURPOSE, "email")
     await first.record.arefresh_from_db()
     assert first.record.status == OneTimeCode.Status.SUPERSEDED
+
     if first.code != second.code:
         with pytest.raises(ValidationError):
             await otp.verify_otp(user, PURPOSE, first.code)
+
     assert (await otp.verify_otp(user, PURPOSE, second.code)).pk == second.record.pk
 
 
@@ -107,7 +114,9 @@ async def test_issue_is_throttled_per_ip(db):
     for _ in range(8):
         someone = await factories.UserFactory.create()
         await otp.issue_otp(someone, PURPOSE, "email", ip="203.0.113.9")
+
     someone = await factories.UserFactory.create()
+
     with pytest.raises(RateLimitedError):
         await otp.issue_otp(someone, PURPOSE, "email", ip="203.0.113.9")
 
@@ -116,8 +125,10 @@ async def test_link_token_is_single_use(user):
     issued = await otp.issue_otp(user, PURPOSE, "email", with_link_token=True)
     record = await otp.verify_link_token(issued.token, PURPOSE)
     assert record.user_id == user.id
+
     with pytest.raises(ValidationError):
         await otp.verify_link_token(issued.token, PURPOSE)
+
     with pytest.raises(ValidationError):
         await otp.verify_link_token("", PURPOSE)
 
@@ -125,14 +136,17 @@ async def test_link_token_is_single_use(user):
 async def test_codes_are_scoped_to_user_and_purpose(user):
     other = await factories.UserFactory.create()
     issued = await otp.issue_otp(user, PURPOSE, "email")
+
     with pytest.raises(ValidationError):
         await otp.verify_otp(other, PURPOSE, issued.code)
+
     with pytest.raises(ValidationError):
         await otp.verify_otp(user, OneTimeCode.Purpose.VERIFY_EMAIL, issued.code)
 
 
 async def test_store_code_rolls_back_when_the_insert_fails(user):
     first = await otp.issue_otp(user, PURPOSE, "email")
+
     # The supersede update runs first; the out-of-range expiry then fails.
     with pytest.raises(OverflowError):
         await otp._store_code(
@@ -145,6 +159,7 @@ async def test_store_code_rolls_back_when_the_insert_fails(user):
             ttl=-(10**12),
             ip=None,
         )
+
     await first.record.arefresh_from_db()
     assert first.record.status == OneTimeCode.Status.PENDING
 

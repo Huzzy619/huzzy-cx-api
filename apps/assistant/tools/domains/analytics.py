@@ -36,10 +36,12 @@ class FigureArgs(PeriodArgs):
 
 def _flags(ctx: ToolContext, args: FigureArgs | None = None) -> dict:
     flags = {"include_simulation": True} if args and args.include_simulations else {}
+
     if not ctx.own:
         return flags
     if not ctx.membership_id:
         raise PermissionDeniedError("Own figures need a membership.")
+
     return flags | {"handled_by_membership_id": ctx.membership_id}
 
 
@@ -77,10 +79,12 @@ async def analytics_summary(ctx: ToolContext, args: SummaryArgs) -> dict:
     flags = _flags(ctx, args)
     current = await metrics.summary(ctx.organisation_id, frm, to, **flags)
     body: dict = describe(frm, to) | {"current": current}
+
     if args.compare_previous:
         span = to - frm
         previous = await metrics.summary(ctx.organisation_id, frm - span, frm, **flags)
         body |= {"previous": previous, "delta": metrics.delta(current, previous)}
+
     return body
 
 
@@ -218,6 +222,7 @@ async def analytics_tool_errors(ctx: ToolContext, args: VoiceAgentArgs) -> dict:
     )
     name_of = await ability_names(ctx.organisation_id)
     named = [item | {"tool": name_of(item["tool"])} for item in items]
+
     return describe(frm, to) | {"items": named}
 
 
@@ -299,7 +304,14 @@ def _pick(figures: dict, wanted: list[Metric]) -> dict:
     mirrors=f"{ANALYTICS_VIEWS}.get_summary",
 )
 async def metrics_query(ctx: ToolContext, args: MetricsQueryArgs) -> dict:
+    """Metrics for a period, optionally compared with the period before or grouped.
+
+    The earlier period has the same length and ends where this one starts. Long
+    groupings are cut: time keeps the latest, other groups the first.
+    """
+
     frm, to = resolve(args, ctx.timezone)
+
     flags = _flags(ctx, args) | {
         key: value
         for key, value in (
@@ -309,16 +321,19 @@ async def metrics_query(ctx: ToolContext, args: MetricsQueryArgs) -> dict:
         )
         if value
     }
+
     current = await metrics.summary(ctx.organisation_id, frm, to, **flags)
     body: dict = describe(frm, to) | {
         "metrics": [metric.value for metric in args.metrics],
         "current": _pick(current, args.metrics),
     }
+
     if args.compare_previous:
         span = to - frm
         previous = await metrics.summary(ctx.organisation_id, frm - span, frm, **flags)
         body["previous"] = _pick(previous, args.metrics)
         body["delta"] = _pick(metrics.delta(current, previous), args.metrics)
+
     if args.group_by:
         groups = await breakdown.grouped(
             ctx.organisation_id,
@@ -328,6 +343,7 @@ async def metrics_query(ctx: ToolContext, args: MetricsQueryArgs) -> dict:
             timezone=ctx.timezone,
             **flags,
         )
+
         timed = args.group_by in breakdown.TIME_ORDERED
         shown = groups[-MAX_TIMES:] if timed else groups[:MAX_GROUPS]
         body["group_by"] = args.group_by.value
@@ -337,8 +353,11 @@ async def metrics_query(ctx: ToolContext, args: MetricsQueryArgs) -> dict:
             | _pick(group, args.metrics)
             for group in shown
         ]
+
         body["group_count"] = len(groups)
+
         if args.group_by == breakdown.GroupBy.DAY:
             body["days_not_listed"] = "had no conversations; a chart shows them as 0"
+
     body["freshness"] = await freshness(ctx.organisation_id, frm, to, **flags)
     return body

@@ -1,9 +1,15 @@
 """Activation: the welcome answers, template provenance and sample mode (S33)."""
 
+from typing import TYPE_CHECKING
+from uuid import UUID
+
 from django.db import models
 from django.utils import timezone
 
 from apps.common.models import BaseModel
+
+if TYPE_CHECKING:
+    from django.db.models.manager import RelatedManager
 
 
 class OnboardingProfile(BaseModel):
@@ -21,6 +27,9 @@ class OnboardingProfile(BaseModel):
         HEALTHCARE = "healthcare", "Healthcare"
         RETAIL = "retail", "Retail"
         OTHER = "other", "Other"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
 
     organisation = models.OneToOneField(
         "organisations.Organisation",
@@ -54,6 +63,9 @@ class AgentTemplate(BaseModel):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         PUBLISHED = "published", "Published"
+
+    if TYPE_CHECKING:
+        tests: RelatedManager[AgentTemplateTest]
 
     # Stays the same for good: agents remember the template they came from.
     key = models.SlugField(max_length=40, unique=True, editable=False)
@@ -132,6 +144,11 @@ class AgentStart(BaseModel):
         STUDIO = "studio", "Existing agent in the studio"
         ASK_KORA = "ask_kora", "Ask Kora"
         API = "api", "API"
+
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
+        def get_method_display(self) -> str: ...
 
     organisation = models.ForeignKey(
         "organisations.Organisation",

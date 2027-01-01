@@ -55,6 +55,7 @@ def request_approval(plan: AssistantPlan, step: PlanStep) -> ActionRequest | Non
     existing = ActionRequest.objects.filter(plan_step=step).first()
     if existing is not None:
         return existing
+
     definition = HighRiskActionDefinition.objects.filter(
         organisation_id=plan.organisation_id,
         code=definition_code(step.tool_name),
@@ -64,6 +65,7 @@ def request_approval(plan: AssistantPlan, step: PlanStep) -> ActionRequest | Non
         definition = _default_definition(plan.organisation_id, step.tool_name)
     if definition is None:
         return None
+
     amount = Decimal("0")
     request = ActionRequest.objects.create(
         organisation_id=plan.organisation_id,
@@ -86,6 +88,7 @@ def request_approval(plan: AssistantPlan, step: PlanStep) -> ActionRequest | Non
         origin=ActionRequest.Origin.ASK_KORA,
         plan_step=step,
     )
+
     write_outbox_event(
         organisation=Organisation(pk=plan.organisation_id),
         aggregate_type="action_request",
@@ -99,6 +102,7 @@ def request_approval(plan: AssistantPlan, step: PlanStep) -> ActionRequest | Non
         },
         correlation_id=plan.id,
     )
+
     return request
 
 
@@ -116,6 +120,7 @@ def _default_definition(
     roles = list(spec.write.approval_roles) if spec and spec.write else []
     if not roles:
         return None
+
     definition, _created = HighRiskActionDefinition.objects.get_or_create(
         organisation_id=organisation_id,
         code=definition_code(tool_name),
@@ -126,6 +131,7 @@ def _default_definition(
             "approval_sla_hours": 24,
         },
     )
+
     return definition
 
 
@@ -147,14 +153,17 @@ async def verdict(request: ActionRequest) -> str:
         ActionRequest.Status.SUCCEEDED,
     }:
         return "approved"
+
     if request.status == ActionRequest.Status.REJECTED:
         return "rejected"
+
     deadline = expires_at(request)
     if deadline is not None and timezone.now() >= deadline:
         await ActionRequest.objects.filter(
             pk=request.id, status=ActionRequest.Status.PENDING_APPROVAL
         ).aupdate(status=ActionRequest.Status.REJECTED)
         return "expired"
+
     return "waiting"
 
 
@@ -171,4 +180,5 @@ async def approver_roles(step: PlanStep) -> list[str]:
     request = await approval_for(step)
     if request is None:
         return []
+
     return list((request.policy_snapshot or {}).get("roles") or [])

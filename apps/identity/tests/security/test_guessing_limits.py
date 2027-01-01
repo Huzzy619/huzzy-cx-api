@@ -25,8 +25,10 @@ PASSWORD = "Str0ng-pass"
 @pytest.fixture(autouse=True)
 def _clean():
     cache.clear()
+
     with override_settings(**AUTH):
         yield
+
     cache.clear()
 
 
@@ -48,6 +50,7 @@ async def test_wrong_passwords_for_one_account_are_limited(db):
     user = await _user()
     for _ in range(10):
         assert (await _login(user.email, "wrong")).status_code == 401
+
     blocked = await _login(user.email.upper(), PASSWORD)
     assert blocked.status_code == 429
 
@@ -56,6 +59,7 @@ async def test_a_stranger_elsewhere_does_not_lock_the_owner_out(db):
     user = await _user()
     for _ in range(12):
         await _login(user.email, "wrong", ip="198.51.100.1")
+
     assert (await _login(user.email, PASSWORD, ip="203.0.113.7")).status_code == 200
 
 
@@ -63,6 +67,7 @@ async def test_one_account_attacked_from_many_addresses_is_limited(db):
     user = await _user()
     for n in range(50):
         await _login(user.email, "wrong", ip=f"198.51.100.{n}")
+
     assert (await _login(user.email, "wrong", ip="192.0.2.9")).status_code == 429
 
 
@@ -90,6 +95,7 @@ async def test_checking_emails_is_limited(db):
         ).status_code
         for n in range(31)
     ]
+
     assert statuses[29] == 200
     assert statuses[30] == 429
 
@@ -99,6 +105,7 @@ def test_the_backoffice_sign_in_is_limited(db):
     data = {"username": "staff@example.com", "password": "wrong"}
     for _ in range(10):
         assert b"Too many" not in client.post("/admin/login/", data).content
+
     assert b"Too many attempts" in client.post("/admin/login/", data).content
 
 
@@ -117,6 +124,7 @@ async def test_a_token_loses_powers_its_role_no_longer_has(db):
             scopes=["developer:keys:manage", "organisations:read"],
         )
     )
+
     base = f"/api/v1/{member.organisation_id}"
     assert (await client.get(f"{base}/developers/api-keys")).status_code == 403
     assert (await client.get(f"{base}/organisations/me")).status_code == 200

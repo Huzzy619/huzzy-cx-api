@@ -34,6 +34,13 @@ async def list_tickets(
     interaction_id: UUID | None = None,
     customer_id: UUID | None = None,
 ):
+    """Tickets raised by people and AI agents.
+
+    Can be narrowed by delivery state, conversation or customer.
+
+    Used by: web Tickets (/app/tickets), conversation page and customer page.
+    """
+
     return ticket_repository.search(
         organisation_id=request.auth.organisation_id,
         query=q,
@@ -48,6 +55,12 @@ async def list_tickets(
 async def draft(
     request, interaction_id: UUID | None = None, customer_id: UUID | None = None
 ):
+    """A suggested description and contact for a new ticket, from the conversation so
+    far.
+
+    Used by: web ticket form, when it opens.
+    """
+
     try:
         return await drafting.draft_ticket(
             organisation_id=request.auth.organisation_id,
@@ -61,6 +74,12 @@ async def draft(
 @router.post("", response={201: TicketOut})
 @require_permission(Permission.INTERACTIONS_ACTION)
 async def raise_ticket(request, payload: TicketIn):
+    """Raise a ticket and send it to the help desk.
+
+    Used by: web ticket form on the conversation page, customer page, Omnichannel
+    and Intervene.
+    """
+
     try:
         return 201, await tickets.raise_from_console(
             NewTicket(
@@ -76,6 +95,12 @@ async def raise_ticket(request, payload: TicketIn):
 @router.post("/{ticket_id}/send", response=TicketOut)
 @require_permission(Permission.INTERACTIONS_ACTION)
 async def send_again(request, ticket_id: UUID):
+    """Send a ticket to the help desk again after it failed.
+
+    Used by: web Tickets, and the ticket list on conversations, customers and the
+    desk.
+    """
+
     try:
         return await tickets.send_again(
             organisation_id=request.auth.organisation_id, ticket_id=ticket_id
@@ -87,6 +112,12 @@ async def send_again(request, ticket_id: UUID):
 @router.post("/{ticket_id}/arrived", response=TicketOut)
 @require_permission(Permission.INTERACTIONS_ACTION)
 async def mark_arrived(request, ticket_id: UUID, payload: ArrivedIn):
+    """Say a ticket did reach the help desk, with its number there, when Kora couldn't
+    tell.
+
+    Used by: web Tickets.
+    """
+
     try:
         return await tickets.mark_arrived(
             organisation_id=request.auth.organisation_id,

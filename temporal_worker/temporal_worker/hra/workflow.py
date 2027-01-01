@@ -31,12 +31,21 @@ class HighRiskActionWorkflow:
     async def run(
         self, request_id: str, organisation_id: str, correlation_id: str
     ) -> dict:
+        """Take a high-risk action from request to approval to the ledger.
+
+        Waits for every required role or one rejection, up to the policy's time limit.
+        Silence counts as a rejection. The ledger step is tried once only, because
+        repeating it could move money twice.
+        """
+
         payload = {
             "request_id": request_id,
             "organisation_id": organisation_id,
             "correlation_id": correlation_id,
         }
+
         self.stage = "validate"
+
         checked = await workflow.execute_activity(
             validate_policy,
             payload,
@@ -46,17 +55,21 @@ class HighRiskActionWorkflow:
         if not checked.get("ok"):
             self.stage = "rejected"
             return {"status": "rejected"}
+
         self.required = list(checked.get("roles") or [])
         sla_hours = int(checked.get("sla_hours") or 24)
         self.stage = "open"
+
         await workflow.execute_activity(
             open_approvals,
             payload,
             start_to_close_timeout=_TIMEOUT,
             retry_policy=_RETRY,
         )
+
         self.stage = "waiting"
         timed_out = False
+
         try:
             await workflow.wait_condition(
                 self._ready,
@@ -64,6 +77,7 @@ class HighRiskActionWorkflow:
             )
         except TimeoutError:
             timed_out = True
+
         if timed_out or self.rejected or not self._covered():
             self.stage = "rejected"
             reason = "sla" if timed_out else "signal"
@@ -73,8 +87,11 @@ class HighRiskActionWorkflow:
                 start_to_close_timeout=_TIMEOUT,
                 retry_policy=_RETRY,
             )
+
             return {"status": "rejected"}
+
         self.stage = "execute"
+
         outcome = await workflow.execute_activity(
             execute_ledger,
             payload,
@@ -89,6 +106,7 @@ class HighRiskActionWorkflow:
                 start_to_close_timeout=_TIMEOUT,
                 retry_policy=_RETRY,
             )
+
         self.stage = str(outcome.get("outcome") or "failed")
         return outcome
 

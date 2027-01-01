@@ -75,11 +75,13 @@ async def test_the_businesses_own_status_keeps_its_name(organisation):
     desk = await _desk(organisation)
     ticket = await _sent(organisation)
     _lists(_row(status=12))
+
     respx.get(f"{DESK}/ticket_fields").mock(
         return_value=httpx.Response(
             200, json=[{"choices": {"12": ["With the fraud team", "Being processed"]}}]
         )
     )
+
     await following.follow_help_desk(desk.pk)
     await ticket.arefresh_from_db()
     assert (ticket.status, ticket.external_status) == ("open", "With the fraud team")
@@ -132,6 +134,7 @@ async def test_a_deleted_ticket_is_noticed_by_the_daily_look(organisation):
     )
     respx.get(f"{DESK}/agents/me").mock(return_value=httpx.Response(200, json={}))
     await following.follow_help_desk(desk.pk)
+
     for ticket in (gone, trashed):
         await ticket.arefresh_from_db()
         assert (ticket.status, ticket.external_status) == ("closed", "Deleted")
@@ -177,9 +180,11 @@ async def test_a_broken_key_is_reported_once_but_a_limited_key_still_sends(
     assert desk.status == "connected"
 
     me.mock(return_value=httpx.Response(401))
+
     with patch("apps.notifications.services.managers.deliver_notification"):
         assert await following.follow_help_desk(desk.pk) == "broken"
         assert await following.follow_help_desk(desk.pk) == "not_connected"
+
     await desk.arefresh_from_db()
     assert desk.status == "error"
     assert await NotificationInboxItem.objects.filter(user=user).acount() == 1

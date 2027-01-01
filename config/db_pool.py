@@ -21,6 +21,7 @@ def apply_db_pool(
     # Hands back connections a dead thread was still holding (see the module).
     if db.get("ENGINE", "").endswith("postgresql"):
         db["ENGINE"] = "config.db_backend"
+
     # Django refuses a pool together with persistent connections.
     db["CONN_MAX_AGE"] = 0
     db["CONN_HEALTH_CHECKS"] = True
@@ -53,13 +54,16 @@ def apply_managed_db_options(
     """
 
     options = dict(db.get("OPTIONS", {}))
+
     if sslmode:
         options.setdefault("sslmode", sslmode)
     if sslrootcert:
         options.setdefault("sslrootcert", sslrootcert)
+
     if external_pooler:
         options.pop("pool", None)
         db["DISABLE_SERVER_SIDE_CURSORS"] = True
         if db.get("ENGINE") == "config.db_backend":
             db["ENGINE"] = "django.db.backends.postgresql"
+
     db["OPTIONS"] = options

@@ -62,6 +62,7 @@ async def test_a_private_address_saved_earlier_is_never_called(url):
             channel_config={"outbound_url": url},
             access_token="",
         )
+
     assert respx.calls.call_count == 0
 
 

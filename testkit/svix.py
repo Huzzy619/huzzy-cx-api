@@ -60,9 +60,11 @@ class FakeSvixProvider:
         if self.fail_next_creates > 0:
             self.fail_next_creates -= 1
             raise RuntimeError("svix unavailable")
+
         existing = self._by_key.get(idempotency_key)
         if existing is not None:
             return SentMessage(message_id=existing.message_id, event_id=event_id)
+
         recorded = RecordedMessage(
             app_uid=app_uid,
             event_type=event_type,
@@ -71,14 +73,17 @@ class FakeSvixProvider:
             idempotency_key=idempotency_key,
             message_id=f"msg_fake_{len(self.messages) + 1}",
         )
+
         self._by_key[idempotency_key] = recorded
         self.messages.append(recorded)
+
         return SentMessage(message_id=recorded.message_id, event_id=event_id)
 
     def _owned(self, app_uid: str, endpoint_id: str) -> WebhookEndpoint:
         endpoint = self.endpoints.get(app_uid, {}).get(endpoint_id)
         if endpoint is None:
             raise WebhookEndpointNotFoundError("Webhook endpoint not found.")
+
         return endpoint
 
     def list_endpoints(self, *, app_uid: str) -> list[WebhookEndpoint]:
@@ -95,8 +100,10 @@ class FakeSvixProvider:
             event_types=list(event_types),
             disabled=False,
         )
+
         self.endpoints.setdefault(app_uid, {})[endpoint_id] = endpoint
         self.secrets[endpoint_id] = f"whsec_fake_{endpoint_id}_1"
+
         return endpoint
 
     def update_endpoint(
@@ -118,6 +125,7 @@ class FakeSvixProvider:
         self._owned(app_uid, endpoint_id)
         version = int(self.secrets[endpoint_id].rsplit("_", 1)[1]) + 1
         self.secrets[endpoint_id] = f"whsec_fake_{endpoint_id}_{version}"
+
         return self.secrets[endpoint_id]
 
     def send_test_event(
@@ -135,6 +143,7 @@ class FakeSvixProvider:
                 attempted_at=None,
             )
         )
+
         return message_id
 
     def list_deliveries(

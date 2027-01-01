@@ -46,4 +46,5 @@ async def finalize_postcall(payload: dict) -> dict:
 @activity.defn
 async def index_interaction(payload: dict) -> dict:
     """Ask Kora search (ASK-CI-31): index the conversation once enriched."""
+
     return await activity_post("/internal/assistant/index", _body(payload))

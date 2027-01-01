@@ -1,3 +1,5 @@
+"""Sends SMS through Twilio."""
+
 from django.conf import settings
 
 from apps.notifications.messaging.exceptions import ProviderNotConfiguredError
@@ -13,6 +15,7 @@ def twilio_request(
     token = str(getattr(settings, "TWILIO_AUTH_TOKEN", "") or "")
     if not sid or not token:
         raise ProviderNotConfiguredError("Twilio credentials are not set.")
+
     url = f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
     return url, {"To": to, "From": sender, "Body": body}, (sid, token)
 

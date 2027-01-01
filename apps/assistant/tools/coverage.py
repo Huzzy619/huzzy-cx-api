@@ -43,6 +43,7 @@ def route_permissions(function: Any) -> tuple[str, ...] | None:
 def mirrored_route(spec: ToolSpec) -> Any:
     if not spec.mirrors:
         return None
+
     module, _, name = spec.mirrors.rpartition(".")
     return getattr(import_module(module), name, None)
 
@@ -59,11 +60,19 @@ class CoverageRow:
 
 
 def coverage_rows() -> list[CoverageRow]:
+    """Compare each tool's permission with the route it mirrors.
+
+    ``stricter`` means the tool asks for more than the route and is safe.
+    ``mismatch`` means it does not, and could let someone read through Ask Kora
+    what the app refuses them.
+    """
+
     rows = []
     for spec in registry.all_tools():
         needs = {p for p in (spec.permission, *spec.also_requires) if p}
         route = mirrored_route(spec)
         checked = route_permissions(route) if route is not None else None
+
         if not spec.mirrors:
             status = "no_route"
         elif route is None:
@@ -76,6 +85,7 @@ def coverage_rows() -> list[CoverageRow]:
             status = "stricter"
         else:
             status = "mismatch"
+
         rows.append(
             CoverageRow(
                 tool=spec.name,
@@ -87,6 +97,7 @@ def coverage_rows() -> list[CoverageRow]:
                 status=status,
             )
         )
+
     return rows
 
 
@@ -104,6 +115,7 @@ def route_index() -> dict[str, Any]:
         for path_view in router.path_operations.values():
             for operation in path_view.operations:
                 index[api.get_openapi_operation_id(operation)] = operation.view_func
+
     return index
 
 
@@ -117,7 +129,9 @@ class CandidateRow:
 
 
 def candidate_rows(spec_path: Path | None = None) -> list[CandidateRow]:
-    from apps.integrations.services.assistant import discover_openapi
+    """API operations that a tool could cover, and which tool already does."""
+
+    from apps.integrations.services.sources.discovery import discover_openapi
 
     path = spec_path or Path(settings.BASE_DIR) / "openapi.json"
     spec = json.loads(path.read_text())
@@ -127,12 +141,15 @@ def candidate_rows(spec_path: Path | None = None) -> list[CandidateRow]:
         for method, operation in item.items()
         if isinstance(operation, dict)
     }
+
     routes = route_index()
+
     covered = {
         tool.mirrors.replace(".", "_"): tool.name
         for tool in registry.all_tools()
         if tool.mirrors
     }
+
     rows = []
     for found in discover_openapi(spec):
         if _skipped(tags.get((found.http_method.lower(), found.http_path), [])):
@@ -147,6 +164,7 @@ def candidate_rows(spec_path: Path | None = None) -> list[CandidateRow]:
                 covered_by=covered.get(found.name, ""),
             )
         )
+
     return rows
 
 
@@ -181,6 +199,8 @@ def stale_exclusions(candidates: list[CandidateRow]) -> list[str]:
 
 
 def markdown(rows: list[CoverageRow], candidates: list[CandidateRow]) -> str:
+    """The coverage report as the Markdown page kept with the research notes."""
+
     reads = [row for row in candidates if row.tier == "read"]
     covered_reads = {row.path for row in reads if row.covered_by}
     lines = [
@@ -201,12 +221,14 @@ def markdown(rows: list[CoverageRow], candidates: list[CandidateRow]) -> str:
         "Route permission | Status |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
+
     for row in rows:
         route = f"`{row.route}`" if row.route != "—" else "—"
         lines.append(
             f"| `{row.tool}` | {row.domain} | {row.permission} | {row.own} | "
             f"{route} | {row.route_permission} | {row.status} |"
         )
+
     lines += [
         "",
         "## Read operations not yet covered",
@@ -219,10 +241,12 @@ def markdown(rows: list[CoverageRow], candidates: list[CandidateRow]) -> str:
             path = _bare(row.path)
             if path in EXCLUDED:
                 continue
+
             lines.append(
                 f"| {row.method} | `{row.path}` | {row.permission} | "
                 f"{NOT_YET.get(path, 'Not classified')} |"
             )
+
     lines += [
         "",
         "## Left out on purpose",
@@ -232,4 +256,5 @@ def markdown(rows: list[CoverageRow], candidates: list[CandidateRow]) -> str:
     ]
     for path, reason in EXCLUDED.items():
         lines.append(f"| `{path}` | {reason} |")
+
     return "\n".join(lines) + "\n"

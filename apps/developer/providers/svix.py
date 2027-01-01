@@ -50,8 +50,10 @@ def _plain_errors():
         logger.warning(
             "Webhook provider refused a request: %s %s", exc.status_code, exc.detail
         )
+
         if exc.status_code == 404:
             raise WebhookEndpointNotFoundError("Webhook endpoint not found.") from exc
+
         raise WebhookRejectedError(_customer_detail(exc.detail)) from exc
     except HTTPValidationError as exc:
         logger.warning("Webhook provider rejected the input: %s", exc)
@@ -124,6 +126,7 @@ class SvixProvider:
             raise SvixNotConfiguredError(
                 "Webhook delivery is not set up for this deployment yet."
             )
+
         from svix.api import Svix, SvixOptions
 
         url = server_url if server_url is not None else settings.SVIX_SERVER_URL
@@ -153,6 +156,7 @@ class SvixProvider:
                 ),
             )
             synced.append(event.name)
+
         return synced
 
     def create_message(
@@ -182,6 +186,7 @@ class SvixProvider:
 
         with _plain_errors():
             page = self._client.endpoint.list(app_uid, EndpointListOptions(limit=250))
+
         return [_endpoint(out) for out in page.data]
 
     def create_endpoint(
@@ -198,6 +203,7 @@ class SvixProvider:
                     event_types=_to_svix_filter(event_types),
                 ),
             )
+
         return _endpoint(out)
 
     def update_endpoint(
@@ -210,10 +216,12 @@ class SvixProvider:
                 **changes,
                 "event_types": _to_svix_filter(changes["event_types"]),
             }
+
         with _plain_errors():
             out = self._client.endpoint.patch(
                 app_uid, endpoint_id, EndpointPatch(**changes)
             )
+
         return _endpoint(out)
 
     def delete_endpoint(self, *, app_uid: str, endpoint_id: str) -> None:
@@ -244,6 +252,7 @@ class SvixProvider:
             out = self._client.endpoint.send_example(
                 app_uid, endpoint_id, EventExampleIn(event_type=event_type)
             )
+
         return out.id
 
     def list_deliveries(
@@ -257,6 +266,7 @@ class SvixProvider:
                 endpoint_id,
                 MessageAttemptListByEndpointOptions(limit=limit, with_msg=True),
             )
+
         return [_delivery(out) for out in page.data]
 
     def retry_delivery(

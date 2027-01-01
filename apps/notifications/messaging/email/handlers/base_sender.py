@@ -39,6 +39,7 @@ def render_email(template: str, context: dict[str, Any] | None) -> tuple[str, st
     data = with_brand(context)
     html = render_to_string(f"emails/{template}.html", data)
     text = render_to_string(f"emails/{template}.txt", data)
+
     return html, text.strip() + "\n"
 
 
@@ -58,6 +59,7 @@ class BaseEmailSender:
 
         if self.name == "console":
             return False
+
         keep, dropped = deliverable(message.recipient_list)
         if dropped:
             logger.info(
@@ -67,6 +69,7 @@ class BaseEmailSender:
                 len(dropped),
                 len(keep),
             )
+
         message.recipient_list = keep
         return not keep
 
@@ -117,9 +120,15 @@ class BaseEmailSender:
         client_reference: str | None = None,
         fail_silently: bool = False,
     ) -> str:
+        """Render, check and send an email, and return the provider's id.
+
+        Reserved test addresses are never sent to and return a marker id instead.
+        """
+
         html, text = html_content or "", text_content or ""
         if not html and template_file_name:
             html, text = self.render(template_file_name, context)
+
         message = self.prepare(
             subject=subject,
             recipient_list=recipient_list,
@@ -133,6 +142,7 @@ class BaseEmailSender:
         )
         if self.suppress_reserved(message):
             return SUPPRESSED_MESSAGE_ID
+
         try:
             return self.deliver(message)
         except Exception:
@@ -157,9 +167,12 @@ class BaseEmailSender:
         client_reference: str | None = None,
         fail_silently: bool = False,
     ) -> str:
+        """The same as ``send_email``, for async code."""
+
         html, text = html_content or "", text_content or ""
         if not html and template_file_name:
             html, text = await self.arender(template_file_name, context)
+
         message = self.prepare(
             subject=subject,
             recipient_list=recipient_list,
@@ -173,6 +186,7 @@ class BaseEmailSender:
         )
         if self.suppress_reserved(message):
             return SUPPRESSED_MESSAGE_ID
+
         try:
             return await self.adeliver(message)
         except Exception:
@@ -199,8 +213,10 @@ class HttpEmailSender(BaseEmailSender):
             body = response.json()
         except ValueError:
             return response.headers.get("x-message-id", "")
+
         if isinstance(body, dict):
             return str(body.get("id") or body.get("request_id") or "")
+
         return ""
 
     def check(self, response: httpx.Response) -> str:
@@ -211,10 +227,12 @@ class HttpEmailSender(BaseEmailSender):
                 response.status_code,
             )
             raise ProviderError(f"{self.name} {response.status_code}")
+
         return self.message_id(response)
 
     def deliver(self, message: OutgoingEmail) -> str:
         url, headers, payload = self.build_request(message)
+
         try:
             response = httpx.post(
                 url, json=payload, headers=headers, timeout=TIMEOUT_SECONDS
@@ -222,10 +240,12 @@ class HttpEmailSender(BaseEmailSender):
         except httpx.HTTPError as exc:
             logger.error("email provider transport failed provider=%s", self.name)
             raise ProviderError(str(exc)) from exc
+
         return self.check(response)
 
     async def adeliver(self, message: OutgoingEmail) -> str:
         url, headers, payload = self.build_request(message)
+
         try:
             await release_db_connection()
             async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
@@ -233,4 +253,5 @@ class HttpEmailSender(BaseEmailSender):
         except httpx.HTTPError as exc:
             logger.error("email provider transport failed provider=%s", self.name)
             raise ProviderError(str(exc)) from exc
+
         return self.check(response)

@@ -17,6 +17,7 @@ def get_adapter(provider_type: str) -> MessagingAdapter:
     adapter = _REGISTRY.get(provider_type)
     if adapter is None:
         raise ValidationError(f"Unknown messaging provider: {provider_type}")
+
     return adapter
 
 

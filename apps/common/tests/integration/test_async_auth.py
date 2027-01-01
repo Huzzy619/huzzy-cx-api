@@ -54,6 +54,7 @@ async def _api_key(organisation, *, scopes=None, expires_at=None) -> str:
         external_subscription_id=f"org:{organisation.id}:default",
         plan_code="kora_business_monthly",
     )
+
     raw = f"kora_test_{organisation.id.hex[:8]}_secret"
     await APIKey.objects.acreate(
         organisation=organisation,
@@ -63,6 +64,7 @@ async def _api_key(organisation, *, scopes=None, expires_at=None) -> str:
         scopes=scopes or ["interactions:read"],
         expires_at=expires_at,
     )
+
     return raw
 
 
@@ -143,6 +145,7 @@ async def test_api_key_rate_limit_raises_429():
     raw = await _api_key(organisation)
 
     await UniversalAuthBearer()(_request(token=raw))
+
     with pytest.raises(RateLimitedError):
         await UniversalAuthBearer()(_request(token=raw))
 
@@ -176,8 +179,10 @@ async def test_authorize_decorator_on_async_view():
         return "never"
 
     assert await view(request) == "ok"
+
     with pytest.raises(HttpError):
         await forbidden(request)
+
     assert await SecurityAuditEvent.objects.filter(
         organisation_id=membership.organisation_id
     ).aexists()

@@ -9,6 +9,8 @@ logger = logging.getLogger(__name__)
 
 
 async def build_screen_pop(interaction) -> dict:
+    """What the agent sees the moment a conversation reaches them."""
+
     from apps.connections.services.desk import who_is_this
     from apps.integrations.models import ToolInvocation
     from apps.interactions.models import Interaction
@@ -21,13 +23,16 @@ async def build_screen_pop(interaction) -> dict:
             interaction=interaction
         ).order_by("-created_at")[:8]
     ]
+
     session = await (
         VoiceSession.objects.filter(interaction=interaction)
         .order_by("-started_at")
         .afirst()
     )
+
     trace = list(session.decision_trace or [])[-5:] if session else []
     recent = []
+
     if interaction.customer_id:
         recent = [
             {
@@ -44,6 +49,7 @@ async def build_screen_pop(interaction) -> dict:
             .exclude(pk=interaction.pk)
             .order_by("-created_at")[:3]
         ]
+
     return {
         "verification_state": await verification_state(interaction),
         "handoff_reason": handoff_reason(trace),
@@ -84,4 +90,5 @@ async def publish_workspace_frame(
         group = f"agent.{agent_id}.workspace"
     else:
         group = f"org.{organisation_id}.workspace"
+
     await apublish(group, frame, payload)

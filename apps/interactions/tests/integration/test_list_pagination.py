@@ -28,6 +28,7 @@ async def test_list_counts_every_interaction_and_serves_the_second_page(
             contact_centre=contact_centre,
             channel_connection=channel_connection,
         )
+
     user = await factories.UserFactory.create()
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=OrganisationMembership.Role.OWNER
@@ -69,6 +70,7 @@ async def test_list_views_mine_escalated_and_simulations(
         user=other_user,
         role=OrganisationMembership.Role.AGENT,
     )
+
     me = await AgentProfile.objects.acreate(
         membership=membership, organisation=organisation
     )
@@ -92,6 +94,7 @@ async def test_list_views_mine_escalated_and_simulations(
     offered_only = await make()
     simulation = await make(is_simulation=True)
     await make()  # AI-only, never escalated
+
     for interaction, agent, status in (
         (mine, me, InteractionAssignment.Status.ENDED),
         (theirs, them, InteractionAssignment.Status.ACCEPTED),
@@ -135,21 +138,25 @@ async def test_list_searches_customer_and_filters_channel_with_lean_rows(
         identifier_type=CustomerIdentifier.Type.PHONE,
         normalized_value="+2348011112222",
     )
+
     bola = await Customer.objects.acreate(
         organisation=organisation, display_name="Bola"
     )
+
     mine = await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
         channel_connection=channel_connection,
         customer=ada,
     )
+
     await factories.InteractionFactory.create(
         organisation=organisation,
         contact_centre=contact_centre,
         channel_connection=channel_connection,
         customer=bola,
     )
+
     user = await factories.UserFactory.create()
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=OrganisationMembership.Role.OWNER
@@ -163,6 +170,7 @@ async def test_list_searches_customer_and_filters_channel_with_lean_rows(
     for term in ("ada", "crm-1", "+2348011112222"):
         found = (await client.get(base, query_params={"q": term})).json()
         assert [row["id"] for row in found["items"]] == [str(mine.id)], term
+
     other = (await client.get(base, query_params={"channel": "no-such"})).json()
     assert other["count"] == 0
 

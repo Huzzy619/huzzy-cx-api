@@ -14,12 +14,12 @@ from apps.assistant.context import envelope
 from apps.assistant.models import AssistantVoiceSession
 from apps.assistant.prompts import compose
 from apps.assistant.run_context import RunContext, set_current_run
-from apps.assistant.services import metering
+from apps.assistant.services.runs import metering
 from apps.assistant.tests.fakes import ScriptedModel, collect, run_input, scripted_graph
 from apps.assistant.tests.test_ak15_voice import FakeControl, _client, _start, _url  # noqa: F401
 from apps.assistant.tests.test_tool_data import _organisation, principal_for
 from apps.identity.models import OrganisationMembership
-from apps.telephony.services.media_plane import MediaPlane
+from apps.telephony.services.livekit.media_plane import MediaPlane
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -30,6 +30,7 @@ Role = OrganisationMembership.Role
 @pytest.fixture
 def control(monkeypatch):
     fake = FakeControl()
+
     plane = MediaPlane(
         name="self_hosted",
         url="ws://livekit:7880",
@@ -38,8 +39,12 @@ def control(monkeypatch):
         api_secret="secret_dev_key_koracx_32chars_min",
         recording_endpoint="",
     )
+
     monkeypatch.setattr(MediaPlane, "control", lambda self: fake)
-    monkeypatch.setattr("apps.assistant.services.voice.media_plane", lambda name: plane)
+    monkeypatch.setattr(
+        "apps.assistant.services.voice.sessions.media_plane", lambda name: plane
+    )
+
     return fake
 
 

@@ -20,6 +20,7 @@ def start_postgres():
         dbname="test",
         driver="psycopg",
     )
+
     postgres.start()
 
     settings.DATABASES["default"]["HOST"] = postgres.get_container_host_ip()
@@ -42,6 +43,7 @@ def start_redis():
     )
     # Keep LocMemCache from test settings for speed; expose REDIS_URL for Celery.
     settings.REDIS_URL = redis_url
+
     return redis_container
 
 
@@ -67,6 +69,7 @@ def pytest_configure(config):  # noqa: ARG001
             "CELERY_RESULT_BACKEND": redis_url,
         }
     )
+
     settings.CELERY_BROKER_URL = redis_url
     settings.CELERY_RESULT_BACKEND = redis_url
     logger.info("test_containers_ready")

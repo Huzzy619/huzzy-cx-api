@@ -53,6 +53,7 @@ def template_usage(starts: QuerySet[AgentStart]) -> list[dict]:
         )
         .order_by("-uses", "template_key")
     )
+
     names = dict(AgentTemplate.super_objects.values_list("key", "name"))
     return [
         {**row, "name": names.get(row["template_key"], row["template_key"])}

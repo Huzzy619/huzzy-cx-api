@@ -1,3 +1,5 @@
+"""Clears cached workflows when a definition, trigger or version changes."""
+
 from apps.common.cache_layer import invalidates_on
 from apps.workflows.cache import workflows_changed
 from apps.workflows.models import (

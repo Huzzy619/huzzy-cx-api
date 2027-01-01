@@ -20,15 +20,23 @@ async def detect(window: Window) -> list[Candidate]:
         published_at__gte=since,
         published_at__lt=window.to,
     ).select_related("voice_agent")
+
     found = []
     async for version in published:
         candidate = await _compare(window, version)
         if candidate is not None:
             found.append(candidate)
+
     return found
 
 
 async def _compare(window: Window, version) -> Candidate | None:
+    """Whether a newly published agent version does worse than the one before.
+
+    Compares the time since publishing with the seven days before it. Both need
+    enough conversations. Only the measure that got worse the most is reported.
+    """
+
     assert version.published_at is not None
     agent = version.voice_agent
     after = await metrics.by_version(
@@ -37,18 +45,21 @@ async def _compare(window: Window, version) -> Candidate | None:
         window.to,
         voice_agent_id=agent.id,
     )
+
     before = await metrics.by_version(
         window.organisation_id,
         version.published_at - timedelta(days=7),
         version.published_at,
         voice_agent_id=agent.id,
     )
+
     new = next((row for row in after if row["version_id"] == str(version.id)), None)
     old = next((row for row in before if row["version_id"] != str(version.id)), None)
     if new is None or old is None:
         return None
     if min(new["conversations"], old["conversations"]) < MIN_VOLUME:
         return None
+
     needed = MIN_POINTS * window.threshold("version_regression") / 2.5
     worse = []
     for key, label, bad_when in (
@@ -57,13 +68,17 @@ async def _compare(window: Window, version) -> Candidate | None:
     ):
         if new[key] is None or old[key] is None:
             continue
+
         change = new[key] - old[key]
         if abs(change) >= needed and (change > 0) == (bad_when == "up"):
             worse.append((key, label, change))
+
     if not worse:
         return None
+
     key, label, change = max(worse, key=lambda item: abs(item[2]))
     published = f"{version.published_at:%a %d %b %H:%M}"
+
     return Candidate(
         kind="version_regression",
         key=f"{agent.id}:{version.version}",

@@ -135,6 +135,13 @@ _SCRIPTS = [
 
 
 def _seed(organisation_id) -> int:
+    """Create the sample conversations and return how many there are.
+
+    Does nothing when samples already exist, so pressing the button twice is safe.
+    Every row is marked ``is_sample``, which is how reports leave them out and how
+    they are found again.
+    """
+
     from apps.contact_centres.models import ContactCentre, Queue
     from apps.interactions.models import (
         Interaction,
@@ -149,6 +156,7 @@ def _seed(organisation_id) -> int:
     )
     if existing.exists():
         return existing.count()
+
     centre = (
         ContactCentre.objects.filter(organisation_id=organisation_id)
         .order_by("created_at")
@@ -156,13 +164,16 @@ def _seed(organisation_id) -> int:
     )
     if centre is None:
         raise ValidationError("Create a contact centre before adding sample data.")
+
     queue = (
         Queue.objects.filter(organisation_id=organisation_id)
         .order_by("created_at")
         .first()
     )
+
     now = timezone.now()
     created = 0
+
     with transaction.atomic():
         for index, row in enumerate(_SCRIPTS):
             (
@@ -176,12 +187,15 @@ def _seed(organisation_id) -> int:
                 outcome,
                 quality,
             ) = row
+
             start = now - timedelta(hours=6 + index * 13)
             meta = {"is_sample": True, "sample_script": script}
+
             if outcome:
                 meta["ai_outcome"] = outcome
             if reason:
                 meta["escalation_reason"] = reason
+
             interaction = Interaction.objects.create(
                 organisation_id=organisation_id,
                 contact_centre=centre,
@@ -198,10 +212,13 @@ def _seed(organisation_id) -> int:
                 ai_enrichment_status="completed",
                 customer_ref=f"sample-{index + 1}",
             )
+
             trace = [{"event": "greeting", "summary": "Agent greeted the customer"}]
             trace.append({"event": "turn", "summary": script})
+
             if reason:
                 trace.append({"handoff_reason": reason})
+
             VoiceSession.objects.create(
                 organisation_id=organisation_id,
                 interaction=interaction,
@@ -211,6 +228,7 @@ def _seed(organisation_id) -> int:
                 decision_trace=trace,
                 termination_reason="sample",
             )
+
             if escalated:
                 InteractionAssignment.objects.create(
                     interaction=interaction,
@@ -220,6 +238,7 @@ def _seed(organisation_id) -> int:
                     ended_at=interaction.ended_at,
                     reason="sample",
                 )
+
             InteractionSummary.objects.create(
                 organisation_id=organisation_id,
                 interaction=interaction,
@@ -228,6 +247,7 @@ def _seed(organisation_id) -> int:
                 executive_summary=f"Sample: {script}",
                 model_name="sample",
             )
+
             if quality is not None:
                 QualityEvaluation.objects.create(
                     organisation_id=organisation_id,
@@ -240,7 +260,9 @@ def _seed(organisation_id) -> int:
                         "sample": True,
                     },
                 )
+
             created += 1
+
     return created
 
 
@@ -250,12 +272,14 @@ def _remove(organisation_id) -> int:
 
     rows = Interaction.objects.filter(organisation_id=organisation_id).filter(SAMPLE_Q)
     ids = list(rows.values_list("id", flat=True))
+
     with transaction.atomic():
         # PROTECT relations first; summaries, assignments and reviews cascade.
         VoiceToolInvocation.objects.filter(interaction_id__in=ids).delete()
         VoiceSession.objects.filter(interaction_id__in=ids).delete()
         InteractionEvent.objects.filter(interaction_id__in=ids).delete()
         Interaction.objects.filter(id__in=ids).delete()
+
     return len(ids)
 
 
@@ -269,6 +293,7 @@ async def enable_sample_mode(organisation_id) -> int:
         raise InvalidTransitionError(
             "This workspace already has real conversations, so sample data is off."
         )
+
     count = await sync_to_async(_seed, thread_sensitive=True)(organisation_id)
     profile, _ = await OnboardingProfile.objects.aget_or_create(
         organisation_id=organisation_id
@@ -284,6 +309,7 @@ async def enable_sample_mode(organisation_id) -> int:
             "updated_at",
         ]
     )
+
     return count
 
 
@@ -293,4 +319,5 @@ async def remove_sample_data(organisation_id) -> int:
         sample_mode=False, updated_at=timezone.now()
     )
     logger.info("sample data removed org=%s rows=%s", organisation_id, removed)
+
     return removed

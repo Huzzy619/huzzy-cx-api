@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.workflows.services.graph import issues_for
+from apps.workflows.services.checks.graph import issues_for
 
 pytestmark = pytest.mark.unit
 
@@ -11,15 +11,19 @@ OK = ("info", "No structural problems found in this draft.")
 
 def _node(node_id, kind, label=None, **config):
     data = {"kind": kind, "config": config}
+
     if label:
         data["label"] = label
+
     return {"id": node_id, "type": "cx", "data": data}
 
 
 def _edge(source, target, label=None):
     edge = {"source": source, "target": target}
+
     if label:
         edge["label"] = label
+
     return edge
 
 
@@ -65,6 +69,7 @@ def test_node_problems_come_in_node_order_then_counts():
         [],
         version=None,
     )
+
     found = _found(document)
     assert found[:5] == [
         ("error", "schema_version must be 1."),
@@ -73,12 +78,14 @@ def test_node_problems_come_in_node_order_then_counts():
         ("error", 'Node "x" has an unknown kind.'),
         ("error", "Each node needs a unique id."),
     ]
+
     assert found[5:7] == [
         ("error", 'Node "y" has an unknown kind.'),
         ("error", 'Node "c" config values must be strings.'),
     ]
     assert found[7][0] == "error"
     assert found[7][1].startswith('"c": ')
+
     assert found[8:] == [
         ("error", 'Agent node "Helper" needs an agent version.'),
         ("error", 'Agent node "Helper" channel must be voice or digital.'),
@@ -169,6 +176,7 @@ def test_default_agent_exits_warn_for_each_missing_edge():
         ),
         ("warning", 'Agent node "a" declares exit "handoff" without a matching edge.'),
     ]
+
     assert found[2:] == [OK]
 
 

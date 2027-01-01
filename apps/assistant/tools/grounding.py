@@ -73,6 +73,7 @@ def _matches(written: str, known: Iterable[float]) -> bool:
         for candidate in (number, number * 100):
             if round(candidate, places) == value:
                 return True
+
     return False
 
 
@@ -85,6 +86,7 @@ def ungrounded(answer: str, tool_results: list[str], question: str = "") -> list
             known.extend(_values(json.loads(content)))
         except TypeError, ValueError:
             known.extend(float(n) for n in numbers_in(content))
+
     missing = []
     for written in numbers_in(answer):
         value = float(written)
@@ -92,4 +94,5 @@ def ungrounded(answer: str, tool_results: list[str], question: str = "") -> list
             continue
         if not _matches(written, known):
             missing.append(written)
+
     return missing

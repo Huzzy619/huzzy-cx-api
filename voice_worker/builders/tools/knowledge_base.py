@@ -22,6 +22,7 @@ def build_knowledge_tool(ctx: VoiceAgentContext) -> Any:
         Args:
             query: A descriptive search phrase.
         """
+
         return await search_with_status_update(run_context.session, ctx, query)
 
     return knowledge_search

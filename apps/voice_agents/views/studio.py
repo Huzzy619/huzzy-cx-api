@@ -20,8 +20,8 @@ from apps.voice_agents.schemas import (
     SuiteSettingsIn,
     VersionOut,
 )
-from apps.voice_agents.services import studio, suites
-from apps.voice_agents.services.studio_operations import (
+from apps.voice_agents.services.studio import drafts as studio
+from apps.voice_agents.services.studio.operations import (
     GetSuiteSettingsService,
     ListSuiteRunsService,
     PublishGateService,
@@ -29,6 +29,7 @@ from apps.voice_agents.services.studio_operations import (
     UpdateSuiteSettingsService,
     resolve_version,
 )
+from apps.voice_agents.services.testing import suites
 from apps.voice_agents.utils import (
     actor_id,
     scenario_data,
@@ -57,6 +58,12 @@ suite_router = Router(
 @router.get("/{agent_id}/draft", response=StudioStateOut)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_draft(request, agent_id: UUID):
+    """The draft being edited, with what the studio needs to open: its revision and how
+    it differs from the live version.
+
+    Used by: web Agent Studio, when it opens.
+    """
+
     agent = await studio_agent(request, agent_id)
     return studio_state_out(await studio.studio_state(voice_agent=agent))
 
@@ -64,21 +71,31 @@ async def get_draft(request, agent_id: UUID):
 @router.patch("/{agent_id}/draft", response=StudioStateOut)
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def patch_draft(request, agent_id: UUID, payload: DraftIn):
-    """Autosave (INT-43). Idempotent; 409 when the draft moved on elsewhere."""
+    """Autosave (INT-43). Idempotent; 409 when the draft moved on elsewhere.
+
+    Used by: web Agent Studio, as the person types.
+    """
 
     agent = await studio_agent(request, agent_id)
+
     try:
         state = await studio.save_draft(
             voice_agent=agent, config=payload.config, base_hash=payload.base_hash
         )
     except KoraError as exc:
         return studio_error(exc)
+
     return studio_state_out(state)
 
 
 @router.get("/{agent_id}/versions", response=list[dict])
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def list_versions(request, agent_id: UUID):
+    """An agent's versions, newest first.
+
+    Used by: web Agent Studio > Versions.
+    """
+
     agent = await studio_agent(request, agent_id)
     return await studio.list_versions(voice_agent=agent)
 
@@ -86,6 +103,11 @@ async def list_versions(request, agent_id: UUID):
 @router.get("/{agent_id}/versions/{a}/diff/{b}", response=dict)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def diff_versions(request, agent_id: UUID, a: str, b: str):
+    """What changed between two versions.
+
+    Used by: web Agent Studio > Versions, Compare.
+    """
+
     agent = await studio_agent(request, agent_id)
     try:
         return await studio.diff_versions(voice_agent=agent, a=a, b=b)
@@ -96,9 +118,13 @@ async def diff_versions(request, agent_id: UUID, a: str, b: str):
 @router.post("/{agent_id}/rollback", response=VersionOut)
 @require_permission(Permission.VOICE_AGENTS_PUBLISH)
 async def rollback(request, agent_id: UUID, payload: RollbackIn):
-    """Publish an old version's config as a new version, through the gate."""
+    """Publish an old version's config as a new version, through the gate.
+
+    Used by: web Agent Studio > Versions, Roll back.
+    """
 
     agent = await studio_agent(request, agent_id)
+
     try:
         published = await RollbackService(
             voice_agent=agent,
@@ -108,12 +134,19 @@ async def rollback(request, agent_id: UUID, payload: RollbackIn):
         ).process()
     except KoraError as exc:
         return studio_error(exc)
+
     return version_out(published)
 
 
 @router.post("/{agent_id}/lint", response=dict)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def lint(request, agent_id: UUID, payload: LintIn):
+    """Warnings about a setup that would work badly, such as a tool the instructions
+    never mention. Saves nothing.
+
+    Used by: web Agent Studio, warnings beside each section.
+    """
+
     agent = await studio_agent(request, agent_id)
     return {
         "items": await studio.lint_for_agent(voice_agent=agent, config=payload.config)
@@ -128,6 +161,11 @@ async def lint(request, agent_id: UUID, payload: LintIn):
 @router.get("/{agent_id}/suite/templates", response=list[dict])
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def suite_templates(request, agent_id: UUID):
+    """Ready-made test scenarios to start from.
+
+    Used by: web Agent Studio > Try it > Suite.
+    """
+
     await studio_agent(request, agent_id)
     return suites.TEMPLATES
 
@@ -135,6 +173,11 @@ async def suite_templates(request, agent_id: UUID):
 @router.get("/{agent_id}/suite/scenarios", response=list[ScenarioOut])
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def list_suite_scenarios(request, agent_id: UUID):
+    """An agent's test scenarios.
+
+    Used by: web Agent Studio > Try it > Suite.
+    """
+
     agent = await studio_agent(request, agent_id)
     return await suites.list_scenarios(voice_agent=agent)
 
@@ -142,22 +185,34 @@ async def list_suite_scenarios(request, agent_id: UUID):
 @router.post("/{agent_id}/suite/scenarios", response={201: ScenarioOut})
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def create_suite_scenario(request, agent_id: UUID, payload: ScenarioIn):
+    """Add a test scenario.
+
+    Used by: web Agent Studio > Try it > Suite and Chat.
+    """
+
     agent = await studio_agent(request, agent_id)
+
     try:
         row = await suites.create_scenario(
             voice_agent=agent, data=scenario_data(payload), actor_id=actor_id(request)
         )
     except KoraError as exc:
         return studio_error(exc)
+
     return 201, row
 
 
 @router.post("/{agent_id}/suite/scenarios/derive", response={201: ScenarioOut})
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def derive_suite_scenario(request, agent_id: UUID, payload: DeriveIn):
-    """ "Add to test suite" from a conversation, PII-masked (INS-34, STUDIO-51)."""
+    """ "Add to test suite" from a conversation, PII-masked (INS-34, STUDIO-51).
+
+    Used by: web conversation page (/app/interactions/[id]) and Agent Studio >
+    Performance.
+    """
 
     agent = await studio_agent(request, agent_id)
+
     try:
         row = await suites.derive_scenario(
             voice_agent=agent,
@@ -167,6 +222,7 @@ async def derive_suite_scenario(request, agent_id: UUID, payload: DeriveIn):
         )
     except KoraError as exc:
         return studio_error(exc)
+
     return 201, row
 
 
@@ -175,6 +231,11 @@ async def derive_suite_scenario(request, agent_id: UUID, payload: DeriveIn):
 async def update_suite_scenario(
     request, agent_id: UUID, scenario_id: UUID, payload: ScenarioIn
 ):
+    """Change a test scenario.
+
+    Used by: web Agent Studio > Try it > Suite.
+    """
+
     agent = await studio_agent(request, agent_id)
     try:
         return await suites.update_scenario(
@@ -187,17 +248,29 @@ async def update_suite_scenario(
 @router.delete("/{agent_id}/suite/scenarios/{scenario_id}", response={204: None})
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def delete_suite_scenario(request, agent_id: UUID, scenario_id: UUID):
+    """Delete a test scenario.
+
+    Used by: web Agent Studio > Try it > Suite.
+    """
+
     agent = await studio_agent(request, agent_id)
+
     try:
         await suites.delete_scenario(voice_agent=agent, scenario_id=scenario_id)
     except KoraError as exc:
         return studio_error(exc)
+
     return 204, None
 
 
 @router.get("/{agent_id}/suite/usage", response=dict)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def suite_usage(request, agent_id: UUID, mode: str = "text"):
+    """What running the suite would cost, before the person starts it.
+
+    Used by: web Agent Studio > Try it > Suite, Run.
+    """
+
     agent = await studio_agent(request, agent_id)
     return await suites.usage_quote(voice_agent=agent, mode=mode)
 
@@ -205,13 +278,20 @@ async def suite_usage(request, agent_id: UUID, mode: str = "text"):
 @router.post("/{agent_id}/suite-runs", response={202: dict})
 @require_permission(Permission.VOICE_AGENTS_EDIT)
 async def start_suite_run(request, agent_id: UUID, payload: SuiteRunIn):
+    """Run every scenario against the draft. Progress arrives over the realtime socket.
+
+    Used by: web Agent Studio > Try it > Suite, Run.
+    """
+
     agent = await studio_agent(request, agent_id)
+
     try:
         run = await suites.start_suite_run(
             voice_agent=agent, mode=payload.mode, actor_id=actor_id(request)
         )
     except KoraError as exc:
         return studio_error(exc)
+
     await suites.publish_run_frame(run.id)
     return 202, {"id": str(run.id), "status": run.status, "total": run.total}
 
@@ -219,6 +299,11 @@ async def start_suite_run(request, agent_id: UUID, payload: SuiteRunIn):
 @router.get("/{agent_id}/suite-runs", response=list[dict])
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def list_suite_runs(request, agent_id: UUID, limit: int = 10):
+    """An agent's recent suite runs.
+
+    Used by: web Agent Studio > Try it > Suite.
+    """
+
     agent = await studio_agent(request, agent_id)
     return await ListSuiteRunsService(voice_agent=agent, limit=limit).process()
 
@@ -228,13 +313,18 @@ async def list_suite_runs(request, agent_id: UUID, limit: int = 10):
 async def publish_gate(
     request, agent_id: UUID, version: str = "draft", acknowledgement: str = ""
 ):
-    """What the publish modal shows before Confirm (STUDIO-33/43)."""
+    """What the publish modal shows before Confirm (STUDIO-33/43).
+
+    Used by: web Agent Studio, Publish dialog.
+    """
 
     agent = await studio_agent(request, agent_id)
+
     try:
         target = await resolve_version(agent, version)
     except KoraError as exc:
         return studio_error(exc)
+
     return await PublishGateService(
         voice_agent=agent, target=target, acknowledgement=acknowledgement
     ).process()
@@ -243,7 +333,10 @@ async def publish_gate(
 @suite_router.get("/agents", response=list[dict])
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def agents_overview(request):
-    """STUDIO-01 list columns that need studio data (draft, channels, suite)."""
+    """STUDIO-01 list columns that need studio data (draft, channels, suite).
+
+    Used by: web Voice agents (/app/designer/voice-agents).
+    """
 
     return await studio.agents_overview(organisation_id=request.auth.organisation_id)
 
@@ -251,6 +344,11 @@ async def agents_overview(request):
 @suite_router.get("/settings", response=dict)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_suite_settings(request):
+    """Whether every scenario must pass before an agent can be published.
+
+    Used by: no app screen yet.
+    """
+
     return await GetSuiteSettingsService(
         organisation_id=request.auth.organisation_id
     ).process()
@@ -259,6 +357,11 @@ async def get_suite_settings(request):
 @suite_router.put("/settings", response=dict)
 @require_permission(Permission.ORGANISATIONS_MANAGE)
 async def put_suite_settings(request, payload: SuiteSettingsIn):
+    """Choose whether every scenario must pass before an agent can be published.
+
+    Used by: no app screen yet.
+    """
+
     return await UpdateSuiteSettingsService(
         organisation_id=request.auth.organisation_id,
         publish_requires_all_pass=payload.publish_requires_all_pass,
@@ -268,10 +371,16 @@ async def put_suite_settings(request, payload: SuiteSettingsIn):
 @suite_router.get("/runs/{run_id}", response=dict)
 @require_permission(Permission.VOICE_AGENTS_READ)
 async def get_suite_run(request, run_id: UUID):
+    """One suite run, with the result of each scenario.
+
+    Used by: web Agent Studio > Try it > Suite.
+    """
+
     try:
         run = await suites.get_run(
             organisation_id=request.auth.organisation_id, run_id=run_id
         )
     except KoraError as exc:
         raise HttpError(exc.http_status, exc.message) from exc
+
     return await suites.run_detail(run)

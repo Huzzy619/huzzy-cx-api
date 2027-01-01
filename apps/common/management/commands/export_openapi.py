@@ -40,13 +40,16 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         output = Path(options["output"])
         rendered = render_schema()
+
         if options["check"]:
             current = output.read_text(encoding="utf-8") if output.exists() else ""
             if current != rendered:
                 raise CommandError(
                     f"{output.name} is stale. Run: python manage.py export_openapi"
                 )
+
             self.stdout.write(f"{output.name} is up to date.")
             return
+
         output.write_text(rendered, encoding="utf-8")
         self.stdout.write(f"Wrote {output}")

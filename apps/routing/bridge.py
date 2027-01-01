@@ -7,7 +7,7 @@ from django.conf import settings
 from livekit.api import AccessToken, VideoGrants
 from livekit.protocol.models import ParticipantInfo
 
-from apps.telephony.services.media_plane import MediaPlane
+from apps.telephony.services.livekit.media_plane import MediaPlane
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,7 @@ def mint_room_token(
     *, plane: MediaPlane, room_name: str, identity: str, publish: bool
 ) -> str:
     plane.require_token_credentials()
+
     grants = VideoGrants(
         room_join=True,
         room=room_name,
@@ -59,7 +60,9 @@ async def drop_ai_from_live_room(plane: MediaPlane, room_name: str) -> list[str]
     control = plane.control()
     if control is None:
         raise ConnectionError(f"LiveKit ({plane.name}) is not configured")
+
     identities = ai_participant_identities(await control.list_participants(room_name))
     for identity in identities:
         await control.remove_participant(room_name, identity)
+
     return identities

@@ -28,6 +28,7 @@ def _service_account() -> dict:
     raw = str(getattr(settings, "FCM_JSON_STR", "") or "")
     if not raw:
         raise ProviderNotConfiguredError("FCM_JSON_STR is not set.")
+
     return json.loads(raw)
 
 
@@ -35,6 +36,7 @@ def _access_token(account: dict) -> str:
     cached = cache.get(TOKEN_CACHE_KEY)
     if cached:
         return cached
+
     now = int(time.time())
     assertion = jwt.encode(
         {
@@ -47,6 +49,7 @@ def _access_token(account: dict) -> str:
         account["private_key"],
         algorithm="RS256",
     )
+
     response = post(
         "fcm",
         TOKEN_URL,
@@ -55,9 +58,11 @@ def _access_token(account: dict) -> str:
             "assertion": assertion,
         },
     )
+
     body = response.json()
     token = body["access_token"]
     cache.set(TOKEN_CACHE_KEY, token, timeout=int(body.get("expires_in", 3600)) - 60)
+
     return token
 
 
@@ -94,6 +99,7 @@ class FirebasePushHandler:
                 },
             )
             ids.append(json_id(response, "name"))
+
         return ids
 
     # --- Mobile pushes (MOB-BE-31/32) ------------------------------------------
@@ -114,10 +120,12 @@ class FirebasePushHandler:
                 "apns_tokens": [apns_token],
             },
         )
+
         results = response.json().get("results") or []
         first = results[0] if results else {}
         if first.get("status") != "OK" or not first.get("registration_token"):
             raise ProviderError("fcm apns import failed")
+
         return str(first["registration_token"])
 
     def send(self, device, message) -> str:
@@ -127,6 +135,7 @@ class FirebasePushHandler:
             "https://fcm.googleapis.com/v1/projects/"
             f"{account['project_id']}/messages:send"
         )
+
         try:
             response = httpx.post(
                 url,
@@ -136,10 +145,12 @@ class FirebasePushHandler:
             )
         except httpx.HTTPError as exc:
             raise ProviderError(str(exc)) from exc
+
         if response.status_code < 400:
             return json_id(response, "name")
         if token_is_dead(response):
             raise InvalidPushToken(f"fcm {response.status_code}")
+
         logger.error("fcm rejected status=%s", response.status_code)
         raise ProviderError(f"fcm {response.status_code}")
 
@@ -149,14 +160,17 @@ def token_is_dead(response: httpx.Response) -> bool:
 
     if response.status_code == 404:
         return True
+
     try:
         error = response.json().get("error", {})
     except ValueError:
         return False
+
     details = error.get("details") or []
     codes = {d.get("errorCode") for d in details if isinstance(d, dict)}
     if "UNREGISTERED" in codes:
         return True
+
     return (
         response.status_code == 400 and "token" in str(error.get("message", "")).lower()
     )
@@ -172,32 +186,38 @@ def fcm_message(token: str, message, platform: str = "ios") -> dict:
     block would be drawn by the system tray without buttons.
     """
 
-    from apps.notifications.services.push import ANDROID_CHANNEL, IOS_LEVEL
+    from apps.notifications.services.delivery.push import ANDROID_CHANNEL, IOS_LEVEL
 
     data = {key: str(value) for key, value in message.data.items()}
+
     android: dict = {
         "priority": "high"
         if message.push_class in ("time_sensitive", "ring")
         else "normal"
     }
+
     apns_headers: dict = {
         "apns-priority": "10" if message.push_class != "passive" else "5",
         "apns-push-type": "background" if message.data_only else "alert",
     }
     aps: dict = {}
+
     if message.data_only:
         aps["content-available"] = 1
         apns_headers["apns-priority"] = "5"
     else:
         aps["interruption-level"] = IOS_LEVEL[message.push_class]
         aps["sound"] = "default" if message.push_class != "passive" else None
+
         if message.category:
             aps["category"] = message.category
         if message.badge is not None:
             aps["badge"] = message.badge
+
     if message.collapse_key:
         android["collapse_key"] = message.collapse_key
         apns_headers["apns-collapse-id"] = message.collapse_key[:64]
+
     if message.ttl_seconds is not None:
         android["ttl"] = f"{message.ttl_seconds}s"
         apns_headers["apns-expiration"] = str(int(time.time()) + message.ttl_seconds)
@@ -212,6 +232,7 @@ def fcm_message(token: str, message, platform: str = "ios") -> dict:
                     "channelId": ANDROID_CHANNEL[message.push_class],
                 }
             )
+
             if message.category:
                 data["categoryId"] = message.category
             if message.collapse_key:
@@ -220,6 +241,7 @@ def fcm_message(token: str, message, platform: str = "ios") -> dict:
                 data["badge"] = str(message.badge)
             if message.push_class == "passive":
                 data["sound"] = "none"
+
         return {"token": token, "data": data, "android": android}
 
     body: dict = {
@@ -230,9 +252,13 @@ def fcm_message(token: str, message, platform: str = "ios") -> dict:
             "payload": {"aps": {k: v for k, v in aps.items() if v is not None}},
         },
     }
+
     if not message.data_only:
         notification = {"title": message.title}
+
         if message.body:
             notification["body"] = message.body
+
         body["notification"] = notification
+
     return body

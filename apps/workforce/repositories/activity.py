@@ -1,3 +1,5 @@
+"""Database access for agents' states over time and their skills."""
+
 from django.db.models import Count, Q
 
 from apps.common.base_repository import BaseRepository

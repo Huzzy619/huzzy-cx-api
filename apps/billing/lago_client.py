@@ -62,6 +62,7 @@ class LagoClient:
         self.api_key = api_key or getattr(settings, "LAGO_API_KEY", "")
         if not self.base_url or not self.api_key:
             raise LagoNotConfiguredError("LAGO_API_URL and LAGO_API_KEY are required.")
+
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
             base_url=f"{self.base_url}/api/v1",
@@ -106,6 +107,7 @@ class LagoClient:
             raise LagoUnavailableError(
                 "Billing service is unreachable. Try again shortly."
             ) from exc
+
         if response.status_code >= 400:
             try:
                 body = response.json()
@@ -116,8 +118,10 @@ class LagoClient:
                 status_code=response.status_code,
                 body=body,
             )
+
         if not response.content:
             return {}
+
         return response.json()
 
     async def create_customer(
@@ -135,8 +139,10 @@ class LagoClient:
                 "currency": currency,
             }
         }
+
         if email:
             payload["customer"]["email"] = email
+
         return await self._request("POST", "/customers", json=payload)
 
     async def create_subscription(
@@ -155,10 +161,12 @@ class LagoClient:
             "external_id": external_id,
             "billing_time": billing_time,
         }
+
         if subscription_at:
             subscription["subscription_at"] = subscription_at
         if name:
             subscription["name"] = name
+
         return await self._request(
             "POST",
             "/subscriptions",
@@ -210,6 +218,7 @@ class LagoClient:
         apply_units_immediately: bool = True,
     ) -> dict:
         subscription: dict[str, Any] = {"ending_at": ending_at}
+
         if fixed_charge_id and fixed_charge_units is not None:
             subscription["plan_overrides"] = {
                 "fixed_charges": [
@@ -220,6 +229,7 @@ class LagoClient:
                     }
                 ]
             }
+
         return await self._request(
             "PUT",
             f"/subscriptions/{quote(external_id, safe='')}",
@@ -253,10 +263,12 @@ class LagoClient:
             "code": code,
             "name": name,
         }
+
         if paid_credits is not None:
             wallet["paid_credits"] = paid_credits
         elif granted_credits is not None:
             wallet["granted_credits"] = granted_credits
+
         return await self._request("POST", "/wallets", json={"wallet": wallet})
 
     async def create_wallet_transaction(
@@ -272,12 +284,14 @@ class LagoClient:
             "wallet_id": wallet_id,
             "invoice_requires_successful_payment": invoice_requires_successful_payment,
         }
+
         if paid_credits is not None:
             tx["paid_credits"] = paid_credits
         if granted_credits is not None:
             tx["granted_credits"] = granted_credits
         if metadata:
             tx["metadata"] = metadata
+
         return await self._request(
             "POST", "/wallet_transactions", json={"wallet_transaction": tx}
         )
@@ -296,10 +310,12 @@ class LagoClient:
             "external_subscription_id": external_subscription_id,
             "code": code,
         }
+
         if timestamp is not None:
             event["timestamp"] = timestamp
         if properties:
             event["properties"] = properties
+
         return await self._request("POST", "/events", json={"event": event})
 
     async def update_invoice_payment_status(
@@ -331,8 +347,10 @@ class LagoClient:
         page: int = 1,
     ) -> dict:
         params: list[str] = [f"per_page={per_page}", f"page={page}"]
+
         if external_customer_id:
             params.append(f"external_customer_id={external_customer_id}")
+
         query = "&".join(params)
         return await self._request("GET", f"/wallets?{query}")
 
@@ -345,10 +363,12 @@ class LagoClient:
         page: int = 1,
     ) -> dict:
         params: list[str] = [f"per_page={per_page}", f"page={page}"]
+
         if external_customer_id:
             params.append(f"external_customer_id={external_customer_id}")
         if payment_status:
             params.append(f"payment_status={payment_status}")
+
         query = "&".join(params)
         return await self._request("GET", f"/invoices?{query}")
 
@@ -379,6 +399,7 @@ def extract_wallet_transaction_id(response: dict) -> str:
 
     if not isinstance(response, dict):
         return ""
+
     for key in ("wallet_transaction", "wallet_transactions"):
         block = response.get(key)
         if isinstance(block, dict) and block.get("lago_id"):
@@ -386,8 +407,10 @@ def extract_wallet_transaction_id(response: dict) -> str:
         if isinstance(block, list) and block and isinstance(block[0], dict):
             if block[0].get("lago_id"):
                 return str(block[0]["lago_id"])
+
     if response.get("lago_id"):
         return str(response["lago_id"])
+
     return ""
 
 
@@ -395,30 +418,38 @@ def extract_invoice_id_from_wallet_tx(response: dict) -> str:
     """Best-effort Lago invoice id from a wallet_transaction create/list payload."""
 
     def _from_obj(obj: dict) -> str:
+        """The invoice id, from any of the places Lago puts it."""
+
         for key in ("lago_invoice_id", "invoice_id"):
             raw = obj.get(key)
             if raw:
                 return str(raw)
+
         invoice = obj.get("invoice")
         if isinstance(invoice, dict):
             for key in ("lago_id", "id"):
                 if invoice.get(key):
                     return str(invoice[key])
+
         ids = obj.get("invoice_ids") or obj.get("lago_invoice_ids") or []
         if isinstance(ids, list) and ids:
             return str(ids[0])
+
         return ""
 
     if not isinstance(response, dict):
         return ""
+
     for key in ("wallet_transaction", "wallet_transactions"):
         block = response.get(key)
         if isinstance(block, dict):
             found = _from_obj(block)
             if found:
                 return found
+
         if isinstance(block, list) and block:
             found = _from_obj(block[0] if isinstance(block[0], dict) else {})
             if found:
                 return found
+
     return _from_obj(response)

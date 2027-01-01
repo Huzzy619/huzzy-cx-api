@@ -92,10 +92,12 @@ async def test_expired_key_returns_401(client, owner):
 
 async def test_over_limit_returns_429_with_retry_after(client, owner):
     secret = (await _create(client, owner)).json()["secret"]
+
     with override_settings(PUBLIC_API_RATE_LIMIT=2, PUBLIC_API_RATE_WINDOW_SECONDS=60):
         assert (await _public_get(client, owner, secret)).status_code == 200
         assert (await _public_get(client, owner, secret)).status_code == 200
         limited = await _public_get(client, owner, secret)
+
     assert limited.status_code == 429
     assert int(limited["Retry-After"]) >= 1
     assert limited.json()["code"] == "rate_limited"
@@ -120,19 +122,23 @@ async def test_api_key_cannot_manage_keys_or_reach_control_plane(client, owner):
     bearer = _bearer(secret)
     listing = await client.get(f"{owner.base}/api-keys", headers=bearer)
     assert listing.status_code in (401, 403)
+
     creating = await client.post(
         f"{owner.base}/api-keys",
         json={"name": "x", "scopes": ["interactions:read"]},
         headers=bearer,
     )
+
     assert creating.status_code in (401, 403)
     endpoints = await client.get(f"{owner.base}/webhook-endpoints", headers=bearer)
     assert endpoints.status_code in (401, 403)
+
     bridge = await client.post(
         f"/api/v1/{owner.organisation.id}/internal/temporal/workflows/x/signal/y",
         json={"payload": {}},
         headers=bearer,
     )
+
     assert bridge.status_code == 401
 
 

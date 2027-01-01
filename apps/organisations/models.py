@@ -49,4 +49,5 @@ class Organisation(BaseModel):
     @property
     def timezone(self) -> str:
         """Backward-compatible alias used by campaign scheduling."""
+
         return self.default_timezone

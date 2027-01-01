@@ -31,10 +31,12 @@ def _pool_options() -> dict:
 
 def sync_client() -> redis.Redis:
     global _sync_pool
+
     if _sync_pool is None:
         _sync_pool = redis.ConnectionPool.from_url(
             redis_url("cache"), **_pool_options()
         )
+
     return redis.Redis(connection_pool=_sync_pool)
 
 
@@ -44,6 +46,7 @@ def async_client() -> aioredis.Redis:
     if pool is None:
         pool = aioredis.ConnectionPool.from_url(redis_url("cache"), **_pool_options())
         _async_pools[loop] = pool
+
     return aioredis.Redis(connection_pool=pool)
 
 

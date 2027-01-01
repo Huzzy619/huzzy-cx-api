@@ -25,6 +25,7 @@ def _pooled_wrapper_class_and_settings():
     }
     apply_db_pool(settings, max_size=1, min_size=1, timeout=2)
     backend = __import__(settings["ENGINE"] + ".base", fromlist=["DatabaseWrapper"])
+
     return backend.DatabaseWrapper, settings
 
 
@@ -49,6 +50,7 @@ def test_connection_lost_with_its_thread_returns_to_the_pool():
     gc.collect()
 
     probe = wrapper_class(settings, alias)
+
     try:
         with probe.cursor() as cursor:  # times out after 2s if the pool leaked
             cursor.execute("SELECT 1")
@@ -65,14 +67,17 @@ def test_normal_close_returns_the_connection_once():
     first = wrapper_class(settings, alias)
     with first.cursor() as cursor:
         cursor.execute("SELECT 1")
+
     first.close()
     del first
     gc.collect()
 
     second = wrapper_class(settings, alias)
+
     try:
         with second.cursor() as cursor:
             cursor.execute("SELECT 1")
+
         stats = second.pool.get_stats()
         assert stats.get("pool_size", 1) <= 1
         assert stats.get("returns_bad", 0) == 0

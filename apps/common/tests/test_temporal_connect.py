@@ -35,6 +35,7 @@ def test_self_hosted_connects_without_tls_or_key(settings):
 def test_cloud_api_key_turns_tls_on(settings):
     for key, value in SELF_HOSTED.items():
         setattr(settings, key, value)
+
     settings.TEMPORAL_ADDRESS = "ns.acct.tmprl.cloud:7233"
     settings.TEMPORAL_NAMESPACE = "ns.acct"
     settings.TEMPORAL_API_KEY = "secret"
@@ -50,6 +51,7 @@ def test_cloud_api_key_turns_tls_on(settings):
 def test_mtls_certificate_files_build_a_tls_config(settings, tmp_path):
     for key, value in SELF_HOSTED.items():
         setattr(settings, key, value)
+
     cert = tmp_path / "client.pem"
     key = tmp_path / "client.key"
     cert.write_bytes(b"cert")

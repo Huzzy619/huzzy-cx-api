@@ -35,6 +35,7 @@ def issue_voice_worker_token(
     lifetime = ttl_seconds or voice_worker_token_ttl_seconds()
     issued_at = now or datetime.now(tz=UTC)
     expires_at = issued_at + timedelta(seconds=lifetime)
+
     token = issue_access_token(
         subject=f"{CLAIM_KIND}:{voice_agent_id}",
         organisation_id=str(organisation_id),
@@ -50,4 +51,5 @@ def issue_voice_worker_token(
             "room_name": room_name,
         },
     )
+
     return token, expires_at

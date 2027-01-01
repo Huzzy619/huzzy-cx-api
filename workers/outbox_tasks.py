@@ -32,8 +32,16 @@ def _alert(**details: Any) -> None:
 
 @shared_task
 def publish_outbox_events(batch_size: int = 100) -> int:
+    """Send waiting outbox events to the workers.
+
+    Each row is locked with ``skip_locked``, so several publishers can run
+    together. Events are delivered at least once, so handlers must cope with
+    repeats. A row that keeps failing is marked dead and raises an alert.
+    """
+
     published = 0
     now = timezone.now()
+
     oldest_pending = (
         OutboxEvent.objects.filter(
             status=OutboxEvent.Status.PENDING,
@@ -43,9 +51,11 @@ def publish_outbox_events(batch_size: int = 100) -> int:
         .values_list("created_at", flat=True)
         .first()
     )
+
     if oldest_pending is not None:
         lag_seconds = (now - oldest_pending).total_seconds()
         logger.info("outbox lag unpublished_age_seconds=%.3f", lag_seconds)
+
     candidate_ids = list(
         OutboxEvent.objects.filter(
             status__in=[
@@ -70,6 +80,7 @@ def publish_outbox_events(batch_size: int = 100) -> int:
         .order_by("created_at")
         .values_list("id", flat=True)[:batch_size]
     )
+
     for event_id in candidate_ids:
         with transaction.atomic():
             event = (
@@ -85,7 +96,9 @@ def publish_outbox_events(batch_size: int = 100) -> int:
             )
             if event is None:
                 continue
+
             envelope = event.envelope()
+
             try:
                 from config.celery import app
 
@@ -110,6 +123,7 @@ def publish_outbox_events(batch_size: int = 100) -> int:
                     event.next_retry_at = timezone.now() + timezone.timedelta(
                         seconds=outbox_backoff_seconds(event.attempts)
                     )
+
                 event.save(
                     update_fields=[
                         "attempts",
@@ -118,7 +132,9 @@ def publish_outbox_events(batch_size: int = 100) -> int:
                         "next_retry_at",
                     ]
                 )
+
                 continue
+
             event.status = OutboxEvent.Status.PUBLISHED
             event.attempts += 1
             event.published_at = timezone.now()
@@ -131,7 +147,9 @@ def publish_outbox_events(batch_size: int = 100) -> int:
                     "next_retry_at",
                 ]
             )
+
             published += 1
+
     return published
 
 
@@ -150,6 +168,7 @@ def redrive_failed_outbox_events(batch_size: int = 200) -> int:
     )
     if updated:
         logger.info("Redrived %d failed outbox events", updated)
+
     return updated
 
 
@@ -180,8 +199,10 @@ def handle_domain_event(envelope: dict) -> None:
         "high_risk_action.rejected": _on_approval_closed,
         "assistant_plan.approved": _on_assistant_plan_approved,
     }
+
     event_type = envelope.get("event_type", "")
     _enqueue_webhook_dispatch(envelope)
+
     if event_type == "billing.seats_changed":
         _on_billing_seats_changed(envelope)
     elif event_type == "billing.usage_recorded":
@@ -205,10 +226,12 @@ def handle_domain_event(envelope: dict) -> None:
         handler = handlers.get(event_type)
         if handler is not None:
             handler(envelope)
-        from apps.notifications.services.router import route_notification
+
+        from apps.notifications.services.rules.router import route_notification
 
         async_to_sync(route_notification)(envelope)
         _on_workflow_triggers(envelope)
+
     ack_outbox_delivered.delay(envelope["event_id"])
 
 
@@ -219,9 +242,11 @@ def _enqueue_webhook_dispatch(envelope: dict) -> None:
 
     if public_event_type(str(envelope.get("event_type") or "")) is None:
         return
+
     payload = envelope.get("payload") or {}
     if payload.get("simulation") or payload.get("cloud_grading"):
         return
+
     # Simulation / Cloud grading traffic must not hit customer endpoints.
     if str(envelope.get("aggregate_type") or "") == "interaction":
         from apps.interactions.models import Interaction
@@ -231,6 +256,7 @@ def _enqueue_webhook_dispatch(envelope: dict) -> None:
         ).first()
         if interaction is not None and interaction.is_simulation:
             return
+
     svix_dispatch_message.delay(envelope)
 
 
@@ -258,6 +284,7 @@ def svix_dispatch_message(self, envelope: dict) -> str | None:
     except SvixNotConfiguredError:
         logger.debug("svix not configured; skipping %s", envelope.get("event_id"))
         return None
+
     audit = dispatch_envelope(envelope, provider=provider)
     return audit.svix_msg_id if audit is not None else None
 
@@ -295,9 +322,12 @@ POSTCALL_WAIT_SECONDS = 5
 
 def _awaiting_human_transcript(interaction_id) -> bool:
     from apps.interactions.models import Interaction
-    from apps.interactions.services.human_transcript import awaiting_human_transcript
+    from apps.interactions.services.transcripts.human_transcript import (
+        awaiting_human_transcript,
+    )
 
     interaction = Interaction.objects.filter(pk=interaction_id).first()
+
     return interaction is not None and async_to_sync(awaiting_human_transcript)(
         interaction
     )
@@ -315,19 +345,22 @@ def _is_demo_call(interaction_id) -> bool:
     from apps.public_demo.origin import is_demo_call
 
     interaction = Interaction.objects.filter(pk=interaction_id).first()
+
     return interaction is not None and is_demo_call(interaction)
 
 
 def _start_postcall(envelope: dict) -> None:
-    from apps.interactions.services.temporal_starter import start_postcall_workflow
+    from apps.interactions.services.postcall.starter import start_postcall_workflow
 
     if _is_demo_call(envelope["aggregate_id"]):
         return  # a visitor on the home page: no summary, grade or follow-up
+
     if _awaiting_human_transcript(envelope["aggregate_id"]):
         start_postcall_when_ready.apply_async(
             args=[envelope], countdown=POSTCALL_WAIT_SECONDS
         )
         return
+
     async_to_sync(start_postcall_workflow)(
         interaction_id=envelope["aggregate_id"],
         organisation_id=envelope.get("organisation_id"),
@@ -343,15 +376,17 @@ def _on_interaction_completed(envelope: dict) -> None:
     from workers.campaign_tasks import reconcile_dial_attempts
 
     reconcile_dial_attempts.delay(envelope["aggregate_id"], "interaction.completed")
+
     if _celery_summary_enabled():
         from workers.ai_tasks import generate_interaction_summary
 
         generate_interaction_summary.delay(envelope["aggregate_id"])
+
     _start_postcall(envelope)
 
 
 def _on_notification_dispatch(envelope: dict) -> None:
-    from apps.notifications.services.starter import start_notification_dispatch
+    from apps.notifications.services.delivery.starter import start_notification_dispatch
 
     async_to_sync(start_notification_dispatch)(
         inbox_item_id=envelope["aggregate_id"],
@@ -397,7 +432,7 @@ def _on_approval_closed(envelope: dict) -> None:
 
 
 def _on_workflow_run_requested(envelope: dict) -> None:
-    from apps.workflows.services.starter import start_dag_workflow
+    from apps.workflows.services.execution.starter import start_dag_workflow
 
     raw = envelope.get("payload")
     payload = raw if isinstance(raw, dict) else {}
@@ -412,7 +447,7 @@ def _on_message_received(envelope: dict) -> None:
     """Deliver it again, in case the webhook could not. Repeats are ignored."""
 
     from apps.messaging.models import Message
-    from apps.messaging.services.delivery import deliver_message
+    from apps.messaging.services.conversation.delivery import deliver_message
 
     raw = envelope.get("payload")
     payload = raw if isinstance(raw, dict) else {}
@@ -428,6 +463,7 @@ def _on_message_received(envelope: dict) -> None:
     )
     if message is None:
         return
+
     async_to_sync(deliver_message)(
         channel=message.channel, interaction=message.interaction, message=message
     )
@@ -450,7 +486,7 @@ def _on_messaging_event(envelope: dict) -> None:
 def _on_billing_usage_recorded(envelope: dict) -> None:
     """Push usage to Lago (S13). Idempotent via UsageEmissionAudit."""
 
-    from apps.billing.services.usage import push_usage_metric
+    from apps.billing.services.lago.usage import push_usage_metric
 
     payload_raw = envelope.get("payload")
     payload = payload_raw if isinstance(payload_raw, dict) else {}
@@ -463,7 +499,7 @@ def _on_billing_usage_recorded(envelope: dict) -> None:
 def _on_billing_seats_changed(envelope: dict) -> None:
     """Keep the Lago recurring seat charge in sync with active memberships."""
 
-    from apps.billing.services.subscriptions import sync_subscription_seats
+    from apps.billing.services.plans.subscriptions import sync_subscription_seats
 
     async_to_sync(sync_subscription_seats)(
         organisation_id=str(envelope.get("organisation_id") or "")
@@ -471,6 +507,6 @@ def _on_billing_seats_changed(envelope: dict) -> None:
 
 
 def _on_workflow_triggers(envelope: dict) -> None:
-    from apps.workflows.services.runs import start_bound_runs
+    from apps.workflows.services.execution.runs import start_bound_runs
 
     async_to_sync(start_bound_runs)(envelope)

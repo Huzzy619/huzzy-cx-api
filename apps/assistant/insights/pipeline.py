@@ -22,7 +22,7 @@ from apps.assistant.repositories.insights import (
     daily_insight_repository,
     insight_config_repository,
 )
-from apps.assistant.services import metering
+from apps.assistant.services.runs import metering
 from apps.organisations.repositories.organisation import organisation_repository
 
 logger = logging.getLogger(__name__)
@@ -68,12 +68,15 @@ def headline(day: date, items: list) -> str:
 
     label = f"{day:%a %d %b}"
     problems = [i for i in items if not i.positive]
+
     if not items:
         return f"A steady day: nothing stood out on {label}."
     if not problems:
         return f"Good news from {label}: {items[0].headline}."
+
     others = len(problems) - 1
     more = f", and {others} more to look at" if others else ""
+
     return f"{label}: {problems[0].headline}{more}."
 
 
@@ -87,6 +90,7 @@ async def detect(window: Window, focus: list[str]) -> list[Candidate]:
             logger.warning(
                 "Insight detector failed", extra={"kind": kind}, exc_info=True
             )
+
     return found
 
 
@@ -114,6 +118,7 @@ async def build_digest(
     )
     if digest is None:
         return None
+
     try:
         await _build(digest, config, window, model_factory)
     except Exception as error:
@@ -123,10 +128,19 @@ async def build_digest(
         await daily_insight_repository.finish(
             digest, status=DailyInsight.Status.FAILED, error=str(error)[:500]
         )
+
     return digest
 
 
 async def _build(digest, config, window, model_factory) -> None:
+    """Find, rank and explain the day's insights, then save them.
+
+    Explanations are written a few at a time and stop once the token cap is
+    reached. The rest get plain wording, so the digest is always complete. Items
+    that were also in yesterday's digest are ranked with that in mind. A preview
+    does not clear old digests.
+    """
+
     focus = [kind for kind in (config.focus or KINDS) if kind in DETECTORS]
     found = await detect(window, focus)
     yesterday = await daily_insight_repository.fingerprints(
@@ -147,10 +161,12 @@ async def _build(digest, config, window, model_factory) -> None:
             )
         else:
             texts = [narrative.Explained(narrative.plain(c), False) for c in group]
+
         for candidate, written in zip(group, texts, strict=True):
             tokens += written.tokens
             explained_all = explained_all and written.explained
             items.append(_item(len(items) + 1, candidate, written.text))
+
     credits = metering.credits_for(tokens)
     await daily_insight_repository.save_items(
         digest,
@@ -161,8 +177,10 @@ async def _build(digest, config, window, model_factory) -> None:
         generated_at=timezone.now(),
         run_cost_credits=credits,
     )
+
     if credits:
         await metering.record_insight_usage(digest, tokens=tokens, source=USAGE_SOURCE)
+
     if not digest.preview:
         await daily_insight_repository.prune(
             organisation_id=window.organisation_id, today=window.day
@@ -191,6 +209,7 @@ def is_due(config: InsightConfig, organisation, now: datetime) -> bool:
     local = now.astimezone(ZoneInfo(zone_of(config, organisation)))
     if config.days == InsightConfig.Days.WEEKDAYS and local.weekday() >= 5:
         return False
+
     return local.time() >= config.run_at_local
 
 

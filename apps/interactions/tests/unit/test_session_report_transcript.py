@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.interactions.services.artifacts import (
+from apps.interactions.services.transcripts.artifacts import (
     history_from_session_report,
     lines_from_history,
 )

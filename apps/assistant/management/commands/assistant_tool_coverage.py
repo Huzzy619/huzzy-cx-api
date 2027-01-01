@@ -25,13 +25,16 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"{row.status:<9} {row.tool:<30} {row.permission:<40} {row.route}"
             )
+
         if options.get("markdown"):
             Path(options["markdown"]).write_text(markdown(rows, candidate_rows()))
             self.stdout.write(f"Wrote {options['markdown']}")
+
         bad = failures(rows)
         if bad:
             names = ", ".join(row.tool for row in bad)
             raise CommandError(
                 f"Tools whose permission doesn't match the route: {names}"
             )
+
         self.stdout.write(self.style.SUCCESS(f"{len(rows)} tools checked."))

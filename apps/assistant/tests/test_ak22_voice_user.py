@@ -6,7 +6,7 @@ import pytest
 
 from apps.assistant.models import AssistantMessage, AssistantUserSettings
 from apps.assistant.repositories.assistant import assistant_thread_repository
-from apps.assistant.services.voice_user import (
+from apps.assistant.services.voice.preferences import (
     CONTINUE_GREETING,
     NEW_THREAD_GREETING,
     VoiceGreetingService,
@@ -41,7 +41,8 @@ def clips(monkeypatch):
             raise ClipError(key)
         return stored[key]
 
-    monkeypatch.setattr("apps.assistant.services.voice_user.get_clip", get)
+    monkeypatch.setattr("apps.assistant.services.voice.preferences.get_clip", get)
+
     return stored
 
 
@@ -58,7 +59,7 @@ async def test_a_store_that_cannot_be_reached_reads_as_a_missing_clip(monkeypatc
     def down(_key):
         raise ClipError("store down")
 
-    monkeypatch.setattr("apps.assistant.services.voice_user.get_clip", down)
+    monkeypatch.setattr("apps.assistant.services.voice.preferences.get_clip", down)
     client = await _client(member)
 
     assert (await client.get(_url(member, "/voices/arlo/sample"))).status_code == 404
@@ -87,6 +88,7 @@ async def test_the_voice_list_names_no_provider_and_every_voice_has_a_sample(cli
 
     assert [v["id"] for v in listed] == [v.slug for v in VOICES]
     assert all(set(v) == {"id", "name", "character"} for v in listed)
+
     for voice in listed:
         clip = await client.get(_url(member, f"/voices/{voice['id']}/sample"))
         assert clip.status_code == 200
@@ -109,6 +111,7 @@ async def test_the_welcome_lines_can_be_played_and_nothing_else_can(clips):
         clip = await client.get(_url(member, f"/intro/{name}"))
         assert clip.status_code == 200
         assert len(clip.content) > 1000
+
     assert (await client.get(_url(member, "/intro/other"))).status_code == 404
 
 
@@ -141,6 +144,7 @@ async def test_settings_belong_to_one_person():
         "captions_on": False,
         "welcome_seen": True,
     }
+
     other = (await (await _client(second)).get(_url(second, "/settings"))).json()
     assert other == {
         "voice_id": "jacqueline",
@@ -191,6 +195,7 @@ async def _thread_with(member, texts):
         await AssistantMessage.objects.acreate(
             thread=thread, message_id=f"m{i}", role=role, text=text
         )
+
     return thread
 
 

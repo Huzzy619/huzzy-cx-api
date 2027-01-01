@@ -28,11 +28,13 @@ async def test_read_all_marks_only_the_callers_items(db, organisation):
         await factories.MembershipFactory.create(
             organisation=organisation, user=user, role=OrganisationMembership.Role.OWNER
         )
+
     expires = timezone.now() + timedelta(days=7)
     for user in (me, me, other):
         await NotificationInboxItem.objects.acreate(
             organisation=organisation, user=user, title="t", expires_at=expires
         )
+
     token = await aissue_hs256_token(
         subject=str(me.pk), organisation_id=str(organisation.id), secret=SECRET
     )

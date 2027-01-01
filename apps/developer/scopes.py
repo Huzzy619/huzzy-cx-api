@@ -72,10 +72,12 @@ def validate_scopes(scopes: list[str]) -> list[str]:
     cleaned = list(dict.fromkeys(s.strip() for s in scopes if s and s.strip()))
     if not cleaned:
         raise ValidationError("Select at least one scope.")
+
     unknown = sorted(set(cleaned) - PUBLIC_SCOPE_NAMES)
     if unknown:
         raise ValidationError(
             "Unsupported scopes: " + ", ".join(unknown),
             unsupported=unknown,
         )
+
     return cleaned

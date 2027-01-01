@@ -7,6 +7,7 @@ import sys
 
 def main() -> None:
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.development")
+
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:  # pragma: no cover
@@ -15,6 +16,7 @@ def main() -> None:
             "on your PYTHONPATH environment variable? Did you forget to "
             "activate a virtual environment?"
         ) from exc
+
     execute_from_command_line(sys.argv)
 
 

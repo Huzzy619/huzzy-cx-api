@@ -5,6 +5,9 @@ transaction data stays in the customer's own payment system; Kora CX stores
 only the references and context needed to support the caller.
 """
 
+from typing import TYPE_CHECKING
+from uuid import UUID
+
 from django.contrib.postgres.indexes import GinIndex, OpClass
 from django.db import models
 from django.db.models.functions import Upper
@@ -14,6 +17,9 @@ from apps.organisations.models import Organisation
 
 
 class Customer(BaseModel):
+    if TYPE_CHECKING:
+        organisation_id: UUID
+
     organisation = models.ForeignKey(
         Organisation,
         on_delete=models.PROTECT,
@@ -50,6 +56,9 @@ class CustomerIdentifier(BaseModel):
     class Type(models.TextChoices):
         PHONE = "phone", "Phone"
         CRM_ID = "crm_id", "CRM ID"
+
+    if TYPE_CHECKING:
+        customer_id: UUID
 
     organisation = models.ForeignKey(
         Organisation,
@@ -91,6 +100,10 @@ class IdentityCheck(BaseModel):
         PHONE = "phone", "Go by their phone number"
         CODE = "code", "Text them a code"
         REFERENCE = "reference", "Ask for their customer number"
+
+    if TYPE_CHECKING:
+
+        def get_method_display(self) -> str: ...
 
     # The methods where the agent has something to ask for.
     ASKS = frozenset({Method.CODE, Method.REFERENCE})

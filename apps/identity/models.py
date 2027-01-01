@@ -21,24 +21,30 @@ class UserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError("Email address is mandatory.")
+
         email = self.normalize_email(email)
         user = self.model(email=email, **extra_fields)
+
         if password:
             user.set_password(password)
         else:
             user.set_unusable_password()
+
         user.save(using=self._db)
         return user
 
     async def acreate_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError("Email address is mandatory.")
+
         email = self.normalize_email(email)
         user = self.model(email=email, **extra_fields)
+
         if password:
             user.set_password(password)
         else:
             user.set_unusable_password()
+
         await user.asave(using=self._db)
         return user
 
@@ -46,10 +52,12 @@ class UserManager(BaseUserManager):
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
         extra_fields.setdefault("is_active", True)
+
         if extra_fields.get("is_staff") is not True:
             raise ValueError("Superuser must have is_staff=True.")
         if extra_fields.get("is_superuser") is not True:
             raise ValueError("Superuser must have is_superuser=True.")
+
         return self.create_user(email, password, **extra_fields)
 
 
@@ -342,7 +350,7 @@ class DeviceSession(BaseModel):
     integrity_detail = models.JSONField(default=dict, blank=True)
     integrity_checked_at = models.DateTimeField(null=True, blank=True)
 
-    class Meta:
+    class Meta(BaseModel.Meta):
         indexes = [models.Index(fields=["user", "device_id"])]
 
     @property

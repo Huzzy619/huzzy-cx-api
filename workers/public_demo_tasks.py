@@ -27,6 +27,7 @@ def publish_demo_agent(demo_agent_id: str) -> None:
     agent = DemoAgent.objects.filter(pk=demo_agent_id).first()
     if agent is None:
         return
+
     try:
         async_to_sync(PublishDemoAgentService(agent).process)()
     except Exception:

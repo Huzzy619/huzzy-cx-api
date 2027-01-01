@@ -38,8 +38,10 @@ async def _shown(connection: CrmConnection) -> dict:
 
 async def recent_records(organisation_id, *, needs_you: bool, limit: int = 50) -> list:
     rows = CrmRecord.objects.filter(organisation_id=organisation_id)
+
     if needs_you:
         rows = rows.filter(status__in=NEEDS_YOU)
+
     rows = rows.select_related("interaction", "person").order_by("-created_at")[:limit]
     return [await _record(row) async for row in rows]
 

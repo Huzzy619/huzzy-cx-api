@@ -16,10 +16,12 @@ def health_metrics(*, org: Organisation | None = None) -> dict:
         DialAttempt.Status.DIALING,
         DialAttempt.Status.UNKNOWN,
     ]
+
     cutoff = timezone.now() - timezone.timedelta(hours=1)
     outbox = OutboxEvent.objects.all()
     webhooks = WebhookHealth.objects.all()
     dials = DialAttempt.objects.all()
+
     if org is not None:
         outbox = outbox.filter(organisation=org)
         webhooks = webhooks.filter(organisation=org)
@@ -31,7 +33,9 @@ def health_metrics(*, org: Organisation | None = None) -> dict:
         .values_list("created_at", flat=True)
         .first()
     )
+
     oldest_pending_age_seconds = None
+
     if oldest_pending is not None:
         oldest_pending_age_seconds = int(
             (timezone.now() - oldest_pending).total_seconds()
@@ -63,8 +67,10 @@ def outbox_events(
     limit: int = 50,
 ) -> QuerySet[OutboxEvent]:
     qs = OutboxEvent.objects.select_related("organisation").order_by("-created_at")
+
     if org is not None:
         qs = qs.filter(organisation=org)
+
     if status:
         qs = qs.filter(status=status)
     else:
@@ -75,6 +81,7 @@ def outbox_events(
                 OutboxEvent.Status.DEAD,
             ]
         )
+
     return qs[:limit]
 
 
@@ -84,8 +91,10 @@ def webhook_health_rows(
     qs = WebhookHealth.objects.select_related("organisation").exclude(
         status=WebhookHealth.Status.HEALTHY
     )
+
     if org is not None:
         qs = qs.filter(organisation=org)
+
     return qs.order_by("-updated_at")[:limit]
 
 
@@ -101,8 +110,10 @@ def stuck_dial_attempts(
         ],
         created_at__lt=cutoff,
     )
+
     if org is not None:
         qs = qs.filter(organisation=org)
+
     return qs.order_by("created_at")[:limit]
 
 
@@ -112,22 +123,27 @@ def recent_webhook_send_failures(
     qs = WebhookSendAudit.objects.select_related("organisation").filter(
         status=WebhookSendAudit.Status.FAILED
     )
+
     if org is not None:
         qs = qs.filter(organisation=org)
+
     return qs.order_by("-created_at")[:limit]
 
 
 def failure_trend_chart(*, org: Organisation | None = None, days: int = 14) -> str:
     """Daily webhook send failures and failed/dead outbox events (bar chart JSON)."""
+
     from backoffice.metrics.helpers import daily_counts, series_chart
 
     sends = WebhookSendAudit.objects.filter(status=WebhookSendAudit.Status.FAILED)
     outbox = OutboxEvent.objects.filter(
         status__in=[OutboxEvent.Status.FAILED, OutboxEvent.Status.DEAD]
     )
+
     if org is not None:
         sends = sends.filter(organisation=org)
         outbox = outbox.filter(organisation=org)
+
     counts = {
         "webhook_sends": daily_counts(sends, "created_at", days).get("total", {}),
         "outbox": daily_counts(outbox, "created_at", days).get("total", {}),

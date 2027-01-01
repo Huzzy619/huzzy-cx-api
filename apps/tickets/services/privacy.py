@@ -21,9 +21,12 @@ def _is_card(digits: str) -> bool:
     total = 0
     for index, char in enumerate(reversed(digits)):
         value = int(char)
+
         if index % 2:
             value = value * 2 - 9 if value > 4 else value * 2
+
         total += value
+
     return total % 10 == 0
 
 

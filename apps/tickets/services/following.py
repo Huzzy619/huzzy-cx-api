@@ -53,13 +53,16 @@ async def follow_help_desk(connection_id) -> str:
     ).afirst()
     if connection is None:
         return "not_connected"
+
     try:
         provider = await provider_for(connection)
     except KoraError:
         await mark_broken(connection, "The saved sign-in details can't be read.")
         return "broken"
+
     if not provider.can_follow:
         return "not_followed"
+
     try:
         listed = await _read_changes(connection, provider)
         await _look_up_unfinished(connection, provider)
@@ -69,6 +72,7 @@ async def follow_help_desk(connection_id) -> str:
         # Nothing is lost: the next run starts from the same place.
         logger.warning("help desk not read id=%s: %s", connection.pk, exc.message)
         return "try_later"
+
     return "followed" if listed else "partly_followed"
 
 
@@ -80,12 +84,15 @@ async def _read_changes(connection, provider: HelpDeskProvider) -> bool:
         since = await ticket_repository.first_sent_at(connection)
         if since is None:
             return True
+
     started = timezone.now()
+
     try:
         changes = await provider.changed_since(since - _OVERLAP)
     except SignInRefusedError:
         await provider.check()
         return False
+
     await _record(connection, changes.states)
     # A long list is finished over several runs. If the times don't move on,
     # skip ahead: the daily lookups cover anything missed.
@@ -97,6 +104,7 @@ async def _read_changes(connection, provider: HelpDeskProvider) -> bool:
         account=connection.account,
         followed_to=connection.followed_to,
     ).aupdate(followed_to=more_after if moved_on else started)
+
     return True
 
 
@@ -114,6 +122,7 @@ async def _look_up(ticket: SupportCase, provider: HelpDeskProvider) -> None:
     if state is not None:
         await _apply(ticket, state)
         return
+
     await SupportCase.objects.filter(pk=ticket.pk).aupdate(
         status=SupportCase.Status.CLOSED,
         external_status=DELETED,
@@ -135,6 +144,7 @@ async def _apply(ticket: SupportCase, state: TicketState) -> None:
     known = ticket.external_updated_at
     if known and state.changed_at and state.changed_at < known:
         return
+
     now = timezone.now()
     changes: dict = {
         "external_updated_at": state.changed_at,
@@ -143,6 +153,7 @@ async def _apply(ticket: SupportCase, state: TicketState) -> None:
     label = state.label[:100]
     if (ticket.status, ticket.external_status) != (state.status, label):
         changes |= {"status": state.status, "external_status": label, "updated_at": now}
+
     await SupportCase.objects.filter(pk=ticket.pk).aupdate(**changes)
 
 
@@ -156,6 +167,7 @@ async def _sign_in_refused(connection, provider, error: str) -> str:
         return "broken"
     except DeliveryError:
         return "try_later"
+
     logger.warning("help desk may not be read id=%s", connection.pk)
     return "not_allowed"
 
@@ -166,7 +178,7 @@ _NOT_KNOWN = (
     "This ticket is with the team, but you can't see how far they have got. Say "
     "so honestly, don't give a status, and offer a colleague."
 )
-_WHAT_TO_SAY = {
+_WHAT_TO_SAY: dict[str, str] = {
     SupportCase.Status.OPEN: (
         "The team has the ticket and it isn't finished. Don't promise a time."
     ),
@@ -193,16 +205,19 @@ async def describe_ticket(ticket: SupportCase, *, live: bool) -> dict:
 
     if live:
         await _refresh(ticket)
+
     found = {
         "found": True,
         "reference": ticket.reference,
         "subject": ticket.subject,
         "status": ticket.status,
     }
+
     if ticket.external_status:
         return {**found, "message": _WHAT_TO_SAY[ticket.status]}
     if ticket.delivery_status == SupportCase.Delivery.KEPT:
         return found
+
     return {**found, "status": "unknown", "message": _NOT_KNOWN}
 
 
@@ -215,12 +230,15 @@ async def _refresh(ticket: SupportCase) -> None:
         or ticket.delivery_status != SupportCase.Delivery.SENT
     ):
         return
+
     checked = ticket.status_checked_at
     if checked and timezone.now() - checked < _FRESH:
         return
+
     connection = await help_desk_repository.for_ticket(ticket)
     if connection is None:
         return
+
     try:
         async with asyncio.timeout(_LIVE_SECONDS):
             await _look_up(ticket, await provider_for(connection))
@@ -229,4 +247,5 @@ async def _refresh(ticket: SupportCase) -> None:
             "ticket status not refreshed ticket=%s: %s", ticket.pk, type(exc).__name__
         )
         return
+
     await ticket.arefresh_from_db(fields=["status", "external_status"])

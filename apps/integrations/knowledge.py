@@ -44,35 +44,46 @@ class EmbeddingClient:
 
     async def embed(self, text: str) -> list[float]:
         headers = {"Content-Type": "application/json"}
+
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
+
         await release_db_connection()
+
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 f"{self._base_url}/embeddings",
                 headers=headers,
                 json={"model": self._model, "input": text},
             )
+
         response.raise_for_status()
         data = response.json()
+
         return list(data["data"][0]["embedding"])
 
     async def embed_many(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
+
         headers = {"Content-Type": "application/json"}
+
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
+
         await release_db_connection()
+
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 f"{self._base_url}/embeddings",
                 headers=headers,
                 json={"model": self._model, "input": texts},
             )
+
         response.raise_for_status()
         data = response.json()
         rows = sorted(data["data"], key=lambda item: item["index"])
+
         return [list(row["embedding"]) for row in rows]
 
 
@@ -83,6 +94,7 @@ def knowledge_search_configured() -> bool:
 def knowledge_status() -> dict:
     configured = knowledge_search_configured()
     collection = settings.MILVUS_KNOWLEDGE_COLLECTION
+
     if configured:
         message = "Approved knowledge search is configured."
     else:
@@ -91,6 +103,7 @@ def knowledge_status() -> dict:
             "but agents will not retrieve them until a vector store and embeddings "
             "are set."
         )
+
     return {
         "configured": configured,
         "collection": collection,
@@ -102,6 +115,7 @@ def build_embedding_client() -> EmbeddingClient | None:
     embedding_base = getattr(settings, "EMBEDDING_BASE_URL", "") or ""
     if not embedding_base:
         return None
+
     return EmbeddingClient(
         base_url=embedding_base,
         api_key=getattr(settings, "EMBEDDING_API_KEY", "") or "",
@@ -130,8 +144,15 @@ class VectorKnowledgeProvider:
         limit: int = 3,
         source_ids: list | None = None,
     ) -> list[KnowledgeMatch]:
+        """Find knowledge passages close in meaning to the question.
+
+        A failure returns no matches instead of an error, so the agent can say it does
+        not know rather than the call breaking.
+        """
+
         if not query.strip():
             return []
+
         try:
             vector = await self._embeder.embed(query)
         except httpx.HTTPError, KeyError, ValueError:
@@ -139,6 +160,7 @@ class VectorKnowledgeProvider:
             return []
 
         ids = [str(sid) for sid in (source_ids or []) if sid]
+
         try:
             await release_db_connection()
             hits = await sync_to_async(self._store.search, thread_sensitive=False)(
@@ -165,8 +187,10 @@ class VectorKnowledgeProvider:
 def build_knowledge_provider() -> KnowledgeProvider:
     if not knowledge_search_configured():
         return EmptyKnowledgeProvider()
+
     store = build_vector_store()
     embeder = build_embedding_client()
     if store is None or embeder is None:
         return EmptyKnowledgeProvider()
+
     return VectorKnowledgeProvider(store=store, embeder=embeder)

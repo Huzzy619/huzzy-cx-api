@@ -32,27 +32,40 @@ UPDATE_NAME = "note"
 
 
 async def _resolve(*, workflow_id: str, organisation_id) -> str:
+    """Check that a workflow belongs to this organisation and return its kind.
+
+    Temporal knows nothing about organisations. The id names a record
+    (``postcall:``, ``digital:``, ``hra:`` or ``dagrun:``), so that record's owner
+    is checked. Every failure says "not found", so ids cannot be probed.
+    """
+
     prefix, _, raw = workflow_id.partition(":")
     if prefix == "postcall" and raw:
         try:
             interaction_id = UUID(raw)
         except ValueError as exc:
             raise NotFoundError("Workflow not found.") from exc
+
         if not await Interaction.objects.filter(
             pk=interaction_id, organisation_id=organisation_id
         ).aexists():
             raise NotFoundError("Workflow not found.")
+
         return "postcall"
+
     if prefix == "digital" and raw:
         try:
             interaction_id = UUID(raw)
         except ValueError as exc:
             raise NotFoundError("Workflow not found.") from exc
+
         if not await Interaction.objects.filter(
             pk=interaction_id, organisation_id=organisation_id
         ).aexists():
             raise NotFoundError("Workflow not found.")
+
         return "digital"
+
     if prefix == "hra" and raw:
         from apps.actions.models import ActionRequest
 
@@ -60,11 +73,14 @@ async def _resolve(*, workflow_id: str, organisation_id) -> str:
             request_id = UUID(raw)
         except ValueError as exc:
             raise NotFoundError("Workflow not found.") from exc
+
         if not await ActionRequest.objects.filter(
             pk=request_id, organisation_id=organisation_id
         ).aexists():
             raise NotFoundError("Workflow not found.")
+
         return "hra"
+
     if prefix == "dagrun" and raw:
         from apps.workflows.models import WorkflowRun
 
@@ -72,11 +88,14 @@ async def _resolve(*, workflow_id: str, organisation_id) -> str:
             run_id = UUID(raw)
         except ValueError as exc:
             raise NotFoundError("Workflow not found.") from exc
+
         if not await WorkflowRun.objects.filter(
             pk=run_id, organisation_id=organisation_id
         ).aexists():
             raise NotFoundError("Workflow not found.")
+
         return "dagrun"
+
     raise NotFoundError("Workflow not found.")
 
 
@@ -99,11 +118,13 @@ async def signal_workflow(
         allowed = DIGITAL_SIGNAL_NAMES
     else:
         allowed = POSTCALL_SIGNAL_NAMES
+
     if name not in allowed:
         raise ValidationError("Signal is not allowed.")
 
     handle = await _handle(workflow_id)
     await handle.signal(name, payload)
+
     return {"workflow_id": workflow_id, "signalled": name}
 
 
@@ -117,11 +138,13 @@ async def query_workflow(*, workflow_id: str, name: str, organisation_id) -> dic
         expected = DIGITAL_QUERY_NAME
     else:
         expected = QUERY_NAME
+
     if name != expected:
         raise ValidationError("Query is not allowed.")
 
     handle = await _handle(workflow_id)
     value = await handle.query(name)
+
     return {"workflow_id": workflow_id, "status": value}
 
 
@@ -134,6 +157,7 @@ async def update_workflow(
 
     handle = await _handle(workflow_id)
     value = await handle.execute_update(name, text)
+
     return {"workflow_id": workflow_id, "result": value}
 
 
@@ -144,4 +168,5 @@ async def cancel_workflow(*, workflow_id: str, organisation_id) -> dict:
 
     handle = await _handle(workflow_id)
     await handle.cancel()
+
     return {"workflow_id": workflow_id, "cancelled": True}

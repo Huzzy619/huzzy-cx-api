@@ -73,7 +73,10 @@ class NameArgs(BaseModel):
     examples=("How is Ada doing?", "Find the agent called Tunde"),
 )
 async def resolve_person(ctx: ToolContext, args: NameArgs) -> dict:
+    """Find people by name. Someone limited to their own work finds only their team."""
+
     agents = await FindAgentsService(ctx.organisation_id, args.name).process()
+
     if ctx.own:
         me = await my_profile(ctx)
         team_id = team_of(me) if me else None
@@ -83,6 +86,7 @@ async def resolve_person(ctx: ToolContext, args: NameArgs) -> dict:
             if (me is not None and agent.id == me.id)
             or (team_id is not None and team_of(agent) == team_id)
         ]
+
     return {"items": [agent_row(agent) for agent in agents]}
 
 

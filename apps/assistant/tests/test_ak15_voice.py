@@ -12,7 +12,7 @@ from jwt import decode
 
 from apps.assistant.models import AssistantSettings
 from apps.identity.models import OrganisationMembership
-from apps.telephony.services.media_plane import MediaPlane
+from apps.telephony.services.livekit.media_plane import MediaPlane
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
@@ -37,6 +37,7 @@ class FakeControl:
 @pytest.fixture
 def control(monkeypatch):
     fake = FakeControl()
+
     plane = MediaPlane(
         name="self_hosted",
         url="ws://livekit:7880",
@@ -45,8 +46,12 @@ def control(monkeypatch):
         api_secret="secret_dev_key_koracx_32chars_min",
         recording_endpoint="",
     )
+
     monkeypatch.setattr(MediaPlane, "control", lambda self: fake)
-    monkeypatch.setattr("apps.assistant.services.voice.media_plane", lambda name: plane)
+    monkeypatch.setattr(
+        "apps.assistant.services.voice.sessions.media_plane", lambda name: plane
+    )
+
     return fake
 
 
@@ -85,6 +90,7 @@ async def test_a_session_is_one_room_one_microphone_and_the_worker(control):
     assert claims["sub"] == f"kora-user-{member.user_id}"
     room, agent, metadata = control.dispatched[0]
     assert (room, agent) == (body["room"], "kora-assistant")
+
     assert json.loads(json.dumps(metadata)) == {
         "mode": "assistant",
         "language": "en",

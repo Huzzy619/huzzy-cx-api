@@ -28,6 +28,7 @@ async def search_with_status_update(
         )
 
     task = asyncio.create_task(_speak_status_update())
+
     try:
         found = await ctx.client.search_knowledge(
             voice_session_id=ctx.voice_session_id,

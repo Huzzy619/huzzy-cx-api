@@ -350,6 +350,7 @@ def public_catalog(
     *, custom_endpoints: list[dict[str, str]] | None = None
 ) -> dict[str, Any]:
     """Catalog payload for the Designer (no secrets)."""
+
     return {
         "defaults": {
             "language": DEFAULT_LANGUAGE,
@@ -381,8 +382,10 @@ def _voice_ids(provider: str) -> set[str]:
 
 def provider_default_model(layer: str, provider: str) -> str | None:
     entry = PROVIDER_CATALOG.get(layer, {}).get(provider) or {}
+
     if layer == "tts":
         return entry.get("default_model")
+
     return entry.get("default")
 
 
@@ -396,25 +399,31 @@ def inference_id_for(layer: str, provider: str, model: str) -> str | None:
     for row in entry.get("models") or []:
         if row["id"] == model:
             return row.get("inference_id")
+
     return None
 
 
 def model_spec(layer: str, provider: str, model: str | None) -> dict[str, Any] | None:
     """The catalog row for a model, or None for unknown and custom models."""
+
     if not model:
         return None
+
     entry = PROVIDER_CATALOG.get(layer, {}).get(provider) or {}
     for row in entry.get("models") or []:
         if row["id"] == model:
             return row
+
     return None
 
 
 def model_languages(layer: str, provider: str, model: str | None) -> list[str] | None:
     """Codes the model accepts, or None when the catalog does not restrict it."""
+
     row = model_spec(layer, provider, model)
     if row is None:
         return None
+
     return row.get("languages")
 
 
@@ -423,6 +432,7 @@ def supports_language(
 ) -> bool:
     if not language:
         return True
+
     allowed = model_languages(layer, provider, model)
     return allowed is None or language in allowed
 
@@ -433,6 +443,7 @@ def supports_feature(
     row = model_spec(layer, provider, model)
     if row is None:
         return False
+
     return bool((row.get("features") or {}).get(feature, False))
 
 
@@ -446,13 +457,17 @@ def validate_compatibility(
 ) -> list[str]:
     """Errors when the chosen model does not accept ``language``. Enforced at
     publish so a running agent never fails on a catalog change."""
+
     if not provider:
         return []
+
     row = model_spec(layer, provider, model)
     if row is None:
         return []
+
     errors: list[str] = []
     allowed = row.get("languages")
+
     if language == "multi" and layer == "tts":
         # A voice that reads the language from the text follows the caller;
         # one that is told its language cannot (it needs switch_language).
@@ -463,7 +478,9 @@ def validate_compatibility(
                 "the language from the text (ElevenLabs Multilingual v2, OpenAI "
                 "gpt-4o-mini-tts), or set one language and add switch_language."
             )
+
         return errors
+
     if language and allowed is not None and language not in allowed:
         close = _close_codes(language, allowed)
         hint = (
@@ -471,44 +488,54 @@ def validate_compatibility(
             if close
             else f" Supported: {', '.join(allowed)}."
         )
+
         errors.append(
             f"language {language!r} is not supported by {layer} model "
             f"{provider}/{model}.{hint}"
         )
+
     return errors
 
 
 def normalize_ambient_id(value: str | None) -> str | None:
     if not value:
         return None
+
     mapped = AMBIENT_ALIASES.get(value, value)
     return mapped if mapped in AMBIENT_IDS else None
 
 
 def ambient_clip_name(ambient_id: str | None) -> str | None:
     """Return BuiltinAudioClip attribute name (e.g. OFFICE_AMBIENCE)."""
+
     normalized = normalize_ambient_id(ambient_id)
     if not normalized:
         return None
+
     for row in PROVIDER_CATALOG["ambient"]:
         if row["id"] == normalized:
             return row["clip"]
+
     return None
 
 
 def parse_legacy_model_string(value: str | None) -> tuple[str | None, str | None]:
     """Split Inference-style ``provider/model`` or bare model ids."""
+
     if not value:
         return None, None
+
     text = value.strip()
     if not text:
         return None, None
     # Strip language suffix used by Inference STT (e.g. deepgram/nova-3:en).
     if ":" in text and "/" in text:
         text = text.split(":", 1)[0]
+
     if "/" in text:
         provider, model = text.split("/", 1)
         return provider.lower() or None, model or None
+
     return None, text
 
 
@@ -519,9 +546,11 @@ def takes_temperature(model: str | None) -> bool:
     ``provider:model``, or a bare id (read as OpenAI). Unknown models keep
     their temperature.
     """
+
     text = (model or "").strip()
     if ":" in text and "/" not in text:
         text = text.replace(":", "/", 1)
+
     provider, model_id = parse_legacy_model_string(text)
     return not supports_feature("llm", provider or "openai", model_id, "reasoning")
 
@@ -536,7 +565,9 @@ def validate_pipeline_selection(
     known_custom_endpoint_ids: set[str] | None = None,
 ) -> list[str]:
     """Return validation error messages (empty if ok)."""
+
     errors: list[str] = []
+
     if (
         provider is None
         and model is None
@@ -544,13 +575,16 @@ def validate_pipeline_selection(
         and custom_endpoint_id is None
     ):
         return errors
+
     if provider is None:
         errors.append(f"pipeline.{layer}: provider is required when any field is set")
         return errors
+
     providers = PROVIDER_CATALOG.get(layer) or {}
     if provider not in providers:
         errors.append(f"pipeline.{layer}: unsupported provider {provider!r}")
         return errors
+
     entry = providers[provider]
     if entry.get("requires_endpoint"):
         if not custom_endpoint_id:
@@ -565,7 +599,9 @@ def validate_pipeline_selection(
             errors.append(
                 f"pipeline.{layer}: unknown custom_endpoint_id {custom_endpoint_id!r}"
             )
+
         return errors
+
     if model is not None and model not in _model_ids(layer, provider):
         errors.append(
             f"pipeline.{layer}: unknown model {model!r} for provider {provider!r}"
@@ -580,4 +616,5 @@ def validate_pipeline_selection(
                 errors.append(
                     f"pipeline.tts: unknown voice {voice!r} for provider {provider!r}"
                 )
+
     return errors

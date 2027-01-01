@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 @shared_task(name="notifications.dispatch")
 def dispatch_notification(inbox_item_id: str, organisation_id: str) -> dict:
-    from apps.notifications.services.dispatch import deliver_notification
+    from apps.notifications.services.delivery.dispatch import deliver_notification
 
     return async_to_sync(deliver_notification)(
         inbox_item_id=inbox_item_id,
@@ -45,9 +45,11 @@ def deliver_message(
             mark_failed(log_id, str(exc))
             logger.error("message delivery failed log=%s channel=%s", log_id, channel)
             return None
+
         raise self.retry(
             exc=exc, countdown=_retry_countdown(self.request.retries)
         ) from exc
+
     return log.status if log else None
 
 
@@ -56,6 +58,7 @@ def purge_expired_notifications() -> int:
     from apps.notifications.models import NotificationInboxItem
 
     now = timezone.now()
+
     oldest = (
         NotificationInboxItem.objects.filter(read_at__isnull=True)
         .order_by("created_at")
@@ -65,13 +68,16 @@ def purge_expired_notifications() -> int:
     if oldest is not None:
         age = (now - oldest).total_seconds()
         logger.info("notification unread_age_seconds=%.0f", age)
+
     deleted, _detail = NotificationInboxItem.objects.filter(expires_at__lt=now).delete()
     return deleted
 
 
 @shared_task(name="notifications.escalation_email")
 def send_escalation_email(voice_session_id: str, reason: str) -> int:
-    from apps.voice_agents.services.escalation_email import send_escalation_email_now
+    from apps.voice_agents.services.handoff.escalation_email import (
+        send_escalation_email_now,
+    )
 
     return async_to_sync(send_escalation_email_now)(
         voice_session_id=voice_session_id, reason=reason

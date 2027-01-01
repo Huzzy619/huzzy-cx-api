@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from apps.interactions.services.artifacts import _object_exists, _s3_client
+from apps.interactions.services.transcripts.artifacts import _object_exists, _s3_client
 
 pytestmark = pytest.mark.unit
 
@@ -41,7 +41,7 @@ def test_missing_credentials_never_marks_a_recording_available(settings):
 
 
 def test_egress_upload_signs_with_the_same_region(settings):
-    from apps.telephony.services.livekit_control import LiveKitControl
+    from apps.telephony.services.livekit.control import LiveKitControl
 
     _storage(
         settings,
@@ -49,6 +49,7 @@ def test_egress_upload_signs_with_the_same_region(settings):
         AWS_S3_ADDRESSING_STYLE="virtual",
         RECORDINGS_BUCKET="calls",
     )
+
     lk = MagicMock()
     lk.egress.start_room_composite_egress = AsyncMock(
         return_value=MagicMock(egress_id="EG_1")
@@ -58,7 +59,7 @@ def test_egress_upload_signs_with_the_same_region(settings):
     api.__aexit__ = AsyncMock(return_value=None)
     control = LiveKitControl(url="wss://lk", api_key="k", api_secret="s")
 
-    with patch("apps.telephony.services.livekit_control._api", return_value=api):
+    with patch("apps.telephony.services.livekit.control._api", return_value=api):
         egress_id = asyncio.run(
             control.start_audio_egress(
                 room_name="call-1",

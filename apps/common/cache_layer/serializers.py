@@ -52,6 +52,7 @@ def _json_default(value: Any) -> Any:
         return str(value)
     if isinstance(value, (set, frozenset)):
         return sorted(value)
+
     raise TypeError(f"{type(value).__name__} is not JSON serialisable")
 
 
@@ -68,10 +69,12 @@ class JsonSerializer:
 
         if value is None:
             return value
+
         if self._adapter is None:
             # Plain data: round-trip it so a fresh build looks exactly like a
             # cached read (dates as ISO strings, decimals as strings).
             return orjson.loads(orjson.dumps(value, default=_json_default))
+
         return self._adapter.validate_python(value, from_attributes=True)
 
     def dump_value(self, value: Any) -> Any:

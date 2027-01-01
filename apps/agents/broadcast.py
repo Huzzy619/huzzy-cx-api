@@ -23,13 +23,16 @@ async def broadcast_agent_event(
     channel_layer = get_channel_layer()
     if channel_layer is None:
         return
+
     group = f"org.{organisation_id}.agents"
+
     message = {
         "type": "agent.event",
         "event_type": event_type,
         "agent_id": str(agent_id) if agent_id else None,
         "payload": payload,
     }
+
     try:
         await channel_layer.group_send(group, message)
     except Exception:  # noqa: BLE001 - best-effort push

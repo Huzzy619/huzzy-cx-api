@@ -39,12 +39,14 @@ class EmailProvider(HelpDeskProvider):
     @classmethod
     def clean_account(cls, value: str) -> str:
         address = value.strip().lower()
+
         try:
             validate_email(address)
         except DjangoValidationError as exc:
             raise ValidationError(
                 "Enter the email address that turns email into tickets."
             ) from exc
+
         return address
 
     async def create(self, ticket: OutgoingTicket) -> SentTicket:
@@ -54,6 +56,7 @@ class EmailProvider(HelpDeskProvider):
         sender = EmailSenderFactory.get_email_provider()
         # Many help desks take the customer from Reply-To.
         reply_to = ticket.contact.get("email") or None
+
         try:
             message_id = await sender.asend_email(
                 subject=" ".join(ticket.tagged_subject.split()),
@@ -69,8 +72,10 @@ class EmailProvider(HelpDeskProvider):
             if isinstance(exc.__cause__, _NEVER_LEFT):
                 raise UnavailableError("The email couldn't be sent.") from exc
             raise UnclearError("We couldn't confirm that the email was sent.") from exc
+
         if message_id == base_sender.SUPPRESSED_MESSAGE_ID:
             raise RefusedError("This address can't receive email.")
+
         return SentTicket()
 
 
@@ -81,12 +86,17 @@ def _body(ticket: OutgoingTicket) -> str:
     lines = [ticket.description, ""]
     for row in ticket.answers:
         lines += [f"{row['question']}", f"{row['answer']}", ""]
+
     if ticket.type_name:
         lines.append(f"Type: {ticket.type_name}")
+
     for label, key in (("Customer", "name"), ("Phone", "phone"), ("Email", "email")):
         if contact.get(key):
             lines.append(f"{label}: {contact[key]}")
+
     lines.append(f"Reference: {ticket.reference}")
+
     if ticket.conversation_url:
         lines.append(f"Conversation: {ticket.conversation_url}")
+
     return "\n".join(lines)

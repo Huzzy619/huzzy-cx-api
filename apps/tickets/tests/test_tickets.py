@@ -47,6 +47,7 @@ async def _member(organisation, role=Role.OWNER):
         )
 
     call.user = user
+
     return call
 
 
@@ -70,8 +71,10 @@ async def _raise(organisation, *, by=None, **changes):
         "raised_by_id": by,
         **changes,
     }
+
     raised = await raise_ticket(NewTicket(**values))
     await raised.ticket.arefresh_from_db()
+
     return raised
 
 
@@ -127,6 +130,7 @@ async def test_the_ai_raises_one_ticket_per_type_and_three_at_most(
         await _raise(
             organisation, interaction_id=interaction.pk, ticket_type_id=kind.pk
         )
+
     with pytest.raises(ValidationError):
         await _raise(
             organisation, interaction_id=interaction.pk, ticket_type_id=kinds[3].pk
@@ -181,6 +185,7 @@ async def test_a_lost_answer_is_looked_up_and_not_sent_twice(organisation):
             200, json=[{"id": 7, "subject": f"Card [Kora {ticket.reference}]"}]
         )
     )
+
     await _due_now(ticket)
     assert await delivery.deliver_ticket(ticket.pk) == Delivery.SENT
     await ticket.arefresh_from_db()
@@ -236,11 +241,13 @@ async def test_a_broken_key_holds_tickets_and_tells_owners_once(organisation):
     respx.get(f"{DESK}/agents/me").mock(return_value=httpx.Response(200, json={}))
     respx.post(url__regex=r".*/notes$").mock(return_value=httpx.Response(201))
     respx.post(f"{DESK}/tickets").mock(return_value=httpx.Response(201, json={"id": 5}))
+
     saved = await call(
         "PUT",
         "/help-desk",
         json={"provider": "freshdesk", "account": "acme", "api_key": "new-key"},
     )
+
     assert saved.status_code == 200, saved.content
     assert saved.json()["status"] == "connected"
     await first.arefresh_from_db()
@@ -297,11 +304,13 @@ async def test_freshdesk_is_used_only_after_a_test_ticket(organisation):
 async def test_a_wrong_key_is_not_saved(organisation):
     call = await _member(organisation)
     respx.get(f"{DESK}/agents/me").mock(return_value=httpx.Response(401))
+
     response = await call(
         "PUT",
         "/help-desk",
         json={"provider": "freshdesk", "account": "acme", "api_key": "bad"},
     )
+
     assert response.status_code == 400
     assert not await HelpDeskConnection.objects.aexists()
 
@@ -327,6 +336,7 @@ async def test_only_freshdesk_addresses_are_accepted(organisation, address):
         "/help-desk",
         json={"provider": "freshdesk", "account": address, "api_key": "k"},
     )
+
     assert response.status_code == 400
 
 
@@ -335,6 +345,7 @@ async def test_email_needs_the_code_from_the_test_ticket(organisation):
     call = await _member(organisation)
     body = {"provider": "email", "account": "support@acme.test"}
     await call("PUT", "/help-desk", json=body)
+
     with (
         patch("apps.tickets.services.connecting.secrets.randbelow", return_value=7),
         patch(
@@ -344,6 +355,7 @@ async def test_email_needs_the_code_from_the_test_ticket(organisation):
         ) as send,
     ):
         tested = await call("POST", "/help-desk/test")
+
     assert tested.status_code == 200, tested.content
     assert tested.json()["needs_code"] is True
     assert "777777" in send.call_args.kwargs["context"]["body"]
@@ -362,6 +374,7 @@ async def test_email_code_stops_after_too_many_tries(organisation):
     await call(
         "PUT", "/help-desk", json={"provider": "email", "account": "a@acme.test"}
     )
+
     with (
         patch("apps.tickets.services.connecting.secrets.randbelow", return_value=7),
         patch(
@@ -371,8 +384,10 @@ async def test_email_code_stops_after_too_many_tries(organisation):
         ),
     ):
         await call("POST", "/help-desk/test")
+
     for _ in range(6):
         await call("POST", "/help-desk/confirm", json={"code": "000000"})
+
     late = await call("POST", "/help-desk/confirm", json={"code": "777777"})
     assert late.status_code == 400
 
@@ -385,6 +400,7 @@ async def _own_system(organisation, field_map):
         base_url="https://93.184.216.34",
         status="connected",
     )
+
     tool = await ToolDefinition.objects.acreate(
         organisation=organisation,
         source=source,
@@ -403,6 +419,7 @@ async def _own_system(organisation, field_map):
             "required": ["title"],
         },
     )
+
     await HelpDeskConnection.objects.acreate(
         organisation=organisation,
         provider="own_system",
@@ -466,6 +483,7 @@ async def test_every_required_field_must_be_filled(organisation):
             "field_map": {"link": {"from": "description"}},
         },
     )
+
     assert response.status_code == 400
     assert "title" in response.content.decode()
 
@@ -491,6 +509,7 @@ async def test_agents_raise_tickets_but_do_not_change_the_connection(organisatio
         "Request",
         "Technical problem",
     ]
+
     raised = await call(
         "POST",
         "/tickets",
@@ -500,6 +519,7 @@ async def test_agents_raise_tickets_but_do_not_change_the_connection(organisatio
             "description": "Parcel is a week late.",
         },
     )
+
     assert raised.status_code == 201, raised.content
     assert raised.json()["raised_by"] == call.user.full_name
 
@@ -525,6 +545,7 @@ async def test_tickets_stay_inside_their_organisation(organisation):
         "/tickets",
         json={"ticket_type_id": str(kind.pk), "subject": "x", "description": "y"},
     )
+
     assert stolen.status_code == 404
 
 
@@ -548,7 +569,7 @@ async def test_ticket_types_can_be_changed_but_not_emptied(organisation):
 
 
 async def test_the_voice_ability_lists_the_businesses_own_types(organisation):
-    from apps.voice_agents.services.text_tools import load_toolbox
+    from apps.voice_agents.services.testing.text_tools import load_toolbox
 
     toolbox = await load_toolbox(
         organisation_id=organisation.pk, config={"tools": ["raise_ticket"]}
@@ -567,19 +588,21 @@ async def test_a_call_raises_a_ticket_and_hears_our_reference(
 ):
     from types import SimpleNamespace
 
-    from apps.voice_agents.services.ticket_tool import raise_from_call
+    from apps.voice_agents.services.tools.ticket_tool import raise_from_call
 
     session = SimpleNamespace(
         organisation_id=organisation.pk,
         interaction_id=interaction.pk,
         interaction=interaction,
     )
+
     payload = {
         "ticket_type": "complaint",
         "subject": "Rude service",
         "description": "Branch staff were rude.",
         "answers": [{"question": "When did it happen?", "answer": "Monday"}],
     }
+
     first = await raise_from_call(session=session, payload=payload)
     again = await raise_from_call(session=session, payload=payload)
     assert first["status"] == "raised"

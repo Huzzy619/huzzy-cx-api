@@ -47,6 +47,7 @@ def surface(pieces: list[Piece], *, kind: str = "answer") -> list[dict[str, Any]
 
     if not pieces:
         raise CatalogError("a surface needs at least one piece")
+
     data: dict[str, Any] = {}
     components: list[dict[str, Any]] = []
     single = len(pieces) == 1
@@ -62,6 +63,7 @@ def surface(pieces: list[Piece], *, kind: str = "answer") -> list[dict[str, Any]
         }
         component.update({name: bind(f"/{key}/{name}") for name in props})
         components.append(component)
+
     if not single:
         components.insert(
             0,
@@ -72,4 +74,5 @@ def surface(pieces: list[Piece], *, kind: str = "answer") -> list[dict[str, Any]
                 "children": [f"p{index}" for index in range(len(pieces))],
             },
         )
+
     return _surface(kind, components, data)

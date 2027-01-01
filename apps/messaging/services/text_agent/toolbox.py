@@ -9,8 +9,8 @@ from apps.customers.services.memory import LOOK_UP_SPEC, LOOK_UP_TOOL, remembers
 from apps.messaging.models import TextAgentTurn
 from apps.messaging.services.text_agent import people
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.background import background_after_check
-from apps.voice_agents.services.text_tools import (
+from apps.voice_agents.services.sessions.background import background_after_check
+from apps.voice_agents.services.testing.text_tools import (
     CLOSING_WORDS,
     TextToolbox,
     load_toolbox,
@@ -78,42 +78,59 @@ class LiveToolbox(TextToolbox):
         can_know = "verify_caller_identity" in names or self.session.knows_customer()
         if can_know and remembers(self.config):
             names.append(LOOK_UP_TOOL)
+
         return names
 
     async def call(self, name: str, args: dict | None) -> dict:
         args = args or {}
+
         if name not in self.available():
             return {"status": "blocked", "error": "tool_not_available"}
+
         if name == "end_interaction":
             result = await self._say_goodbye()
         else:
             result = await self._run(name, args)
+
         await self._save(name, args, result)
         return result
 
     async def _run(self, name: str, args: dict) -> dict:
+        """Run a tool in a written conversation, through the same code as calls.
+
+        A handoff, a move to a specialist or a passed identity check also changes what
+        the agent may do next. Known results get wording that suits writing.
+        """
+
         key = self._key(name, args)
         payload: dict[str, Any] = dict(args)
+
         if name in self.integration_names:
             payload["idempotency_key"] = key
         if name == "search_approved_knowledge":
             payload["sub_agent"] = self.sub_agent
+
         done = await execute_voice_tool(
             session=self.session, tool_name=name, idempotency_key=key, payload=payload
         )
         if done.status != "succeeded":
             return {"status": done.status, **done.output}
+
         output = dict(done.output)
+
         if name == "request_human_handoff":
             return await self._handed_over(output, str(args.get("reason") or ""))
+
         if name == "transfer_to_subagent":
             self.move_to(output)
             return {"status": "transferred", "sub_agent": self.sub_agent}
+
         if name == "verify_caller_identity" and output.get("status") == "verified":
             self.verified = True
             background = await background_after_check(session_id=self.session.pk)
             if background:
                 output["background"] = background
+
         wording = _MESSAGES.get((name, str(output.get("status") or "")))
         return {**output, "message": wording} if wording else output
 
@@ -125,11 +142,14 @@ class LiveToolbox(TextToolbox):
         status = output.get("status")
         if status in {people.RESERVED, people.NOBODY_FREE}:
             self.left_to_workflow = bool(self.session.workflow_run_id)
+
         ticket = _OR_TICKET if "raise_ticket" in self.available() else ""
+
         if status == people.RESERVED:
             self.handoff = self.ended = True
             await people.set_waiting(self.session.interaction_id, False)
             return {"status": "handed_over", "message": _HANDED_OVER}
+
         if status == people.NOBODY_FREE:
             self.waiting = True
             await people.set_waiting(self.session.interaction_id, True, reason=reason)
@@ -137,6 +157,7 @@ class LiveToolbox(TextToolbox):
                 "status": "nobody_free",
                 "message": _NOBODY_FREE.format(ticket=ticket),
             }
+
         return {"status": "not_possible", "message": _NO_TEAM.format(ticket=ticket)}
 
     async def _say_goodbye(self) -> dict:
@@ -148,6 +169,7 @@ class LiveToolbox(TextToolbox):
                 session=self.session, exit_reason="end_interaction"
             )
             self.left_to_workflow = True
+
         return {"status": "ending", "message": CLOSING_WORDS}
 
     def _key(self, name: str, args: dict) -> str:
@@ -164,6 +186,7 @@ class LiveToolbox(TextToolbox):
                 "id": f"call_{len(self.rows)}_{self.turn.pk.hex[:12]}",
             }
         )
+
         self.turn.tool_rows = self.rows
         await self.turn.asave(update_fields=["tool_rows", "updated_at"])
 

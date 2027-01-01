@@ -48,6 +48,7 @@ async def _client(organisation, role=Role.OWNER) -> AuthenticatedTestAsyncClient
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return AuthenticatedTestAsyncClient(token=token)
 
 
@@ -73,6 +74,7 @@ async def _conversations(organisation, contact_centre, channel_connection, *, wh
 
     for _ in range(4):
         await make(Interaction.Status.COMPLETED)
+
     await make(Interaction.Status.COMPLETED, escalate=True)
     await make(Interaction.Status.ABANDONED)
 
@@ -90,6 +92,7 @@ async def test_owner_home_matches_web_figures_in_one_small_response(
         channel_connection,
         when=timezone.now() - timedelta(days=2),
     )
+
     owner = await _client(organisation)
 
     response = await owner.get(_home(organisation))
@@ -150,6 +153,7 @@ async def test_admin_home_lists_integrations_and_recent_changes(organisation):
         source_type=IntegrationSource.SourceType.OPENAPI,
         status=IntegrationSource.Status.ERROR,
     )
+
     admin = await _client(organisation, Role.ADMIN)
     actor = await factories.UserFactory.create(full_name="Ada Obi")
     await AuditEvent.objects.acreate(
@@ -166,6 +170,7 @@ async def test_admin_home_lists_integrations_and_recent_changes(organisation):
     assert workspace["integrations"][0]["name"] == "Orders API"
     assert workspace["integrations"][0]["health"] == "down"
     assert workspace["integrations"][0]["can_retry"] is True
+
     assert workspace["recent_changes"][0] == {
         "at": workspace["recent_changes"][0]["at"],
         "actor": "Ada Obi",
@@ -182,6 +187,7 @@ async def test_a_channel_down_is_the_top_issue(organisation, contact_centre):
         provider_type=MessagingChannel.ProviderType.META_CLOUD,
         status=MessagingChannel.Status.ERROR,
     )
+
     body = (await (await _client(organisation)).get(_home(organisation))).json()
 
     assert body["channels"][0]["health"] == "down"
@@ -227,6 +233,7 @@ async def test_reports_have_the_five_cards(
         channel_connection,
         when=timezone.now() - timedelta(hours=3),
     )
+
     response = await (await _client(organisation)).get(
         f"/api/v1/{organisation.id}/mobile/reports?period=30d"
     )
@@ -273,11 +280,13 @@ async def test_billing_summary_and_invoices(
             }
         ]
     }
+
     with (
         override_settings(LAGO_API_URL="https://lago.example", LAGO_API_KEY="k"),
         patch("apps.billing.services.invoices.get_lago_client", return_value=lago),
     ):
         listed = await finance.get(f"/api/v1/{organisation.id}/billing/invoices")
+
     assert listed.json()["available"] is True
     assert listed.json()["items"][0]["number"] == "KORA-2026-001"
     assert listed.json()["items"][0]["file_url"].endswith(".pdf")
@@ -324,6 +333,7 @@ async def test_home_counts_pending_approvals(organisation, interaction):
         initiated_by="user",
         correlation_id=uuid.uuid4(),
     )
+
     body = (await (await _client(organisation)).get(_home(organisation))).json()
     assert body["approvals_pending"] == 1
     assert json.dumps(body)  # serialisable for the phone's cache

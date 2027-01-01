@@ -29,4 +29,5 @@ async def _run() -> None:
             id="health-ping-test",
             task_queue="kora.health",
         )
+
     assert result == "pong:local"

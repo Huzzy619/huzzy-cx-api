@@ -1,3 +1,5 @@
+"""What each channel needs to send a notification."""
+
 from pydantic import BaseModel, Field, model_validator
 
 

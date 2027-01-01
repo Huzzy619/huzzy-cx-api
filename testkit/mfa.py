@@ -24,8 +24,10 @@ async def aenroll_totp(user: User, *, is_default: bool = True) -> str:
         confirmed_at=timezone.now(),
         secret_encrypted=encrypt_secret(secret),
     )
+
     user.mfa_enabled = True
     await user.asave(update_fields=["mfa_enabled"])
+
     return secret
 
 
@@ -38,8 +40,10 @@ async def aenroll_code_factor(
         confirmed_at=timezone.now(),
         destination=destination,
     )
+
     user.mfa_enabled = True
     await user.asave(update_fields=["mfa_enabled"])
+
     return factor
 
 

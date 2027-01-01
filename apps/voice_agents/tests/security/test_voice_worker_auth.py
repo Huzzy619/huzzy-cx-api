@@ -3,7 +3,7 @@
 import pytest
 from django.test import override_settings
 
-from apps.voice_agents.services.sessions import publish_voice_agent_version
+from apps.voice_agents.services.sessions.facade import publish_voice_agent_version
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 
@@ -29,6 +29,7 @@ def published_agent(db, organisation, contact_centre):
     version = factories.VoiceAgentVersionFactory(voice_agent=agent, version=1)
     publish_voice_agent_version.sync(version=version)
     agent.refresh_from_db()
+
     return agent
 
 
@@ -58,6 +59,7 @@ async def test_worker_can_initialize_session(db, published_agent, channel_connec
             "room_name": "room-auth",
         },
     )
+
     assert response.status_code == 200
     body = response.json()
     assert body["organisation_id"] == str(published_agent.organisation_id)
@@ -80,4 +82,5 @@ async def test_user_access_token_cannot_call_worker_api(
             "room_name": "room-user",
         },
     )
+
     assert response.status_code == 401

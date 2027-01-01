@@ -1,3 +1,5 @@
+"""Trunk and messaging figures for the backoffice dashboard."""
+
 from django.urls import reverse
 
 from apps.messaging.models import ConversationSession, Message, MessagingChannel
@@ -17,6 +19,8 @@ from ..helpers import (
 
 
 def build(days: int) -> dict:
+    """Trunks that need attention and message delivery."""
+
     start = start_of_window(days)
     trunks = SipTrunk.objects.all()
     trunk_total = trunks.count()
@@ -81,6 +85,7 @@ def build(days: int) -> dict:
     ]
 
     message_status = breakdown(messages, "status")
+
     problem_trunks = list(
         trunks.exclude(status=SipTrunk.Status.ACTIVE)
         .select_related("organisation")
@@ -144,4 +149,5 @@ def build(days: int) -> dict:
             "wide": True,
         },
     ]
+
     return {"kpis": kpis, "panels": panels}

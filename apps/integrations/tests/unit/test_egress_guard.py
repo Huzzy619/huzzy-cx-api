@@ -4,7 +4,7 @@ import httpcore
 import pytest
 
 from apps.common.exceptions import ValidationError
-from apps.integrations.services import egress
+from apps.integrations.services.security import egress
 
 pytestmark = pytest.mark.unit
 
@@ -46,6 +46,7 @@ def connections(monkeypatch):
         raise httpcore.ConnectError("nothing listens in tests")
 
     monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
+
     return made
 
 
@@ -54,9 +55,11 @@ async def test_a_name_that_turns_private_after_the_check_is_refused(
 ):
     _resolves_to(monkeypatch, "93.184.216.34", "127.0.0.1")
     await egress.assert_egress_allowed("https://rebind.example/x")
+
     async with egress.guarded_client() as client:
         with pytest.raises(ValidationError):
             await client.get("https://rebind.example/x")
+
     assert connections == []
 
 
@@ -64,7 +67,9 @@ async def test_the_connection_goes_to_the_address_that_was_checked(
     monkeypatch, connections
 ):
     _resolves_to(monkeypatch, "93.184.216.34")
+
     async with egress.guarded_client() as client:
         with pytest.raises(egress.httpx.ConnectError):
             await client.get("https://public.example/x")
+
     assert connections == [("93.184.216.34", 443)]

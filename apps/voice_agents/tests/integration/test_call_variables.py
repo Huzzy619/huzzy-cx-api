@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.voice_agents.services.call_variables import (
+from apps.voice_agents.services.sessions.call_variables import (
     apply_call_variables,
     call_variables_for,
     fill,
@@ -47,6 +47,7 @@ async def test_a_campaign_call_knows_who_it_is_calling(organisation):
         },
         values,
     )
+
     assert config["greeting"] == "Hello Ada Obi, this is Kora."
     assert config["system_prompt"].startswith("Remind Ada about ₦12,000.")
     assert "# Call context" in config["system_prompt"]

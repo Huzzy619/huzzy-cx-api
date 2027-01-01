@@ -28,6 +28,7 @@ class _KoraClientMixin:
             from config.api import api
 
             router_or_app = api
+
         self.default_token = token
         super().__init__(router_or_app, **kwargs)  # type: ignore[call-arg]
 
@@ -45,8 +46,10 @@ class _KoraClientMixin:
         **request_params: Any,
     ) -> tuple[str, dict[str, Any]]:
         headers: dict[str, str] = dict(request_params.pop("headers", {}) or {})
+
         if token is None and not (user_id and organisation_id):
             token = self.default_token
+
         if empty_bearer_token:
             headers["Authorization"] = "Bearer "
         elif token is not None:
@@ -60,12 +63,15 @@ class _KoraClientMixin:
                 scopes=scopes,
             )
             headers["Authorization"] = f"Bearer {access}"
+
         request_params["headers"] = {
             key.upper().replace("-", "_"): value for key, value in headers.items()
         }
         request_params.setdefault("correlation_id", "corr_test")
+
         if path.startswith(API_PREFIX + "/"):
             path = path[len(API_PREFIX) :]
+
         return path, request_params
 
     def _build_request(self, method, path, data, request_params):
@@ -75,6 +81,7 @@ class _KoraClientMixin:
         full = API_PREFIX + "/" + path.split("?")[0].lstrip("/")
         request.path = full
         request.path_info = full
+
         return request
 
 
@@ -113,6 +120,7 @@ class AuthenticatedTestAsyncClient(_KoraClientMixin, TestAsyncClient):
         path, request_params = self._kora_params(path, **request_params)
         response = await super().request(method, path, data, json, **request_params)
         self._store_cookies(response)
+
         return response
 
     def _store_cookies(self, response) -> None:

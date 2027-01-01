@@ -20,10 +20,12 @@ def parse_phone(value: str, country: str | None = None) -> PhoneNumber | None:
     raw = (value or "").strip()
     if not raw:
         return None
+
     try:
         number = PhoneNumber.from_string(raw, region=country)
     except NumberParseException:
         return None
+
     return number if number.is_valid() else None
 
 
@@ -43,4 +45,5 @@ def require_phone(
     normalised = normalise_phone(value)
     if not normalised:
         raise ValidationError(message)
+
     return normalised

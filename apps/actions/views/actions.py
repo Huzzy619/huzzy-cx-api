@@ -36,6 +36,13 @@ router = Router(tags=["actions"], auth=UniversalAuthBearer())
 @router.post("/high-risk", response={200: ApprovalDetailOut})
 @require_permission(Permission.APPROVALS_CREATE)
 async def post_high_risk(request, payload: SubmitIn):
+    """Ask for a high-risk action, such as a refund, which waits until people approve
+    it.
+
+    Used by: no app screen. AI agents and Ask Kora raise theirs through the same
+    service.
+    """
+
     try:
         return await SubmitHighRiskActionService(
             organisation_id=request.auth.organisation_id,
@@ -51,7 +58,10 @@ async def post_high_risk(request, payload: SubmitIn):
 @router.get("", response=list[ApprovalSummaryOut])
 @paginate(PageEnvelope)
 async def list_actions(request, status: ApprovalFilter = "all"):
-    """Newest first. ``pending`` is what still waits; ``decided`` is the rest."""
+    """Newest first. ``pending`` is what still waits; ``decided`` is the rest.
+
+    Used by: web Approvals (/app/supervisor/approvals); mobile Approvals.
+    """
 
     require_list_permission(request.auth)
     return await ListActionsService(
@@ -63,6 +73,12 @@ async def list_actions(request, status: ApprovalFilter = "all"):
 
 @router.get("/{request_id}", response={200: ApprovalDetailOut})
 async def get_action(request, request_id: UUID):
+    """One request: what was asked for, why, and who has decided.
+
+    Used by: web approval page (/app/supervisor/approvals/[id]); mobile approval
+    page.
+    """
+
     require_list_permission(request.auth)
     try:
         return await GetActionService(
@@ -79,6 +95,14 @@ async def get_action(request, request_id: UUID):
 async def post_approve(
     request, request_id: UUID, payload: Body[DecideIn | None] = None
 ):
+    """Approve a high-risk action.
+
+    It runs once enough people have approved, and never on the say-so of the person
+    who asked.
+
+    Used by: web approval page; mobile approval page, with a step-up token.
+    """
+
     return await DecideActionService(
         decision="approve",
         request_id=request_id,
@@ -90,6 +114,11 @@ async def post_approve(
 @router.post("/{request_id}/reject", response={200: DecisionResultOut})
 @require_permission(Permission.APPROVALS_DECIDE)
 async def post_reject(request, request_id: UUID, payload: Body[DecideIn | None] = None):
+    """Reject a high-risk action, so it never runs.
+
+    Used by: web approval page; mobile approval page and the push notification.
+    """
+
     return await DecideActionService(
         decision="reject",
         request_id=request_id,

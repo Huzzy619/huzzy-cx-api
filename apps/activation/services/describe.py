@@ -83,6 +83,7 @@ def _brief(description: str, lookups, changes) -> str:
         f"- {tool.name}: {tool.summary or tool.description or _label(tool)}"[:300]
         for tool in lookups
     ]
+
     off = [
         f"- {_label(tool)}: {tool.summary or tool.description}"[:300]
         for tool in changes
@@ -102,15 +103,18 @@ async def _draft(brief: str) -> _Draft:
             "This isn't available right now. You can still start from a template "
             "or a blank agent."
         )
+
     try:
         model = structured_model(build_chat_model(temperature=0.4, timeout=60), _Draft)
         await release_db_connection()
+
         reply = await model.ainvoke(
             [
                 {"role": "system", "content": _SYSTEM},
                 {"role": "user", "content": brief},
             ]
         )
+
         return reply if isinstance(reply, _Draft) else _Draft.model_validate(reply)
     except LlmUnavailable as exc:
         raise ServiceUnavailableError(str(exc)) from exc
@@ -122,13 +126,22 @@ async def _draft(brief: str) -> _Draft:
 
 
 def _setup(draft: _Draft, lookups) -> AgentSetup:
+    """Turn the model's draft into settings that are safe to save.
+
+    Tools named in the instructions are switched on even when the model left them
+    out of its list, so the agent is never told to use something it lacks. Any tool
+    that needs a verified caller also brings in the identity check.
+    """
+
     greeting, instructions = draft.greeting.strip(), draft.instructions.strip()
     if not greeting or not instructions:
         raise ValidationError("Nothing came back. Add a little more detail and retry.")
+
     if len(greeting) > GREETING_MAX or len(instructions) > PROMPT_MAX:
         raise ValidationError(
             "The result was too long. Describe one main job for the agent."
         )
+
     connected = {tool.name: tool for tool in lookups}
     offered = [*STARTING_ABILITIES, *connected]
     # An ability the instructions rely on has to be on.
@@ -138,6 +151,7 @@ def _setup(draft: _Draft, lookups) -> AgentSetup:
     )
     if needs_verifying:
         wanted.add(VERIFY)
+
     return AgentSetup(
         greeting=greeting,
         system_prompt=instructions,
@@ -150,6 +164,7 @@ def _still_needed(draft: _Draft) -> list[str]:
     notes = [note.strip() for note in draft.still_needed if note.strip()][:5]
     text = f"{draft.greeting}\n{draft.instructions}"
     blanks = re.findall(r"\[[^\]\n]{2,60}\](?!\()", text)
+
     return notes + [
         f"Replace {blank} with the real wording" for blank in dict.fromkeys(blanks)
     ]
@@ -158,8 +173,10 @@ def _still_needed(draft: _Draft) -> list[str]:
 async def describe_agent(*, organisation_id, description: str) -> DescribeAgentOutput:
     if len(description.strip()) < 10:
         raise ValidationError("Say a little more about what the agent should do.")
+
     lookups, changes = await connected_abilities(organisation_id)
     draft = await _draft(_brief(description, lookups, changes))
+
     return DescribeAgentOutput(
         suggested_name=draft.name.strip()[:120] or "New voice agent",
         setup=_setup(draft, lookups),

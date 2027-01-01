@@ -71,6 +71,7 @@ async def record(
                     **counts,
                 )
             )
+
         await ai_usage_repository.add_all(rows)
         await release_db_connection()
     except Exception:

@@ -7,13 +7,13 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db import IntegrityError, transaction
 
-from apps.billing.services.entitlements import require_plan_entitlement
+from apps.billing.services.plans.entitlements import require_plan_entitlement
 from apps.common.db import atomic_core
 from apps.common.exceptions import NotFoundError, ValidationError
 from apps.contact_centres.cache import routing_changed
 from apps.contact_centres.models import ChannelConnection, ContactCentre
-from apps.integrations.services.egress import assert_egress_allowed
-from apps.integrations.services.vault import store_secret
+from apps.integrations.services.security.egress import assert_egress_allowed
+from apps.integrations.services.security.vault import store_secret
 from apps.messaging.models import MessageTemplate, MessagingChannel
 from apps.messaging.registry import assert_connectable
 from apps.messaging.services.text_agent.session import answering_agent
@@ -51,20 +51,30 @@ async def connect_channel(
     outbound_auth_header: str = "",
     inbound_path_map: dict | None = None,
 ) -> dict:
+    """Connect a WhatsApp number or a customer's own messaging system.
+
+    A webhook channel must have a signing secret, or anyone who found its address
+    could write to it. The verify token is returned once here for the person to
+    paste into the provider.
+    """
+
     assert_connectable(provider_type)
     organisation = await _organisation(organisation_id)
+
     await require_plan_entitlement(
         organisation_id=organisation_id,
         entitlement=(
             "whatsapp_messaging" if provider_type == "meta_cloud" else "all_channels"
         ),
     )
+
     centre = await _centre(organisation, contact_centre_id)
     channel_type = CHANNEL_TYPE_FOR_PROVIDER[provider_type]
     label = (name or f"{channel_type} channel").strip()[:120]
     verify = (verify_token or secrets.token_urlsafe(24)).strip()
 
     vault_payload: dict = {}
+
     if access_token.strip():
         vault_payload["access_token"] = access_token.strip()
     if signing_secret.strip():
@@ -77,6 +87,7 @@ async def connect_channel(
             raise ValidationError(
                 "phone_number_id and access_token are required for Meta Cloud."
             )
+
         account_key = phone_number_id.strip()
         inbound = (display_address or f"wa:{account_key}")[:32]
         connection_channel = ChannelConnection.Channel.WHATSAPP
@@ -84,17 +95,20 @@ async def connect_channel(
     else:
         if not outbound_url.strip():
             raise ValidationError("outbound_url is required for generic webhook.")
+
         if not signing_secret.strip():
             raise ValidationError(
                 "An inbound signing secret is required, so that only your server "
                 "can send messages to this channel."
             )
+
         try:
             await assert_egress_allowed(outbound_url.strip())
         except ValidationError as exc:
             raise ValidationError(
                 "The outbound URL must be a public https address."
             ) from exc
+
         account_key = secrets.token_hex(8)
         inbound = f"gw:{account_key}"[:32]
         connection_channel = ChannelConnection.Channel.WEBCHAT
@@ -123,8 +137,10 @@ async def connect_channel(
         ),
         has_signing_secret=bool(signing_secret),
     )
+
     payload = await channel_payload(row)
     payload["webhook_verify_token"] = verify
+
     return payload
 
 
@@ -139,8 +155,10 @@ def _create_channel(
     has_signing_secret: bool,
 ) -> MessagingChannel:
     vault_ref = ""
+
     if vault_payload:
         vault_ref = store_secret(organisation=organisation, payload=vault_payload)
+
     channel_connection = ChannelConnection.objects.create(
         organisation=organisation,
         contact_centre=centre,
@@ -150,6 +168,7 @@ def _create_channel(
         status=ChannelConnection.Status.ACTIVE,
         **connection,
     )
+
     try:
         with transaction.atomic():
             return MessagingChannel.objects.create(
@@ -174,14 +193,17 @@ def disable_channel(*, organisation_id: UUID, channel_id: UUID) -> dict:
     )
     if row is None:
         raise NotFoundError("Messaging channel not found.")
+
     row.status = MessagingChannel.Status.DISABLED
     row.save(update_fields=["status", "updated_at"])
+
     if row.channel_connection_id:
         ChannelConnection.objects.filter(pk=row.channel_connection_id).update(
             status=ChannelConnection.Status.DISABLED
         )
         # ``update`` sends no signal; the cached connection lists must still refresh.
         routing_changed(organisation_id)
+
     return _payload(row)
 
 
@@ -202,6 +224,7 @@ async def create_template(
     channel = await _channel(organisation_id, channel_id)
     if channel.provider_type != MessagingChannel.ProviderType.META_CLOUD:
         raise ValidationError("Templates are only supported for Meta Cloud channels.")
+
     try:
         row = await MessageTemplate.objects.acreate(
             organisation_id=organisation_id,
@@ -212,6 +235,7 @@ async def create_template(
         )
     except IntegrityError as exc:
         raise ValidationError("Template already exists for this locale.") from exc
+
     return _template_payload(row)
 
 
@@ -259,6 +283,7 @@ def _webhook_url(channel_id) -> str:
     base = getattr(settings, "PUBLIC_API_BASE_URL", "") or ""
     base = base.rstrip("/")
     path = f"/api/v1/webhooks/messaging/{channel_id}"
+
     return f"{base}{path}" if base else path
 
 
@@ -266,6 +291,7 @@ async def _organisation(organisation_id: UUID) -> Organisation:
     org = await Organisation.objects.filter(pk=organisation_id).afirst()
     if org is None:
         raise NotFoundError("Organisation not found.")
+
     return org
 
 
@@ -275,6 +301,7 @@ async def _centre(organisation: Organisation, contact_centre_id: UUID) -> Contac
     ).afirst()
     if centre is None:
         raise NotFoundError("Contact centre not found.")
+
     return centre
 
 
@@ -284,4 +311,5 @@ async def _channel(organisation_id: UUID, channel_id: UUID) -> MessagingChannel:
     ).afirst()
     if row is None:
         raise NotFoundError("Messaging channel not found.")
+
     return row

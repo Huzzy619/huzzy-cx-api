@@ -32,6 +32,7 @@ async def _centre(organisation_id, centre_id: UUID) -> ContactCentre:
     )
     if centre is None:
         raise Http404
+
     return centre
 
 
@@ -82,6 +83,7 @@ def create_queue(
     allowed = {choice for choice, _ in Queue.RoutingStrategy.choices}
     if routing_strategy not in allowed:
         raise ValidationError("Unknown routing strategy.")
+
     try:
         return queue_repository.create(
             organisation=organisation,
@@ -109,6 +111,7 @@ async def acreate_queue(
     allowed = {choice for choice, _ in Queue.RoutingStrategy.choices}
     if routing_strategy not in allowed:
         raise ValidationError("Unknown routing strategy.")
+
     try:
         return await queue_repository.acreate(
             organisation=organisation,
@@ -135,8 +138,10 @@ async def create_channel_connection(
         organisation=organisation,
         objects=[("contact_centre", contact_centre)],
     )
+
     if channel != ChannelConnection.Channel.VOICE:
         raise ValidationError("Only the voice channel is available in this release.")
+
     try:
         return await channel_connection_repository.acreate(
             organisation=organisation,

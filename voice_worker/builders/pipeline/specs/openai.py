@@ -38,10 +38,12 @@ class OpenAILLM(ProviderSpec[ResolvedLlm, llm.LLM]):
         self, resolved: ResolvedLlm, settings: WorkerSettings
     ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {"model": resolved.model}
+
         if has_feature(self.layer, self.provider, resolved.model, "reasoning"):
             kwargs["reasoning_effort"] = REASONING_EFFORT
         else:
             kwargs["temperature"] = resolved.temperature
+
         return kwargs | self.api_key(settings)
 
     def create(self, **kwargs: Any) -> llm.LLM:
@@ -51,6 +53,7 @@ class OpenAILLM(ProviderSpec[ResolvedLlm, llm.LLM]):
         effort = kwargs.pop("reasoning_effort", None)
         if effort:
             kwargs["reasoning"] = Reasoning(effort=effort)
+
         return openai.responses.LLM(**kwargs)
 
 

@@ -14,14 +14,14 @@ from apps.ai_core.transcription import Transcript, TranscriptionFailed
 from apps.common.exceptions import ValidationError
 from apps.customers.models import IdentityCheck
 from apps.integrations.models import IntegrationSource, ToolDefinition
-from apps.integrations.services import execute
-from apps.integrations.services.execute import run_tool_for_test
+from apps.integrations.services.tools import execute
+from apps.integrations.services.tools.execute import run_tool_for_test
 from apps.voice_agents.models import ChatTestThread
 from apps.voice_agents.providers import KnowledgeMatch
-from apps.voice_agents.services import chat_test_files, suite_engine
-from apps.voice_agents.services.chat_test import _model_history, run_chat_test
-from apps.voice_agents.services.chat_test_files import SentFile
-from apps.voice_agents.services.text_tools import TextToolbox, agent_turn
+from apps.voice_agents.services.testing import chat_test_files, suite_engine
+from apps.voice_agents.services.testing.chat_test import _model_history, run_chat_test
+from apps.voice_agents.services.testing.chat_test_files import SentFile
+from apps.voice_agents.services.testing.text_tools import TextToolbox, agent_turn
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.factories import DEFAULT_VOICE_CONFIG
@@ -80,12 +80,14 @@ async def _run(source, name, *, verified=False, params=None):
 
 async def test_read_tools_call_the_real_api(source):
     await _tool(source, "getBalance", "read")
+
     with patch.object(
         execute,
         "_dispatch",
         AsyncMock(return_value=(200, {"balance": 10, "token": "x"})),
     ) as dispatch:
         result = await _run(source, "getBalance")
+
     assert dispatch.await_count == 1
     assert result["status"] == "succeeded"
     assert result["result"] == {"balance": 10}  # secrets are redacted as in a call
@@ -93,11 +95,14 @@ async def test_read_tools_call_the_real_api(source):
 
 async def test_write_tools_are_checked_but_never_sent(source):
     await _tool(source, "freezeCard", "write")
+
     with patch.object(execute, "_dispatch", AsyncMock()) as dispatch:
         result = await _run(source, "freezeCard")
         bad = await _run(source, "freezeCard", params={})
+
     assert dispatch.await_count == 0
     assert result["status"] == "succeeded" and result["simulated"] is True
+
     assert bad == {
         "status": "blocked",
         "error": "invalid_parameters",
@@ -113,10 +118,13 @@ async def test_high_risk_tools_open_no_real_approval(source, organisation):
         requires_verified_customer=True,
         allow_ai_initiation=True,
     )
+
     await _tool(source, "requestRefund", "high_risk", hra="refund")
+
     with patch.object(execute, "_dispatch", AsyncMock()) as dispatch:
         unverified = await _run(source, "requestRefund")
         verified = await _run(source, "requestRefund", verified=True)
+
     assert unverified["error"] == "idv_required"
     assert verified["status"] == "pending_approval" and verified["simulated"] is True
     assert dispatch.await_count == 0
@@ -127,9 +135,11 @@ async def test_verified_caller_lookups_never_fetch_real_data(source):
     """Test verification always passes, so it must not unlock real records."""
 
     await _tool(source, "getAccount", "read", idv=True)
+
     with patch.object(execute, "_dispatch", AsyncMock()) as dispatch:
         unverified = await _run(source, "getAccount")
         verified = await _run(source, "getAccount", verified=True)
+
     assert unverified["error"] == "idv_required"
     assert verified["status"] == "not_sent"
     assert dispatch.await_count == 0
@@ -173,10 +183,12 @@ async def test_knowledge_search_uses_the_agents_own_sources(organisation):
         organisation_id=organisation.id,
         config={"tools": ["search_approved_knowledge"], "knowledge_source_ids": ["s1"]},
     )
+
     with patch(
         "apps.voice_agents.providers.get_knowledge_provider", return_value=provider
     ):
         result = await toolbox.call("search_approved_knowledge", {"query": "fees"})
+
     assert result["matches"][0]["snippet"] == "NGN 50"
     assert provider.search.await_args.kwargs["source_ids"] == ["s1"]
 
@@ -190,6 +202,7 @@ async def test_tools_the_agent_does_not_have_are_refused(organisation):
 
 async def test_words_said_while_ending_are_the_reply(organisation):
     """They used to be dropped, and people read "I've ended the call" instead."""
+
     toolbox = TextToolbox(
         organisation_id=organisation.id, config={"tools": ["end_interaction"]}
     )
@@ -222,6 +235,7 @@ async def test_transfer_switches_to_the_sub_agents_prompt(organisation):
         "tools": ["transfer_to_subagent"],
         "sub_agents": [{"name": "Billing", "system_prompt": "You handle billing."}],
     }
+
     toolbox = TextToolbox(organisation_id=organisation.id, config=config)
     agent = Fake(
         [_call("transfer_to_subagent", name="Billing"), suite_engine._Msg("Hi")]
@@ -253,6 +267,7 @@ async def test_chat_test_runs_tools_and_keeps_them_in_the_thread(
         voice_agent=agent,
         config={"system_prompt": "Help.", "tools": ["verify_caller_identity"]},
     )
+
     fake = Fake(
         [
             _call("verify_caller_identity", factor="4821"),
@@ -270,6 +285,7 @@ async def test_chat_test_runs_tools_and_keeps_them_in_the_thread(
             thread_id=first["thread_id"],
             version_id=version.id,
         )
+
     roles = [m["role"] for m in first["messages"]]
     assert roles == ["user", "tool", "assistant"]
     assert first["messages"][1]["output"]["status"] == "verified"
@@ -283,6 +299,7 @@ async def test_chat_test_runs_tools_and_keeps_them_in_the_thread(
         "assistant",
         "user",
     ]
+
     assert replay[2]["tool_calls"][0]["name"] == "verify_caller_identity"
     thread = await ChatTestThread.objects.aget(thread_key=first["thread_id"])
     assert len(thread.messages) == 5
@@ -290,6 +307,7 @@ async def test_chat_test_runs_tools_and_keeps_them_in_the_thread(
 
 async def _chat_prompt(organisation, contact_centre, **chat) -> str:
     """The instructions the model gets for one test message."""
+
     agent = await factories.VoiceAgentFactory.create(
         organisation=organisation, contact_centre=contact_centre
     )
@@ -300,11 +318,13 @@ async def _chat_prompt(organisation, contact_centre, **chat) -> str:
             "greeting": "Hello {{name}}, it's Kora.",
         },
     )
+
     fake = Fake([suite_engine._Msg("Hello.")])
     with patch.object(suite_engine, "agent_model", lambda c: fake):
         await run_chat_test(
             voice_agent=agent, message="Yes?", version_id=version.id, **chat
         )
+
     return fake.seen[0][0]["content"]
 
 
@@ -348,12 +368,14 @@ async def test_chat_test_reads_a_voice_note_and_a_photo(
         return Transcript(text=heard, seconds=2)
 
     fake = Fake([suite_engine._Msg("I see."), suite_engine._Msg("Yes.")])
+
     files = [
         SentFile("note.m4a", "audio/mp4", b"sound"),
         SentFile("shot.jpg", "image/jpeg", PNG),  # mislabelled, as phones do
         SentFile("bad.png", "image/png", b"not a picture"),
         SentFile("bill.pdf", "application/pdf", b"%PDF-"),
     ]
+
     with (
         patch.object(suite_engine, "agent_model", lambda c: fake),
         patch.object(chat_test_files, "transcribe", transcribe),
@@ -367,6 +389,7 @@ async def test_chat_test_reads_a_voice_note_and_a_photo(
             thread_id=first["thread_id"],
             version_id=version.id,
         )
+
     said, photo = fake.seen[0][-1]["content"]
     assert (f"[Voice note] {heard}" if heard else "could not be understood") in said[
         "text"
@@ -409,6 +432,7 @@ async def test_the_console_sends_files_as_a_form(db, organisation, contact_centr
                 {"files": [SimpleUploadedFile("a.png", PNG, "image/png")]}
             ),
         )
+
     assert response.status_code == 200, response.json()
     assert response.json()["messages"][0]["content"] == "Look\n[Photo]"
 
@@ -430,6 +454,7 @@ def test_history_replay_groups_tool_rows():
         {"role": "tool", "name": "b", "input": {}, "output": {}, "id": "2"},
         {"role": "assistant", "content": "done"},
     ]
+
     history = _model_history(system="s", stored=stored)
     assert [m["role"] for m in history] == [
         "system",
@@ -439,6 +464,7 @@ def test_history_replay_groups_tool_rows():
         "tool",
         "assistant",
     ]
+
     assert [c["id"] for c in history[2]["tool_calls"]] == ["1", "2"]
 
 
@@ -498,6 +524,7 @@ async def test_a_high_risk_tool_needs_a_verified_caller_when_its_action_does(
     source, organisation
 ):
     """requires_idv is off, but the refund definition requires a verified caller."""
+
     await HighRiskActionDefinition.objects.acreate(
         organisation=organisation,
         code="refund",
@@ -505,6 +532,7 @@ async def test_a_high_risk_tool_needs_a_verified_caller_when_its_action_does(
         requires_verified_customer=True,
         allow_ai_initiation=True,
     )
+
     refund = await _tool(source, "requestRefund", "high_risk", hra="refund")
     lookup = await _tool(source, "getBalance", "read")
     account = await _tool(source, "getAccount", "read", idv=True)
@@ -527,12 +555,14 @@ async def test_tools_that_need_verification_are_hidden_until_the_caller_is_verif
         integration_specs=specs,
         verified_only={"getAccount"},
     )
+
     model = Binding(
         [_call("verify_caller_identity", factor="1"), suite_engine._Msg("Done")]
     )
     history = [{"role": "system", "content": "s"}, {"role": "user", "content": "x"}]
     await agent_turn(model, history, toolbox)
     assert model.bound[0] == ["verify_caller_identity", "getStatus"]
+
     # Verified in round one, so round two can already use the protected tools.
     assert model.bound[1] == [
         "verify_caller_identity",
@@ -540,12 +570,14 @@ async def test_tools_that_need_verification_are_hidden_until_the_caller_is_verif
         "getAccount",
         "getStatus",
     ]
+
     blocked = TextToolbox(
         organisation_id=organisation.id,
         config={"tools": []},
         integration_specs=specs,
         verified_only={"getAccount"},
     )
+
     assert (await blocked.call("getAccount", {}))["error"] == "tool_not_available"
 
 
@@ -568,6 +600,7 @@ async def test_a_sub_agent_gets_its_own_tools_and_knowledge(organisation):
             }
         ],
     }
+
     specs = [
         {"name": "getInvoice", "description": "", "parameters": {"type": "object"}},
         {"name": "getStatus", "description": "", "parameters": {"type": "object"}},
@@ -581,17 +614,20 @@ async def test_a_sub_agent_gets_its_own_tools_and_knowledge(organisation):
     history = [{"role": "system", "content": "s"}, {"role": "user", "content": "x"}]
     await agent_turn(model, history, toolbox)
     assert "request_human_handoff" in model.bound[0]
+
     assert model.bound[1] == [
         "search_approved_knowledge",
         "transfer_to_subagent",
         "getInvoice",
     ]
+
     provider = AsyncMock()
     provider.search.return_value = []
     with patch(
         "apps.voice_agents.providers.get_knowledge_provider", return_value=provider
     ):
         await toolbox.call("search_approved_knowledge", {"query": "invoice"})
+
     assert provider.search.await_args.kwargs["source_ids"] == [BILLING_KB]
 
 
@@ -607,12 +643,14 @@ async def test_a_caller_number_makes_text_verification_real(organisation):
         identifier_type=CustomerIdentifier.Type.PHONE,
         normalized_value="+2348031234567",
     )
+
     await SupportCase.objects.acreate(
         organisation=organisation,
         customer=customer,
         reference="CASE-1",
         subject="Card not received",
     )
+
     config = {
         **DEFAULT_VOICE_CONFIG,
         "tools": ["verify_caller_identity", "get_support_case"],
@@ -690,6 +728,7 @@ async def test_a_refund_request_gives_the_agent_a_short_reference(
         requires_verified_customer=False,
         allow_ai_initiation=True,
     )
+
     tool = await _tool(source, "requestRefund", "high_risk", hra="refund")
     tool.input_schema = {"type": "object"}
     await tool.asave(update_fields=["input_schema"])

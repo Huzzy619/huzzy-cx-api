@@ -22,8 +22,8 @@ from apps.notifications.models import (
     NotificationRule,
     PushDevice,
 )
-from apps.notifications.services import push
-from apps.notifications.services.dispatch import deliver_notification
+from apps.notifications.services.delivery import push
+from apps.notifications.services.delivery.dispatch import deliver_notification
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 
@@ -63,6 +63,7 @@ async def _member():
         user=user,
         role=OrganisationMembership.Role.SUPERVISOR,
     )
+
     return user, organisation
 
 
@@ -72,6 +73,7 @@ async def _phone(user, device_id: str = PHONE) -> str:
         json={"email": user.email, "password": PASSWORD},
         headers=_mobile(device_id),
     )
+
     assert response.status_code == 200, response.content
     return response.json()["access_token"]
 
@@ -157,6 +159,7 @@ async def test_ios_apns_token_is_swapped_for_an_fcm_token(db):
         headers=_mobile(),
         token=access,
     )
+
     assert response.status_code == 200, response.content
     row = await PushDevice.objects.aget(user=user)
     assert row.token == "console-apns:" + "ab" * 32
@@ -172,6 +175,7 @@ def test_firebase_apns_import_reads_the_registration_token():
         json={"results": [{"status": "OK", "registration_token": "fcm-1"}]},
         request=httpx.Request("POST", "https://iid.googleapis.com"),
     )
+
     module = "apps.notifications.messaging.push.handlers.firebase_push"
     with (
         mock.patch(f"{module}._service_account", return_value={}),
@@ -181,6 +185,7 @@ def test_firebase_apns_import_reads_the_registration_token():
         token = FirebasePushHandler().import_apns_token(
             "ab" * 32, bundle_id="cx.kora.app", sandbox=False
         )
+
     assert token == "fcm-1"
     assert post.call_args.kwargs["json"]["apns_tokens"] == ["ab" * 32]
     assert post.call_args.kwargs["headers"]["access_token_auth"] == "true"
@@ -197,6 +202,7 @@ async def test_web_clients_cannot_register(db):
         json={"token": TOKEN, "app_environment": "development"},
         token=login.json()["access_token"],
     )
+
     assert response.status_code == 400
 
 
@@ -304,12 +310,15 @@ async def test_invalid_token_disables_the_device_and_transient_failures_back_off
         for _ in range(push.MAX_TRANSIENT_FAILURES):
             result = await push.push_inbox_item(item, None)
             assert result.failed == 1
+
     assert await push.push_inbox_item(item, None) == "no-device"  # backing off
     await PushDevice.objects.filter(user=user).aupdate(
         last_failure_at=timezone.now() - push.BACKOFF - timedelta(minutes=1)
     )
+
     with mock.patch(handler, side_effect=InvalidPushToken("fcm 404")):
         result = await push.push_inbox_item(item, None)
+
     assert result.invalid == 1
     assert not (await PushDevice.objects.aget(user=user)).enabled
 
@@ -329,6 +338,7 @@ async def test_transient_failure_fails_the_dispatch_for_retry(db):
         await deliver_notification(
             inbox_item_id=item.id, organisation_id=organisation.id
         )
+
     row = await NotificationDispatch.objects.aget(inbox_item=item, channel="push")
     assert row.status == "failed"
 
@@ -362,12 +372,14 @@ async def test_preferences_round_trip_push_fields_and_device_count(db):
     base = f"/api/v1/{organisation.id}/notifications/preferences"
     got = (await client.get(base, headers=_mobile(), token=access)).json()
     assert got["push_devices"] == 1 and got["push_opt_out"] is False
+
     put = await client.put(
         base,
         json={"push_opt_out": True, "lock_screen_details": True},
         headers=_mobile(),
         token=access,
     )
+
     assert (
         put.json()["push_opt_out"] is True and put.json()["lock_screen_details"] is True
     )
@@ -390,6 +402,7 @@ def test_every_seeded_and_documented_type_is_classified():
         "billing.low_balance",
     ):
         assert push.CLASS_BY_TYPE[event] in push.CLASSES
+
     for severity in NotificationRule.Severity.values:
         assert push.classify("unknown.type", severity) in push.CLASSES
 
@@ -422,11 +435,13 @@ def test_fcm_message_maps_class_to_level_collapse_and_expiry_on_ios():
 def test_android_visible_push_is_data_only_so_the_app_draws_its_buttons():
     body = fcm_message("tok", _message(), "android")
     assert "notification" not in body and "apns" not in body
+
     assert body["android"] == {
         "priority": "high",
         "collapse_key": "inbox:1",
         "ttl": "60s",
     }
+
     data = body["data"]
     assert data["title"] == "T" and data["message"] == "B"
     assert data["channelId"] == "urgent" and data["categoryId"] == "ALERT"

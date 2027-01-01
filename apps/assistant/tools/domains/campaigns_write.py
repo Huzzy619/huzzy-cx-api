@@ -77,6 +77,7 @@ async def pause_preview(ctx: ToolContext, args: PauseArgs) -> Preview:
     campaign = await _campaign(ctx, args.campaign_id)
     if campaign.status != RUNNING:
         raise StepBlocked(f"{campaign.name} isn't running (it's {campaign.status}).")
+
     return Preview(
         description=f"Pause the {campaign.name} campaign",
         before=RUNNING,
@@ -88,6 +89,7 @@ async def resume_preview(ctx: ToolContext, args: ResumeArgs) -> Preview:
     campaign = await _campaign(ctx, args.campaign_id)
     if campaign.status != PAUSED:
         raise StepBlocked(f"{campaign.name} isn't paused (it's {campaign.status}).")
+
     return Preview(
         description=f"Resume the {campaign.name} campaign",
         before=PAUSED,
@@ -112,6 +114,7 @@ async def pause_execute(ctx: ToolContext, args: PauseArgs, key: str) -> dict:
         raise StepBlocked(
             getattr(error, "message", "") or "Couldn't pause it."
         ) from None
+
     result = {"campaign_id": str(args.campaign_id), "status": campaign.status}
     return await effects.record(ctx, key, "pause_campaign", result)
 
@@ -127,6 +130,7 @@ async def resume_execute(ctx: ToolContext, args: ResumeArgs, key: str) -> dict:
         raise StepBlocked(
             getattr(error, "message", "") or "Couldn't resume it."
         ) from None
+
     result = {"campaign_id": str(args.campaign_id), "status": campaign.status}
     return await effects.record(ctx, key, "resume_campaign", result)
 

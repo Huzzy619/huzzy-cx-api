@@ -13,14 +13,17 @@ async def who_is_this(interaction: Interaction) -> dict | None:
         customer = await Customer.objects.filter(pk=interaction.customer_id).afirst()
         person = await _crm_person(customer) if customer else None
         return _shown(customer, person, sure=True)
+
     match = await find(interaction.organisation_id, customer_number(interaction))
     if match.several:
         return None
+
     person = match.person
     if person is not None:
         person = await _with_crm(person.pk)
     elif match.customer is not None:
         person = await _crm_person(match.customer)
+
     return _shown(match.customer, person, sure=False)
 
 
@@ -41,11 +44,14 @@ async def _with_crm(person_id) -> CrmPerson | None:
 def _shown(
     customer: Customer | None, person: CrmPerson | None, *, sure: bool
 ) -> dict | None:
+    """Who this seems to be, for the agent's screen. ``sure`` is false for a guess."""
+
     name = (customer.display_name if customer else "") or (
         person.name if person else ""
     )
     if not name and person is None:
         return None
+
     return {
         "name": name,
         "sure": sure,

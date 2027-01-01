@@ -37,6 +37,7 @@ def test_mobile_contract_routes_are_typed():
 def test_check_mode_flags_a_stale_file(tmp_path):
     target = tmp_path / "openapi.json"
     target.write_text("{}\n", encoding="utf-8")
+
     with pytest.raises(CommandError, match="stale"):
         call_command("export_openapi", "--check", "--output", str(target))
 

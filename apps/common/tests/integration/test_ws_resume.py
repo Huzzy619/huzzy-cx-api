@@ -53,9 +53,11 @@ def test_since_older_than_the_window_is_a_gap():
 
 def test_count_trim_after_since_is_a_gap():
     group = _group()
+
     with patch.object(buffer, "MAX_FRAMES", 3):
         for ts in range(1, 6):  # 5 frames, keep 3 → ts 1 and 2 trimmed
             buffer.append(group, buffer.stamp("f", {"ts": ts}, ts=ts))
+
     assert buffer.replay([group], since=1, now=10) is None  # frame 2 was lost
     kept = buffer.replay([group], since=2, now=10)
     assert [f["payload"]["ts"] for f in kept] == [3, 4, 5]
@@ -140,6 +142,7 @@ def test_frames_in_the_same_millisecond_are_neither_lost_nor_reordered(db):
     frames = [buffer.stamp("interaction.updated", {"n": n}, ts=1_000) for n in range(5)]
     for wire in frames:
         buffer.append(group, wire)
+
     replayed = buffer.replay([group], 1_000, now=2_000, last_id=frames[1]["id"])
     assert [f["payload"]["n"] for f in replayed] == [2, 3, 4]
     everything = buffer.replay([group], 1_000, now=2_000)

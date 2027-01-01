@@ -15,16 +15,16 @@ from apps.common.outbox import OutboxEvent
 from apps.identity.models import OrganisationMembership
 from apps.interactions.analytics.metrics import figures
 from apps.interactions.models import CallTranscript, Interaction
-from apps.interactions.services.human_transcript import (
+from apps.interactions.services.transcripts.human_transcript import (
     REPORTED,
     awaiting_human_transcript,
 )
 from apps.telephony.models import InboundDid, SipTrunk
 from apps.telephony.ports import CanonicalVoiceEvent
-from apps.telephony.services.direct_calls import ReportCallOutcomeService
-from apps.telephony.services.ingress import ingest_livekit_events
+from apps.telephony.services.direct_calls.calls import ReportCallOutcomeService
+from apps.telephony.services.ingress.livekit import ingest_livekit_events
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.session_events import (
+from apps.voice_agents.services.sessions.events import (
     issue_session_worker_credential,
     record_voice_session_event,
 )
@@ -49,19 +49,19 @@ def _media():
             LIVEKIT_API_SECRET="secret_dev_key_koracx_32chars_min",
         ),
         patch(
-            f"{_SERVICES}.livekit_control.LiveKitControl.create_agent_dispatch",
+            f"{_SERVICES}.livekit.control.LiveKitControl.create_agent_dispatch",
             new_callable=AsyncMock,
         ) as dispatch,
         patch(
-            f"{_SERVICES}.direct_calls.hang_up_call", new_callable=AsyncMock
+            f"{_SERVICES}.direct_calls.calls.hang_up_call", new_callable=AsyncMock
         ) as hang_up,
         patch(
-            f"{_SERVICES}.direct_calls.start_session_recording",
+            f"{_SERVICES}.direct_calls.calls.start_session_recording",
             new_callable=AsyncMock,
             return_value={"egress_id": "EG_1"},
         ) as record,
         patch(
-            "apps.voice_agents.services.session_events._after_hangup",
+            "apps.voice_agents.services.sessions.events._after_hangup",
             new_callable=AsyncMock,
         ),
     ):
@@ -79,21 +79,25 @@ async def _workspace(role=Role.AGENT, *, desk=False):
         name="Main line",
         livekit_outbound_trunk_id="ST_out",
     )
+
     number = await InboundDid.objects.acreate(
         organisation=organisation,
         trunk=trunk,
         channel_connection=connection,
         e164=f"+23470{uuid4().int % 10**8:08d}",
     )
+
     user = await factories.UserFactory.create(full_name="Ada Obi")
     member = await factories.MembershipFactory.create(
         organisation=organisation, user=user, role=role
     )
     profile = None
+
     if desk:
         profile = await factories.AgentProfileFactory.create(
             organisation=organisation, membership=member
         )
+
     customer = await factories.CustomerFactory.create(
         organisation=organisation, display_name="Bola"
     )
@@ -138,6 +142,7 @@ async def _started(ws) -> tuple[Interaction, VoiceSession]:
     response = await ws.call("POST", json=_to_customer(ws))
     assert response.status_code == 201, response.content
     interaction = await Interaction.objects.aget(pk=response.json()["id"])
+
     return interaction, await VoiceSession.objects.aget(interaction=interaction)
 
 
@@ -186,12 +191,14 @@ async def test_starting_a_call_asks_the_worker_to_dial(_media):
     sent = _media.dispatch.await_args.kwargs
     assert sent["room_name"] == session.room_name
     assert sent["metadata"]["mode"] == "person_call"
+
     assert sent["metadata"]["dial"] == {
         "caller_identity": f"softphone-{ws.profile.id}",
         "phone_number": "+2348031234567",
         "from_number": ws.number.e164,
         "trunk_id": "ST_out",
     }
+
     # The worker can act for the session although no AI agent is on it.
     assert await issue_session_worker_credential(
         session_id=session.id, principal=None, room_name=session.room_name
@@ -369,6 +376,7 @@ async def test_the_worker_gets_a_credential_without_an_ai_agent():
         json={"voice_session_id": str(session.id), "room_name": session.room_name},
         token=settings.VOICE_WORKER_TOKEN,
     )
+
     assert issued.status_code in (200, 201), issued.content
 
     reported = await client.post(
@@ -376,6 +384,7 @@ async def test_the_worker_gets_a_credential_without_an_ai_agent():
         json={"outcome": "busy"},
         token=issued.json()["token"],
     )
+
     assert reported.status_code == 202, reported.content
 
 

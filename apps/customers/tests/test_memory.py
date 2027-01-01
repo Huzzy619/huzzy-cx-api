@@ -36,6 +36,7 @@ async def _past(
     await Interaction.objects.filter(pk=row.pk).aupdate(
         created_at=timezone.now() - timedelta(days=days)
     )
+
     await InteractionSummary.objects.acreate(
         organisation=organisation,
         interaction=row,
@@ -44,6 +45,7 @@ async def _past(
         memory_topic=topic,
         memory_note=note,
     )
+
     return row
 
 
@@ -91,6 +93,7 @@ async def test_a_number_two_customers_share_gives_nothing(organisation, now_call
 
 async def test_someone_elses_unverified_call_is_not_given(organisation, now_call):
     """The verified person is not the only one known on this number."""
+
     first = await _customer(organisation)
     second = await factories.CustomerFactory.create(organisation=organisation)
     await _past(organisation, customer=second)
@@ -127,6 +130,7 @@ async def test_a_withheld_number_matches_nobody(organisation, number):
 
 async def test_calls_and_whatsapp_share_the_note(organisation):
     await _past(organisation, from_number=NUMBER.removeprefix("+"))
+
     await _past(
         organisation,
         topic="branch hours",
@@ -134,6 +138,7 @@ async def test_calls_and_whatsapp_share_the_note(organisation):
         from_number="+23412345678",
         to_number=NUMBER,
     )
+
     chat = await _call(organisation, channel=Interaction.Channel.WHATSAPP)
     note = await background_note(chat)
     assert "card delivery" in note
@@ -143,6 +148,7 @@ async def test_calls_and_whatsapp_share_the_note(organisation):
 async def test_only_the_three_newest_are_given(organisation, now_call):
     for days in (1, 2, 3, 4):
         await _past(organisation, topic=f"topic {'abcd'[days - 1]}", days=days)
+
     note = await background_note(now_call)
     assert "topic a" in note
     assert "topic c" in note
@@ -153,11 +159,13 @@ async def test_an_open_chat_shows_its_messages_only_once_verified(
     organisation, now_call
 ):
     customer = await _customer(organisation)
+
     chat = await _call(
         organisation,
         channel=Interaction.Channel.WHATSAPP,
         status=Interaction.Status.ACTIVE,
     )
+
     channel = await MessagingChannel.objects.acreate(
         organisation=organisation,
         contact_centre=chat.contact_centre,
@@ -166,6 +174,7 @@ async def test_an_open_chat_shows_its_messages_only_once_verified(
         provider_type="meta_cloud",
         status="active",
     )
+
     await Message.objects.acreate(
         organisation=organisation,
         interaction=chat,
@@ -173,6 +182,7 @@ async def test_an_open_chat_shows_its_messages_only_once_verified(
         direction=Message.Direction.INBOUND,
         body="My card 5399 8300 0000 0008 is lost",
     )
+
     before = await background_note(now_call)
     assert "still open" in before
     assert "lost" not in before
@@ -187,12 +197,14 @@ async def test_the_timeline_records_each_level_once(organisation, now_call):
     await background_note(now_call)
     await background_note(now_call)
     await background_note(now_call, verified_customer_id=customer.pk)
+
     levels = [
         row.payload["level"]
         async for row in InteractionEvent.objects.filter(
             interaction=now_call, event_type="agent.background_given"
         )
     ]
+
     assert sorted(levels) == ["topic_only", "verified"]
 
 

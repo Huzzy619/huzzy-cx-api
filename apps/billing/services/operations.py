@@ -24,16 +24,19 @@ from apps.billing.schemas import (
     BillingStatusRead,
     CreditsRead,
 )
-from apps.billing.services.credits import credits_snapshot, ledger_entries_queryset
 from apps.billing.services.invoices import billing_summary, list_invoices
-from apps.billing.services.paystack_webhooks import handle_paystack_webhook
-from apps.billing.services.subscriptions import (
+from apps.billing.services.paystack.webhooks import handle_paystack_webhook
+from apps.billing.services.plans.subscriptions import (
     cancel_subscription,
     change_plan,
     keep_subscription,
     subscription_snapshot,
 )
-from apps.billing.services.topup import billing_status, request_top_up
+from apps.billing.services.wallet.credits import (
+    credits_snapshot,
+    ledger_entries_queryset,
+)
+from apps.billing.services.wallet.topup import billing_status, request_top_up
 from apps.common.base_service import BaseService
 from apps.identity.repositories import user_repository
 from apps.organisations.models import Organisation
@@ -69,6 +72,7 @@ async def _enrich(snap: dict, org: Organisation) -> CreditsRead:
             "Graded test runs in the cloud use prepaid credits. "
             "Interactive tests stay free."
         )
+
     return CreditsRead(**snap)
 
 
@@ -154,10 +158,12 @@ class ListCreditLedgerService(BaseService):
         direction, reason = self.direction, self.reason
         if direction and direction not in {"credit", "debit", "neutral"}:
             raise HttpError(400, "direction must be credit, debit, or neutral.")
+
         if reason:
             allowed = {choice.value for choice in CreditLedgerEntry.Reason}
             if reason not in allowed:
                 raise HttpError(400, "Unknown ledger reason.")
+
         org = await _organisation(self.organisation_id)
         return ledger_entries_queryset(
             organisation=org,
@@ -207,6 +213,7 @@ class GetBillingStatusService(BaseService):
         status = await billing_read_cache.aget_or_build(
             build, "status", scope_id=org_id
         )
+
         return BillingStatusRead(**status)
 
 
@@ -225,6 +232,7 @@ class GetPaymentStatusService(BaseService):
         )
         if intent is None:
             raise HttpError(404, "Payment not found.")
+
         return BillingPaymentStatusRead(
             reference=intent.reference,
             status=intent.status,
@@ -249,12 +257,14 @@ class TopUpCreditsService(BaseService):
         email = (getattr(org, "billing_email", "") or "").strip()
         if not email and self.user_id:
             email = (await user_repository.aemail_for_id(self.user_id)) or ""
+
         snap = await request_top_up(
             organisation=org,
             amount=self.amount,
             idempotency_key=self.idempotency_key,
             email=email,
         )
+
         return await _enrich(snap, org)
 
 
@@ -269,6 +279,7 @@ class PaymentReturnService(BaseService):
         ref = self.reference
         base = (getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
         params = {"checkout": "return"}
+
         if ref:
             try:
                 await handle_paystack_webhook(
@@ -286,8 +297,12 @@ class PaymentReturnService(BaseService):
                     ref,
                     exc_info=exc,
                 )
+
             params["reference"] = ref
+
         path = f"/app/settings/billing?{urlencode(params)}"
+
         if not base:
             return path
+
         return f"{base}{path}"

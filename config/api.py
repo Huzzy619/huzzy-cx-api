@@ -127,10 +127,12 @@ def _openapi_schema_with_bearer_auth(*args, **kwargs):
     schemes = schema.get("components", {}).get("securitySchemes", {})
     if "UniversalAuthBearer" in schemes:
         schemes["bearerAuth"] = schemes.pop("UniversalAuthBearer")
+
     for path_item in schema.get("paths", {}).values():
         for operation in path_item.values():
             if not isinstance(operation, dict):
                 continue
+
             security = operation.get("security")
             if security:
                 operation["security"] = [
@@ -138,6 +140,7 @@ def _openapi_schema_with_bearer_auth(*args, **kwargs):
                     for entry in security
                     for k, v in entry.items()
                 ]
+
     return schema
 
 
@@ -154,9 +157,11 @@ def _kora_error_handler(request, exc: KoraError):
         {"code": exc.code, "message": exc.message, "context": exc.context},
         status=exc.http_status,
     )
+
     retry_after = exc.context.get("retry_after")
     if retry_after is not None:
         response["Retry-After"] = str(retry_after)
+
     return response
 
 

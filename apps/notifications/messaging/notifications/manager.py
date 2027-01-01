@@ -54,15 +54,19 @@ class NotificationManager:
     async def _opted_out(self) -> set[NotificationChannel]:
         if not self.user_id:
             return set()
+
         rows = NotificationPreference.objects.filter(user_id=self.user_id)
+
         if self.organisation_id:
             rows = rows.filter(organisation_id=self.organisation_id)
+
         opted: set[NotificationChannel] = set()
         async for row in rows:
             if row.email_opt_out:
                 opted.add(NotificationChannel.EMAIL)
             if row.sms_opt_out:
                 opted.add(NotificationChannel.SMS)
+
         return opted
 
     async def dispatch_notifications(
@@ -73,12 +77,21 @@ class NotificationManager:
         bypass_preferences: bool = False,
         dedupe_key: str = "",
     ) -> list[MessageLog]:
+        """Log and queue one message on each chosen channel.
+
+        A channel that is skipped still gets a log row with the reason, so support can
+        see why nothing arrived. ``dedupe_key`` stops the same message going twice on a
+        channel. ``bypass_preferences`` is for messages people cannot turn off, such as
+        codes.
+        """
+
         from workers.notification_tasks import deliver_message
 
         opted_out = set() if bypass_preferences else await self._opted_out()
         logs: list[MessageLog] = []
         for observer, config in self.observers:
             channel = observer.channel
+
             if dedupe_key:
                 existing = await MessageLog.objects.filter(
                     dedupe_key=dedupe_key,
@@ -88,6 +101,7 @@ class NotificationManager:
                 if existing is not None:
                     logs.append(existing)
                     continue
+
             log = MessageLog(
                 organisation_id=self.organisation_id,
                 user_id=self.user_id,
@@ -97,27 +111,34 @@ class NotificationManager:
                 subject=(observer.subject or "")[:255],
                 dedupe_key=dedupe_key[:200],
             )
+
             skip = ""
+
             if channel in opted_out:
                 skip = "opt-out"
             elif not contact:
                 skip = "no-contact"
+
             if skip:
                 log.status = MessageLog.Status.SKIPPED
                 log.provider = skip
                 await log.asave()
                 logs.append(log)
                 continue
+
             await log.asave()
             logs.append(log)
+
             logger.info(
                 "notification delivery queued log_id=%s channel=%s",
                 log.id,
                 channel,
             )
+
             await sync_to_async(deliver_message.delay)(
                 str(log.id), str(channel), contact, config, data
             )
+
         return logs
 
 
@@ -149,6 +170,7 @@ async def send_notification(
     """
 
     channels = channels or {NotificationChannel.EMAIL}
+
     configs = {
         NotificationChannel.EMAIL: email_config,
         NotificationChannel.SMS: sms_config,
@@ -164,6 +186,7 @@ async def send_notification(
         config = configs[channel]
         observer_class, _config_class = OBSERVER_TYPES[channel]
         manager.add_observer(observer_class(config), config.model_dump())
+
     return await manager.dispatch_notifications(
         contact=contact,
         data=data,
@@ -182,6 +205,7 @@ def deliver_now(
     # already sent, skipped or cancelled (failed) in the meantime.
     if log is not None and log.status != MessageLog.Status.QUEUED:
         return log
+
     if (
         channel == NotificationChannel.EMAIL
         and suppression_enabled()
@@ -193,8 +217,10 @@ def deliver_now(
             error="Reserved test domain; not sent to a provider.",
             updated_at=timezone.now(),
         )
+
         logger.info("notification skipped for reserved test domain log_id=%s", log_id)
         return MessageLog.objects.filter(pk=log_id).first()
+
     observer = build_observer(channel, config)
     logger.info(
         "notification provider attempt log_id=%s channel=%s provider=%s",
@@ -202,9 +228,11 @@ def deliver_now(
         channel,
         getattr(observer, "name", "configured"),
     )
+
     MessageLog.objects.filter(pk=log_id).update(
         attempts=(log.attempts + 1) if log else 1
     )
+
     try:
         provider, message_id = observer.notify(contact, data)
     except RecipientSuppressed as exc:
@@ -214,6 +242,7 @@ def deliver_now(
             error="Recipient blocked by the phone guard; not sent to a provider.",
             updated_at=timezone.now(),
         )
+
         logger.info(
             "notification skipped by phone guard log_id=%s reason=%s",
             log_id,
@@ -231,6 +260,7 @@ def deliver_now(
             channel,
         )
         raise
+
     MessageLog.objects.filter(pk=log_id).update(
         status=MessageLog.Status.SENT,
         provider=provider[:40],
@@ -239,6 +269,7 @@ def deliver_now(
         sent_at=timezone.now(),
         updated_at=timezone.now(),
     )
+
     return MessageLog.objects.filter(pk=log_id).first()
 
 

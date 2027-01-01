@@ -81,6 +81,7 @@ async def _team(role=OrganisationMembership.Role.OWNER) -> Team:
     thread = await AssistantThread.objects.acreate(
         organisation_id=member.organisation_id, user_id=member.user_id
     )
+
     return Team(member, ngozi, tunde, thread)
 
 
@@ -133,9 +134,11 @@ async def test_every_write_tools_model_facing_function_changes_nothing():
     team = await _team()
     writes = [spec for spec in registry.all_tools() if spec.kind == ToolKind.WRITE]
     assert {spec.name for spec in writes} >= {"notify_user", "create_reminder"}
+
     for spec in writes:
         result = await spec.function(None, None)  # type: ignore[arg-type]
         assert result["proposed"] is True
+
     assert await _messages(team) == 0
     assert await AssistantReminder.objects.acount() == 0
 
@@ -178,6 +181,7 @@ async def test_a_step_whose_dry_run_fails_is_blocked_with_the_reason():
     reminder = (await _steps(plan))[1]
     assert reminder.status == Step.BLOCKED
     assert "passed" in reminder.blocked_reason
+
     with pytest.raises(decisions.PlanConflict):
         await decisions.approve(plan.id, team.principal, plan.revision)
 
@@ -228,14 +232,17 @@ async def test_only_editable_fields_change_and_a_stale_revision_is_refused():
             revision=1,
             changes={"agent_ids": [str(team.ngozi.id)]},
         )
+
     view = await decisions.edit_step(
         plan.id, team.principal, index=0, revision=1, changes={"message": "Thanks!"}
     )
 
     assert view["revision"] == 2
     assert view["steps"][0]["after"] == "Thanks!"
+
     with pytest.raises(decisions.StaleRevision):
         await decisions.approve(plan.id, team.principal, 1)
+
     with pytest.raises(decisions.StaleRevision):
         await decisions.edit_step(
             plan.id, team.principal, index=0, revision=1, included=False
@@ -264,6 +271,7 @@ async def test_an_expired_plan_is_refused_until_refreshed():
 
     with pytest.raises(decisions.PlanExpired):
         await decisions.approve(plan.id, team.principal, 1)
+
     view = await decisions.refresh(plan.id, team.principal, revision=1)
 
     assert view["expired"] is False
@@ -280,9 +288,11 @@ async def test_approval_needs_the_organisation_setting_and_a_writing_role():
 
     with pytest.raises(decisions.PermissionDeniedError):
         await decisions.approve(plan.id, team.principal, 1)
+
     await AssistantSettings.objects.filter(
         organisation_id=team.member.organisation_id
     ).aupdate(writes_enabled=True, write_roles=["admin"])
+
     with pytest.raises(decisions.PermissionDeniedError):
         await decisions.approve(plan.id, team.principal, 1)
 
@@ -315,9 +325,11 @@ async def test_an_approved_plan_runs_each_step_once_with_audit():
 
     await decisions.approve(plan.id, team.principal, 1)
     await execution.execute_plan_inline(plan.id)
+
     # The worker died after the steps and the workflow ran them again.
     for step in await _steps(plan):
         await PlanStep.objects.filter(pk=step.pk).aupdate(status=Step.RUNNING)
+
     await AssistantPlan.objects.filter(pk=plan.id).aupdate(status=Plan.RUNNING)
     await execution.execute_plan_inline(plan.id)
 
@@ -325,12 +337,14 @@ async def test_an_approved_plan_runs_each_step_once_with_audit():
     assert plan.status == Plan.SUCCEEDED
     assert await _messages(team) == 2
     assert await AssistantReminder.objects.acount() == 1
+
     audits = [
         event
         async for event in AuditEvent.objects.filter(
             resource_id=str(plan.id), action__startswith="assistant.step."
         )
     ]
+
     assert audits and all(event.metadata["via"] == "ask_kora" for event in audits)
 
 
@@ -408,7 +422,7 @@ async def test_an_unclear_outcome_is_checked_before_anything_runs_again(monkeypa
 
 
 async def test_reminders_are_delivered_once_when_due():
-    from apps.assistant.services.reminders import deliver_due_reminders
+    from apps.assistant.services.personal.reminders import deliver_due_reminders
 
     team = await _team()
     await AssistantReminder.objects.acreate(
@@ -428,9 +442,12 @@ async def test_reminders_are_delivered_once_when_due():
 
 def test_impossible_moves_fail_loudly():
     step = PlanStep(status=Step.SUCCEEDED)
+
     with pytest.raises(state.InvalidMove):
         state.move(step, Step.RUNNING)
+
     plan = AssistantPlan(status=Plan.REJECTED)
+
     with pytest.raises(state.InvalidMove):
         state.move(plan, Plan.RUNNING)
 
@@ -466,6 +483,7 @@ def _calls_message(team: Team) -> AIMessage:
 async def _run_graph(team: Team, *replies, writes_allowed=True):
     model = ScriptedModel(responses=list(replies), calls=[])
     agent = make_agent(scripted_graph(model, router=route_to("action")))
+
     set_current_run(
         RunContext(
             principal=team.principal,
@@ -473,6 +491,7 @@ async def _run_graph(team: Team, *replies, writes_allowed=True):
             writes_allowed=writes_allowed,
         )
     )
+
     return agent, model
 
 
@@ -480,6 +499,7 @@ async def test_the_graph_pauses_on_a_plan_and_approval_starts_it():
     team = await _team()
     agent, model = await _run_graph(team, _calls_message(team))
     thread = str(uuid.uuid4())
+
     try:
         first = await collect(
             agent.clone(), run_input("cover billing", thread_id=thread)
@@ -524,6 +544,7 @@ async def test_a_new_question_sets_the_waiting_plan_aside_and_is_answered():
     answer = AIMessage(content="PONG")
     agent, model = await _run_graph(team, _calls_message(team), summary, answer)
     thread = str(uuid.uuid4())
+
     try:
         await collect(agent.clone(), run_input("cover billing", thread_id=thread))
         plan = await AssistantPlan.objects.aget(thread=team.thread)
@@ -541,6 +562,7 @@ async def test_a_new_question_sets_the_waiting_plan_aside_and_is_answered():
 
 async def test_a_made_up_id_goes_back_to_the_model_and_no_plan_is_drafted():
     team = await _team()
+
     bad = AIMessage(
         content="",
         tool_calls=[
@@ -551,8 +573,10 @@ async def test_a_made_up_id_goes_back_to_the_model_and_no_plan_is_drafted():
             }
         ],
     )
+
     sorry = AIMessage(content="I couldn't find that teammate. Who do you mean?")
     agent, model = await _run_graph(team, bad, sorry)
+
     try:
         await collect(agent.clone(), run_input("message them", thread_id="t-bad"))
     finally:
@@ -573,6 +597,7 @@ async def test_changes_proposed_one_after_another_make_one_plan():
     second = AIMessage(content="", tool_calls=[{**notify, "id": "call_two"}])
     done = AIMessage(content="This plan **reminds you** and tells the team.")
     agent, model = await _run_graph(team, first, second, done)
+
     try:
         await collect(agent.clone(), run_input("do both", thread_id="t-held"))
     finally:
@@ -587,6 +612,7 @@ async def test_changes_proposed_one_after_another_make_one_plan():
 
 async def test_lookups_and_changes_in_one_message_go_back_to_the_model():
     team = await _team()
+
     mixed = AIMessage(
         content="",
         tool_calls=[
@@ -601,8 +627,10 @@ async def test_lookups_and_changes_in_one_message_go_back_to_the_model():
             },
         ],
     )
+
     later = AIMessage(content="Let me look that up first.")
     agent, model = await _run_graph(team, mixed, later)
+
     try:
         await collect(agent.clone(), run_input("remind me", thread_id="t-mixed"))
     finally:
@@ -624,6 +652,7 @@ def test_blocked_reasons_are_in_plain_words():
         Args.model_validate({"voice_agent_id": "voice_agent_id_placeholder"})
     except ValidationError as error:
         reason = drafting.bad_args_reason(error)
+
     assert "voice agent" in reason
     assert "UUID" not in reason and "_id" not in reason
 
@@ -633,6 +662,7 @@ async def test_without_the_setting_write_tools_are_not_offered():
     agent, model = await _run_graph(
         team, AIMessage(content="I can't change that."), writes_allowed=False
     )
+
     try:
         await collect(agent.clone(), run_input("cover billing", thread_id="t-off"))
     finally:

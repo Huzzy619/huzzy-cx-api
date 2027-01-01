@@ -33,4 +33,5 @@ def get_session_flags(ctx: JobContext) -> SessionFlags:
     if not isinstance(flags, dict):
         flags = {}
         userdata[_SESSION_FLAGS_KEY] = flags
+
     return flags  # type: ignore[return-value]

@@ -49,12 +49,14 @@ def resolve_capabilities(settings: WorkerSettings) -> Capabilities:
     if cloud_transport is None:
         host = (urlsplit(settings.livekit_url).hostname or "").lower()
         cloud_transport = host.endswith(".livekit.cloud")
+
     inference_pair = bool(
         settings.livekit_inference_api_key and settings.livekit_inference_api_secret
     )
     cloud_pair = cloud_transport and bool(
         settings.livekit_api_key and settings.livekit_api_secret
     )
+
     return Capabilities(
         inference_credentials=inference_pair or cloud_pair,
         cloud_transport=cloud_transport,
@@ -63,6 +65,7 @@ def resolve_capabilities(settings: WorkerSettings) -> Capabilities:
 
 def startup_errors(settings: WorkerSettings) -> list[str]:
     errors: list[str] = []
+
     try:
         settings.endpoints()
     except ValueError as exc:
@@ -75,6 +78,7 @@ def startup_errors(settings: WorkerSettings) -> list[str]:
                 "LIVEKIT_INFERENCE_API_KEY and LIVEKIT_INFERENCE_API_SECRET, or "
                 "point LIVEKIT_URL and its key pair at a LiveKit Cloud project"
             )
+
         return errors
 
     for provider in dict.fromkeys(
@@ -86,6 +90,7 @@ def startup_errors(settings: WorkerSettings) -> list[str]:
                 f"VOICE_PIPELINE_MODE=plugins needs {field.upper()} "
                 f"({provider} is a platform default)"
             )
+
     return errors
 
 
@@ -97,6 +102,7 @@ def check_startup(settings: WorkerSettings) -> None:
 
 def describe(settings: WorkerSettings) -> str:
     """One log line saying what calls will use. Never includes secrets."""
+
     caps = resolve_capabilities(settings)
     if caps.cloud_transport:
         noise = "on request"
@@ -104,6 +110,7 @@ def describe(settings: WorkerSettings) -> str:
         noise = "on request (ai-coustics)"
     else:
         noise = "unavailable"
+
     return (
         f"voice worker: mode={settings.voice_pipeline_mode} "
         f"turn_detector={caps.turn_detector_version} "

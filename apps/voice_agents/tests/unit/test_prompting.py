@@ -20,6 +20,7 @@ def test_compose_appends_platform_sections():
         mode="voice",
         language="en-NG",
     )
+
     audio = composed.audio
     assert audio.startswith("You are Pixel, a billing assistant.")
     assert "# Output rules" in audio
@@ -33,6 +34,7 @@ def test_compose_appends_platform_sections():
 def test_the_prompt_does_not_list_the_tools():
     """The model gets its tools separately. A list here once left out the
     business's own tools, and agents told callers those systems were down."""
+
     composed = compose_prompt_from_config(
         {
             "system_prompt": "You are Nneka.",
@@ -40,6 +42,7 @@ def test_the_prompt_does_not_list_the_tools():
             "integration_tools": ["findSlots"],
         }
     )
+
     assert "# Tools" in composed.text
     assert "raise_ticket" not in composed.text
     assert "Enabled tools" not in composed.text
@@ -51,6 +54,7 @@ def test_text_mode_uses_text_output_rules():
         mode="text",
         language="en-US",
     )
+
     text = composed.for_mode("text")
     assert "via text chat" in text
     assert "plain text only" not in text
@@ -76,6 +80,7 @@ def test_escalation_and_masking_sections():
         },
         sensitive_data_masking=True,
     )
+
     assert "Escalation is enabled" in composed.audio
     assert "Platform triage may transfer" in composed.audio
     assert "Connecting you now." in composed.audio
@@ -94,6 +99,7 @@ def test_compose_from_voice_agent_config():
             "call_security_config": {"sensitive_data_masking": True},
         }
     )
+
     composed = compose_prompt_from_config(config)
     assert "You are Kora support." in composed.audio
     assert "payment card" in composed.audio
@@ -119,7 +125,7 @@ def test_prompt_structure_warnings():
 
 
 async def test_checklist_surfaces_prompt_structure_warnings():
-    from apps.voice_agents.services.checklist import evaluate_publish_checklist
+    from apps.voice_agents.services.studio.checklist import evaluate_publish_checklist
 
     result = await evaluate_publish_checklist(
         name="Agent",
@@ -129,6 +135,7 @@ async def test_checklist_surfaces_prompt_structure_warnings():
             "system_prompt": "Be helpful.",
         },
     )
+
     assert result["ready"] is True
     warn_keys = {row["key"] for row in result["warnings"] if not row["ok"]}
     assert "prompt_identity" in warn_keys

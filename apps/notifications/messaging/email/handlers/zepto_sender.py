@@ -1,3 +1,5 @@
+"""Sends email through the ZeptoMail API."""
+
 from django.conf import settings
 
 from apps.notifications.messaging.email.handlers.base_sender import (
@@ -16,6 +18,7 @@ class ZeptoSender(HttpEmailSender):
         api_key = str(getattr(settings, "ZEPTO_API_KEY", "") or "")
         if not api_key:
             raise ProviderNotConfiguredError("ZEPTO_API_KEY is not set.")
+
         mail_from = {"name": message.from_name, "address": message.from_email}
         body = {
             "from": mail_from,
@@ -35,11 +38,14 @@ class ZeptoSender(HttpEmailSender):
             "track_clicks": False,
             "track_opens": True,
         }
+
         if message.client_reference:
             body["client_reference"] = message.client_reference
+
         headers = {
             "accept": "application/json",
             "content-type": "application/json",
             "authorization": f"Zoho-enczapikey {api_key}",
         }
+
         return provider_url("ZEPTO_API_URL", self.API_URL), headers, body

@@ -20,4 +20,5 @@ class InstructionsBuilder:
         mode = (self._config.mode or "voice").lower()
         if mode == "both" and Instructions is not None:
             return Instructions(audio=composed.audio, text=composed.text)
+
         return composed.for_mode(mode)

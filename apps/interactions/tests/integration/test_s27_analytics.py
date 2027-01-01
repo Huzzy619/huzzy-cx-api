@@ -53,6 +53,7 @@ async def _seed(organisation, contact_centre, channel_connection, queue, *, when
             ended_at=when + timedelta(seconds=seconds),
             disposition_code=disposition,
         )
+
         if escalate:
             await InteractionAssignment.objects.acreate(
                 interaction=row,
@@ -60,6 +61,7 @@ async def _seed(organisation, contact_centre, channel_connection, queue, *, when
                 queue=queue,
                 status=InteractionAssignment.Status.ENDED,
             )
+
         if reason:
             await factories.VoiceSessionFactory.create(
                 organisation=organisation,
@@ -67,33 +69,39 @@ async def _seed(organisation, contact_centre, channel_connection, queue, *, when
                 room_name=f"r-{row.id}",
                 decision_trace=[{"handoff_reason": reason}],
             )
+
         rows.append(row)
         return row
 
     for _ in range(6):
         await make(Interaction.Status.COMPLETED, seconds=60)
+
     await make(
         Interaction.Status.COMPLETED,
         escalate=True,
         disposition="resolved",
         reason="customer_asked_for_a_person",
     )
+
     await make(
         Interaction.Status.COMPLETED,
         escalate=True,
         disposition="no_action",
         reason="customer asked to speak to a human",
     )
+
     await make(
         Interaction.Status.COMPLETED,
         escalate=True,
         disposition="follow_up",
         reason="refund over the AI limit",
     )
+
     await make(Interaction.Status.ABANDONED)
     await make(
         Interaction.Status.COMPLETED, simulation=True
     )  # never counted by default
+
     return rows
 
 
@@ -105,6 +113,7 @@ async def _client(organisation, role="owner"):
     token = await aissue_hs256_token(
         subject=str(user.pk), organisation_id=str(organisation.id), secret=SECRET
     )
+
     return AuthenticatedTestAsyncClient(token=token)
 
 
@@ -129,6 +138,7 @@ async def test_summary_metrics_follow_the_definitions(
         queue,
         when=now - timedelta(hours=1),
     )
+
     client = await _client(organisation)
     frm = (now - timedelta(days=1)).isoformat()
     to = now.isoformat()
@@ -137,6 +147,7 @@ async def test_summary_metrics_follow_the_definitions(
         + "?"
         + urlencode({"from": frm, "to": to})
     )
+
     assert response.status_code == 200, response.content
     m = response.json()["current"]
     assert m["conversations"] == 10  # simulation excluded (INS-50)
@@ -153,6 +164,7 @@ async def test_summary_metrics_follow_the_definitions(
         + "?"
         + urlencode({"from": frm, "to": to, "include_simulation": "true"})
     )
+
     assert with_sim.json()["current"]["conversations"] == 11
 
 
@@ -168,6 +180,7 @@ async def test_compare_previous_period_and_reasons(
         queue,
         when=now - timedelta(hours=1),
     )
+
     await _seed(
         organisation,
         contact_centre,
@@ -175,17 +188,21 @@ async def test_compare_previous_period_and_reasons(
         queue,
         when=now - timedelta(days=1, hours=1),
     )
+
     client = await _client(organisation)
+
     params = {
         "from": (now - timedelta(days=1)).isoformat(),
         "to": now.isoformat(),
         "compare": "previous",
     }
+
     body = (
         await client.get(
             f"/api/v1/{organisation.id}/analytics/summary" + "?" + urlencode(params)
         )
     ).json()
+
     assert body["current"]["conversations"] == 10
     assert body["previous"]["conversations"] == 10
     assert body["delta"]["conversations"] == 0
@@ -197,6 +214,7 @@ async def test_compare_previous_period_and_reasons(
             + urlencode(params)
         )
     ).json()
+
     top = reasons["items"][0]
     assert top["key"] == "asked_for_person" and top["count"] == 2
     assert {row["key"] for row in reasons["items"]} == {
@@ -226,6 +244,7 @@ async def test_quality_score_is_the_mean_of_final_grades_only(
         queue,
         when=now - timedelta(hours=1),
     )
+
     client = await _client(organisation)
 
     def summary_url(to):
@@ -253,6 +272,7 @@ async def test_quality_score_is_the_mean_of_final_grades_only(
             total_score=score,
             status=status,
         )
+
     url = summary_url(now + timedelta(minutes=1))
     m = (await client.get(url)).json()["current"]
     assert m["quality_score"] == 70.0

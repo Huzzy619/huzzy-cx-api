@@ -50,6 +50,7 @@ def test_the_correction_prompt_works_on_a_model_with_one_system_message():
 
 async def test_thinking_blocks_are_not_read_as_figures(monkeypatch):
     stub_agent_figures(monkeypatch)
+
     model = ScriptedModel(
         responses=[
             tool_call("analytics_by_agent", {"period": "last_30_days"}),
@@ -57,6 +58,7 @@ async def test_thinking_blocks_are_not_read_as_figures(monkeypatch):
         ],
         calls=[],
     )
+
     agent = make_agent(scripted_graph(model))
 
     with running_as("owner") as run:

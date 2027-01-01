@@ -34,5 +34,6 @@ def test_starting_the_api_loads_none_of_the_lazy_libraries():
         timeout=120,
         check=False,
     )
+
     assert completed.returncode == 0, completed.stderr[-2000:]
     assert json.loads(completed.stdout.strip().splitlines()[-1]) == []

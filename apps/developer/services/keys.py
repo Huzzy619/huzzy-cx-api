@@ -51,13 +51,16 @@ class CreateAPIKeyService(BaseService):
             environment=self.environment,
             created_by_id=self.user_id,
         )
+
         logger.info(
             "api_key.created key_id=%s organisation_id=%s environment=%s",
             instance.id,
             organisation.id,
             instance.environment,
         )
+
         body = APIKeyRead.from_orm(instance).dict()
+
         return {**body, "secret": secret}
 
 
@@ -72,6 +75,7 @@ class RevokeAPIKeyService(BaseService):
         )
         if key is None:
             raise NotFoundError("API key not found.")
+
         if key.is_active:
             await key.arevoke()
             logger.info(
@@ -79,4 +83,5 @@ class RevokeAPIKeyService(BaseService):
                 key.id,
                 key.organisation_id,
             )
+
         return key

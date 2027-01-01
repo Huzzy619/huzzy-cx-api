@@ -39,11 +39,13 @@ def access(permitted: dict[str, Permitted]) -> dict[str, list[str]]:
         # A domain counts as organisation-wide if any of its tools is.
         if scopes.get(domain) != Scope.ORGANISATION:
             scopes[domain] = item.scope
+
     full = [
         DOMAIN_NAMES[d] for d in DOMAIN_NAMES if scopes.get(d) == Scope.ORGANISATION
     ]
     own = [DOMAIN_NAMES[d] for d in DOMAIN_NAMES if scopes.get(d) == Scope.OWN]
     hidden = [DOMAIN_NAMES[d] for d in DOMAIN_NAMES if d not in scopes]
+
     return {"can_see": full, "own_only": own, "cannot_see": hidden}
 
 
@@ -52,18 +54,22 @@ def access_note(permitted: dict[str, Permitted]) -> str:
 
     seen = access(permitted)
     lines = []
+
     if seen["can_see"]:
         lines.append("The user can see: " + "; ".join(seen["can_see"]) + ".")
+
     if seen["own_only"]:
         lines.append(
             "For their own records only (conversations they handled, their own "
             "team): " + "; ".join(seen["own_only"]) + ". Say so when you answer "
             'with these, e.g. "I can see your own stats only."'
         )
+
     if seen["cannot_see"]:
         lines.append(
             "The user has no access to: " + "; ".join(seen["cannot_see"]) + ". "
             "If they ask about these, say they don't have access (\"You don't "
             "have access to conversations.\") and don't guess."
         )
+
     return "\n".join(lines)

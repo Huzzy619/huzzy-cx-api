@@ -62,10 +62,12 @@ class FreshdeskProvider(ApiHelpDeskProvider):
         text = re.sub(r"^https?://", "", text).split("/", 1)[0]
         if text and "." not in text:
             text = f"{text}.freshdesk.com"
+
         if not _ADDRESS.match(text):
             raise ValidationError(
                 "Enter your Freshdesk address, for example acme.freshdesk.com."
             )
+
         return text
 
     @property
@@ -101,16 +103,19 @@ class FreshdeskProvider(ApiHelpDeskProvider):
             "tags": ["kora"],
             **_requester(ticket),
         }
+
         if ticket.destination.get("group"):
             body["group_id"] = ticket.destination["group"]
         if ticket.destination.get("type"):
             body["type"] = ticket.destination["type"]
+
         return body
 
     def read_ticket(self, body) -> SentTicket:
         number = str(body.get("id") or "") if isinstance(body, dict) else ""
         if not number:
             return SentTicket()
+
         return SentTicket(
             number=number,
             url=f"https://{self.connection.account}/a/tickets/{number}",
@@ -122,11 +127,14 @@ class FreshdeskProvider(ApiHelpDeskProvider):
 
     async def add_private_note(self, number: str, ticket: OutgoingTicket) -> None:
         note = "<br>".join(escape(line) for line in ticket.private_lines)
+
         if ticket.conversation_url:
             link = escape(ticket.conversation_url, quote=True)
             note += f'<br><a href="{link}">Open the conversation in Kora</a>'
+
         if not note:
             return
+
         response = await self.send(
             "POST", f"/tickets/{number}/notes", json={"body": note, "private": True}
         )
@@ -140,8 +148,10 @@ class FreshdeskProvider(ApiHelpDeskProvider):
             for row in rows:
                 if marker(ticket.reference) in str(row.get("subject") or ""):
                     return self.read_ticket(row)
+
             if len(rows) < _PAGE:
                 return None
+
         raise UnclearError("There were too many recent tickets to look through.")
 
     # --- Following -------------------------------------------------------------
@@ -152,13 +162,17 @@ class FreshdeskProvider(ApiHelpDeskProvider):
         for page in range(1, _CHANGE_PAGES + 1):
             rows = await self._tickets(since, page=page, order_by="updated_at")
             found += rows
+
             if len(rows) < _PAGE:
                 complete = True
                 break
+
         labels = await self._custom_labels(found)
         states = [state for row in found if (state := _state(row, labels))]
+
         if complete:
             return Changes(states)
+
         times = [state.changed_at for state in states if state.changed_at]
         return Changes(states, more_after=max(times, default=None))
 
@@ -168,14 +182,17 @@ class FreshdeskProvider(ApiHelpDeskProvider):
             # A wrong address answers 404 too, and must not look like a deletion.
             await self.check()
             return None
+
         row = json_of(response)
         if response.status_code >= 400 or not isinstance(row, dict):
             raise UnavailableError("Freshdesk couldn't show this ticket.")
         if row.get("deleted") or row.get("spam"):
             return None
+
         state = _state(row, await self._custom_labels([row]))
         if state is None:
             raise UnavailableError("Freshdesk couldn't show this ticket.")
+
         return state
 
     async def _tickets(
@@ -191,6 +208,7 @@ class FreshdeskProvider(ApiHelpDeskProvider):
         )
         if not isinstance(rows, list):
             raise UnavailableError("Freshdesk couldn't list its tickets.")
+
         return [row for row in rows if isinstance(row, dict)]
 
     async def _custom_labels(self, rows: list[dict]) -> dict[str, str]:
@@ -199,14 +217,17 @@ class FreshdeskProvider(ApiHelpDeskProvider):
         used = {row.get("status") for row in rows} - {None}
         if used <= _STATUSES.keys():
             return {}
+
         labels = {}
         for field in await self.read_optional("/ticket_fields", type="default_status"):
             choices = field.get("choices") if isinstance(field, dict) else None
             if not isinstance(choices, dict):
                 continue
+
             for number, names in choices.items():
                 first = names[0] if isinstance(names, list) and names else names
                 labels[str(number)] = str(first)
+
         return labels
 
     # --- Choices ---------------------------------------------------------------
@@ -225,6 +246,7 @@ class FreshdeskProvider(ApiHelpDeskProvider):
         for row in rows:
             found = row.get("choices") if isinstance(row, dict) else None
             choices += list(found) if isinstance(found, (list, dict)) else []
+
         return [{"value": str(c), "label": str(c)} for c in choices]
 
 
@@ -232,6 +254,7 @@ def _state(row: dict, labels: dict[str, str]) -> TicketState | None:
     number, code = row.get("id"), row.get("status")
     if not number or not isinstance(code, int):
         return None
+
     # A status the business added is not finished, whatever it is called.
     status, label = _STATUSES.get(
         code, (TicketStatus.OPEN, labels.get(str(code)) or "In progress")
@@ -255,11 +278,13 @@ def _time(value) -> datetime | None:
 def _requester(ticket: OutgoingTicket) -> dict:
     contact = ticket.contact
     name = contact.get("name") or contact.get("phone") or "Unknown caller"
+
     if contact.get("email"):
         return {"email": contact["email"], "name": name}
     if contact.get("phone"):
         # Freshdesk needs a name with a phone number.
         return {"phone": contact["phone"], "name": name}
+
     return {"unique_external_id": ticket.contact_key, "name": name}
 
 
@@ -268,6 +293,7 @@ def _description(ticket: OutgoingTicket) -> str:
     for row in ticket.answers:
         question, answer = escape(row["question"]), escape(row["answer"])
         parts.append(f"<p><b>{question}</b><br>{answer}</p>")
+
     parts.append(f"<p>Reference: {escape(ticket.reference)}</p>")
     return "".join(parts)
 
@@ -281,11 +307,15 @@ def _explain(response: httpx.Response) -> str:
     for row in (errors or [])[:3]:
         if not isinstance(row, dict):
             continue
+
         name = str(row.get("field") or "a field").replace("_", " ")
+
         if row.get("code") == "missing_field":
             reasons.append(f"it needs a value for “{name}”")
         else:
             reasons.append(f"“{name}”: {str(row.get('message') or 'not accepted')}")
+
     if not reasons:
         return "Freshdesk didn't accept this ticket."
+
     return f"Freshdesk didn't accept this ticket: {'; '.join(reasons)}."

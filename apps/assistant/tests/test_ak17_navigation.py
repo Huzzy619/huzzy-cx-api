@@ -62,4 +62,5 @@ def test_the_client_copies_are_up_to_date(copy):
     repo = Path(settings.BASE_DIR).parent / Path(copy).parts[1]
     if not repo.is_dir():
         pytest.skip(f"{repo.name} is not checked out next to this repo")
+
     call_command("export_assistant_pages", str(path), "--check")

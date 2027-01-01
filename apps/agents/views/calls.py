@@ -27,7 +27,11 @@ async def _agent(request):
 
 @router.get("/workspace/calls/active", response=list[ActiveCallOut])
 async def get_active_calls(request):
-    """This phone's live call after a crash or kill (MOB-CALL-31). Empty on web."""
+    """This phone's live call after a crash or kill (MOB-CALL-31). Empty on web.
+
+    Used by: mobile app start.
+    """
+
     try:
         agent = await _agent(request)
     except KoraError:
@@ -41,6 +45,11 @@ async def get_active_calls(request):
 
 @router.post("/workspace/calls/{interaction_id}/rejoin", response={200: RejoinOut})
 async def post_rejoin(request, interaction_id: UUID):
+    """Join a live call again after the app was closed or lost its connection.
+
+    Used by: mobile call screen.
+    """
+
     try:
         return await call_controls.rejoin_call(
             agent=await _agent(request),
@@ -53,6 +62,11 @@ async def post_rejoin(request, interaction_id: UUID):
 
 @router.post("/workspace/calls/{interaction_id}/end", response={200: CallStateOut})
 async def post_end(request, interaction_id: UUID):
+    """End the call for everyone.
+
+    Used by: mobile call screen.
+    """
+
     try:
         return await call_controls.end_call(
             agent=await _agent(request), interaction_id=interaction_id
@@ -63,6 +77,11 @@ async def post_end(request, interaction_id: UUID):
 
 @router.post("/interactions/{interaction_id}/hold", response={200: CallStateOut})
 async def post_hold(request, interaction_id: UUID):
+    """Put the customer on hold.
+
+    Used by: mobile call screen.
+    """
+
     try:
         return await call_controls.hold_call(
             agent=await _agent(request),
@@ -75,6 +94,11 @@ async def post_hold(request, interaction_id: UUID):
 
 @router.post("/interactions/{interaction_id}/resume", response={200: CallStateOut})
 async def post_resume(request, interaction_id: UUID):
+    """Take the customer off hold.
+
+    Used by: mobile call screen.
+    """
+
     try:
         return await call_controls.resume_call(
             agent=await _agent(request),
@@ -87,10 +111,15 @@ async def post_resume(request, interaction_id: UUID):
 
 @router.post("/workspace/rings/{ring_id}/delivered", response={204: None})
 async def post_ring_delivered(request, ring_id: UUID):
-    """The phone is showing the incoming call (MOB-BE-46)."""
+    """The phone is showing the incoming call (MOB-BE-46).
+
+    Used by: mobile incoming call screen, no button of its own.
+    """
+
     _organisation_id, user_id = principal_ids(request)
     await rate_limits.check(request, "ring_delivered", user_id=user_id)
     ring = await rings.mark_delivered(ring_id=ring_id, user_id=user_id)
     if ring is None:
         raise HttpError(404, "Ring not found.")
+
     return 204, None

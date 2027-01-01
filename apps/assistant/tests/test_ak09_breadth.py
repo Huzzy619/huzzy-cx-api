@@ -66,6 +66,7 @@ async def _run_tool(member, name: str, **args):
     principal = _principal(member)
     scope = spec.scope_for(principal)
     assert scope is not None, f"{member.role} can't use {name}"
+
     return await spec.function(
         ToolContext(principal, scope, "Africa/Lagos"),
         spec.args_model.model_validate(args),
@@ -92,6 +93,7 @@ def test_only_owners_and_finance_get_the_credit_forecast(role, allowed):
         role=role,
         scopes=list(permissions_for_role(role)),
     )
+
     spec = registry.get("credit_forecast")
     assert spec is not None
     assert (spec.scope_for(principal) is not None) is allowed
@@ -121,6 +123,7 @@ async def test_the_forecast_shows_its_method_and_run_out_date():
     await OrgCreditWallet.objects.acreate(
         organisation_id=owner.organisation_id, balance=1400
     )
+
     await CreditLedgerEntry.objects.acreate(
         organisation_id=owner.organisation_id,
         delta=-1400,
@@ -161,12 +164,14 @@ async def _owner_with_agent():
         status=VoiceAgentVersion.Status.PUBLISHED,
         config={**(await _config()), "system_prompt": "Be kind."},
     )
+
     agent.active_version = live
     agent.status = VoiceAgent.Status.ACTIVE
     await agent.asave()
     thread = await AssistantThread.objects.acreate(
         organisation_id=owner.organisation_id, user_id=owner.user_id
     )
+
     return owner, agent, live, thread
 
 
@@ -194,7 +199,10 @@ async def test_a_prompt_change_is_saved_as_a_draft_and_never_published(
     async def refine(*, current_prompt, instruction):
         return {"system_prompt": f"{current_prompt} Offer a callback."}
 
-    monkeypatch.setattr("apps.voice_agents.services.refine.refine_prompt", refine)
+    monkeypatch.setattr(
+        "apps.voice_agents.services.studio.refine.refine_prompt", refine
+    )
+
     plan = await _plan(
         owner,
         thread,
@@ -206,6 +214,7 @@ async def test_a_prompt_change_is_saved_as_a_draft_and_never_published(
             },
         },
     )
+
     [step] = [s async for s in PlanStep.objects.filter(plan=plan)]
     assert "not published" in step.preview["after"]
 
@@ -259,6 +268,7 @@ async def _answer(member, recipe) -> AssistantMessage:
         role=AssistantMessage.Role.USER,
         text="Who changed what this week?",
     )
+
     return await AssistantMessage.objects.acreate(
         thread=thread,
         message_id="a1",
@@ -329,6 +339,7 @@ async def test_a_viewer_without_the_tools_permissions_cannot_open_it():
             json={"message_id": "a1", "visibility": "organisation"},
         )
     ).json()
+
     agent = await factories.MembershipFactory.create(
         organisation_id=owner.organisation_id, role=Role.AGENT
     )
@@ -352,6 +363,7 @@ async def test_a_private_answer_is_not_visible_to_others():
             _url(owner, "/saved-answers"), json={"message_id": "a1"}
         )
     ).json()
+
     admin = await factories.MembershipFactory.create(
         organisation_id=owner.organisation_id, role=Role.ADMIN
     )
@@ -390,6 +402,7 @@ async def test_the_billing_page_gets_ask_kora_credits_per_day():
         thread=thread,
         credits=7,
     )
+
     client = await _client(finance)
 
     body = (await client.get(_url(finance, "/usage?days=7"))).json()
@@ -419,6 +432,7 @@ async def test_the_recipe_is_kept_with_the_answer():
             },
         }
     }
+
     candidates = {"c1": {"call": "call-1", "kind": "table", "about": "campaigns"}}
 
     operations, _told, recipe = build_shown_with_recipe(
@@ -426,6 +440,7 @@ async def test_the_recipe_is_kept_with_the_answer():
     )
 
     assert operations
+
     assert recipe == [
         {
             "tool": "list_campaigns",

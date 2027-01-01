@@ -16,6 +16,7 @@ def emit_terminal(request: ActionRequest) -> None:
     event_type = _TERMINAL_EVENTS.get(status)
     if not event_type:
         return
+
     write_outbox_event(
         organisation=request.organisation,
         aggregate_type="action_request",

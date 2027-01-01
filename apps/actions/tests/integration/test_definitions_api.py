@@ -57,6 +57,7 @@ async def test_owners_define_the_approval_policy(organisation):
         f"/action-definitions/{body['id']}",
         json={"tiers": [{"max_amount": None, "roles": ["finance"]}]},
     )
+
     assert updated.status_code == 200, updated.content
     assert updated.json()["policy_version"] == 2  # new tiers, new policy
 
@@ -67,6 +68,7 @@ async def test_owners_define_the_approval_policy(organisation):
 @pytest.mark.django_db
 async def test_bad_tiers_are_refused(organisation):
     call = await _member(organisation)
+
     two_open = {
         **REFUND,
         "tiers": [
@@ -74,6 +76,7 @@ async def test_bad_tiers_are_refused(organisation):
             {"max_amount": None, "roles": ["finance"]},
         ],
     }
+
     assert (await call("POST", "/action-definitions", json=two_open)).status_code == 400
     bad_role = {**REFUND, "tiers": [{"max_amount": None, "roles": ["cashier"]}]}
     assert (await call("POST", "/action-definitions", json=bad_role)).status_code == 400
@@ -95,6 +98,7 @@ async def test_support_cases_open_list_and_close(organisation):
         "/support-cases",
         json={"subject": "Card not received", "customer_id": str(customer.id)},
     )
+
     assert opened.status_code == 201, opened.content
     case = opened.json()
     assert case["reference"].startswith("CASE-")
@@ -116,4 +120,5 @@ async def test_support_cases_open_list_and_close(organisation):
         "/support-cases",
         json={"subject": "x", "customer_id": str(stranger.id)},
     )
+
     assert refused.status_code == 400

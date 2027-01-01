@@ -1,3 +1,5 @@
+"""Request and response shapes for tickets and the help desk setup."""
+
 from datetime import datetime
 from typing import Literal
 from uuid import UUID

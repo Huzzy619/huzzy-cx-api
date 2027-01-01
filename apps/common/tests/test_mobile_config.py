@@ -31,6 +31,7 @@ async def test_signed_out_and_outdated_app_gets_only_the_minimum(db):
         "/api/v1/mobile/config", headers=OLD_IOS
     )
     assert response.status_code == 200  # exempt from 426
+
     assert response.json() == {
         "min_version": {"ios": "1.3.0", "android": "1.1.0"},
         "store_url": "https://apps.example/kora",
@@ -55,6 +56,7 @@ async def test_signed_in_app_gets_flags_and_links(db):
         json={"email": user.email, "password": "secret-pass"},
         headers={"X-Kora-Client": "mobile/2.0.0 (android)"},
     )
+
     token = login.json()["access_token"]
     body = (
         await client.get(
@@ -63,6 +65,7 @@ async def test_signed_in_app_gets_flags_and_links(db):
             headers={"X-Kora-Client": "mobile/2.0.0 (android)"},
         )
     ).json()
+
     assert body["signed_in"] is True
     assert body["store_url"] == "https://play.example/kora"
     assert body["flags"] == {"calling": True, "passkeys": False}

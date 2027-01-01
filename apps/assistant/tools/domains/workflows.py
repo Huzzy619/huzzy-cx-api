@@ -72,6 +72,11 @@ class WorkflowArgs(BaseModel):
     mirrors=f"{VIEWS}.get_definition",
 )
 async def get_workflow(ctx: ToolContext, args: WorkflowArgs) -> dict:
+    """A workflow's steps, from the open draft or else from what is live.
+
+    Only a draft is checked for problems. A live version already passed.
+    """
+
     row = await publish.load_definition(
         organisation_id=ctx.organisation_id, definition_id=args.workflow_id
     )
@@ -84,6 +89,7 @@ async def get_workflow(ctx: ToolContext, args: WorkflowArgs) -> dict:
             organisation_id=ctx.organisation_id, document=document
         )
     )
+
     return {
         "name": row.name,
         "from": "live version" if live else "draft",

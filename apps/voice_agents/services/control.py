@@ -15,8 +15,8 @@ from apps.voice_agents.repositories.voice_agent import (
     voice_session_repository,
 )
 from apps.voice_agents.schemas import PublicVoiceAgentRead
-from apps.voice_agents.services import sessions
-from apps.voice_agents.services.identity_methods import apply_identity_choice
+from apps.voice_agents.services.sessions import facade as sessions
+from apps.voice_agents.services.sessions.identity_methods import apply_identity_choice
 from apps.voice_agents.tools import execute_voice_tool
 
 
@@ -44,6 +44,7 @@ class GetVoiceAgentService(BaseService):
         )
         if agent is None:
             raise Http404
+
         return await _hydrate_agent_read(agent)
 
 
@@ -89,6 +90,7 @@ class GetPublicVoiceAgentService(BaseService):
         )
         if agent is None:
             raise Http404
+
         return _public_read(agent)
 
 
@@ -105,6 +107,7 @@ class CreateVoiceAgentService(BaseService):
         )
         if centre is None:
             raise Http404
+
         from apps.activation.services.starts import Via, record_start
 
         agent = await sessions.create_voice_agent(
@@ -112,12 +115,14 @@ class CreateVoiceAgentService(BaseService):
             contact_centre=centre,
             name=self.payload.name,
         )
+
         await record_start(
             organisation_id=self.organisation_id,
             voice_agent_id=agent.id,
             key="blank",
             via=Via.API,
         )
+
         return await _hydrate_agent_read(agent)
 
 
@@ -150,6 +155,7 @@ class PublishVoiceAgentService(BaseService):
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
         ).process()
+
         if self.version_id is not None:
             version = await voice_agent_version_repository.for_agent(
                 agent, self.version_id
@@ -160,6 +166,7 @@ class PublishVoiceAgentService(BaseService):
             version = await voice_agent_version_repository.for_agent(agent)
             if version is None:
                 raise HttpError(400, "No draft version to publish.")
+
         from apps.activation.services.templates import unconfirmed_mock_tools
         from apps.common.exceptions import InvalidTransitionError
 
@@ -170,12 +177,14 @@ class PublishVoiceAgentService(BaseService):
                 f"({', '.join(mocks)}). Replace or confirm them before publishing.",
                 mock_tools=mocks,
             )
+
         if version.status != version.Status.PUBLISHED:
-            from apps.voice_agents.services.suites import enforce_gate
+            from apps.voice_agents.services.testing.suites import enforce_gate
 
             await enforce_gate(
                 voice_agent=agent, version=version, acknowledgement=self.acknowledgement
             )
+
         return await sessions.publish_voice_agent_version(
             version=version, actor=self.actor
         )
@@ -190,12 +199,14 @@ class LoadVoiceSessionService(BaseService):
         session = await voice_session_repository.by_id(self.voice_session_id)
         if session is None:
             raise HttpError(404, "Unknown voice session.")
+
         if (
             self.principal is not None
             and self.principal.session_id is not None
             and str(self.principal.session_id) != str(session.id)
         ):
             raise HttpError(403, "Credential is not bound to this session.")
+
         return session
 
 
@@ -223,7 +234,7 @@ class InitializeVoiceSessionService(BaseService):
     async def _open(self) -> VoiceSession:
         payload = self.payload
         if getattr(payload, "outbound", None) is not None:
-            from apps.voice_agents.services.outbound_session import (
+            from apps.voice_agents.services.sessions.outbound import (
                 initialize_outbound_session,
             )
 
@@ -239,8 +250,9 @@ class InitializeVoiceSessionService(BaseService):
                     else None
                 ),
             )
+
         if getattr(payload, "sip", None) is not None:
-            from apps.voice_agents.services.sip_session import initialize_sip_session
+            from apps.voice_agents.services.sessions.sip import initialize_sip_session
 
             return await initialize_sip_session(
                 room_name=payload.room_name,
@@ -249,6 +261,7 @@ class InitializeVoiceSessionService(BaseService):
                 trunk_phone_number=payload.sip.trunk_phone_number,
                 from_number=payload.sip.from_number,
             )
+
         return await sessions.initialize_voice_session(
             provider_connection_id=payload.provider_connection_id,
             provider_call_id=payload.provider_call_id,
@@ -280,20 +293,24 @@ class StartSimulationSessionService(BaseService):
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
         ).process()
+
         identity = (
             getattr(self.actor, "email", None)
             or getattr(self.actor, "user_id", None)
             or "designer"
         )
+
         started = await sessions.start_simulation_session(
             voice_agent=agent,
             version_id=self.payload.version_id if self.payload else None,
             actor_identity=str(identity),
             caller_number=self.payload.caller_number if self.payload else "",
         )
+
         from apps.activation.services.onboarding import mark_first_test
 
         await mark_first_test(self.organisation_id)
+
         return started
 
 
@@ -324,6 +341,7 @@ class EndSimulationSessionService(BaseService):
             .order_by("-created_at")
             .afirst()
         )
+
         if interaction is None:
             # Worker may not have initialized yet; treat as already cleared.
             return {
@@ -363,7 +381,7 @@ class ChatTestService(BaseService):
         self.files = files
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.chat_test import run_chat_test
+        from apps.voice_agents.services.testing.chat_test import run_chat_test
 
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
@@ -377,9 +395,11 @@ class ChatTestService(BaseService):
             details=self.payload.details,
             files=self.files,
         )
+
         from apps.activation.services.onboarding import mark_first_test
 
         await mark_first_test(self.organisation_id)
+
         return result
 
 
@@ -389,7 +409,7 @@ class ListScenarioGroupsService(BaseService):
         self.agent_id = agent_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.scenarios_ops import list_scenario_groups
+        from apps.voice_agents.services.testing.scenarios import list_scenario_groups
 
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
@@ -404,7 +424,7 @@ class CreateScenarioGroupService(BaseService):
         self.payload = payload
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.scenarios_ops import acreate_scenario_group
+        from apps.voice_agents.services.testing.scenarios import acreate_scenario_group
 
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
@@ -421,7 +441,9 @@ class PublishChecklistService(BaseService):
         self.payload = payload
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.checklist import evaluate_publish_checklist
+        from apps.voice_agents.services.studio.checklist import (
+            evaluate_publish_checklist,
+        )
 
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
@@ -431,6 +453,7 @@ class PublishChecklistService(BaseService):
             config=self.payload.config,
             organisation_id=self.organisation_id,
         )
+
         # ACT-12: a template's mock tools block publishing until replaced or confirmed.
         from apps.activation.services.templates import unconfirmed_mock_tools
 
@@ -444,6 +467,7 @@ class PublishChecklistService(BaseService):
                 }
             )
             result["ready"] = False
+
         return result
 
 
@@ -454,11 +478,12 @@ class RefinePromptService(BaseService):
         self.payload = payload
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.refine import refine_prompt
+        from apps.voice_agents.services.studio.refine import refine_prompt
 
         await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
         ).process()
+
         return await refine_prompt(
             current_prompt=self.payload.current_prompt,
             instruction=self.payload.instruction,
@@ -474,7 +499,7 @@ class DeriveScenarioService(BaseService):
         self.payload = payload
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.scenarios_ops import (
+        from apps.voice_agents.services.testing.scenarios import (
             derive_scenario_from_session,
         )
 
@@ -494,7 +519,7 @@ class ExportScenariosService(BaseService):
         self.agent_id = agent_id
 
     async def process(self, *args: Any, **kwargs: Any):
-        from apps.voice_agents.services.scenarios_ops import export_scenarios_yaml
+        from apps.voice_agents.services.testing.scenarios import export_scenarios_yaml
 
         agent = await GetVoiceAgentService(
             organisation_id=self.organisation_id, agent_id=self.agent_id
@@ -552,15 +577,19 @@ class RecordLiveLineService(BaseService):
             .values_list("started_at", flat=True)
             .afirst()
         )
+
         at = None
+
         if started_at and self.payload.spoken_at:
             at = max(self.payload.spoken_at - started_at.timestamp(), 0.0)
+
         await record_line(
             interaction_id=self.session.interaction_id,
             role=self.payload.role,
             text=self.payload.text,
             at=at,
         )
+
         return {"status": "sent"}
 
 

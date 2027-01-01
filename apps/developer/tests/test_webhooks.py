@@ -57,8 +57,10 @@ def test_duplicate_drain_creates_one_message_with_same_idempotency_key(
 def test_failed_send_is_audited_and_retried(db, organisation, fake_svix):
     envelope = _envelope(organisation)
     fake_svix.fail_next_creates = 1
+
     with pytest.raises(RuntimeError):
         dispatch_envelope(envelope, provider=fake_svix)
+
     audit = WebhookSendAudit.objects.get(outbox_id=envelope["event_id"])
     assert audit.status == WebhookSendAudit.Status.FAILED
 
@@ -92,8 +94,10 @@ def test_handle_domain_event_fans_out_to_svix(db, organisation, fake_svix):
 
 def test_dispatch_is_noop_when_svix_not_configured(db, organisation):
     envelope = _envelope(organisation)
+
     with override_settings(SVIX_AUTH_TOKEN=""):
         assert svix_dispatch_message(envelope) is None
+
     assert WebhookSendAudit.objects.count() == 0
 
 
@@ -111,6 +115,7 @@ TOKEN = override_settings(SVIX_AUTH_TOKEN="testsk_super_secret_token")
 
 async def test_endpoint_lifecycle_never_exposes_the_provider(client, owner, fake_svix):
     url = f"{owner.base}/webhook-endpoints"
+
     with TOKEN:
         created = await client.post(
             url,
@@ -121,6 +126,7 @@ async def test_endpoint_lifecycle_never_exposes_the_provider(client, owner, fake
             },
             headers=owner.headers,
         )
+
         assert created.status_code == 201, created.content
         endpoint = created.json()
         one = f"{url}/{endpoint['id']}"
@@ -131,11 +137,13 @@ async def test_endpoint_lifecycle_never_exposes_the_provider(client, owner, fake
         rotated = (
             await client.post(f"{one}/secret/rotate", headers=owner.headers)
         ).json()
+
         test = await client.post(
             f"{one}/test",
             json={"event_type": "interaction.completed"},
             headers=owner.headers,
         )
+
         deliveries = (
             await client.get(f"{one}/deliveries", headers=owner.headers)
         ).json()
@@ -165,6 +173,7 @@ async def test_endpoint_input_is_checked_before_the_provider_sees_it(
     client, owner, fake_svix
 ):
     url = f"{owner.base}/webhook-endpoints"
+
     with TOKEN:
         plain_http = await client.post(
             url, json={"url": "http://hooks.example.com"}, headers=owner.headers
@@ -174,6 +183,7 @@ async def test_endpoint_input_is_checked_before_the_provider_sees_it(
             json={"url": "https://hooks.example.com", "event_types": ["nope.never"]},
             headers=owner.headers,
         )
+
     assert plain_http.status_code == 400
     assert unknown.status_code == 400 and "nope.never" in unknown.json()["message"]
     assert fake_svix.endpoints == {}
@@ -184,6 +194,7 @@ async def test_webhooks_without_a_provider_is_a_plain_error(client, owner):
         response = await client.get(
             f"{owner.base}/webhook-endpoints", headers=owner.headers
         )
+
     assert response.status_code == 503
     body = response.json()
     assert body["code"] == "webhooks_not_configured"
@@ -208,6 +219,7 @@ def _signed(payload: dict, *, secret=WHSEC, msg_id="msg_op_1"):
         "svix-timestamp": str(int(ts.timestamp())),
         "svix-signature": signature,
     }
+
     return body, headers
 
 
@@ -229,6 +241,7 @@ async def test_endpoint_disabled_flags_org_health(client, owner):
             "endpointId": "ep_1",
         },
     }
+
     body, headers = _signed(payload)
     response = await _post_operational(client, body, headers)
     assert response.status_code == 200, response.content
@@ -309,6 +322,7 @@ async def test_tenant_isolation_for_health_and_endpoints(
             },
         }
     )
+
     assert (await _post_operational(client, body, headers)).status_code == 200
 
     mine = (
@@ -328,6 +342,7 @@ async def test_tenant_isolation_for_health_and_endpoints(
             json={"url": "https://hooks.example.com"},
             headers=other_owner.headers,
         )
+
         mine = await client.get(
             f"{owner.base}/webhook-endpoints", headers=owner.headers
         )
@@ -337,6 +352,7 @@ async def test_tenant_isolation_for_health_and_endpoints(
         reach = await client.get(
             f"{owner.base}/webhook-endpoints/{theirs.id}/secret", headers=owner.headers
         )
+
     assert mine.json() == []
     # Endpoint ids are scoped to the organisation's own application.
     assert reach.status_code == 404
@@ -345,6 +361,7 @@ async def test_tenant_isolation_for_health_and_endpoints(
 def test_voice_worker_has_no_svix_import():
     root = Path(__file__).resolve().parents[3] / "voice_worker"
     assert root.exists()
+
     offenders = [
         str(path.relative_to(root))
         for path in root.rglob("*")
@@ -353,4 +370,5 @@ def test_voice_worker_has_no_svix_import():
         and path.suffix in {".py", ".toml", ".txt"}
         and "svix" in path.read_text(errors="ignore").lower()
     ]
+
     assert offenders == []

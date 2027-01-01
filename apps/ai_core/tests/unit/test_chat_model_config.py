@@ -17,6 +17,7 @@ def _capture_model(monkeypatch):
         return object()
 
     monkeypatch.setattr("langchain.chat_models.init_chat_model", fake_init)
+
     return seen
 
 
@@ -58,6 +59,7 @@ def test_provider_key_is_passed_directly_not_through_environ(monkeypatch):
 
     assert seen["kwargs"]["api_key"] == "test-key"
     assert "base_url" not in seen["kwargs"]
+
     import os
 
     assert "OPENAI_API_KEY" not in os.environ

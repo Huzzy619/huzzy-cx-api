@@ -1,3 +1,5 @@
+"""Which membership and invitation events send a message, and how."""
+
 from collections.abc import Awaitable, Callable
 
 from apps.notifications.messaging.listeners.actions import identity_actions

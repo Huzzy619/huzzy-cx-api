@@ -27,8 +27,8 @@ from apps.interactions.schemas import (
     TranscriptRead,
     TransferInput,
 )
-from apps.interactions.services import quality
-from apps.interactions.services.access import (
+from apps.interactions.services.postcall import quality
+from apps.interactions.services.reading.access import (
     AcceptAssignmentService,
     GetInteractionService,
     GetInteractionSummaryService,
@@ -53,7 +53,12 @@ router = Router(tags=["interactions"], auth=UniversalAuthBearer())
 async def list_quality(
     request, status: str | None = None, interaction_id: UUID | None = None
 ):
-    """Reviewers see all evaluations; others see the ones they handled."""
+    """Reviewers see all evaluations; others see the ones they handled.
+
+    Used by: web QA Studio (/app/supervisor/qa-studio) and the conversation page;
+    mobile Quality and the conversation page.
+    """
+
     return await quality.list_evaluations(
         principal=request.auth, status=status, interaction_id=interaction_id
     )
@@ -62,6 +67,11 @@ async def list_quality(
 @router.get("/quality/{evaluation_id}", response=QualityEvaluationOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def get_quality(request, evaluation_id: UUID):
+    """One quality review: scores, evidence, notes and the agent's response.
+
+    Used by: web review page (/app/supervisor/qa-studio/[id]); mobile review page.
+    """
+
     return await quality.get_evaluation(
         principal=request.auth, evaluation_id=evaluation_id
     )
@@ -70,6 +80,11 @@ async def get_quality(request, evaluation_id: UUID):
 @router.post("/quality/{evaluation_id}/notes", response=QualityEvaluationOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def add_quality_note(request, evaluation_id: UUID, payload: QualityNoteInput):
+    """Add a reviewer's note to a quality review.
+
+    Used by: web review page and conversation page; mobile review page.
+    """
+
     return await quality.add_note(
         principal=request.auth, evaluation_id=evaluation_id, body=payload.body
     )
@@ -78,6 +93,11 @@ async def add_quality_note(request, evaluation_id: UUID, payload: QualityNoteInp
 @router.post("/quality/{evaluation_id}/ack", response=QualityEvaluationOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def acknowledge_quality(request, evaluation_id: UUID, payload: QualityAckInput):
+    """The agent's answer to their review: accept it or dispute it, with a note.
+
+    Used by: web review page and conversation page; mobile review page.
+    """
+
     return await quality.acknowledge(
         principal=request.auth,
         evaluation_id=evaluation_id,
@@ -89,6 +109,11 @@ async def acknowledge_quality(request, evaluation_id: UUID, payload: QualityAckI
 @router.post("/quality/{evaluation_id}/retry", response={202: QualityRetryOut})
 @require_permission(Permission.INTERACTIONS_READ)
 async def retry_quality(request, evaluation_id: UUID):
+    """Grade a conversation again after grading failed.
+
+    Used by: no app screen yet.
+    """
+
     return 202, await quality.retry(principal=request.auth, evaluation_id=evaluation_id)
 
 
@@ -104,7 +129,12 @@ async def list_interactions(
     channel: str | None = None,
 ):
     """`view`: all (default), mine (assigned to the caller), escalated, simulations.
-    `q` searches the customer's name, reference or exact phone."""
+    `q` searches the customer's name, reference or exact phone.
+
+    Used by: web Conversations (/app/interactions), Overview and the customer page;
+    mobile Conversations; also the public API, with an API key.
+    """
+
     return await PageInteractionsService(
         request.auth.organisation_id,
         status,
@@ -125,11 +155,14 @@ async def export_interactions(
     date_to: str | None = None,
     is_simulation: bool | None = None,
 ):
-    """Export interactions as JSON or CSV (org-scoped)."""
+    """Export interactions as JSON or CSV (org-scoped).
+
+    Used by: web Reports, Export; also the public API, with an API key.
+    """
 
     from django.http import HttpResponse
 
-    from apps.interactions.services.export import (
+    from apps.interactions.services.reading.export import (
         export_csv,
         filtered_interactions,
         interaction_export_rows,
@@ -141,6 +174,7 @@ async def export_interactions(
         date_to=date_to,
         is_simulation=is_simulation,
     )
+
     rows = await interaction_export_rows(qs)
     fmt = (format or "json").lower()
     if fmt == "csv":
@@ -150,25 +184,42 @@ async def export_interactions(
             content_type="text/csv",
             headers={"Content-Disposition": 'attachment; filename="interactions.csv"'},
         )
+
     return {"format": "json", "count": len(rows), "rows": rows}
 
 
 @router.get("/{interaction_id}", response=InteractionRead)
 async def get_interaction(request, interaction_id: UUID):
+    """One conversation with its status, people and channel.
+
+    Used by: web conversation page (/app/interactions/[id]), Approvals and the desk;
+    mobile conversation page; also the public API, with an API key.
+    """
+
     interaction = await GetInteractionService(
         request.auth.organisation_id, interaction_id
     ).process()
+
     if not can_read_interaction(request.auth):
         raise HttpError(403, "You cannot access this interaction.")
+
     return interaction
 
 
 @router.post("/{interaction_id}/disposition", response={200: dict})
 @require_permission(Permission.INTERACTIONS_DISPOSITION)
 async def post_disposition(request, interaction_id: UUID, payload: DispositionInput):
+    """Set a conversation's outcome without finishing it.
+
+    The apps use the desk's wrap-up instead.
+
+    Used by: no app calls it yet.
+    """
+
     interaction = await GetInteractionService(
         request.auth.organisation_id, interaction_id
     ).process()
+
     try:
         updated = await SubmitDispositionService(
             interaction_id=interaction.id,
@@ -178,14 +229,20 @@ async def post_disposition(request, interaction_id: UUID, payload: DispositionIn
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return {"id": str(updated.id), "disposition_code": updated.disposition_code}
 
 
 @router.get("/{interaction_id}/timeline", response=TimelineOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def get_interaction_timeline(request, interaction_id: UUID):
-    """Lifecycle, AI steps, tools, people and events on one ordered axis (INS-30)."""
-    from apps.interactions.services.timeline import build_timeline
+    """Lifecycle, AI steps, tools, people and events on one ordered axis (INS-30).
+
+    Used by: web conversation page and Intervene; mobile conversation page; also the
+    public API, with an API key.
+    """
+
+    from apps.interactions.services.reading.timeline import build_timeline
 
     interaction = await GetInteractionService(
         request.auth.organisation_id, interaction_id
@@ -196,6 +253,12 @@ async def get_interaction_timeline(request, interaction_id: UUID):
 @router.post("/{interaction_id}/transfer", response={202: dict})
 @require_permission(Permission.INTERACTIONS_TRANSFER)
 async def post_transfer(request, interaction_id: UUID, payload: TransferInput):
+    """Move a conversation to another queue, with a note for the next person.
+
+    Used by: web Omnichannel and Intervene, Transfer dialog; mobile Desk and call
+    screen.
+    """
+
     return 202, await RequestTransferService(
         organisation_id=request.auth.organisation_id,
         interaction_id=interaction_id,
@@ -213,6 +276,13 @@ async def post_transfer(request, interaction_id: UUID, payload: TransferInput):
 async def accept_interaction_assignment(
     request, interaction_id: UUID, assignment_id: UUID
 ):
+    """Accept an assignment by conversation.
+
+    The desk uses ``/workspace/offers`` instead.
+
+    Used by: no app calls it yet.
+    """
+
     try:
         accepted = await AcceptAssignmentService(
             principal=request.auth,
@@ -221,6 +291,7 @@ async def accept_interaction_assignment(
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return {
         "assignment_id": str(accepted.id),
         "status": accepted.status,
@@ -238,6 +309,13 @@ async def reject_interaction_assignment(
     assignment_id: UUID,
     payload: RejectAssignmentInput,
 ):
+    """Decline an assignment by conversation.
+
+    The desk uses ``/workspace/offers`` instead.
+
+    Used by: no app calls it yet.
+    """
+
     try:
         rejected = await RejectAssignmentService(
             principal=request.auth,
@@ -247,6 +325,7 @@ async def reject_interaction_assignment(
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return {
         "assignment_id": str(rejected.id),
         "status": rejected.status,
@@ -258,6 +337,12 @@ async def reject_interaction_assignment(
 @paginate(PageEnvelope)
 @require_permission(Permission.RECORDINGS_READ)
 async def get_interaction_recordings(request, interaction_id: UUID):
+    """The recordings of a conversation, without their audio links.
+
+    Used by: web conversation page and QA review page; mobile conversation page;
+    also the public API, with an API key.
+    """
+
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()
     return await ListRecordingsService(
         request.auth.organisation_id, interaction_id
@@ -270,6 +355,12 @@ async def get_interaction_recordings(request, interaction_id: UUID):
 )
 @require_permission(Permission.RECORDINGS_READ)
 async def get_recording_playback(request, interaction_id: UUID, recording_id: UUID):
+    """A short-lived link to play one recording.
+
+    Used by: web conversation page and QA review page, Play; mobile conversation
+    page; also the public API, with an API key.
+    """
+
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()
     try:
         return await GetRecordingPlaybackService(
@@ -285,6 +376,12 @@ async def get_recording_playback(request, interaction_id: UUID, recording_id: UU
 @paginate(PageEnvelope)
 @require_permission(Permission.TRANSCRIPTS_READ)
 async def get_interaction_transcripts(request, interaction_id: UUID):
+    """The transcripts of a conversation.
+
+    Used by: web conversation page and QA review page; mobile conversation page;
+    also the public API, with an API key.
+    """
+
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()
     return await ListTranscriptsService(
         request.auth.organisation_id, interaction_id
@@ -293,9 +390,17 @@ async def get_interaction_transcripts(request, interaction_id: UUID):
 
 @router.get("/{interaction_id}/summary", response=InteractionSummaryRead)
 async def get_interaction_summary(request, interaction_id: UUID):
+    """The AI summary of a conversation.
+
+    Used by: web conversation page and Approvals; mobile conversation page and
+    Wrap-up; also the public API, with an API key.
+    """
+
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()
+
     if not can_read_interaction(request.auth):
         raise HttpError(403, "You cannot access this interaction.")
+
     return await GetInteractionSummaryService(
         organisation_id=request.auth.organisation_id,
         interaction_id=interaction_id,
@@ -305,9 +410,18 @@ async def get_interaction_summary(request, interaction_id: UUID):
 @router.get("/{interaction_id}/tools", response=list[InteractionToolOut])
 @paginate(PageEnvelope)
 async def get_interaction_tools(request, interaction_id: UUID):
+    """What the AI agent did in a conversation: each tool, its result and how long it
+    took.
+
+    Used by: web conversation page; mobile conversation page; also the public API,
+    with an API key.
+    """
+
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()
+
     if not can_read_interaction(request.auth):
         raise HttpError(403, "You cannot access this interaction.")
+
     return await ListInteractionToolsService(
         request.auth.organisation_id, interaction_id
     ).process()
@@ -319,15 +433,23 @@ async def get_interaction_tools(request, interaction_id: UUID):
 )
 @require_permission(Permission.SUMMARIES_REVIEW)
 async def review_interaction_summary(request, interaction_id: UUID, version: int):
+    """Mark one version of the AI summary as reviewed.
+
+    Used by: no app screen yet.
+    """
+
     if version < 1:
         raise HttpError(422, "Summary version must be positive.")
+
     await GetInteractionService(request.auth.organisation_id, interaction_id).process()
+
     summary = await ReviewSummaryService(
         organisation_id=request.auth.organisation_id,
         interaction_id=interaction_id,
         version=version,
         user_id=request.auth.user_id,
     ).process()
+
     return {
         "interaction_id": str(interaction_id),
         "version": version,

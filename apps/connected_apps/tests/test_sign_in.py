@@ -109,6 +109,7 @@ async def test_check_says_what_the_person_would_be_sharing(member):
         json=sign_in_request(),
         **as_member(member),
     )
+
     body = response.json()
     assert response.status_code == 200, response.content
     assert body["enabled"] is True
@@ -246,6 +247,7 @@ async def test_a_normal_session_token_is_refused_for_connected_apps(member):
         membership_id=str(member.id),
         role="owner",
     )
+
     assert await grants.principal_for_token(session) is None
     assert await grants.principal_for_token("not-a-token") is None
 
@@ -303,8 +305,10 @@ def test_only_one_of_many_simultaneous_requests_wins(kind):
         organisation_id=member.organisation_id, enabled=True
     )
     secret = async_to_sync(code_for)(member)
+
     if kind == "refresh":
         secret = async_to_sync(redeem)(secret).json()["refresh_token"]
+
     start = threading.Barrier(6)
     results = []
 
@@ -325,7 +329,9 @@ def test_only_one_of_many_simultaneous_requests_wins(kind):
     threads = [threading.Thread(target=attempt) for _ in range(6)]
     for thread in threads:
         thread.start()
+
     for thread in threads:
         thread.join()
+
     assert len(results) == 6
     assert len([issued for issued in results if issued is not None]) == 1

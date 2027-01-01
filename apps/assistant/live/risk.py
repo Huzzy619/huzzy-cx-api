@@ -43,13 +43,22 @@ def signals(
     typical_seconds: float | None,
     wait_limit_seconds: float | None,
 ) -> list[Signal]:
+    """Reasons a live conversation may need a person, each with a weight.
+
+    Asking for a person weighs the most, together with sounding negative and
+    getting worse. A long call is judged against the usual length for similar
+    calls, with a floor so short calls are never flagged.
+    """
+
     found = []
+
     if any(
         line.get("speaker") == "Customer"
         and ASKS_FOR_PERSON.search(line.get("text", ""))
         for line in lines
     ):
         found.append(Signal("asks_for_person", "Customer asked for a person", 3))
+
     if summary:
         negative = summary.get("sentiment") == "negative"
         worsening = summary.get("trend") == "worsening"
@@ -64,13 +73,16 @@ def signals(
             found.append(
                 Signal("sentiment", f"{reason} (AI-judged)", 1 + negative + worsening)
             )
+
     if failed_tools >= FAILED_TOOLS:
         found.append(Signal("tool_failures", f"{failed_tools} tool calls failed", 2))
+
     limit = wait_limit_seconds or WAIT_SECONDS
     if handled_by == "waiting" and elapsed_seconds and elapsed_seconds >= limit:
         found.append(
             Signal("long_wait", f"Waiting {minutes(elapsed_seconds)} for a person", 2)
         )
+
     if (
         typical_seconds
         and elapsed_seconds
@@ -80,4 +92,5 @@ def signals(
         found.append(
             Signal("long_call", f"{reason}; usually {minutes(typical_seconds)}", 1)
         )
+
     return found

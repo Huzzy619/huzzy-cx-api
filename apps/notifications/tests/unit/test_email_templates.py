@@ -36,6 +36,7 @@ def _check_snapshot(name: str, rendered: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(rendered)
         return
+
     assert rendered == path.read_text(), (
         f"{name} changed; rerun with UPDATE_SNAPSHOTS=1"
     )
@@ -50,6 +51,7 @@ def _render(template: str) -> tuple[str, str]:
 def test_every_template_has_a_fixture_and_a_text_pair():
     templates = _email_templates()
     assert templates == set(EMAIL_FIXTURES)
+
     for template in templates:
         assert (TEMPLATES / "emails" / f"{template}.txt").exists(), template
 
@@ -71,11 +73,13 @@ def test_email_renders_html_and_text(template):
     assert not UNRENDERED.search(text), template
     assert "</html>" in html.lower()
     assert text.strip()
+
     for key in ("code", "invoice_number", "amount"):
         value = EMAIL_FIXTURES[template]["context"].get(key)
         if isinstance(value, str) and value:
             assert value in html, f"{key} missing from {template}.html"
             assert value in text, f"{key} missing from {template}.txt"
+
     _check_snapshot(f"{template}.html", html)
     _check_snapshot(f"{template}.txt", text)
 
@@ -86,6 +90,7 @@ def test_html_is_escaped():
             "auth/login_otp",
             {**EMAIL_FIXTURES["auth/login_otp"]["context"], "first_name": "<b>x</b>"},
         )
+
     assert "<b>x</b>" not in html
     assert "&lt;b&gt;x&lt;/b&gt;" in html
 
@@ -94,6 +99,7 @@ def test_html_is_escaped():
 def test_sms_templates_render_short_messages(template):
     with override_settings(**STABLE):
         text = render_sms(SMSConfig(template=template), SMS_FIXTURES[template])
+
     assert SMS_FIXTURES[template]["code"] in text
     assert not UNRENDERED.search(text)
     assert len(text) <= 160

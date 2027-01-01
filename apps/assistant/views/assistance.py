@@ -1,5 +1,5 @@
 """Ask Kora helpers around a conversation: suggested questions for a page
-and feedback on answers. Logic: ``services/assistance.py``."""
+and feedback on answers. Logic: ``services/personal/assistance.py``."""
 
 from ninja import Router
 
@@ -9,7 +9,7 @@ from apps.assistant.schemas import (
     FeedbackOut,
     SuggestionsOut,
 )
-from apps.assistant.services.assistance import (
+from apps.assistant.services.personal.assistance import (
     AnswerFeedbackService,
     AskKoraUsageService,
     SuggestionsService,
@@ -25,7 +25,10 @@ router = Router(tags=["assistant"], auth=UniversalAuthBearer())
 @require_permission(Permission.ASSISTANT_USE)
 async def suggestions(request, page: str | None = None):
     """Up to three first questions and three follow-ups for a page key from
-    ``assistant-pages.json``, limited to what this user can ask."""
+    ``assistant-pages.json``, limited to what this user can ask.
+
+    Used by: web Ask Kora and the side panel; mobile Ask Kora.
+    """
 
     return await SuggestionsService(principal=request.auth, page=page).process()
 
@@ -33,7 +36,10 @@ async def suggestions(request, page: str | None = None):
 @router.post("/messages/{message_id}/feedback", response=FeedbackOut)
 @require_permission(Permission.ASSISTANT_USE)
 async def answer_feedback(request, message_id: str, payload: FeedbackIn):
-    """Rate one of your own answers: helpful or not, with an optional reason."""
+    """Rate one of your own answers: helpful or not, with an optional reason.
+
+    Used by: web and mobile Ask Kora, under each answer.
+    """
 
     message = await AnswerFeedbackService(
         **thread_owner(request),
@@ -52,7 +58,10 @@ async def answer_feedback(request, message_id: str, payload: FeedbackIn):
 @router.get("/usage", response=AskKoraUsageOut)
 @require_permission(Permission.BILLING_READ)
 async def ask_kora_usage(request, days: int = 14):
-    """Ask Kora credits per day, for the billing page."""
+    """Ask Kora credits per day, for the billing page.
+
+    Used by: web Settings > Billing.
+    """
 
     return await AskKoraUsageService(
         organisation_id=request.auth.organisation_id, days=days

@@ -4,7 +4,7 @@ import pytest
 import yaml
 
 from apps.voice_agents.models import VoiceAgentScenarioGroup
-from apps.voice_agents.services.scenarios_ops import (
+from apps.voice_agents.services.testing.scenarios import (
     ensure_builtin_scenarios,
     export_scenarios_yaml,
 )
@@ -17,9 +17,11 @@ async def test_export_is_one_livekit_scenario_file(organisation, contact_centre)
     agent = await factories.VoiceAgentFactory.create(
         organisation=organisation, contact_centre=contact_centre, name="Support"
     )
+
     from asgiref.sync import sync_to_async
 
     await sync_to_async(ensure_builtin_scenarios)(voice_agent=agent)
+
     await VoiceAgentScenarioGroup.objects.acreate(
         organisation=organisation,
         voice_agent=agent,
@@ -40,6 +42,7 @@ async def test_export_is_one_livekit_scenario_file(organisation, contact_centre)
     assert document["name"] == "Support"
     ids = [row["id"] for row in document["scenarios"]]
     assert "SCN_refund" in ids and len(ids) == len(set(ids)) == 3
+
     for row in document["scenarios"]:
         assert row["label"] and row["instructions"] and row["agent_expectations"]
         # Tells the worker which agent a CLI simulation is for.
@@ -60,7 +63,7 @@ def test_there_is_no_in_app_simulation_runner():
 async def test_a_cli_simulation_can_start_with_only_the_agent_id(
     organisation, contact_centre
 ):
-    from apps.voice_agents.services.sessions import (
+    from apps.voice_agents.services.sessions.facade import (
         create_voice_agent_version,
         initialize_voice_session,
         publish_voice_agent_version,

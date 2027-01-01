@@ -23,6 +23,7 @@ async def resolve_call(ctx: Any, metadata: dict[str, Any]) -> dict[str, Any]:
 
     if metadata.get("source") != "sip_rule":
         return metadata
+
     await ctx.connect()
     participant = await ctx.wait_for_participant(
         kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP
@@ -34,6 +35,7 @@ async def resolve_call(ctx: Any, metadata: dict[str, Any]) -> dict[str, Any]:
         "trunk_phone_number": attributes.get("sip.trunkPhoneNumber", ""),
         "from_number": attributes.get("sip.phoneNumber", ""),
     }
+
     return {
         **metadata,
         "room_name": ctx.room.name,
@@ -50,6 +52,7 @@ def simulation_call_metadata(
 
     if metadata.get("provider_connection_id"):
         return metadata
+
     kora = userdata.get("kora")
     agent_id = kora.get("voice_agent_id") if isinstance(kora, dict) else None
     if not agent_id:
@@ -57,6 +60,7 @@ def simulation_call_metadata(
             "Set userdata.kora.voice_agent_id on the scenario (the console's "
             "scenario export does this)."
         )
+
     return {
         **metadata,
         "voice_agent_id": str(agent_id),

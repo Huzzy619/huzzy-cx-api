@@ -34,6 +34,7 @@ def _b64url(raw: bytes) -> str:
 
 def _webhook_token(body: bytes, *, secret: str = API_SECRET) -> str:
     header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+
     payload = _b64url(
         json.dumps(
             {
@@ -43,8 +44,10 @@ def _webhook_token(body: bytes, *, secret: str = API_SECRET) -> str:
             }
         ).encode()
     )
+
     signing_input = f"{header}.{payload}".encode()
     signature = hmac.new(secret.encode(), signing_input, hashlib.sha256).digest()
+
     return f"{header}.{payload}.{_b64url(signature)}"
 
 
@@ -82,6 +85,7 @@ def test_missing_header_is_rejected(adapter):
 def test_expired_token_is_rejected(adapter):
     body = _body({"event": "room_started", "room": {}})
     header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+
     payload = _b64url(
         json.dumps(
             {
@@ -90,6 +94,7 @@ def test_expired_token_is_rejected(adapter):
             }
         ).encode()
     )
+
     signing_input = f"{header}.{payload}".encode()
     signature = hmac.new(API_SECRET.encode(), signing_input, hashlib.sha256).digest()
     token = f"{header}.{payload}.{_b64url(signature)}"
@@ -180,6 +185,7 @@ def test_room_finished_maps_to_call_ended(adapter):
             },
         }
     )
+
     events = adapter.parse_webhook(headers=_signed_headers(body), body=body)
     assert [e.event_type for e in events] == ["call.ended"]
 

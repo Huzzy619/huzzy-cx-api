@@ -26,11 +26,13 @@ async def _make_available_agent(*, organisation, queue, enabled=True):
     await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
+
     await set_presence(
         organisation_id=organisation.id,
         agent_id=agent.id,
         status=PresenceStatus.AVAILABLE if enabled else PresenceStatus.OFFLINE,
     )
+
     return agent
 
 
@@ -147,6 +149,7 @@ async def test_capacity_prevents_double_reservation(
         contact_centre=contact_centre,
         channel_connection=channel_connection,
     )
+
     second = await request_human_handoff(
         interaction=second_interaction, queue_id=queue.id
     )

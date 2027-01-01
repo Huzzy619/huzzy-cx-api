@@ -34,33 +34,40 @@ def verify_operational_payload(body: bytes, headers: dict[str, str]) -> dict[str
     secret = getattr(settings, "SVIX_OPERATIONAL_WEBHOOK_SECRET", "")
     if not secret:
         raise HttpError(503, "Webhook status updates are not set up.")
+
     from svix.webhooks import Webhook, WebhookVerificationError
 
     try:
         Webhook(secret).verify(body, headers)
     except WebhookVerificationError as exc:
         raise HttpError(401, "Invalid webhook signature.") from exc
+
     try:
         event = json.loads(body)
     except ValueError as exc:
         raise HttpError(400, "Malformed payload.") from exc
+
     if not isinstance(event, dict):
         raise HttpError(400, "Malformed payload.")
+
     return event
 
 
 def _organisation_for(app_uid: str) -> Organisation | None:
     if not app_uid:
         return None
+
     organisation = organisation_repository.by_svix_app_uid(app_uid)
     if organisation is not None:
         return organisation
+
     if app_uid.startswith("org_"):
         try:
             org_id = UUID(app_uid.removeprefix("org_"))
         except ValueError:
             return None
         return organisation_repository.filter_first(pk=org_id)
+
     return None
 
 
@@ -80,6 +87,7 @@ def apply_operational_event(event: dict[str, Any]) -> bool:
     now = timezone.now()
     endpoint_id = str(data.get("endpointId") or "")
     health.last_event_type = event_type[:60]
+
     if endpoint_id:
         health.endpoint_id = endpoint_id[:100]
 
@@ -88,6 +96,7 @@ def apply_operational_event(event: dict[str, Any]) -> bool:
         health.last_disabled_at = now
         health.last_failure_at = now
         health.last_message = "Endpoint disabled after repeated delivery failures."
+
         logger.error(
             "svix endpoint disabled organisation_id=%s endpoint_id=%s",
             organisation.id,
@@ -96,12 +105,14 @@ def apply_operational_event(event: dict[str, Any]) -> bool:
     elif event_type in _DEGRADING:
         if health.status != WebhookHealth.Status.DISABLED:
             health.status = WebhookHealth.Status.DEGRADED
+
         health.last_failure_at = now
         health.last_message = (
             "Deliveries are failing."
             if event_type == "message.attempt.failing"
             else "A delivery exhausted all retries."
         )
+
         logger.warning(
             "svix delivery %s organisation_id=%s endpoint_id=%s",
             event_type,
@@ -115,6 +126,7 @@ def apply_operational_event(event: dict[str, Any]) -> bool:
         # Informational events (endpoint.created, updated...) change nothing.
         health.save(update_fields=["last_event_type", "endpoint_id", "updated_at"])
         return True
+
     health.save()
     return True
 

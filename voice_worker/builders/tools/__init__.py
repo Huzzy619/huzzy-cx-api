@@ -14,8 +14,10 @@ def __getattr__(name: str) -> Any:
         from voice_worker.builders.tools.functions import FunctionToolsBuilder
 
         return FunctionToolsBuilder
+
     if name == "build_knowledge_tool":
         from voice_worker.builders.tools.knowledge_base import build_knowledge_tool
 
         return build_knowledge_tool
+
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

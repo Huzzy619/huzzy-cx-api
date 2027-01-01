@@ -60,6 +60,7 @@ def assistant_tool(**declaration: Any) -> Callable[[Any], Any]:
         spec = ToolSpec(function=function, **declaration)
         if spec.name in _tools:
             raise ValueError(f"Two tools are named {spec.name}.")
+
         _tools[spec.name] = spec
         return function
 
@@ -82,6 +83,7 @@ def register_write_tool(*, write: WriteContract, **declaration: Any) -> ToolSpec
     spec = ToolSpec(function=propose, kind=ToolKind.WRITE, write=write, **declaration)
     if spec.name in _tools:
         raise ValueError(f"Two tools are named {spec.name}.")
+
     _tools[spec.name] = spec
     return spec
 
@@ -117,4 +119,5 @@ def permitted(principal: SecurityContext) -> dict[str, Permitted]:
         scope = spec.scope_for(principal)
         if scope is not None:
             allowed[spec.name] = Permitted(spec, scope)
+
     return allowed

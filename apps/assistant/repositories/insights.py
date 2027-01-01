@@ -43,8 +43,10 @@ class InsightConfigRepository(BaseRepository[InsightConfig]):
         if config.previews_on != today:
             config.previews_on = today
             config.previews_used = 0
+
         config.previews_used += 1
         await config.asave(update_fields=["previews_on", "previews_used", "updated_at"])
+
         return config.previews_used
 
 
@@ -162,30 +164,39 @@ def _claim(organisation_id, day, preview, frm, to, force) -> DailyInsight | None
         preview=preview,
         defaults={"window_from": frm, "window_to": to},
     )
+
     now = timezone.now()
+
     if not created and not force:
         if digest.status in (DailyInsight.Status.READY, DailyInsight.Status.SKIPPED):
             return None
+
         running = digest.status == DailyInsight.Status.RUNNING
         if running and now - digest.updated_at < STALE_RUN:
             return None
+
     digest.status = DailyInsight.Status.RUNNING
     digest.window_from, digest.window_to = frm, to
     digest.error = ""
     digest.save(
         update_fields=["status", "window_from", "window_to", "error", "updated_at"]
     )
+
     return digest
 
 
 @atomic_core
 def _save_items(digest: DailyInsight, items: list[InsightItem], fields: dict) -> None:
     InsightItem.objects.filter(insight=digest).delete()
+
     for item in items:
         item.insight = digest
+
     InsightItem.objects.bulk_create(items)
+
     for name, value in fields.items():
         setattr(digest, name, value)
+
     digest.save(update_fields=[*fields, "updated_at"])
 
 
@@ -230,6 +241,7 @@ def _record_feedback(item_id, user_id, useful: bool, reason: str) -> None:
     if previous is not None:
         if previous.useful == useful and previous.reason == reason:
             return
+
         _count(item_id, previous.useful, -1)
         previous.useful, previous.reason = useful, reason
         previous.save(update_fields=["useful", "reason", "updated_at"])
@@ -237,6 +249,7 @@ def _record_feedback(item_id, user_id, useful: bool, reason: str) -> None:
         InsightFeedback.objects.create(
             item_id=item_id, user_id=user_id, useful=useful, reason=reason
         )
+
     _count(item_id, useful, 1)
 
 

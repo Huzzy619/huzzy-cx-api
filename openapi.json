@@ -19220,7 +19220,7 @@
   "paths": {
     "/api/v1/auth/attestation": {
       "post": {
-        "description": "Step 2: record what App Attest or Play Integrity says. Never blocks.",
+        "description": "Step 2: record what App Attest or Play Integrity says. Never blocks.\n\nUsed by: mobile app start, no screen of its own.",
         "operationId": "apps_identity_views_auth_attestation_result",
         "parameters": [],
         "requestBody": {
@@ -19258,7 +19258,7 @@
     },
     "/api/v1/auth/attestation/challenge": {
       "post": {
-        "description": "Step 1 of the device check (M13, MOB-BE-61).",
+        "description": "Step 1 of the device check (M13, MOB-BE-61).\n\nUsed by: mobile app start, no screen of its own.",
         "operationId": "apps_identity_views_auth_attestation_challenge",
         "parameters": [],
         "responses": {
@@ -19286,7 +19286,7 @@
     },
     "/api/v1/auth/devices": {
       "get": {
-        "description": "Signed-in devices for the current user (MOB-BE-12), this one flagged.",
+        "description": "Signed-in devices for the current user (MOB-BE-12), this one flagged.\n\nUsed by: web Settings > Security, signed-in devices; mobile Settings > Security.",
         "operationId": "apps_identity_views_auth_devices",
         "parameters": [],
         "responses": {
@@ -19318,6 +19318,7 @@
     },
     "/api/v1/auth/devices/{device_id}": {
       "delete": {
+        "description": "Sign one device out remotely.\n\nUsed by: web Settings > Security, signed-in devices; mobile Settings > Security.",
         "operationId": "apps_identity_views_auth_delete_device",
         "parameters": [
           {
@@ -19348,6 +19349,7 @@
     },
     "/api/v1/auth/email/verify": {
       "post": {
+        "description": "Confirm an email address with the code that was sent to it.\n\nUsed by: web Verify email (/verify-email); mobile Verify email.",
         "operationId": "apps_identity_views_auth_email_verify",
         "parameters": [],
         "requestBody": {
@@ -19380,6 +19382,7 @@
     },
     "/api/v1/auth/email/verify/send": {
       "post": {
+        "description": "Send the signed-in person a new email verification code.\n\nUsed by: web Verify email (/verify-email).",
         "operationId": "apps_identity_views_auth_email_verify_send",
         "parameters": [],
         "responses": {
@@ -19407,6 +19410,7 @@
     },
     "/api/v1/auth/invitations/accept": {
       "post": {
+        "description": "Accept a team invitation, set a password if the account is new, and sign in.\n\nUsed by: web Accept invitation (/accept-invite); mobile Accept invitation.",
         "operationId": "apps_identity_views_auth_accept_invite",
         "parameters": [],
         "requestBody": {
@@ -19439,6 +19443,7 @@
     },
     "/api/v1/auth/invitations/{token}": {
       "get": {
+        "description": "Who invited this person, and to which organisation, before they accept.\n\nUsed by: web Accept invitation (/accept-invite); mobile Accept invitation.",
         "operationId": "apps_identity_views_auth_preview_invitation",
         "parameters": [
           {
@@ -19471,6 +19476,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
+        "description": "Sign in with email and password.\n\nReturns the session, or a temporary token when a second factor is needed.\n\nUsed by: web Login (/login); mobile Login.",
         "operationId": "apps_identity_views_auth_login",
         "parameters": [],
         "requestBody": {
@@ -19503,6 +19509,7 @@
     },
     "/api/v1/auth/logout": {
       "post": {
+        "description": "Sign out: end this session and stop its tokens working.\n\nUsed by: web account menu > Sign out; mobile Me > Sign out.",
         "operationId": "apps_identity_views_auth_logout",
         "parameters": [],
         "requestBody": {
@@ -19547,6 +19554,7 @@
     },
     "/api/v1/auth/me": {
       "get": {
+        "description": "Who is signed in: the person, their role, permissions and current organisation.\n\nAPI keys and service accounts get themselves back without a person.\n\nUsed by: web on every signed-in page (session store) and Profile; mobile app\nstart.",
         "operationId": "apps_identity_views_auth_me",
         "parameters": [],
         "responses": {
@@ -19572,6 +19580,7 @@
         ]
       },
       "patch": {
+        "description": "Change your own name or phone number.\n\nUsed by: web Profile (/app/profile).",
         "operationId": "apps_identity_views_auth_update_me",
         "parameters": [],
         "requestBody": {
@@ -20047,6 +20056,7 @@
     },
     "/api/v1/auth/mfa/challenge": {
       "post": {
+        "description": "Finish signing in with a second-factor code (authenticator app, email or SMS).\n\nTwo paths share this handler: ``/mfa/verify`` is the one the apps call;\n``/mfa/challenge`` is kept for older clients.\n\nUsed by: web Verify it's you (/mfa-verify); mobile second-factor screen.",
         "operationId": "apps_identity_views_auth_mfa_challenge",
         "parameters": [],
         "requestBody": {
@@ -20079,6 +20089,7 @@
     },
     "/api/v1/auth/mfa/passkey/options": {
       "post": {
+        "description": "The browser challenge for using a passkey as the second factor.\n\nUsed by: web Verify it's you (/mfa-verify), before the passkey prompt.",
         "operationId": "apps_identity_views_auth_mfa_passkey_options",
         "parameters": [],
         "requestBody": {
@@ -20113,6 +20124,7 @@
     },
     "/api/v1/auth/mfa/passkey/verify": {
       "post": {
+        "description": "Check the passkey the browser returned and finish signing in.\n\nUsed by: web Verify it's you (/mfa-verify), after the passkey prompt.",
         "operationId": "apps_identity_views_auth_mfa_passkey_verify",
         "parameters": [],
         "requestBody": {
@@ -20145,6 +20157,7 @@
     },
     "/api/v1/auth/mfa/send": {
       "post": {
+        "description": "Send a one-time code for the second sign-in step, by the method the person\npicked.\n\nUsed by: web Verify it's you (/mfa-verify); mobile second-factor screen.",
         "operationId": "apps_identity_views_auth_mfa_send",
         "parameters": [],
         "requestBody": {
@@ -20177,6 +20190,7 @@
     },
     "/api/v1/auth/mfa/verify": {
       "post": {
+        "description": "Finish signing in with a second-factor code (authenticator app, email or SMS).\n\nTwo paths share this handler: ``/mfa/verify`` is the one the apps call;\n``/mfa/challenge`` is kept for older clients.\n\nUsed by: web Verify it's you (/mfa-verify); mobile second-factor screen.",
         "operationId": "apps_identity_views_auth_mfa_challenge",
         "parameters": [],
         "requestBody": {
@@ -20209,6 +20223,7 @@
     },
     "/api/v1/auth/organisations": {
       "get": {
+        "description": "The organisations the signed-in person belongs to, for picking or switching.\n\nUsed by: web organisation switcher and Select organisation; mobile Select and\nSwitch organisation.",
         "operationId": "apps_identity_views_auth_my_organisations",
         "parameters": [
           {
@@ -20260,6 +20275,7 @@
     },
     "/api/v1/auth/password": {
       "post": {
+        "description": "Change your own password after confirming the current one.\n\nUsed by: web Profile and Settings > Security; mobile Settings > Security.",
         "operationId": "apps_identity_views_auth_update_password",
         "parameters": [],
         "requestBody": {
@@ -20297,6 +20313,7 @@
     },
     "/api/v1/auth/password/forgot": {
       "post": {
+        "description": "Send password reset instructions.\n\nThe answer is the same whether or not the account exists, so it can't be used to\nfind accounts.\n\nUsed by: web Forgot password (/forgot-password); mobile Forgot password.",
         "operationId": "apps_identity_views_auth_password_forgot",
         "parameters": [],
         "requestBody": {
@@ -20329,6 +20346,7 @@
     },
     "/api/v1/auth/password/reset": {
       "post": {
+        "description": "Set a new password with the emailed link or code, and clear the refresh cookie\nso the person signs in again.\n\nUsed by: web Reset password (/reset-password); mobile Reset password.",
         "operationId": "apps_identity_views_auth_password_reset",
         "parameters": [],
         "requestBody": {
@@ -20361,7 +20379,7 @@
     },
     "/api/v1/auth/refresh": {
       "post": {
-        "description": "Web: the cookie. Mobile: ``{refresh_token, device_id}`` in the body.",
+        "description": "Web: the cookie. Mobile: ``{refresh_token, device_id}`` in the body.\n\nUsed by: web session keeper on every signed-in page; mobile API client when a\ntoken expires.",
         "operationId": "apps_identity_views_auth_refresh",
         "parameters": [],
         "requestBody": {
@@ -20401,6 +20419,7 @@
     },
     "/api/v1/auth/register": {
       "post": {
+        "description": "Create an organisation with its first owner, and sign that person in.\n\nUsed by: web Register (/register), last step.",
         "operationId": "apps_identity_views_auth_register",
         "parameters": [],
         "requestBody": {
@@ -20433,7 +20452,7 @@
     },
     "/api/v1/auth/register/check-email": {
       "post": {
-        "description": "Used on signup step 1 before collecting the organisation name.",
+        "description": "Whether an email address is free to register, before asking for the rest.\n\nUsed by: web Register (/register), step 1.",
         "operationId": "apps_identity_views_auth_register_check_email",
         "parameters": [],
         "requestBody": {
@@ -20466,7 +20485,7 @@
     },
     "/api/v1/auth/step-up": {
       "post": {
-        "description": "A short-lived, single-use token for one decision on this phone (M10).",
+        "description": "A short-lived, single-use token for one decision on this phone (M10).\n\nUsed by: mobile Approvals and Ask Kora plans, before a decision.",
         "operationId": "apps_identity_views_auth_step_up",
         "parameters": [],
         "requestBody": {
@@ -20504,6 +20523,7 @@
     },
     "/api/v1/auth/switch-organisation": {
       "post": {
+        "description": "Move the session to another of the person's organisations and return new tokens\nfor it.\n\nUsed by: web Select organisation and Connect an app (/connect); mobile Select\nand Switch organisation.",
         "operationId": "apps_identity_views_auth_switch_org",
         "parameters": [],
         "requestBody": {
@@ -20541,6 +20561,7 @@
     },
     "/api/v1/billing/payments/return": {
       "get": {
+        "description": "Where the payment page sends the browser afterwards.\n\nChecks the payment, then redirects to the billing settings page.\n\nUsed by: the checkout opened from Settings > Billing.",
         "operationId": "apps_billing_views_paystack_callback_payment_return",
         "parameters": [
           {
@@ -20577,6 +20598,7 @@
     },
     "/api/v1/internal/auth/token": {
       "post": {
+        "description": "Exchange a worker's client id and secret for a short-lived service token.\n\nUsed by: the voice worker and Temporal worker, before any other internal call.",
         "operationId": "apps_identity_views_internal_mint_worker_token",
         "parameters": [],
         "requestBody": {
@@ -20609,6 +20631,7 @@
     },
     "/api/v1/internal/voice/credentials": {
       "post": {
+        "description": "Issue a token that only works for one call, so the worker never acts with wider\naccess than the call it is on.\n\nUsed by: the voice worker, at the start of a call.",
         "operationId": "apps_voice_agents_views_internal_issue_credentials",
         "parameters": [],
         "requestBody": {
@@ -20646,6 +20669,7 @@
     },
     "/api/v1/internal/voice/sessions/initialize": {
       "post": {
+        "description": "Start the record of a call and return everything the worker needs to run it: the\nagent's published setup, tools and call details. A token that belongs to a call\ncan't start another.\n\nUsed by: the voice worker, when a call reaches it.",
         "operationId": "apps_voice_agents_views_internal_initialize_session",
         "parameters": [],
         "requestBody": {
@@ -20683,6 +20707,7 @@
     },
     "/api/v1/mobile/config": {
       "get": {
+        "description": "What the phone app must know before sign-in: the oldest version allowed, store\nlinks and feature switches.\n\nUsed by: mobile app start (update prompt, feature switches).",
         "operationId": "apps_common_mobile_config_mobile_config",
         "parameters": [],
         "responses": {
@@ -20705,6 +20730,7 @@
     },
     "/api/v1/notifications/devices": {
       "delete": {
+        "description": "Stop push notifications to this phone.\n\nUsed by: no app calls it yet; signing out already stops pushes to that phone.",
         "operationId": "apps_notifications_views_devices_unregister_device",
         "parameters": [],
         "responses": {
@@ -20723,6 +20749,7 @@
         ]
       },
       "put": {
+        "description": "Register or refresh this phone's push token and what it can receive.\n\nUsed by: mobile app start, Settings > Notifications and Settings > Calls.",
         "operationId": "apps_notifications_views_devices_register_device",
         "parameters": [],
         "requestBody": {
@@ -20760,7 +20787,7 @@
     },
     "/api/v1/notifications/devices/test": {
       "post": {
-        "description": "Settings → Notifications → \"Send test notification\": this phone only.",
+        "description": "Settings → Notifications → \"Send test notification\": this phone only.\n\nUsed by: mobile Settings > Notifications.",
         "operationId": "apps_notifications_views_devices_send_test",
         "parameters": [],
         "responses": {
@@ -20788,7 +20815,7 @@
     },
     "/api/v1/notifications/live-activities/{activity_id}/end": {
       "post": {
-        "description": "The person dismissed it: stop updating, and don't start it again for this\nbreach (the restart cooldown applies).",
+        "description": "The person dismissed it: stop updating, and don't start it again for this\nbreach (the restart cooldown applies).\n\nUsed by: mobile queue live activities, when one is dismissed.",
         "operationId": "apps_notifications_views_devices_end_activity",
         "parameters": [
           {
@@ -20827,7 +20854,7 @@
     },
     "/api/v1/notifications/live-activities/{activity_id}/token": {
       "post": {
-        "description": "The phone started the activity the server asked for; here is its update token.",
+        "description": "The phone started the activity the server asked for; here is its update token.\n\nUsed by: mobile queue live activities, no screen of its own.",
         "operationId": "apps_notifications_views_devices_register_activity_token",
         "parameters": [
           {
@@ -20876,6 +20903,7 @@
     },
     "/api/v1/plans": {
       "get": {
+        "description": "The plans on offer, with prices. Public, so visitors can see it.\n\nUsed by: web Pricing (/pricing) and Settings > Billing > Plan; also the public\nAPI, with an API key.",
         "operationId": "apps_billing_views_catalog_list_billing_plans",
         "parameters": [],
         "responses": {
@@ -20902,6 +20930,7 @@
     },
     "/api/v1/public/demo-agents": {
       "get": {
+        "description": "The demo agents a visitor can talk to.\n\nUsed by: web Home and Product pages, live demo.",
         "operationId": "apps_public_demo_views_list_demo_agents",
         "parameters": [],
         "responses": {
@@ -20924,6 +20953,7 @@
     },
     "/api/v1/public/demo-agents/{slug}/calls": {
       "post": {
+        "description": "Start a demo call from the browser. Limited per visitor address.\n\nUsed by: web Home and Product pages, live demo.",
         "operationId": "apps_public_demo_views_start_demo_call",
         "parameters": [
           {
@@ -20966,6 +20996,7 @@
     },
     "/api/v1/public/demo-calls/{call_id}/end": {
       "post": {
+        "description": "End a demo call. The caller proves it is theirs with the token from the start.\n\nUsed by: web Home and Product pages, live demo.",
         "operationId": "apps_public_demo_views_end_demo_call",
         "parameters": [
           {
@@ -21002,6 +21033,7 @@
     },
     "/api/v1/public/demo-voices": {
       "get": {
+        "description": "The voices a visitor can pick for the demo.\n\nUsed by: web Home and Product pages, live demo.",
         "operationId": "apps_public_demo_views_list_demo_voices",
         "parameters": [],
         "responses": {
@@ -21028,6 +21060,7 @@
     },
     "/api/v1/public/demo-voices/{slug}/sample": {
       "get": {
+        "description": "A short clip of one demo voice. Browsers may keep it for a day.\n\nUsed by: web Home and Product pages, voice preview.",
         "operationId": "apps_public_demo_views_demo_voice_sample",
         "parameters": [
           {
@@ -21053,6 +21086,7 @@
     },
     "/api/v1/public/leads": {
       "post": {
+        "description": "Save a \"talk to us\" request.\n\nA filled ``website`` field means a bot, because people never see that field.\n\nUsed by: web Contact (/contact).",
         "operationId": "apps_leads_views_post_lead",
         "parameters": [],
         "requestBody": {
@@ -21085,7 +21119,7 @@
     },
     "/api/v1/rate-card": {
       "get": {
-        "description": "What a credit buys, from the same settings that charge it (ACT-55).\n\nOnly rates the platform actually charges are listed; nothing is estimated here.",
+        "description": "What a credit buys, from the same settings that charge it (ACT-55).\n\nOnly rates the platform actually charges are listed; nothing is estimated here.\n\nUsed by: web Pricing (/pricing), credit calculator; also the public API, with an\nAPI key.",
         "operationId": "apps_billing_views_catalog_get_rate_card",
         "parameters": [],
         "responses": {
@@ -21110,6 +21144,7 @@
     },
     "/api/v1/webhooks/messaging/{channel_id}": {
       "get": {
+        "description": "Answer the messaging provider's check that this address is ours, by returning\nits challenge.\n\nUsed by: Meta or a generic messaging provider, when the webhook is saved.",
         "operationId": "apps_messaging_views_webhooks_verify_messaging_webhook",
         "parameters": [
           {
@@ -21134,6 +21169,7 @@
         ]
       },
       "post": {
+        "description": "Receive customer messages and delivery receipts for one messaging channel.\n\nUsed by: Meta or a generic messaging provider. The channel is set up in Settings\n> Messaging.",
         "operationId": "apps_messaging_views_webhooks_receive_messaging_webhook",
         "parameters": [
           {
@@ -21169,6 +21205,7 @@
     },
     "/api/v1/webhooks/telephony/{provider}": {
       "post": {
+        "description": "Receive call and recording events from a telephony provider.\n\nThe provider's signature is checked before anything is read.\n\nUsed by: telephony providers, never an app.",
         "operationId": "apps_telephony_views_webhooks_receive_provider_webhook",
         "parameters": [
           {
@@ -21203,6 +21240,7 @@
     },
     "/api/v1/webhooks/whatsapp/{connection_id}": {
       "get": {
+        "description": "Answer Meta's one-off check that this address is ours, by returning its\nchallenge.\n\nUsed by: Meta, when a WhatsApp calling webhook is saved.",
         "operationId": "apps_telephony_views_whatsapp_webhooks_verify_whatsapp_webhook",
         "parameters": [
           {
@@ -21227,6 +21265,7 @@
         ]
       },
       "post": {
+        "description": "Receive WhatsApp call events for one connected number.\n\nUsed by: Meta. The number is set up in Settings > Telephony > WhatsApp.",
         "operationId": "apps_telephony_views_whatsapp_webhooks_receive_whatsapp_webhook",
         "parameters": [
           {
@@ -21262,6 +21301,7 @@
     },
     "/api/v1/{organisation_id}/action-definitions": {
       "get": {
+        "description": "The approval rules for each high-risk action code.\n\nUsed by: no app screen yet.",
         "operationId": "apps_actions_views_definitions_list_definitions",
         "parameters": [],
         "responses": {
@@ -21291,6 +21331,7 @@
         ]
       },
       "post": {
+        "description": "Add an approval rule: who approves, the largest amount, and whether the customer\nmust be verified.\n\nUsed by: no app screen yet.",
         "operationId": "apps_actions_views_definitions_create_definition",
         "parameters": [],
         "requestBody": {
@@ -21328,6 +21369,7 @@
     },
     "/api/v1/{organisation_id}/action-definitions/{definition_id}": {
       "get": {
+        "description": "One approval rule.\n\nUsed by: no app screen yet.",
         "operationId": "apps_actions_views_definitions_get_definition",
         "parameters": [
           {
@@ -21364,6 +21406,7 @@
         ]
       },
       "patch": {
+        "description": "Change an approval rule. Only the fields sent are changed.\n\nUsed by: no app screen yet.",
         "operationId": "apps_actions_views_definitions_update_definition",
         "parameters": [
           {
@@ -21412,7 +21455,7 @@
     },
     "/api/v1/{organisation_id}/actions": {
       "get": {
-        "description": "Newest first. ``pending`` is what still waits; ``decided`` is the rest.",
+        "description": "Newest first. ``pending`` is what still waits; ``decided`` is the rest.\n\nUsed by: web Approvals (/app/supervisor/approvals); mobile Approvals.",
         "operationId": "apps_actions_views_actions_list_actions",
         "parameters": [
           {
@@ -21479,6 +21522,7 @@
     },
     "/api/v1/{organisation_id}/actions/high-risk": {
       "post": {
+        "description": "Ask for a high-risk action, such as a refund, which waits until people approve\nit.\n\nUsed by: no app screen. AI agents and Ask Kora raise theirs through the same\nservice.",
         "operationId": "apps_actions_views_actions_post_high_risk",
         "parameters": [],
         "requestBody": {
@@ -21516,6 +21560,7 @@
     },
     "/api/v1/{organisation_id}/actions/{request_id}": {
       "get": {
+        "description": "One request: what was asked for, why, and who has decided.\n\nUsed by: web approval page (/app/supervisor/approvals/[id]); mobile approval\npage.",
         "operationId": "apps_actions_views_actions_get_action",
         "parameters": [
           {
@@ -21554,6 +21599,7 @@
     },
     "/api/v1/{organisation_id}/actions/{request_id}/approve": {
       "post": {
+        "description": "Approve a high-risk action.\n\nIt runs once enough people have approved, and never on the say-so of the person\nwho asked.\n\nUsed by: web approval page; mobile approval page, with a step-up token.",
         "operationId": "apps_actions_views_actions_post_approve",
         "parameters": [
           {
@@ -21609,6 +21655,7 @@
     },
     "/api/v1/{organisation_id}/actions/{request_id}/reject": {
       "post": {
+        "description": "Reject a high-risk action, so it never runs.\n\nUsed by: web approval page; mobile approval page and the push notification.",
         "operationId": "apps_actions_views_actions_post_reject",
         "parameters": [
           {
@@ -21664,6 +21711,7 @@
     },
     "/api/v1/{organisation_id}/agent-templates": {
       "get": {
+        "description": "The agent templates, starting with a blank one, and the practice tools each can\nuse here.\n\nUsed by: web Voice agents > Templates and Agent Studio.",
         "operationId": "apps_activation_views_list_templates",
         "parameters": [],
         "responses": {
@@ -21695,6 +21743,7 @@
     },
     "/api/v1/{organisation_id}/agents/presence": {
       "get": {
+        "description": "Whether the signed-in person is available for work.\n\nUsed by: mobile Desk.",
         "operationId": "apps_agents_views_presence_get_agent_presence",
         "parameters": [],
         "responses": {
@@ -21720,6 +21769,7 @@
         ]
       },
       "put": {
+        "description": "Go available, busy or away. It lapses if the app stops sending heartbeats.\n\nUsed by: web availability control in the header and Omnichannel; mobile Desk.",
         "operationId": "apps_agents_views_presence_put_agent_presence",
         "parameters": [],
         "requestBody": {
@@ -21757,6 +21807,7 @@
     },
     "/api/v1/{organisation_id}/agents/presence/heartbeat": {
       "post": {
+        "description": "Say the person is still here, so their availability doesn't lapse.\n\nUsed by: web availability control, on a timer; mobile Desk, on a timer.",
         "operationId": "apps_agents_views_presence_post_presence_heartbeat",
         "parameters": [],
         "responses": {
@@ -21784,6 +21835,7 @@
     },
     "/api/v1/{organisation_id}/analytics/agents": {
       "get": {
+        "description": "Results for each AI agent over a period.\n\nUsed by: web Overview and Voice agents; mobile Agents.",
         "operationId": "apps_interactions_views_analytics_get_agents",
         "parameters": [
           {
@@ -21850,7 +21902,7 @@
     },
     "/api/v1/{organisation_id}/analytics/agents/{agent_id}": {
       "get": {
-        "description": "STUDIO-50: the fleet metrics for one agent, split by version.",
+        "description": "STUDIO-50: the fleet metrics for one agent, split by version.\n\nUsed by: web Agent Studio > Performance and Versions; mobile agent page.",
         "operationId": "apps_interactions_views_analytics_get_agent_performance",
         "parameters": [
           {
@@ -21927,6 +21979,7 @@
     },
     "/api/v1/{organisation_id}/analytics/escalation-reasons": {
       "get": {
+        "description": "Why AI agents handed conversations to people, most common first.\n\nUsed by: web Overview.",
         "operationId": "apps_interactions_views_analytics_get_escalation_reasons",
         "parameters": [
           {
@@ -22010,6 +22063,7 @@
     },
     "/api/v1/{organisation_id}/analytics/summary": {
       "get": {
+        "description": "Headline totals for a period, next to the period before it when ``compare`` is\non.\n\nUsed by: web Overview and Reports.",
         "operationId": "apps_interactions_views_analytics_get_summary",
         "parameters": [
           {
@@ -22125,6 +22179,7 @@
     },
     "/api/v1/{organisation_id}/assistant/insights/config": {
       "get": {
+        "description": "The daily insights setup: whether it is on, who gets it and what it covers.\n\nUsed by: web Settings > Insights.",
         "operationId": "apps_assistant_views_insights_get_insight_config",
         "parameters": [],
         "responses": {
@@ -22150,6 +22205,7 @@
         ]
       },
       "put": {
+        "description": "Save the daily insights setup.\n\nUsed by: web Settings > Insights.",
         "operationId": "apps_assistant_views_insights_update_insight_config",
         "parameters": [],
         "requestBody": {
@@ -22187,7 +22243,7 @@
     },
     "/api/v1/{organisation_id}/assistant/insights/daily": {
       "get": {
-        "description": "A day's digest (default: the latest), with only the cards you may see.",
+        "description": "A day's digest (default: the latest), with only the cards you may see.\n\nUsed by: web Reports, daily insights; mobile Home and Reports > Insights.",
         "operationId": "apps_assistant_views_insights_daily_insights",
         "parameters": [
           {
@@ -22233,6 +22289,7 @@
     },
     "/api/v1/{organisation_id}/assistant/insights/items/{item_id}/feedback": {
       "post": {
+        "description": "Say whether an insight was useful.\n\nUsed by: web Reports and Settings > Insights; mobile Home and Reports >\nInsights.",
         "operationId": "apps_assistant_views_insights_insight_feedback",
         "parameters": [
           {
@@ -22283,7 +22340,7 @@
     },
     "/api/v1/{organisation_id}/assistant/insights/preview": {
       "post": {
-        "description": "Build yesterday's digest now without sending it; 3 a day.",
+        "description": "Build yesterday's digest now without sending it; 3 a day.\n\nUsed by: web Settings > Insights, Preview.",
         "operationId": "apps_assistant_views_insights_preview_insights",
         "parameters": [],
         "responses": {
@@ -22311,6 +22368,7 @@
     },
     "/api/v1/{organisation_id}/assistant/insights/retry": {
       "post": {
+        "description": "Build a day's digest again after it failed, and send it.\n\nUsed by: web Reports, daily insights.",
         "operationId": "apps_assistant_views_insights_retry_insights",
         "parameters": [
           {
@@ -22356,7 +22414,7 @@
     },
     "/api/v1/{organisation_id}/assistant/memories": {
       "get": {
-        "description": "Your memories; nobody else sees them.",
+        "description": "Your memories; nobody else sees them.\n\nUsed by: web Ask Kora > Memory (/app/ask/memory); mobile Settings > Ask Kora.",
         "operationId": "apps_assistant_views_memories_list_memories",
         "parameters": [],
         "responses": {
@@ -22384,6 +22442,7 @@
     },
     "/api/v1/{organisation_id}/assistant/memories/{memory_id}": {
       "delete": {
+        "description": "Forget one memory.\n\nUsed by: web Ask Kora > Memory (/app/ask/memory); mobile Settings > Ask Kora.",
         "operationId": "apps_assistant_views_memories_delete_memory",
         "parameters": [
           {
@@ -22413,7 +22472,7 @@
         ]
       },
       "patch": {
-        "description": "Change a memory's words, or keep it for another 180 days.",
+        "description": "Change a memory's words, or keep it for another 180 days.\n\nUsed by: web Ask Kora > Memory (/app/ask/memory); mobile Settings > Ask Kora.",
         "operationId": "apps_assistant_views_memories_update_memory",
         "parameters": [
           {
@@ -22462,7 +22521,7 @@
     },
     "/api/v1/{organisation_id}/assistant/messages/{message_id}/feedback": {
       "post": {
-        "description": "Rate one of your own answers: helpful or not, with an optional reason.",
+        "description": "Rate one of your own answers: helpful or not, with an optional reason.\n\nUsed by: web and mobile Ask Kora, under each answer.",
         "operationId": "apps_assistant_views_assistance_answer_feedback",
         "parameters": [
           {
@@ -22510,7 +22569,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans": {
       "get": {
-        "description": "Your plans, newest first (\"My plans\"), or one conversation's.",
+        "description": "Your plans, newest first (\"My plans\"), or one conversation's.\n\nUsed by: web Ask Kora > My plans; mobile Ask Kora.",
         "operationId": "apps_assistant_views_plans_list_plans",
         "parameters": [
           {
@@ -22572,6 +22631,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}": {
       "get": {
+        "description": "One plan with its steps and their previews.\n\nUsed by: web and mobile Ask Kora, plan card.",
         "operationId": "apps_assistant_views_plans_get_plan",
         "parameters": [
           {
@@ -22610,7 +22670,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/approve": {
       "post": {
-        "description": "Approve an undo or retry plan. Plans proposed in a conversation are\napproved there.",
+        "description": "Approve an undo or retry plan. Plans proposed in a conversation are\napproved there.\n\nUsed by: web and mobile Ask Kora, plan card.",
         "operationId": "apps_assistant_views_plans_approve_plan",
         "parameters": [
           {
@@ -22659,7 +22719,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/cancel": {
       "post": {
-        "description": "Stop a plan: steps that haven't started are cancelled.",
+        "description": "Stop a plan: steps that haven't started are cancelled.\n\nUsed by: web and mobile Ask Kora, plan card.",
         "operationId": "apps_assistant_views_plans_cancel_plan",
         "parameters": [
           {
@@ -22698,7 +22758,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/refresh": {
       "post": {
-        "description": "Preview every step again and give the plan another 30 minutes.",
+        "description": "Preview every step again and give the plan another 30 minutes.\n\nUsed by: web and mobile Ask Kora, plan card.",
         "operationId": "apps_assistant_views_plans_refresh_plan",
         "parameters": [
           {
@@ -22747,7 +22807,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/retry": {
       "post": {
-        "description": "Draft a plan that runs this plan's failed steps again.",
+        "description": "Draft a plan that runs this plan's failed steps again.\n\nUsed by: web and mobile Ask Kora, plan card.",
         "operationId": "apps_assistant_views_plans_retry_plan",
         "parameters": [
           {
@@ -22786,7 +22846,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/spoken-decision": {
       "post": {
-        "description": "What the user said after a plan was read aloud: approve, reject or\nother. A yes only counts for low-risk plans; the rest need a tap.",
+        "description": "What the user said after a plan was read aloud: approve, reject or\nother. A yes only counts for low-risk plans; the rest need a tap.\n\nUsed by: web and mobile Ask Kora voice mode.",
         "operationId": "apps_assistant_views_plans_spoken_decision",
         "parameters": [
           {
@@ -22835,7 +22895,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/step-up": {
       "post": {
-        "description": "Confirm it's you before approving a plan with a high-risk step: your\npassword on the web, the step-up token from the phone app.",
+        "description": "Confirm it's you before approving a plan with a high-risk step: your\npassword on the web, the step-up token from the phone app.\n\nUsed by: web and mobile Ask Kora, plan card.",
         "operationId": "apps_assistant_views_plans_plan_step_up",
         "parameters": [
           {
@@ -22884,7 +22944,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/steps/{index}": {
       "patch": {
-        "description": "Change a step's editable fields, or include or leave it out. The step\nis previewed again and the plan's revision goes up.",
+        "description": "Change a step's editable fields, or include or leave it out. The step\nis previewed again and the plan's revision goes up.\n\nUsed by: web and mobile Ask Kora, plan card.",
         "operationId": "apps_assistant_views_plans_edit_plan_step",
         "parameters": [
           {
@@ -22942,7 +23002,7 @@
     },
     "/api/v1/{organisation_id}/assistant/plans/{plan_id}/undo": {
       "post": {
-        "description": "Draft a plan that reverses this plan's changes, for you to approve.",
+        "description": "Draft a plan that reverses this plan's changes, for you to approve.\n\nUsed by: web and mobile Ask Kora, plan card.",
         "operationId": "apps_assistant_views_plans_undo_plan",
         "parameters": [
           {
@@ -22981,7 +23041,7 @@
     },
     "/api/v1/{organisation_id}/assistant/saved-answers": {
       "get": {
-        "description": "Saved answers you can open: yours and those shared with everyone.",
+        "description": "Saved answers you can open: yours and those shared with everyone.\n\nUsed by: web Reports, saved answers; mobile Reports.",
         "operationId": "apps_assistant_views_saved_answers_list_saved_answers",
         "parameters": [],
         "responses": {
@@ -23007,7 +23067,7 @@
         ]
       },
       "post": {
-        "description": "Save one of your answers that showed a table, chart or card.",
+        "description": "Save one of your answers that showed a table, chart or card.\n\nUsed by: web and mobile Ask Kora, Save on an answer.",
         "operationId": "apps_assistant_views_saved_answers_save_answer",
         "parameters": [],
         "requestBody": {
@@ -23045,6 +23105,7 @@
     },
     "/api/v1/{organisation_id}/assistant/saved-answers/{saved_id}": {
       "delete": {
+        "description": "Delete a saved answer.\n\nUsed by: web Reports, saved answers; mobile Reports.",
         "operationId": "apps_assistant_views_saved_answers_delete_saved_answer",
         "parameters": [
           {
@@ -23074,7 +23135,7 @@
         ]
       },
       "get": {
-        "description": "Run the saved answer again with fresh data, as you.",
+        "description": "Run the saved answer again with fresh data, as you.\n\nUsed by: web Reports, saved answers; mobile Reports.",
         "operationId": "apps_assistant_views_saved_answers_open_saved_answer",
         "parameters": [
           {
@@ -23113,7 +23174,7 @@
     },
     "/api/v1/{organisation_id}/assistant/screen-actions": {
       "post": {
-        "description": "Audit a save, undo, decline or handover Kora made on a screen.",
+        "description": "Audit a save, undo, decline or handover Kora made on a screen.\n\nUsed by: web and mobile Ask Kora, while Kora fills in a screen.",
         "operationId": "apps_assistant_views_screen_actions_record_screen_action",
         "parameters": [],
         "requestBody": {
@@ -23151,7 +23212,7 @@
     },
     "/api/v1/{organisation_id}/assistant/screen-actions/decision": {
       "post": {
-        "description": "What the user said to \"Save these changes?\": approve, reject or other.\nFails closed: unsure is other.",
+        "description": "What the user said to \"Save these changes?\": approve, reject or other.\nFails closed: unsure is other.\n\nUsed by: web and mobile Ask Kora, while Kora fills in a screen.",
         "operationId": "apps_assistant_views_screen_actions_screen_decision",
         "parameters": [],
         "requestBody": {
@@ -23189,6 +23250,7 @@
     },
     "/api/v1/{organisation_id}/assistant/settings": {
       "get": {
+        "description": "Whether Ask Kora may make changes, and for which roles.\n\nUsed by: web Settings > Organisation and Ask Kora; mobile Ask Kora.",
         "operationId": "apps_assistant_views_plans_get_settings",
         "parameters": [],
         "responses": {
@@ -23214,7 +23276,7 @@
         ]
       },
       "patch": {
-        "description": "Turn Ask Kora's changes on or off, and pick the roles that may use them.\nOwners and admins only.",
+        "description": "Turn Ask Kora's changes on or off, and pick the roles that may use them.\nOwners and admins only.\n\nUsed by: web Settings > Organisation.",
         "operationId": "apps_assistant_views_plans_update_settings",
         "parameters": [],
         "requestBody": {
@@ -23252,7 +23314,7 @@
     },
     "/api/v1/{organisation_id}/assistant/suggestions": {
       "get": {
-        "description": "Up to three first questions and three follow-ups for a page key from\n``assistant-pages.json``, limited to what this user can ask.",
+        "description": "Up to three first questions and three follow-ups for a page key from\n``assistant-pages.json``, limited to what this user can ask.\n\nUsed by: web Ask Kora and the side panel; mobile Ask Kora.",
         "operationId": "apps_assistant_views_assistance_suggestions",
         "parameters": [
           {
@@ -23297,7 +23359,7 @@
     },
     "/api/v1/{organisation_id}/assistant/threads": {
       "get": {
-        "description": "Pinned first, then the most recent conversation. ``q`` searches titles\nand messages.",
+        "description": "Pinned first, then the most recent conversation. ``q`` searches titles\nand messages.\n\nUsed by: web Ask Kora (/app/ask) and the side panel; mobile Ask Kora.",
         "operationId": "apps_assistant_views_threads_list_threads",
         "parameters": [
           {
@@ -23354,6 +23416,7 @@
         ]
       },
       "post": {
+        "description": "Create an empty Ask Kora conversation. The apps let the first message create it.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_assistant_views_threads_create_thread",
         "parameters": [],
         "requestBody": {
@@ -23391,7 +23454,7 @@
     },
     "/api/v1/{organisation_id}/assistant/threads/{thread_id}": {
       "delete": {
-        "description": "Delete the conversation's content. It leaves the list for good.",
+        "description": "Delete the conversation's content. It leaves the list for good.\n\nUsed by: web Ask Kora, conversation list; mobile Ask Kora.",
         "operationId": "apps_assistant_views_threads_delete_thread",
         "parameters": [
           {
@@ -23421,6 +23484,7 @@
         ]
       },
       "patch": {
+        "description": "Rename, pin or archive a conversation.\n\nUsed by: web Ask Kora, conversation list; mobile Ask Kora.",
         "operationId": "apps_assistant_views_threads_update_thread",
         "parameters": [
           {
@@ -23469,7 +23533,7 @@
     },
     "/api/v1/{organisation_id}/assistant/threads/{thread_id}/messages": {
       "get": {
-        "description": "The thread from the checkpoint, for the client to seed its agent with.",
+        "description": "The thread from the checkpoint, for the client to seed its agent with.\n\nUsed by: web Ask Kora and the side panel; mobile Ask Kora.",
         "operationId": "apps_assistant_views_threads_thread_history",
         "parameters": [
           {
@@ -23508,7 +23572,7 @@
     },
     "/api/v1/{organisation_id}/assistant/threads/{thread_id}/stop": {
       "post": {
-        "description": "Ask the thread's running answer to stop. The run ends within a second\non whichever API process runs it.",
+        "description": "Ask the thread's running answer to stop. The run ends within a second\non whichever API process runs it.\n\nUsed by: web Ask Kora, Stop button (through the web server).",
         "operationId": "apps_assistant_views_threads_stop_thread_run",
         "parameters": [
           {
@@ -23547,7 +23611,7 @@
     },
     "/api/v1/{organisation_id}/assistant/usage": {
       "get": {
-        "description": "Ask Kora credits per day, for the billing page.",
+        "description": "Ask Kora credits per day, for the billing page.\n\nUsed by: web Settings > Billing.",
         "operationId": "apps_assistant_views_assistance_ask_kora_usage",
         "parameters": [
           {
@@ -23586,7 +23650,7 @@
     },
     "/api/v1/{organisation_id}/assistant/voice/greeting": {
       "post": {
-        "description": "What Kora says when voice mode opens.",
+        "description": "What Kora says when voice mode opens.\n\nUsed by: web and mobile Ask Kora, when voice mode opens.",
         "operationId": "apps_assistant_views_voice_voice_greeting",
         "parameters": [],
         "requestBody": {
@@ -23624,7 +23688,7 @@
     },
     "/api/v1/{organisation_id}/assistant/voice/intro/{name}": {
       "get": {
-        "description": "A spoken line of the first-time welcome.",
+        "description": "A spoken line of the first-time welcome.\n\nUsed by: web voice mode welcome.",
         "operationId": "apps_assistant_views_voice_voice_intro",
         "parameters": [
           {
@@ -23655,7 +23719,7 @@
     },
     "/api/v1/{organisation_id}/assistant/voice/sessions": {
       "post": {
-        "description": "A room to talk to Kora in, or to dictate into, and a token to join it.",
+        "description": "A room to talk to Kora in, or to dictate into, and a token to join it.\n\nUsed by: web Ask Kora, voice mode and dictation; mobile Ask Kora.",
         "operationId": "apps_assistant_views_voice_start_voice_session",
         "parameters": [],
         "requestBody": {
@@ -23693,7 +23757,7 @@
     },
     "/api/v1/{organisation_id}/assistant/voice/sessions/{room}/end": {
       "post": {
-        "description": "Close your voice session. The server times it, so the app can't\nunder-report, and charges its credits.",
+        "description": "Close your voice session. The server times it, so the app can't\nunder-report, and charges its credits.\n\nUsed by: web Ask Kora, voice mode and dictation; mobile Ask Kora.",
         "operationId": "apps_assistant_views_voice_end_voice_session",
         "parameters": [
           {
@@ -23731,7 +23795,7 @@
     },
     "/api/v1/{organisation_id}/assistant/voice/settings": {
       "get": {
-        "description": "Your own voice, caption and welcome settings.",
+        "description": "Your own voice, caption and welcome settings.\n\nUsed by: web Ask Kora voice mode and Profile; mobile Settings > Ask Kora voice.",
         "operationId": "apps_assistant_views_voice_get_voice_settings",
         "parameters": [],
         "responses": {
@@ -23757,6 +23821,7 @@
         ]
       },
       "patch": {
+        "description": "Change your own voice, caption and welcome settings.\n\nOnly the fields sent are changed.\n\nUsed by: web Ask Kora voice mode and Profile; mobile Settings > Ask Kora voice.",
         "operationId": "apps_assistant_views_voice_patch_voice_settings",
         "parameters": [],
         "requestBody": {
@@ -23794,7 +23859,7 @@
     },
     "/api/v1/{organisation_id}/assistant/voice/voices": {
       "get": {
-        "description": "The voices a person can pick for voice mode.",
+        "description": "The voices a person can pick for voice mode.\n\nUsed by: web Profile and voice mode welcome; mobile Settings > Ask Kora voice.",
         "operationId": "apps_assistant_views_voice_list_voices",
         "parameters": [],
         "responses": {
@@ -23826,7 +23891,7 @@
     },
     "/api/v1/{organisation_id}/assistant/voice/voices/{slug}/sample": {
       "get": {
-        "description": "A short pre-recorded clip of one voice.",
+        "description": "A short pre-recorded clip of one voice.\n\nUsed by: web Profile and voice mode welcome.",
         "operationId": "apps_assistant_views_voice_voice_sample",
         "parameters": [
           {
@@ -23857,7 +23922,7 @@
     },
     "/api/v1/{organisation_id}/audit/events": {
       "get": {
-        "description": "Paginated operational audit events (campaigns, config changes, etc.).",
+        "description": "Paginated operational audit events (campaigns, config changes, etc.).\n\nUsed by: web Settings > Compliance and Settings.",
         "operationId": "apps_audit_views_events_list_audit_events",
         "parameters": [
           {
@@ -23906,7 +23971,7 @@
     },
     "/api/v1/{organisation_id}/audit/security": {
       "get": {
-        "description": "Paginated security / IAM audit trail for the organisation.",
+        "description": "Paginated security / IAM audit trail for the organisation.\n\nUsed by: web Settings > Compliance.",
         "operationId": "apps_audit_views_events_list_security_audit_events",
         "parameters": [
           {
@@ -23955,7 +24020,7 @@
     },
     "/api/v1/{organisation_id}/audit/security/export": {
       "get": {
-        "description": "Full security audit export for compliance download (capped).",
+        "description": "Full security audit export for compliance download (capped).\n\nUsed by: web Settings > Compliance, Export.",
         "operationId": "apps_audit_views_events_export_security_audit_events",
         "parameters": [],
         "responses": {
@@ -23987,6 +24052,7 @@
     },
     "/api/v1/{organisation_id}/billing/credits": {
       "get": {
+        "description": "The credit balance.\n\nUsed by: web Settings > Billing > Credits and Settings.",
         "operationId": "apps_billing_views_credits_get_credits",
         "parameters": [],
         "responses": {
@@ -24014,7 +24080,7 @@
     },
     "/api/v1/{organisation_id}/billing/credits/ledger": {
       "get": {
-        "description": "Paginated credit ledger: top-ups, holds, settlements, and releases.",
+        "description": "Paginated credit ledger: top-ups, holds, settlements, and releases.\n\nUsed by: web Settings > Billing > Usage log.",
         "operationId": "apps_billing_views_credits_list_credit_ledger",
         "parameters": [
           {
@@ -24098,6 +24164,7 @@
     },
     "/api/v1/{organisation_id}/billing/credits/top-up": {
       "post": {
+        "description": "Buy credits.\n\nReturns the payment page to open. The idempotency key stops a double click\ncharging twice.\n\nUsed by: web Settings > Billing > Credits, Top up credits.",
         "operationId": "apps_billing_views_credits_post_top_up",
         "parameters": [],
         "requestBody": {
@@ -24135,7 +24202,7 @@
     },
     "/api/v1/{organisation_id}/billing/invoices": {
       "get": {
-        "description": "The latest invoices, newest first, with their PDF links.",
+        "description": "The latest invoices, newest first, with their PDF links.\n\nUsed by: mobile Billing.",
         "operationId": "apps_billing_views_credits_get_invoices",
         "parameters": [],
         "responses": {
@@ -24163,6 +24230,7 @@
     },
     "/api/v1/{organisation_id}/billing/payments/{reference}": {
       "get": {
+        "description": "What happened to one payment.\n\nUsed by: web Settings > Billing, on return from the payment page.",
         "operationId": "apps_billing_views_credits_get_payment_status",
         "parameters": [
           {
@@ -24200,6 +24268,7 @@
     },
     "/api/v1/{organisation_id}/billing/status": {
       "get": {
+        "description": "Whether billing is set up and working, so the screen can explain itself when it\nisn't.\n\nUsed by: web Settings > Billing.",
         "operationId": "apps_billing_views_credits_get_billing_status",
         "parameters": [],
         "responses": {
@@ -24227,6 +24296,7 @@
     },
     "/api/v1/{organisation_id}/billing/subscription": {
       "get": {
+        "description": "The current plan and any change that is waiting.\n\nUsed by: web Settings > Billing > Plan.",
         "operationId": "apps_billing_views_subscriptions_get_subscription",
         "parameters": [],
         "responses": {
@@ -24254,6 +24324,7 @@
     },
     "/api/v1/{organisation_id}/billing/subscription/cancel": {
       "post": {
+        "description": "Cancel the plan.\n\nUsed by: web Settings > Billing > Plan.",
         "operationId": "apps_billing_views_subscriptions_post_subscription_cancel",
         "parameters": [],
         "responses": {
@@ -24281,6 +24352,7 @@
     },
     "/api/v1/{organisation_id}/billing/subscription/change": {
       "post": {
+        "description": "Move to another plan.\n\nUsed by: web Settings > Billing > Plan.",
         "operationId": "apps_billing_views_subscriptions_post_subscription_change",
         "parameters": [],
         "requestBody": {
@@ -24318,6 +24390,7 @@
     },
     "/api/v1/{organisation_id}/billing/subscription/keep": {
       "post": {
+        "description": "Undo a cancellation that hasn't taken effect yet.\n\nUsed by: web Settings > Billing > Plan.",
         "operationId": "apps_billing_views_subscriptions_post_subscription_keep",
         "parameters": [],
         "responses": {
@@ -24345,7 +24418,7 @@
     },
     "/api/v1/{organisation_id}/billing/summary": {
       "get": {
-        "description": "Balance and this month's conversations by channel (M11, phone Billing).",
+        "description": "Balance and this month's conversations by channel (M11, phone Billing).\n\nUsed by: mobile Billing.",
         "operationId": "apps_billing_views_credits_get_billing_summary",
         "parameters": [],
         "responses": {
@@ -24373,6 +24446,7 @@
     },
     "/api/v1/{organisation_id}/campaigns": {
       "get": {
+        "description": "The organisation's outbound campaigns.\n\nUsed by: web Overview; the campaigns page uses ``/campaigns/board``; also the\npublic API, with an API key.",
         "operationId": "apps_campaigns_views_campaigns_list_campaigns",
         "parameters": [
           {
@@ -24438,6 +24512,7 @@
         ]
       },
       "post": {
+        "description": "Create a draft campaign.\n\nUsed by: web New campaign (/app/designer/campaigns/new).",
         "operationId": "apps_campaigns_views_campaigns_create_campaign",
         "parameters": [],
         "requestBody": {
@@ -24475,7 +24550,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/audience-template": {
       "get": {
-        "description": "The columns the audience importer accepts (labels, required, hints).",
+        "description": "The columns the audience importer accepts (labels, required, hints).\n\nUsed by: web campaign page > Audience.",
         "operationId": "apps_campaigns_views_campaigns_get_audience_template",
         "parameters": [],
         "responses": {
@@ -24505,7 +24580,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/audience-template.csv": {
       "get": {
-        "description": "A CSV with the importer's headings and one example row it skips.",
+        "description": "A CSV with the importer's headings and one example row it skips.\n\nUsed by: web campaign page > Audience.",
         "operationId": "apps_campaigns_views_campaigns_get_audience_template_csv",
         "parameters": [],
         "responses": {
@@ -24526,7 +24601,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/board": {
       "get": {
-        "description": "STUDIO-60: one server page of the campaign table with progress columns.",
+        "description": "STUDIO-60: one server page of the campaign table with progress columns.\n\nUsed by: web Campaigns (/app/designer/campaigns); mobile Campaigns.",
         "operationId": "apps_campaigns_views_campaigns_campaign_board",
         "parameters": [
           {
@@ -24597,6 +24672,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/callbacks": {
       "get": {
+        "description": "Callbacks customers asked for.\n\nUsed by: the public API, with an API key. No app screen yet.",
         "operationId": "apps_campaigns_views_campaigns_list_callbacks",
         "parameters": [
           {
@@ -24672,6 +24748,7 @@
         ]
       },
       "post": {
+        "description": "Book a callback at a time the customer chose.\n\nUsed by: the public API, with an API key. No app screen yet.",
         "operationId": "apps_campaigns_views_campaigns_create_callback",
         "parameters": [],
         "requestBody": {
@@ -24709,6 +24786,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/callbacks/{callback_id}/cancel": {
       "post": {
+        "description": "Cancel a booked callback.\n\nUsed by: the public API, with an API key. No app screen yet.",
         "operationId": "apps_campaigns_views_campaigns_cancel_callback",
         "parameters": [
           {
@@ -24764,6 +24842,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/opt-outs": {
       "post": {
+        "description": "Record that someone asked not to be called.\n\nUsed by: no app screen yet.",
         "operationId": "apps_campaigns_views_campaigns_register_opt_out",
         "parameters": [],
         "requestBody": {
@@ -24803,6 +24882,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/suppressions": {
       "get": {
+        "description": "Numbers that must not be called.\n\nUsed by: no app screen yet.",
         "operationId": "apps_campaigns_views_campaigns_list_suppressions",
         "parameters": [
           {
@@ -24872,6 +24952,7 @@
         ]
       },
       "post": {
+        "description": "Stop campaigns calling a number.\n\nUsed by: no app screen yet.",
         "operationId": "apps_campaigns_views_campaigns_add_suppression",
         "parameters": [],
         "requestBody": {
@@ -24911,6 +24992,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/suppressions/lift": {
       "post": {
+        "description": "Allow a blocked number to be called again.\n\nUsed by: no app screen yet.",
         "operationId": "apps_campaigns_views_campaigns_lift_suppression",
         "parameters": [],
         "requestBody": {
@@ -24950,6 +25032,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}": {
       "get": {
+        "description": "One campaign: its setup, status and limits.\n\nUsed by: web campaign page (/app/designer/campaigns/[id]); mobile campaign page;\nalso the public API, with an API key.",
         "operationId": "apps_campaigns_views_campaigns_get_campaign",
         "parameters": [
           {
@@ -24988,6 +25071,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/approve": {
       "post": {
+        "description": "Approve a campaign, which it needs before it can start.\n\nUsed by: web campaign page > Review & schedule, Approve.",
         "operationId": "apps_campaigns_views_campaigns_approve_campaign",
         "parameters": [
           {
@@ -25026,6 +25110,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/attempts": {
       "get": {
+        "description": "The calls a campaign has made.\n\nUsed by: web campaign page > Results; also the public API, with an API key.",
         "operationId": "apps_campaigns_views_campaigns_list_attempts",
         "parameters": [
           {
@@ -25113,6 +25198,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/audience/imports": {
       "post": {
+        "description": "Upload a contact file and check it: which rows are valid, repeated, missing\nconsent or blocked. No one is added until the import is committed.\n\nUsed by: web campaign page > Audience, Import.",
         "operationId": "apps_campaigns_views_campaigns_post_audience_import",
         "parameters": [
           {
@@ -25184,6 +25270,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/audience/imports/{import_id}": {
       "get": {
+        "description": "One upload and its check results.\n\nUsed by: no app calls it yet; the upload already returns them.",
         "operationId": "apps_campaigns_views_campaigns_get_audience_import",
         "parameters": [
           {
@@ -25234,6 +25321,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/audience/imports/{import_id}/commit": {
       "post": {
+        "description": "Add the valid rows of a checked file to the campaign, once the person confirms\nconsent.\n\nUsed by: web campaign page > Audience, Import.",
         "operationId": "apps_campaigns_views_campaigns_commit_audience_import",
         "parameters": [
           {
@@ -25294,6 +25382,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/audience/imports/{import_id}/errors.csv": {
       "get": {
+        "description": "A CSV of the rows that were rejected, with the reason for each.\n\nUsed by: web campaign page > Audience, Download rejected rows.",
         "operationId": "apps_campaigns_views_campaigns_get_audience_import_errors",
         "parameters": [
           {
@@ -25335,6 +25424,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/audiences": {
       "get": {
+        "description": "The contact lists added to a campaign.\n\nUsed by: web campaign page > Audience; also the public API, with an API key.",
         "operationId": "apps_campaigns_views_campaigns_list_audiences",
         "parameters": [
           {
@@ -25394,6 +25484,7 @@
         ]
       },
       "post": {
+        "description": "Add contacts to a campaign from JSON.\n\nThe console uploads a file through ``/audience/imports`` instead.\n\nUsed by: no app calls it now.",
         "operationId": "apps_campaigns_views_campaigns_import_audience",
         "parameters": [
           {
@@ -25442,6 +25533,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/cancel": {
       "post": {
+        "description": "Cancel a campaign for good.\n\nUsed by: web campaign page, Cancel.",
         "operationId": "apps_campaigns_views_campaigns_cancel_campaign",
         "parameters": [
           {
@@ -25480,6 +25572,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/complete": {
       "post": {
+        "description": "Finish a campaign early and keep its results.\n\nUsed by: the public API, with an API key. No app screen.",
         "operationId": "apps_campaigns_views_campaigns_complete_campaign",
         "parameters": [
           {
@@ -25518,6 +25611,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/contacts": {
       "get": {
+        "description": "The people on a campaign, by status.\n\nUsed by: web campaign page > Audience and Results; also the public API, with an\nAPI key.",
         "operationId": "apps_campaigns_views_campaigns_list_contacts",
         "parameters": [
           {
@@ -25603,7 +25697,7 @@
         ]
       },
       "post": {
-        "description": "Add one contact without a CSV, with the importer's validation.",
+        "description": "Add one contact without a CSV, with the importer's validation.\n\nUsed by: web campaign page > Audience, Add contact.",
         "operationId": "apps_campaigns_views_campaigns_add_contact",
         "parameters": [
           {
@@ -25688,7 +25782,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/contacts/{contact_id}": {
       "delete": {
-        "description": "Remove a contact that has not been called yet.",
+        "description": "Remove a contact that has not been called yet.\n\nUsed by: web campaign page > Audience.",
         "operationId": "apps_campaigns_views_campaigns_delete_contact",
         "parameters": [
           {
@@ -25728,6 +25822,7 @@
         ]
       },
       "get": {
+        "description": "One contact with every call made to them.\n\nUsed by: web campaign page > Results, contact panel; also the public API, with\nan API key.",
         "operationId": "apps_campaigns_views_campaigns_get_contact_detail",
         "parameters": [
           {
@@ -25778,6 +25873,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/estimate": {
       "get": {
+        "description": "What the campaign is likely to cost.\n\nUsed by: web campaign page and its Start dialog; also the public API, with an\nAPI key.",
         "operationId": "apps_campaigns_views_campaigns_get_estimate",
         "parameters": [
           {
@@ -25818,6 +25914,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/funnel": {
       "get": {
+        "description": "How far contacts got: dialled, reached, completed and resolved.\n\nUsed by: web campaign page > Results; also the public API, with an API key.",
         "operationId": "apps_campaigns_views_campaigns_get_funnel",
         "parameters": [
           {
@@ -25858,6 +25955,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/limits": {
       "patch": {
+        "description": "Change calling hours, pace and retry limits.\n\nRefused once the campaign is running or finished.\n\nUsed by: web campaign page (/app/designer/campaigns/[id]), limits form.",
         "operationId": "apps_campaigns_views_campaigns_patch_limits",
         "parameters": [
           {
@@ -25906,6 +26004,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/metrics": {
       "get": {
+        "description": "Counts of a campaign's contacts and calls by status.\n\nThe console shows the funnel instead.\n\nUsed by: the public API, with an API key. No app screen.",
         "operationId": "apps_campaigns_views_campaigns_get_metrics",
         "parameters": [
           {
@@ -25967,7 +26066,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/orchestration": {
       "patch": {
-        "description": "Optional workflow bind. Agent-only campaigns remain valid forever.",
+        "description": "Optional workflow bind. Agent-only campaigns remain valid forever.\n\nUsed by: web campaign page > Setup.",
         "operationId": "apps_campaigns_views_campaigns_patch_campaign_orchestration",
         "parameters": [
           {
@@ -26016,6 +26115,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/pause": {
       "post": {
+        "description": "Stop placing new calls until the campaign is resumed.\n\nUsed by: web campaign page, Pause; mobile campaign page; also the public API,\nwith an API key.",
         "operationId": "apps_campaigns_views_campaigns_pause_campaign",
         "parameters": [
           {
@@ -26064,6 +26164,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/preview": {
       "get": {
+        "description": "What would happen if the campaign ran now: who can be called, who is blocked and\nwhy.\n\nUsed by: web campaign page > Review & schedule; also the public API, with an API\nkey.",
         "operationId": "apps_campaigns_views_campaigns_preview_campaign",
         "parameters": [
           {
@@ -26102,6 +26203,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/resume": {
       "post": {
+        "description": "Carry on calling after a pause.\n\nUsed by: web campaign page, Resume; mobile campaign page; also the public API,\nwith an API key.",
         "operationId": "apps_campaigns_views_campaigns_resume_campaign",
         "parameters": [
           {
@@ -26140,6 +26242,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/schedule": {
       "post": {
+        "description": "Choose when the campaign runs.\n\nUsed by: web campaign page > Review & schedule, Save schedule.",
         "operationId": "apps_campaigns_views_campaigns_schedule_campaign",
         "parameters": [
           {
@@ -26188,6 +26291,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/start": {
       "post": {
+        "description": "Start calling.\n\nUsed by: web campaign page, Start; also the public API, with an API key.",
         "operationId": "apps_campaigns_views_campaigns_start_campaign",
         "parameters": [
           {
@@ -26226,6 +26330,7 @@
     },
     "/api/v1/{organisation_id}/campaigns/{campaign_id}/test-call": {
       "post": {
+        "description": "Call one number with the campaign's agent, to hear it before starting.\n\nUsed by: web campaign page, Test call to yourself.",
         "operationId": "apps_campaigns_views_campaigns_post_test_call",
         "parameters": [
           {
@@ -26276,6 +26381,7 @@
     },
     "/api/v1/{organisation_id}/connected-apps": {
       "get": {
+        "description": "The AI apps connected to this account, and whether connecting is allowed.\n\nUsed by: web Profile and Settings > Connected apps.",
         "operationId": "apps_connected_apps_views_list_connected_apps",
         "parameters": [],
         "responses": {
@@ -26301,6 +26407,7 @@
         ]
       },
       "patch": {
+        "description": "Allow or stop connected apps for the whole organisation.\n\nUsed by: web Settings > Connected apps.",
         "operationId": "apps_connected_apps_views_switch_connected_apps",
         "parameters": [],
         "requestBody": {
@@ -26338,6 +26445,7 @@
     },
     "/api/v1/{organisation_id}/connected-apps/connect/approve": {
       "post": {
+        "description": "Approve an app's sign-in and return the address to send the browser back to.\n\nUsed by: web Connect an app (/connect), Approve.",
         "operationId": "apps_connected_apps_views_approve_sign_in",
         "parameters": [],
         "requestBody": {
@@ -26375,6 +26483,7 @@
     },
     "/api/v1/{organisation_id}/connected-apps/connect/check": {
       "post": {
+        "description": "Check an app's sign-in request before showing the person what it wants.\n\nUsed by: web Connect an app (/connect), when it opens.",
         "operationId": "apps_connected_apps_views_check_sign_in",
         "parameters": [],
         "requestBody": {
@@ -26412,6 +26521,7 @@
     },
     "/api/v1/{organisation_id}/connected-apps/{app_id}": {
       "delete": {
+        "description": "Disconnect one app and stop its access.\n\nUsed by: web Profile and Settings > Connected apps.",
         "operationId": "apps_connected_apps_views_disconnect_app",
         "parameters": [
           {
@@ -26443,6 +26553,7 @@
     },
     "/api/v1/{organisation_id}/contact-centres": {
       "get": {
+        "description": "The organisation's contact centres.\n\nUsed by: web Settings > Contact centres, and every form that asks for a centre\n(agents, campaigns, queues, workflows).",
         "operationId": "apps_contact_centres_views_centres_list_contact_centres",
         "parameters": [
           {
@@ -26492,6 +26603,7 @@
         ]
       },
       "post": {
+        "description": "Create a contact centre.\n\nUsed by: web Settings > Contact centres.",
         "operationId": "apps_contact_centres_views_centres_post_contact_centre",
         "parameters": [],
         "requestBody": {
@@ -26529,6 +26641,7 @@
     },
     "/api/v1/{organisation_id}/contact-centres/{centre_id}": {
       "get": {
+        "description": "One contact centre.\n\nUsed by: no app calls it yet; the console reads the list.",
         "operationId": "apps_contact_centres_views_centres_get_contact_centre",
         "parameters": [
           {
@@ -26567,6 +26680,7 @@
     },
     "/api/v1/{organisation_id}/contact-centres/{centre_id}/channels": {
       "get": {
+        "description": "The voice channels in a contact centre, for choosing which number to call from.\n\nUsed by: web New campaign (/app/designer/campaigns/new).",
         "operationId": "apps_contact_centres_views_centres_list_channels",
         "parameters": [
           {
@@ -26626,6 +26740,7 @@
         ]
       },
       "post": {
+        "description": "Connect a phone number to a contact centre through a provider account.\n\nUsed by: no app calls it yet; Settings > Telephony uses the trunk routes.",
         "operationId": "apps_contact_centres_views_centres_post_channel",
         "parameters": [
           {
@@ -26674,6 +26789,7 @@
     },
     "/api/v1/{organisation_id}/contact-centres/{centre_id}/queues": {
       "get": {
+        "description": "The queues in a contact centre.\n\nUsed by: web Queues (/app/supervisor/queues), Agent Studio, the workflow builder\nand transfer dialogs.",
         "operationId": "apps_contact_centres_views_centres_list_queues",
         "parameters": [
           {
@@ -26733,6 +26849,7 @@
         ]
       },
       "post": {
+        "description": "Create a queue in a contact centre.\n\nUsed by: web Queues (/app/supervisor/queues).",
         "operationId": "apps_contact_centres_views_centres_post_queue",
         "parameters": [
           {
@@ -26781,6 +26898,7 @@
     },
     "/api/v1/{organisation_id}/crm": {
       "delete": {
+        "description": "Disconnect the CRM and stop syncing.\n\nUsed by: web Settings > Integrations > CRM.",
         "operationId": "apps_connections_views_crm_disconnect",
         "parameters": [],
         "responses": {
@@ -26799,6 +26917,7 @@
         ]
       },
       "get": {
+        "description": "The connected CRM, its switches and how syncing is going.\n\nUsed by: web Settings > Integrations > CRM.",
         "operationId": "apps_connections_views_crm_get_crm",
         "parameters": [],
         "responses": {
@@ -26824,6 +26943,7 @@
         ]
       },
       "patch": {
+        "description": "Turn parts of the CRM sync on or off.\n\nUsed by: web Settings > Integrations > CRM.",
         "operationId": "apps_connections_views_crm_change_switches",
         "parameters": [],
         "requestBody": {
@@ -26861,6 +26981,7 @@
     },
     "/api/v1/{organisation_id}/crm/conversations": {
       "get": {
+        "description": "Conversations sent to the CRM, or only those that need someone to act.\n\nUsed by: web Settings > Integrations > CRM.",
         "operationId": "apps_connections_views_crm_list_conversations",
         "parameters": [
           {
@@ -26903,6 +27024,7 @@
     },
     "/api/v1/{organisation_id}/crm/conversations/{record_id}/try-again": {
       "post": {
+        "description": "Send a conversation to the CRM again, with the right person chosen when the\nmatch was unclear.\n\nUsed by: web Settings > Integrations > CRM.",
         "operationId": "apps_connections_views_crm_try_again",
         "parameters": [
           {
@@ -26944,6 +27066,7 @@
     },
     "/api/v1/{organisation_id}/crm/sign-in": {
       "post": {
+        "description": "Finish connecting with what the CRM sent back, and start the first sync.\n\nUsed by: web Settings > Integrations > CRM, on return from the CRM.",
         "operationId": "apps_connections_views_crm_finish_sign_in",
         "parameters": [],
         "requestBody": {
@@ -26981,6 +27104,7 @@
     },
     "/api/v1/{organisation_id}/crm/sign-in/{provider}": {
       "post": {
+        "description": "The CRM's own sign-in address, to send the browser to.\n\nUsed by: web Settings > Integrations > CRM, Connect.",
         "operationId": "apps_connections_views_crm_start_sign_in",
         "parameters": [
           {
@@ -27022,6 +27146,7 @@
     },
     "/api/v1/{organisation_id}/customers": {
       "get": {
+        "description": "Customers in the organisation. ``q`` searches them.\n\nUsed by: web Customers (/app/customers) and the command palette; mobile\nCustomers; also the public API, with an API key.",
         "operationId": "apps_customers_views_customers_list_customers",
         "parameters": [
           {
@@ -27087,6 +27212,7 @@
         ]
       },
       "post": {
+        "description": "Create one customer.\n\nUsed by: no app calls it yet; the console adds customers by import.",
         "operationId": "apps_customers_views_customers_post_customer",
         "parameters": [],
         "requestBody": {
@@ -27124,6 +27250,7 @@
     },
     "/api/v1/{organisation_id}/customers/identity-check": {
       "get": {
+        "description": "How callers prove who they are, and whether someone has chosen that yet.\n\nUsed by: web Settings > Identity check.",
         "operationId": "apps_customers_views_customers_get_identity_check",
         "parameters": [],
         "responses": {
@@ -27149,6 +27276,7 @@
         ]
       },
       "put": {
+        "description": "Choose how callers prove who they are.\n\nUsed by: web Settings > Identity check.",
         "operationId": "apps_customers_views_customers_put_identity_check",
         "parameters": [],
         "requestBody": {
@@ -27186,6 +27314,7 @@
     },
     "/api/v1/{organisation_id}/customers/import": {
       "get": {
+        "description": "The columns a customer file can have, and a template to start from.\n\nUsed by: web Customers > Import.",
         "operationId": "apps_customers_views_customers_get_import_guide",
         "parameters": [],
         "responses": {
@@ -27211,6 +27340,7 @@
         ]
       },
       "post": {
+        "description": "Import customers from a CSV file, up to 5 MB.\n\nUsed by: web Customers > Import.",
         "operationId": "apps_customers_views_customers_post_import",
         "parameters": [],
         "requestBody": {
@@ -27269,6 +27399,7 @@
     },
     "/api/v1/{organisation_id}/customers/{customer_id}": {
       "get": {
+        "description": "One customer.\n\nThe full email is only shown to people who can publish workflows; others get it\nmasked.\n\nUsed by: web customer page, and the customer panel on conversations, approvals\nand the desk; mobile customer page; also the public API, with an API key.",
         "operationId": "apps_customers_views_customers_get_customer",
         "parameters": [
           {
@@ -27305,6 +27436,7 @@
         ]
       },
       "patch": {
+        "description": "Change a customer's details. Only the fields sent are changed.\n\nUsed by: web customer page (/app/customers/[id]), Edit.",
         "operationId": "apps_customers_views_customers_patch_customer",
         "parameters": [
           {
@@ -27353,7 +27485,7 @@
     },
     "/api/v1/{organisation_id}/customers/{customer_id}/identifiers/{identifier_id}/reveal": {
       "post": {
-        "description": "Audited reveal of one masked identifier. Same gate as transcripts and\nrecordings; the response must never be cached.",
+        "description": "Audited reveal of one masked identifier. Same gate as transcripts and\nrecordings; the response must never be cached.\n\nUsed by: mobile customer page.",
         "operationId": "apps_customers_views_customers_reveal_customer_identifier",
         "parameters": [
           {
@@ -27402,6 +27534,7 @@
     },
     "/api/v1/{organisation_id}/developers/api-keys": {
       "get": {
+        "description": "The organisation's API keys. The keys themselves are never shown again.\n\nUsed by: web Developer > API keys and Settings.",
         "operationId": "apps_developer_views_keys_list_keys",
         "parameters": [
           {
@@ -27451,6 +27584,7 @@
         ]
       },
       "post": {
+        "description": "Create an API key. This is the only time the full key is returned.\n\nUsed by: web Developer > API keys.",
         "operationId": "apps_developer_views_keys_create_key",
         "parameters": [],
         "requestBody": {
@@ -27488,6 +27622,7 @@
     },
     "/api/v1/{organisation_id}/developers/api-keys/{key_id}": {
       "delete": {
+        "description": "Revoke an API key, so it stops working.\n\nUsed by: web Developer > API keys.",
         "operationId": "apps_developer_views_keys_revoke_key",
         "parameters": [
           {
@@ -27526,6 +27661,7 @@
     },
     "/api/v1/{organisation_id}/developers/api-scopes": {
       "get": {
+        "description": "The permissions an API key can be given.\n\nUsed by: web Developer > API keys (/app/developer/api-keys), Create key.",
         "operationId": "apps_developer_views_keys_list_scopes",
         "parameters": [],
         "responses": {
@@ -27557,6 +27693,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-endpoints": {
       "get": {
+        "description": "The addresses that receive this organisation's webhooks.\n\nUsed by: web Developer > Webhooks (/app/developer/webhooks); also the public\nAPI, with an API key.",
         "operationId": "apps_developer_views_webhooks_list_endpoints",
         "parameters": [],
         "responses": {
@@ -27586,6 +27723,7 @@
         ]
       },
       "post": {
+        "description": "Add an address to receive webhooks.\n\nUsed by: web Developer > Webhooks; also the public API, with an API key.",
         "operationId": "apps_developer_views_webhooks_create_endpoint",
         "parameters": [],
         "requestBody": {
@@ -27623,6 +27761,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}": {
       "delete": {
+        "description": "Delete a webhook address.\n\nUsed by: web Developer > Webhooks; also the public API, with an API key.",
         "operationId": "apps_developer_views_webhooks_delete_endpoint",
         "parameters": [
           {
@@ -27651,6 +27790,7 @@
         ]
       },
       "patch": {
+        "description": "Change a webhook address, its events, or switch it on or off.\n\nUsed by: web Developer > Webhooks; also the public API, with an API key.",
         "operationId": "apps_developer_views_webhooks_update_endpoint",
         "parameters": [
           {
@@ -27698,6 +27838,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/deliveries": {
       "get": {
+        "description": "Recent deliveries to a webhook address, and whether each worked.\n\nUsed by: web Developer > Webhooks, deliveries; also the public API, with an API\nkey.",
         "operationId": "apps_developer_views_webhooks_list_deliveries",
         "parameters": [
           {
@@ -27739,6 +27880,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/deliveries/{message_id}/retry": {
       "post": {
+        "description": "Send one delivery again.\n\nUsed by: web Developer > Webhooks, deliveries; also the public API, with an API\nkey.",
         "operationId": "apps_developer_views_webhooks_retry_delivery",
         "parameters": [
           {
@@ -27778,6 +27920,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/secret": {
       "get": {
+        "description": "The secret used to check that a webhook really came from Kora.\n\nUsed by: web Developer > Webhooks, signing secret; also the public API, with an\nAPI key.",
         "operationId": "apps_developer_views_webhooks_get_endpoint_secret",
         "parameters": [
           {
@@ -27815,6 +27958,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/secret/rotate": {
       "post": {
+        "description": "Replace the signing secret.\n\nUsed by: web Developer > Webhooks, signing secret; also the public API, with an\nAPI key.",
         "operationId": "apps_developer_views_webhooks_rotate_endpoint_secret",
         "parameters": [
           {
@@ -27852,6 +27996,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-endpoints/{endpoint_id}/test": {
       "post": {
+        "description": "Send an example event to a webhook address.\n\nUsed by: web Developer > Webhooks, Send test; also the public API, with an API\nkey.",
         "operationId": "apps_developer_views_webhooks_send_test_event",
         "parameters": [
           {
@@ -27899,6 +28044,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-events": {
       "get": {
+        "description": "Every event a webhook can receive.\n\nUsed by: web Developer > Webhooks, event picker.",
         "operationId": "apps_developer_views_webhooks_list_webhook_events",
         "parameters": [],
         "responses": {
@@ -27926,6 +28072,7 @@
     },
     "/api/v1/{organisation_id}/developers/webhook-health": {
       "get": {
+        "description": "Whether webhooks are working, including addresses switched off after repeated\nfailures.\n\nUsed by: web Developer > Webhooks.",
         "operationId": "apps_developer_views_webhooks_get_webhook_health",
         "parameters": [],
         "responses": {
@@ -27953,6 +28100,7 @@
     },
     "/api/v1/{organisation_id}/direct-calls": {
       "post": {
+        "description": "Start a call a person makes themselves, without an AI agent.\n\nUsed by: web customer page and campaign page, Call dialog.",
         "operationId": "apps_telephony_views_direct_calls_start_call",
         "parameters": [],
         "requestBody": {
@@ -27990,6 +28138,7 @@
     },
     "/api/v1/{organisation_id}/direct-calls/active": {
       "get": {
+        "description": "The call this person already has open, so it survives a page reload.\n\nUsed by: web call dock on every /app page.",
         "operationId": "apps_telephony_views_direct_calls_get_active",
         "parameters": [],
         "responses": {
@@ -28017,6 +28166,7 @@
     },
     "/api/v1/{organisation_id}/direct-calls/options": {
       "get": {
+        "description": "Which numbers this person can call from and call, for one customer or campaign\ncontact.\n\nUsed by: web customer page and campaign page, Call dialog.",
         "operationId": "apps_telephony_views_direct_calls_get_options",
         "parameters": [
           {
@@ -28079,6 +28229,7 @@
     },
     "/api/v1/{organisation_id}/direct-calls/{call_id}": {
       "get": {
+        "description": "The current state of a direct call.\n\nUsed by: web call dock on every /app page.",
         "operationId": "apps_telephony_views_direct_calls_get_call",
         "parameters": [
           {
@@ -28117,6 +28268,7 @@
     },
     "/api/v1/{organisation_id}/direct-calls/{call_id}/end": {
       "post": {
+        "description": "Hang up a direct call.\n\nUsed by: web call dock on every /app page.",
         "operationId": "apps_telephony_views_direct_calls_end_call",
         "parameters": [
           {
@@ -28155,6 +28307,7 @@
     },
     "/api/v1/{organisation_id}/direct-calls/{call_id}/wrap-up": {
       "post": {
+        "description": "Save the outcome and notes after a direct call.\n\nUsed by: web call dock, after hanging up.",
         "operationId": "apps_telephony_views_direct_calls_wrap_up_call",
         "parameters": [
           {
@@ -28203,6 +28356,7 @@
     },
     "/api/v1/{organisation_id}/help-desk": {
       "delete": {
+        "description": "Disconnect the help desk. Tickets stay in Kora.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_help_desk_disconnect",
         "parameters": [],
         "responses": {
@@ -28221,6 +28375,7 @@
         ]
       },
       "get": {
+        "description": "The connected help desk, or null when there isn't one.\n\nUsed by: web Settings > Integrations > Help desk and Tickets.",
         "operationId": "apps_tickets_views_help_desk_get_help_desk",
         "parameters": [],
         "responses": {
@@ -28246,6 +28401,7 @@
         ]
       },
       "put": {
+        "description": "Connect a help desk, or change its details.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_help_desk_save_help_desk",
         "parameters": [],
         "requestBody": {
@@ -28283,6 +28439,7 @@
     },
     "/api/v1/{organisation_id}/help-desk/confirm": {
       "post": {
+        "description": "Finish connecting by entering the code from the test ticket. Tries are limited.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_help_desk_confirm_code",
         "parameters": [],
         "requestBody": {
@@ -28320,6 +28477,7 @@
     },
     "/api/v1/{organisation_id}/help-desk/options": {
       "get": {
+        "description": "The choices the help desk offers, such as its groups, for the setup form.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_help_desk_options",
         "parameters": [],
         "responses": {
@@ -28347,6 +28505,7 @@
     },
     "/api/v1/{organisation_id}/help-desk/test": {
       "post": {
+        "description": "Send a test ticket.\n\nSome help desks then need the code from that ticket, to prove it arrived.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_help_desk_send_test_ticket",
         "parameters": [],
         "responses": {
@@ -28374,6 +28533,7 @@
     },
     "/api/v1/{organisation_id}/help-desk/tools": {
       "get": {
+        "description": "The organisation's own tools that could create tickets, for a help desk without\na built-in connection.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_help_desk_ticket_tools",
         "parameters": [],
         "responses": {
@@ -28405,6 +28565,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/formats": {
       "get": {
+        "description": "The file types that can be uploaded.\n\nUsed by: web Settings > Integrations > Knowledge.",
         "operationId": "apps_integrations_views_knowledge_get_knowledge_formats",
         "parameters": [],
         "responses": {
@@ -28432,6 +28593,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/sources": {
       "get": {
+        "description": "The organisation's knowledge collections.\n\nUsed by: web Settings > Integrations > Knowledge and Agent Studio.",
         "operationId": "apps_integrations_views_knowledge_list_knowledge_sources",
         "parameters": [
           {
@@ -28481,6 +28643,7 @@
         ]
       },
       "post": {
+        "description": "Create a knowledge collection.\n\nUsed by: web Settings > Integrations > Knowledge.",
         "operationId": "apps_integrations_views_knowledge_create_knowledge_source",
         "parameters": [],
         "requestBody": {
@@ -28518,6 +28681,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/sources/{source_id}": {
       "delete": {
+        "description": "Delete a knowledge collection and its documents.\n\nUsed by: web Settings > Integrations > Knowledge.",
         "operationId": "apps_integrations_views_knowledge_delete_knowledge_source",
         "parameters": [
           {
@@ -28547,6 +28711,7 @@
         ]
       },
       "get": {
+        "description": "One knowledge collection.\n\nUsed by: no app calls it yet; the console reads the list.",
         "operationId": "apps_integrations_views_knowledge_get_knowledge_source",
         "parameters": [
           {
@@ -28583,6 +28748,7 @@
         ]
       },
       "patch": {
+        "description": "Rename or describe a knowledge collection.\n\nUsed by: no app screen yet.",
         "operationId": "apps_integrations_views_knowledge_patch_knowledge_source",
         "parameters": [
           {
@@ -28631,6 +28797,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/sources/{source_id}/documents": {
       "get": {
+        "description": "The documents in a collection, and whether each is ready.\n\nUsed by: web Settings > Integrations > Knowledge.",
         "operationId": "apps_integrations_views_knowledge_list_knowledge_documents",
         "parameters": [
           {
@@ -28690,6 +28857,7 @@
         ]
       },
       "post": {
+        "description": "Add a document from typed text.\n\nUsed by: web Settings > Integrations > Knowledge.",
         "operationId": "apps_integrations_views_knowledge_create_knowledge_document",
         "parameters": [
           {
@@ -28738,6 +28906,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/sources/{source_id}/documents/from-url": {
       "post": {
+        "description": "Add a document from a web page.\n\nUsed by: web Settings > Integrations > Knowledge, Add from URL.",
         "operationId": "apps_integrations_views_knowledge_ingest_knowledge_from_url",
         "parameters": [
           {
@@ -28786,6 +28955,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/sources/{source_id}/documents/upload": {
       "post": {
+        "description": "Add a document from a file.\n\nUsed by: web Settings > Integrations > Knowledge.",
         "operationId": "apps_integrations_views_knowledge_upload_knowledge_document",
         "parameters": [
           {
@@ -28850,6 +29020,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/sources/{source_id}/documents/{document_id}": {
       "delete": {
+        "description": "Delete a document, so agents stop using it.\n\nUsed by: web Settings > Integrations > Knowledge.",
         "operationId": "apps_integrations_views_knowledge_delete_knowledge_document",
         "parameters": [
           {
@@ -28891,6 +29062,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/sources/{source_id}/documents/{document_id}/retry": {
       "post": {
+        "description": "Process a document again after it failed.\n\nUsed by: web Settings > Integrations > Knowledge.",
         "operationId": "apps_integrations_views_knowledge_retry_knowledge_document",
         "parameters": [
           {
@@ -28939,6 +29111,7 @@
     },
     "/api/v1/{organisation_id}/integrations/knowledge/status": {
       "get": {
+        "description": "Whether knowledge search is ready to use on this deployment.\n\nUsed by: web Settings > Integrations > Knowledge and Agent Studio.",
         "operationId": "apps_integrations_views_knowledge_get_knowledge_status",
         "parameters": [],
         "responses": {
@@ -28966,6 +29139,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources": {
       "get": {
+        "description": "The customer's own systems connected to Kora.\n\nUsed by: web Settings > Integrations > Sources & tools, and Agent Studio > What\nit can do.",
         "operationId": "apps_integrations_views_sources_list_sources",
         "parameters": [
           {
@@ -29017,6 +29191,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/mcp": {
       "post": {
+        "description": "Connect a system through its MCP server.\n\nUsed by: web Settings > Integrations > Connect.",
         "operationId": "apps_integrations_views_sources_post_mcp",
         "parameters": [],
         "requestBody": {
@@ -29054,6 +29229,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/openapi": {
       "post": {
+        "description": "Connect a system from its OpenAPI description, pasted or by address.\n\nUsed by: web Settings > Integrations > Connect.",
         "operationId": "apps_integrations_views_sources_post_openapi",
         "parameters": [],
         "requestBody": {
@@ -29091,6 +29267,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}": {
       "delete": {
+        "description": "Remove a connected system. ``force`` removes it even while agents use its tools.\n\nUsed by: web Settings > Integrations > Sources & tools.",
         "operationId": "apps_integrations_views_sources_delete_source",
         "parameters": [
           {
@@ -29130,6 +29307,7 @@
         ]
       },
       "get": {
+        "description": "One connected system.\n\nUsed by: no app calls it yet; the console reads the list.",
         "operationId": "apps_integrations_views_sources_get_source",
         "parameters": [
           {
@@ -29168,6 +29346,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/credentials": {
       "post": {
+        "description": "Replace the saved secret for a connected system.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_integrations_views_sources_post_credentials",
         "parameters": [
           {
@@ -29216,6 +29395,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/propose": {
       "post": {
+        "description": "Find the tools in a newly connected system, for someone to review.\n\nUsed by: web Settings > Integrations > Sources & tools.",
         "operationId": "apps_integrations_views_sources_post_propose",
         "parameters": [
           {
@@ -29258,6 +29438,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/rediscover": {
       "post": {
+        "description": "Look for tools again after the system changed.\n\nUsed by: web Settings > Integrations > Sources & tools.",
         "operationId": "apps_integrations_views_sources_post_rediscover",
         "parameters": [
           {
@@ -29300,6 +29481,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/test": {
       "post": {
+        "description": "Check that a connection works.\n\nUsed by: web Settings > Integrations > Sources & tools; mobile Home, Retry.",
         "operationId": "apps_integrations_views_sources_post_test",
         "parameters": [
           {
@@ -29338,6 +29520,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/tools": {
       "get": {
+        "description": "The tools found in a connected system.\n\nUsed by: web Settings > Integrations > Sources & tools, and Agent Studio > What\nit can do.",
         "operationId": "apps_integrations_views_sources_list_source_tools",
         "parameters": [
           {
@@ -29399,6 +29582,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/tools/{tool_id}": {
       "patch": {
+        "description": "Change how a tool is named and described, and how carefully it is guarded.\n\nUsed by: web Settings > Integrations > Sources & tools, tool list and wording\ndialog.",
         "operationId": "apps_integrations_views_sources_patch_tool",
         "parameters": [
           {
@@ -29457,6 +29641,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/tools/{tool_id}/accept": {
       "post": {
+        "description": "Allow agents to use a tool.\n\nUsed by: web Settings > Integrations > Sources & tools.",
         "operationId": "apps_integrations_views_sources_post_accept",
         "parameters": [
           {
@@ -29505,6 +29690,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/tools/{tool_id}/disable": {
       "post": {
+        "description": "Stop agents using a tool.\n\nUsed by: web Settings > Integrations > Sources & tools.",
         "operationId": "apps_integrations_views_sources_post_disable",
         "parameters": [
           {
@@ -29553,6 +29739,7 @@
     },
     "/api/v1/{organisation_id}/integrations/sources/{source_id}/tools/{tool_id}/suggest-wording": {
       "post": {
+        "description": "Suggest a clearer name and summary for a tool. Saves nothing.\n\nUsed by: web Settings > Integrations > Sources & tools, wording dialog.",
         "operationId": "apps_integrations_views_sources_post_suggest_wording",
         "parameters": [
           {
@@ -29601,7 +29788,7 @@
     },
     "/api/v1/{organisation_id}/integrations/tool-labels": {
       "get": {
-        "description": "Names people see in call history. Any signed-in member may read them.",
+        "description": "Names people see in call history. Any signed-in member may read them.\n\nUsed by: web conversation page, desk and Agent Studio.",
         "operationId": "apps_integrations_views_sources_list_tool_labels",
         "parameters": [],
         "responses": {
@@ -29633,7 +29820,7 @@
     },
     "/api/v1/{organisation_id}/interactions": {
       "get": {
-        "description": "`view`: all (default), mine (assigned to the caller), escalated, simulations.\n`q` searches the customer's name, reference or exact phone.",
+        "description": "`view`: all (default), mine (assigned to the caller), escalated, simulations.\n`q` searches the customer's name, reference or exact phone.\n\nUsed by: web Conversations (/app/interactions), Overview and the customer page;\nmobile Conversations; also the public API, with an API key.",
         "operationId": "apps_interactions_views_interactions_list_interactions",
         "parameters": [
           {
@@ -29766,7 +29953,7 @@
     },
     "/api/v1/{organisation_id}/interactions/export": {
       "get": {
-        "description": "Export interactions as JSON or CSV (org-scoped).",
+        "description": "Export interactions as JSON or CSV (org-scoped).\n\nUsed by: web Reports, Export; also the public API, with an API key.",
         "operationId": "apps_interactions_views_interactions_export_interactions",
         "parameters": [
           {
@@ -29846,7 +30033,7 @@
     },
     "/api/v1/{organisation_id}/interactions/quality": {
       "get": {
-        "description": "Reviewers see all evaluations; others see the ones they handled.",
+        "description": "Reviewers see all evaluations; others see the ones they handled.\n\nUsed by: web QA Studio (/app/supervisor/qa-studio) and the conversation page;\nmobile Quality and the conversation page.",
         "operationId": "apps_interactions_views_interactions_list_quality",
         "parameters": [
           {
@@ -29931,6 +30118,7 @@
     },
     "/api/v1/{organisation_id}/interactions/quality/{evaluation_id}": {
       "get": {
+        "description": "One quality review: scores, evidence, notes and the agent's response.\n\nUsed by: web review page (/app/supervisor/qa-studio/[id]); mobile review page.",
         "operationId": "apps_interactions_views_interactions_get_quality",
         "parameters": [
           {
@@ -29969,6 +30157,7 @@
     },
     "/api/v1/{organisation_id}/interactions/quality/{evaluation_id}/ack": {
       "post": {
+        "description": "The agent's answer to their review: accept it or dispute it, with a note.\n\nUsed by: web review page and conversation page; mobile review page.",
         "operationId": "apps_interactions_views_interactions_acknowledge_quality",
         "parameters": [
           {
@@ -30017,6 +30206,7 @@
     },
     "/api/v1/{organisation_id}/interactions/quality/{evaluation_id}/notes": {
       "post": {
+        "description": "Add a reviewer's note to a quality review.\n\nUsed by: web review page and conversation page; mobile review page.",
         "operationId": "apps_interactions_views_interactions_add_quality_note",
         "parameters": [
           {
@@ -30065,6 +30255,7 @@
     },
     "/api/v1/{organisation_id}/interactions/quality/{evaluation_id}/retry": {
       "post": {
+        "description": "Grade a conversation again after grading failed.\n\nUsed by: no app screen yet.",
         "operationId": "apps_interactions_views_interactions_retry_quality",
         "parameters": [
           {
@@ -30103,6 +30294,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}": {
       "get": {
+        "description": "One conversation with its status, people and channel.\n\nUsed by: web conversation page (/app/interactions/[id]), Approvals and the desk;\nmobile conversation page; also the public API, with an API key.",
         "operationId": "apps_interactions_views_interactions_get_interaction",
         "parameters": [
           {
@@ -30141,6 +30333,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/assignments/{assignment_id}/accept": {
       "post": {
+        "description": "Accept an assignment by conversation.\n\nThe desk uses ``/workspace/offers`` instead.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_interactions_views_interactions_accept_interaction_assignment",
         "parameters": [
           {
@@ -30191,6 +30384,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/assignments/{assignment_id}/reject": {
       "post": {
+        "description": "Decline an assignment by conversation.\n\nThe desk uses ``/workspace/offers`` instead.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_interactions_views_interactions_reject_interaction_assignment",
         "parameters": [
           {
@@ -30251,7 +30445,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/attachments": {
       "post": {
-        "description": "Upload a photo (JPEG/PNG, 5 MB) or PDF (16 MB) to send in this conversation.",
+        "description": "Upload a photo (JPEG/PNG, 5 MB) or PDF (16 MB) to send in this conversation.\n\nUsed by: mobile conversation thread.",
         "operationId": "apps_agents_views_desk_channels_post_attachment",
         "parameters": [
           {
@@ -30311,7 +30505,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/attachments/{asset_id}": {
       "get": {
-        "description": "A 5-minute link to one attachment; never cached.",
+        "description": "A 5-minute link to one attachment; never cached.\n\nUsed by: mobile conversation thread.",
         "operationId": "apps_agents_views_desk_channels_get_attachment",
         "parameters": [
           {
@@ -30360,6 +30554,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/conversation": {
       "get": {
+        "description": "The messages in a conversation, for the person handling it.\n\nUsed by: web Omnichannel; mobile conversation thread.",
         "operationId": "apps_agents_views_desk_channels_get_conversation",
         "parameters": [
           {
@@ -30398,6 +30593,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/disposition": {
       "post": {
+        "description": "Set a conversation's outcome without finishing it.\n\nThe apps use the desk's wrap-up instead.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_interactions_views_interactions_post_disposition",
         "parameters": [
           {
@@ -30448,6 +30644,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/hold": {
       "post": {
+        "description": "Put the customer on hold.\n\nUsed by: mobile call screen.",
         "operationId": "apps_agents_views_calls_post_hold",
         "parameters": [
           {
@@ -30486,6 +30683,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/interventions": {
       "get": {
+        "description": "The supervisors on a conversation now.\n\nUsed by: no app calls it yet; the apps follow live updates.",
         "operationId": "apps_agents_views_interventions_list_interventions",
         "parameters": [
           {
@@ -30526,6 +30724,7 @@
         ]
       },
       "post": {
+        "description": "Join a live conversation as a supervisor: listen, coach the agent, or speak to\neveryone.\n\nUsed by: web Floor, conversation page and Intervene; mobile Floor.",
         "operationId": "apps_agents_views_interventions_post_intervention",
         "parameters": [
           {
@@ -30574,6 +30773,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/messages": {
       "post": {
+        "description": "Send the customer a message or approved template, with an uploaded file if there\nis one. The idempotency key stops a retry sending it twice.\n\nUsed by: web Omnichannel, message box; mobile conversation thread.",
         "operationId": "apps_agents_views_desk_channels_post_message",
         "parameters": [
           {
@@ -30622,6 +30822,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/recordings": {
       "get": {
+        "description": "The recordings of a conversation, without their audio links.\n\nUsed by: web conversation page and QA review page; mobile conversation page;\nalso the public API, with an API key.",
         "operationId": "apps_interactions_views_interactions_get_interaction_recordings",
         "parameters": [
           {
@@ -30683,6 +30884,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/recordings/{recording_id}/playback": {
       "get": {
+        "description": "A short-lived link to play one recording.\n\nUsed by: web conversation page and QA review page, Play; mobile conversation\npage; also the public API, with an API key.",
         "operationId": "apps_interactions_views_interactions_get_recording_playback",
         "parameters": [
           {
@@ -30731,6 +30933,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/resume": {
       "post": {
+        "description": "Take the customer off hold.\n\nUsed by: mobile call screen.",
         "operationId": "apps_agents_views_calls_post_resume",
         "parameters": [
           {
@@ -30769,6 +30972,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/summaries/{version}/review": {
       "post": {
+        "description": "Mark one version of the AI summary as reviewed.\n\nUsed by: no app screen yet.",
         "operationId": "apps_interactions_views_interactions_review_interaction_summary",
         "parameters": [
           {
@@ -30818,6 +31022,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/summary": {
       "get": {
+        "description": "The AI summary of a conversation.\n\nUsed by: web conversation page and Approvals; mobile conversation page and\nWrap-up; also the public API, with an API key.",
         "operationId": "apps_interactions_views_interactions_get_interaction_summary",
         "parameters": [
           {
@@ -30856,6 +31061,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/takeover": {
       "post": {
+        "description": "Take a conversation over from the AI agent or a colleague.\n\nUsed by: mobile Floor.",
         "operationId": "apps_agents_views_interventions_post_takeover",
         "parameters": [
           {
@@ -30894,7 +31100,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/timeline": {
       "get": {
-        "description": "Lifecycle, AI steps, tools, people and events on one ordered axis (INS-30).",
+        "description": "Lifecycle, AI steps, tools, people and events on one ordered axis (INS-30).\n\nUsed by: web conversation page and Intervene; mobile conversation page; also the\npublic API, with an API key.",
         "operationId": "apps_interactions_views_interactions_get_interaction_timeline",
         "parameters": [
           {
@@ -30933,6 +31139,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/tools": {
       "get": {
+        "description": "What the AI agent did in a conversation: each tool, its result and how long it\ntook.\n\nUsed by: web conversation page; mobile conversation page; also the public API,\nwith an API key.",
         "operationId": "apps_interactions_views_interactions_get_interaction_tools",
         "parameters": [
           {
@@ -30994,6 +31201,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/transcripts": {
       "get": {
+        "description": "The transcripts of a conversation.\n\nUsed by: web conversation page and QA review page; mobile conversation page;\nalso the public API, with an API key.",
         "operationId": "apps_interactions_views_interactions_get_interaction_transcripts",
         "parameters": [
           {
@@ -31055,6 +31263,7 @@
     },
     "/api/v1/{organisation_id}/interactions/{interaction_id}/transfer": {
       "post": {
+        "description": "Move a conversation to another queue, with a note for the next person.\n\nUsed by: web Omnichannel and Intervene, Transfer dialog; mobile Desk and call\nscreen.",
         "operationId": "apps_interactions_views_interactions_post_transfer",
         "parameters": [
           {
@@ -31105,6 +31314,7 @@
     },
     "/api/v1/{organisation_id}/internal/actions/execute": {
       "post": {
+        "description": "Approval step 3: run the approved action, once.\n\nUsed by: the Temporal worker's high-risk action workflow.",
         "operationId": "apps_actions_views_internal_post_execute",
         "parameters": [],
         "requestBody": {
@@ -31144,6 +31354,7 @@
     },
     "/api/v1/{organisation_id}/internal/actions/open": {
       "post": {
+        "description": "Approval step 2: open the approvals and tell the approvers.\n\nUsed by: the Temporal worker. The request then shows in Approvals.",
         "operationId": "apps_actions_views_internal_post_open",
         "parameters": [],
         "requestBody": {
@@ -31183,6 +31394,7 @@
     },
     "/api/v1/{organisation_id}/internal/actions/reconcile": {
       "post": {
+        "description": "Find out what happened when a run ended without a clear answer, instead of\nrunning it again.\n\nUsed by: the Temporal worker's high-risk action workflow.",
         "operationId": "apps_actions_views_internal_post_reconcile",
         "parameters": [],
         "requestBody": {
@@ -31222,6 +31434,7 @@
     },
     "/api/v1/{organisation_id}/internal/actions/reject": {
       "post": {
+        "description": "Close a request that was rejected or ran out of time.\n\nUsed by: the Temporal worker's high-risk action workflow.",
         "operationId": "apps_actions_views_internal_post_reject",
         "parameters": [],
         "requestBody": {
@@ -31261,6 +31474,7 @@
     },
     "/api/v1/{organisation_id}/internal/actions/validate": {
       "post": {
+        "description": "Approval step 1: check the request against its rule, including whether the\ncustomer is verified.\n\nUsed by: the Temporal worker's high-risk action workflow.",
         "operationId": "apps_actions_views_internal_post_validate",
         "parameters": [],
         "requestBody": {
@@ -31300,7 +31514,7 @@
     },
     "/api/v1/{organisation_id}/internal/assistant/index": {
       "post": {
-        "description": "Index a conversation once post-call enrichment is done (ASK-CI-31).",
+        "description": "Index a conversation once post-call enrichment is done (ASK-CI-31).\n\nUsed by: the Temporal worker, after the post-call steps.",
         "operationId": "apps_assistant_views_internal_index",
         "parameters": [],
         "requestBody": {
@@ -31340,7 +31554,7 @@
     },
     "/api/v1/{organisation_id}/internal/assistant/insights/build": {
       "post": {
-        "description": "Build one organisation's digest for one day (ASK-DI-01).",
+        "description": "Build one organisation's digest for one day (ASK-DI-01).\n\nUsed by: the Temporal worker, once a day.",
         "operationId": "apps_assistant_views_internal_insight_build",
         "parameters": [],
         "requestBody": {
@@ -31380,6 +31594,7 @@
     },
     "/api/v1/{organisation_id}/internal/assistant/insights/deliver": {
       "post": {
+        "description": "Send a day's digest to the people who chose to get it.\n\nUsed by: the Temporal worker, after the digest is built.",
         "operationId": "apps_assistant_views_internal_insight_deliver",
         "parameters": [],
         "requestBody": {
@@ -31419,6 +31634,7 @@
     },
     "/api/v1/{organisation_id}/internal/assistant/plans/finish": {
       "post": {
+        "description": "Close a plan once its last step has run, and work out its final status.\n\nUsed by: the Temporal worker. Shown on the plan card in Ask Kora.",
         "operationId": "apps_assistant_views_internal_plan_finish",
         "parameters": [],
         "requestBody": {
@@ -31458,7 +31674,7 @@
     },
     "/api/v1/{organisation_id}/internal/assistant/plans/outline": {
       "post": {
-        "description": "The steps an approved plan runs, in order (ASK-PLAN-20).",
+        "description": "The steps an approved plan runs, in order (ASK-PLAN-20).\n\nUsed by: the Temporal worker's plan workflow.",
         "operationId": "apps_assistant_views_internal_plan_outline",
         "parameters": [],
         "requestBody": {
@@ -31498,6 +31714,7 @@
     },
     "/api/v1/{organisation_id}/internal/assistant/plans/run-step": {
       "post": {
+        "description": "Run one step of an approved plan.\n\nUsed by: the Temporal worker. Progress shows on the plan card in Ask Kora.",
         "operationId": "apps_assistant_views_internal_plan_run_step",
         "parameters": [],
         "requestBody": {
@@ -31537,6 +31754,7 @@
     },
     "/api/v1/{organisation_id}/internal/interactions": {
       "post": {
+        "description": "Open a conversation record for work that began outside the console.\n\nUsed by: services with a service token. Nothing in this repository calls it now.",
         "operationId": "apps_interactions_views_internal_create_interaction",
         "parameters": [],
         "requestBody": {
@@ -31574,6 +31792,7 @@
     },
     "/api/v1/{organisation_id}/internal/interactions/{interaction_id}/events": {
       "post": {
+        "description": "Add an event to a conversation's history.\n\nUsed by: services with a service token. Nothing in this repository calls it now.",
         "operationId": "apps_interactions_views_internal_post_event",
         "parameters": [
           {
@@ -31622,6 +31841,7 @@
     },
     "/api/v1/{organisation_id}/internal/interactions/{interaction_id}/status": {
       "patch": {
+        "description": "Move a conversation to its next status.\n\nA change the lifecycle doesn't allow is refused.\n\nUsed by: services with a service token. Nothing in this repository calls it now.",
         "operationId": "apps_interactions_views_internal_patch_status",
         "parameters": [
           {
@@ -31670,6 +31890,7 @@
     },
     "/api/v1/{organisation_id}/internal/messaging/close": {
       "post": {
+        "description": "End a messaging conversation, such as one that went quiet.\n\nUsed by: the Temporal worker's messaging workflow.",
         "operationId": "apps_messaging_views_internal_close",
         "parameters": [],
         "requestBody": {
@@ -31709,6 +31930,7 @@
     },
     "/api/v1/{organisation_id}/internal/messaging/offer": {
       "post": {
+        "description": "Offer a waiting conversation to the people who can take it.\n\nUsed by: the Temporal worker. The offer shows in Omnichannel and the mobile\nDesk.",
         "operationId": "apps_messaging_views_internal_offer_to_people",
         "parameters": [],
         "requestBody": {
@@ -31748,6 +31970,7 @@
     },
     "/api/v1/{organisation_id}/internal/messaging/turn": {
       "post": {
+        "description": "Write and send the AI agent's reply to a customer's message.\n\nThe turn key stops a retry answering twice.\n\nUsed by: the Temporal worker's messaging workflow. Shown in Omnichannel.",
         "operationId": "apps_messaging_views_internal_answer_customer",
         "parameters": [],
         "requestBody": {
@@ -31787,6 +32010,7 @@
     },
     "/api/v1/{organisation_id}/internal/messaging/turn-failed": {
       "post": {
+        "description": "Apologise and hand over when the AI agent couldn't answer after several tries.\n\nUsed by: the Temporal worker's messaging workflow.",
         "operationId": "apps_messaging_views_internal_give_up_turn",
         "parameters": [],
         "requestBody": {
@@ -31826,6 +32050,7 @@
     },
     "/api/v1/{organisation_id}/internal/notifications/dispatch": {
       "post": {
+        "description": "Deliver one saved notification by email, SMS or push.\n\nA provider failure is returned as an error, so the workflow tries again.\n\nUsed by: the Temporal worker's notification workflow.",
         "operationId": "apps_notifications_views_internal_dispatch_inbox",
         "parameters": [],
         "requestBody": {
@@ -31865,6 +32090,7 @@
     },
     "/api/v1/{organisation_id}/internal/postcall/deep": {
       "post": {
+        "description": "Post-call step 4: pull out intents, commitments and follow-ups, when the agent\nasks for them.\n\nUsed by: the Temporal worker. Shown on the conversation page.",
         "operationId": "apps_interactions_views_postcall_deep",
         "parameters": [],
         "requestBody": {
@@ -31904,6 +32130,7 @@
     },
     "/api/v1/{organisation_id}/internal/postcall/extract": {
       "post": {
+        "description": "Post-call step 2: write the summary and wrap-up details.\n\nA simple rule-based summary is stored when no model is available.\n\nUsed by: the Temporal worker. Shown on the conversation page.",
         "operationId": "apps_interactions_views_postcall_extract",
         "parameters": [],
         "requestBody": {
@@ -31943,6 +32170,7 @@
     },
     "/api/v1/{organisation_id}/internal/postcall/finalize": {
       "post": {
+        "description": "Last post-call step: mark the work done and announce it.\n\nUsed by: the Temporal worker's post-call workflow.",
         "operationId": "apps_interactions_views_postcall_finalize",
         "parameters": [],
         "requestBody": {
@@ -31982,6 +32210,7 @@
     },
     "/api/v1/{organisation_id}/internal/postcall/qa": {
       "post": {
+        "description": "Post-call step 5: grade the conversation for quality.\n\nUsed by: the Temporal worker. Shown in QA Studio (/app/supervisor/qa-studio).",
         "operationId": "apps_interactions_views_postcall_qa",
         "parameters": [],
         "requestBody": {
@@ -32021,6 +32250,7 @@
     },
     "/api/v1/{organisation_id}/internal/postcall/redact": {
       "post": {
+        "description": "Post-call step 1: remove personal details from the transcript before any model\nreads it.\n\nUsed by: the Temporal worker's post-call workflow.",
         "operationId": "apps_interactions_views_postcall_redact",
         "parameters": [],
         "requestBody": {
@@ -32060,6 +32290,7 @@
     },
     "/api/v1/{organisation_id}/internal/postcall/summary-ready": {
       "post": {
+        "description": "Post-call step 3: tell open screens the summary is ready.\n\nUsed by: the Temporal worker. The mobile and web wrap-up screens fill in when it\nruns.",
         "operationId": "apps_interactions_views_postcall_summary_ready",
         "parameters": [],
         "requestBody": {
@@ -32099,6 +32330,7 @@
     },
     "/api/v1/{organisation_id}/internal/routing/escalate": {
       "post": {
+        "description": "Hand a live call to a queue, with the reason and a summary for the person who\ntakes it.\n\nUsed by: the voice worker. The offer shows in Omnichannel and the mobile Desk.",
         "operationId": "apps_routing_views_internal_escalate",
         "parameters": [],
         "requestBody": {
@@ -32136,6 +32368,7 @@
     },
     "/api/v1/{organisation_id}/internal/temporal/workflows/{workflow_id}/cancel": {
       "post": {
+        "description": "Ask a running workflow to stop.\n\nUsed by: our operators; no app screen.",
         "operationId": "apps_interactions_views_temporal_post_cancel",
         "parameters": [
           {
@@ -32175,6 +32408,7 @@
     },
     "/api/v1/{organisation_id}/internal/temporal/workflows/{workflow_id}/query/{name}": {
       "get": {
+        "description": "Read the state of a running workflow without changing it.\n\nUsed by: our operators; no app screen.",
         "operationId": "apps_interactions_views_temporal_get_query",
         "parameters": [
           {
@@ -32223,6 +32457,7 @@
     },
     "/api/v1/{organisation_id}/internal/temporal/workflows/{workflow_id}/signal/{name}": {
       "post": {
+        "description": "Send a signal to one of the organisation's running workflows.\n\nApproval signals are refused, because decisions must go through the approvals\nroutes.\n\nUsed by: our operators, for repairing a stuck workflow; no app screen.",
         "operationId": "apps_interactions_views_temporal_post_signal",
         "parameters": [
           {
@@ -32281,6 +32516,7 @@
     },
     "/api/v1/{organisation_id}/internal/temporal/workflows/{workflow_id}/update/{name}": {
       "post": {
+        "description": "Send an update to a running workflow and wait for its answer.\n\nUsed by: our operators; no app screen.",
         "operationId": "apps_interactions_views_temporal_post_update",
         "parameters": [
           {
@@ -32339,6 +32575,7 @@
     },
     "/api/v1/{organisation_id}/internal/tools/execute": {
       "post": {
+        "description": "Run a tool in a customer's own system for a live call.\n\nSecrets stay on the server and never reach the worker.\n\nUsed by: nothing in this repository now. The voice worker runs tools through\n``/internal/voice/tools/run``.",
         "operationId": "apps_integrations_views_internal_post_execute",
         "parameters": [],
         "requestBody": {
@@ -32379,6 +32616,7 @@
     },
     "/api/v1/{organisation_id}/internal/tools/verify_identity": {
       "post": {
+        "description": "Check the caller's identity through a customer's own system, before private\ndetails are shared.\n\nUsed by: nothing in this repository now. The voice worker uses\n``/internal/voice/tools/verify-identity``.",
         "operationId": "apps_integrations_views_internal_post_verify_identity",
         "parameters": [],
         "requestBody": {
@@ -32419,6 +32657,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/handoffs": {
       "post": {
+        "description": "Ask for a person to take over the call.\n\nUsed by: nothing in this repository now. The voice worker hands over through\n``/internal/routing/escalate``.",
         "operationId": "apps_voice_agents_views_internal_create_handoff",
         "parameters": [],
         "requestBody": {
@@ -32456,7 +32695,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/call-outcome": {
       "post": {
-        "description": "What happened on a call that a person placed themselves.",
+        "description": "What happened on a call that a person placed themselves.\n\nUsed by: the voice worker, on calls started from the direct call dock.",
         "operationId": "apps_voice_agents_views_internal_call_outcome",
         "parameters": [
           {
@@ -32507,7 +32746,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/dial-outcome": {
       "post": {
-        "description": "The agent reporting whether the number it dialled answered.",
+        "description": "The agent reporting whether the number it dialled answered.\n\nUsed by: the voice worker, on outbound calls.",
         "operationId": "apps_voice_agents_views_internal_dial_outcome",
         "parameters": [
           {
@@ -32558,6 +32797,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/end": {
       "post": {
+        "description": "Close the call's record with the reason it ended, which starts the post-call\nwork.\n\nUsed by: the voice worker, when a call finishes.",
         "operationId": "apps_voice_agents_views_internal_end_session",
         "parameters": [
           {
@@ -32606,6 +32846,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/events": {
       "post": {
+        "description": "Add an event to the call's history.\n\nUsed by: the voice worker, during a call. Shown on the conversation timeline\n(/app/interactions/[id]).",
         "operationId": "apps_voice_agents_views_internal_record_event",
         "parameters": [
           {
@@ -32656,7 +32897,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/hangup": {
       "post": {
-        "description": "End the media of this call, including any provider leg.",
+        "description": "End the media of this call, including any provider leg.\n\nUsed by: the voice worker, when the agent ends the call.",
         "operationId": "apps_voice_agents_views_internal_hang_up_session",
         "parameters": [
           {
@@ -32697,7 +32938,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/lines": {
       "post": {
-        "description": "A line said on the call, for whoever watches it live (AK06).",
+        "description": "A line said on the call, for whoever watches it live (AK06).\n\nUsed by: the voice worker. Shown live on the supervisor floor and Intervene\nscreens.",
         "operationId": "apps_voice_agents_views_internal_record_live_line",
         "parameters": [
           {
@@ -32748,7 +32989,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/sessions/{voice_session_id}/start-egress": {
       "post": {
-        "description": "Start recording after disclosure (disclosure-first policy).",
+        "description": "Start recording after disclosure (disclosure-first policy).\n\nUsed by: the voice worker, once the recording notice has been played.",
         "operationId": "apps_voice_agents_views_internal_start_session_egress",
         "parameters": [
           {
@@ -32789,6 +33030,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/tools/knowledge": {
       "post": {
+        "description": "Search the agent's approved knowledge during a call.\n\nUsed by: the voice worker, when the agent looks something up.",
         "operationId": "apps_voice_agents_views_internal_tool_knowledge",
         "parameters": [],
         "requestBody": {
@@ -32826,6 +33068,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/tools/run": {
       "post": {
+        "description": "Run any other tool the agent is allowed to use, once per idempotency key.\n\nUsed by: the voice worker, during a call.",
         "operationId": "apps_voice_agents_views_internal_run_voice_tool",
         "parameters": [],
         "requestBody": {
@@ -32865,6 +33108,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/tools/support-cases": {
       "post": {
+        "description": "Look up the caller's support cases. Creating a case here is refused.\n\nUsed by: the voice worker, during a call.",
         "operationId": "apps_voice_agents_views_internal_tool_support_cases",
         "parameters": [],
         "requestBody": {
@@ -32902,6 +33146,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/tools/verify-identity": {
       "post": {
+        "description": "Check who the caller is before private details are shared.\n\nUsed by: the voice worker, during a call.",
         "operationId": "apps_voice_agents_views_internal_tool_verify_identity",
         "parameters": [],
         "requestBody": {
@@ -32939,6 +33184,7 @@
     },
     "/api/v1/{organisation_id}/internal/voice/triage": {
       "post": {
+        "description": "Decide whether what the caller just said needs a person or a specialist.\n\nUsed by: the voice worker, after a caller turn.",
         "operationId": "apps_voice_agents_views_internal_triage_turn",
         "parameters": [],
         "requestBody": {
@@ -32976,6 +33222,7 @@
     },
     "/api/v1/{organisation_id}/internal/workflows/node": {
       "post": {
+        "description": "Run one workflow step and say which step comes next.\n\nUsed by: the Temporal worker's workflow runner. Progress shows on the Runs page.",
         "operationId": "apps_workflows_views_internal_post_node",
         "parameters": [],
         "requestBody": {
@@ -33015,6 +33262,7 @@
     },
     "/api/v1/{organisation_id}/interventions/{intervention_id}": {
       "delete": {
+        "description": "Leave the conversation.\n\nUsed by: web intervention dock and Intervene; mobile call screens.",
         "operationId": "apps_agents_views_interventions_delete_intervention",
         "parameters": [
           {
@@ -33051,6 +33299,7 @@
         ]
       },
       "patch": {
+        "description": "Switch between listening, coaching and speaking without leaving.\n\nUsed by: web intervention dock on every /app page; mobile Intervention.",
         "operationId": "apps_agents_views_interventions_patch_intervention",
         "parameters": [
           {
@@ -33099,6 +33348,7 @@
     },
     "/api/v1/{organisation_id}/interventions/{intervention_id}/sync": {
       "post": {
+        "description": "Apply who can hear the supervisor again, once their browser or phone has joined\nwith its microphone.\n\nUsed by: web intervention dock; mobile Intervention.",
         "operationId": "apps_agents_views_interventions_post_sync",
         "parameters": [
           {
@@ -33137,6 +33387,7 @@
     },
     "/api/v1/{organisation_id}/me/preferences": {
       "get": {
+        "description": "How the person likes their desk laid out.\n\nUsed by: web Profile and Omnichannel.",
         "operationId": "apps_agents_views_desk_channels_get_preferences",
         "parameters": [],
         "responses": {
@@ -33164,6 +33415,7 @@
         ]
       },
       "put": {
+        "description": "Save how the person likes their desk laid out.\n\nUsed by: web Profile and Omnichannel.",
         "operationId": "apps_agents_views_desk_channels_put_preferences",
         "parameters": [],
         "requestBody": {
@@ -33203,6 +33455,7 @@
     },
     "/api/v1/{organisation_id}/messaging/channels": {
       "get": {
+        "description": "The organisation's messaging channels.\n\nUsed by: web Settings > Messaging, Settings and Overview.",
         "operationId": "apps_messaging_views_channels_list_channels",
         "parameters": [
           {
@@ -33254,6 +33507,7 @@
     },
     "/api/v1/{organisation_id}/messaging/channels/connect/generic": {
       "post": {
+        "description": "Connect any other messaging provider by webhook.\n\nUsed by: web Settings > Messaging.",
         "operationId": "apps_messaging_views_channels_connect_generic",
         "parameters": [],
         "requestBody": {
@@ -33291,6 +33545,7 @@
     },
     "/api/v1/{organisation_id}/messaging/channels/connect/meta": {
       "post": {
+        "description": "Connect a WhatsApp number for messages through Meta.\n\nUsed by: web Settings > Messaging.",
         "operationId": "apps_messaging_views_channels_connect_meta",
         "parameters": [],
         "requestBody": {
@@ -33328,6 +33583,7 @@
     },
     "/api/v1/{organisation_id}/messaging/channels/{channel_id}/disable": {
       "post": {
+        "description": "Turn off a messaging channel, so it stops sending and receiving.\n\nUsed by: web Settings > Messaging.",
         "operationId": "apps_messaging_views_channels_disable_channel",
         "parameters": [
           {
@@ -33366,7 +33622,7 @@
     },
     "/api/v1/{organisation_id}/messaging/channels/{channel_id}/orchestration": {
       "patch": {
-        "description": "Choose what answers this channel: a workflow or an agent.",
+        "description": "Choose what answers this channel: a workflow or an agent.\n\nUsed by: web Settings > Messaging.",
         "operationId": "apps_messaging_views_channels_patch_channel_orchestration",
         "parameters": [
           {
@@ -33415,6 +33671,7 @@
     },
     "/api/v1/{organisation_id}/messaging/channels/{channel_id}/templates": {
       "get": {
+        "description": "A channel's message templates.\n\nUsed by: no app screen yet.",
         "operationId": "apps_messaging_views_channels_list_templates",
         "parameters": [
           {
@@ -33455,6 +33712,7 @@
         ]
       },
       "post": {
+        "description": "Add a message template to a channel.\n\nUsed by: no app screen yet.",
         "operationId": "apps_messaging_views_channels_create_template",
         "parameters": [
           {
@@ -33503,6 +33761,7 @@
     },
     "/api/v1/{organisation_id}/messaging/interactions/{interaction_id}/messages": {
       "get": {
+        "description": "The messages in a conversation.\n\nThe apps read ``/interactions/{id}/conversation`` instead.\n\nUsed by: no app calls it now.",
         "operationId": "apps_messaging_views_channels_list_messages",
         "parameters": [
           {
@@ -33564,7 +33823,7 @@
     },
     "/api/v1/{organisation_id}/mobile/home": {
       "get": {
-        "description": "Owner and admin Home in one small response.",
+        "description": "Owner and admin Home in one small response.\n\nUsed by: mobile Home.",
         "operationId": "apps_mobile_views_get_home",
         "parameters": [
           {
@@ -33608,6 +33867,7 @@
     },
     "/api/v1/{organisation_id}/mobile/reports": {
       "get": {
+        "description": "A period's results in one small response.\n\nUsed by: mobile Reports.",
         "operationId": "apps_mobile_views_get_reports",
         "parameters": [
           {
@@ -33651,7 +33911,7 @@
     },
     "/api/v1/{organisation_id}/mobile/widgets/summary": {
       "get": {
-        "description": "What a home-screen widget shows. Each kind checks its own permission.",
+        "description": "What a home-screen widget shows. Each kind checks its own permission.\n\nUsed by: mobile home-screen widgets, Home and Floor.",
         "operationId": "apps_mobile_views_get_widget_summary",
         "parameters": [
           {
@@ -33711,6 +33971,7 @@
     },
     "/api/v1/{organisation_id}/notifications": {
       "get": {
+        "description": "The signed-in person's notifications, newest first.\n\nUsed by: web Notifications (/app/notifications) and the bell menu; mobile\nAlerts.",
         "operationId": "apps_notifications_views_inbox_list_notifications",
         "parameters": [
           {
@@ -33762,6 +34023,7 @@
     },
     "/api/v1/{organisation_id}/notifications/preferences": {
       "get": {
+        "description": "Which notifications the person gets, and how.\n\nUsed by: web Settings > Security, Notifications; mobile Settings >\nNotifications.",
         "operationId": "apps_notifications_views_inbox_get_preferences",
         "parameters": [],
         "responses": {
@@ -33787,6 +34049,7 @@
         ]
       },
       "put": {
+        "description": "Save which notifications the person gets, and how.\n\nUsed by: web Settings > Security, Notifications; mobile Settings >\nNotifications.",
         "operationId": "apps_notifications_views_inbox_put_preferences",
         "parameters": [],
         "requestBody": {
@@ -33824,7 +34087,7 @@
     },
     "/api/v1/{organisation_id}/notifications/read-all": {
       "post": {
-        "description": "Mark every unread item of the signed-in user read; returns how many changed.",
+        "description": "Mark every unread item of the signed-in user read; returns how many changed.\n\nUsed by: web Notifications and the bell menu; mobile Alerts.",
         "operationId": "apps_notifications_views_inbox_mark_all_read",
         "parameters": [],
         "responses": {
@@ -33852,6 +34115,7 @@
     },
     "/api/v1/{organisation_id}/notifications/{item_id}/read": {
       "post": {
+        "description": "Mark one notification read.\n\nUsed by: web bell menu; mobile Alerts and push actions.",
         "operationId": "apps_notifications_views_inbox_mark_read",
         "parameters": [
           {
@@ -33890,6 +34154,7 @@
     },
     "/api/v1/{organisation_id}/onboarding/profile": {
       "get": {
+        "description": "The welcome answers, checklist state and sample data state for this\norganisation.\n\nUsed by: web Overview, Conversations, Reports and Settings > Organisation.",
         "operationId": "apps_activation_views_get_profile",
         "parameters": [],
         "responses": {
@@ -33915,6 +34180,7 @@
         ]
       },
       "post": {
+        "description": "Save the welcome answers, or hide the setup checklist.\n\nUsed by: web Overview, welcome and checklist.",
         "operationId": "apps_activation_views_post_profile",
         "parameters": [],
         "requestBody": {
@@ -33952,6 +34218,7 @@
     },
     "/api/v1/{organisation_id}/organisations/me": {
       "get": {
+        "description": "The current organisation's details and settings.\n\nUsed by: web on every signed-in page (session store) and Settings >\nOrganisation; mobile app start.",
         "operationId": "apps_identity_views_organisations_current_organisation",
         "parameters": [],
         "responses": {
@@ -33977,6 +34244,7 @@
         ]
       },
       "patch": {
+        "description": "Change the organisation's name and other details.\n\nUsed by: web Settings > Organisation.",
         "operationId": "apps_identity_views_organisations_update_organisation",
         "parameters": [],
         "requestBody": {
@@ -34014,6 +34282,7 @@
     },
     "/api/v1/{organisation_id}/organisations/me/users": {
       "get": {
+        "description": "Everyone in the organisation, including invitations not yet accepted.\n\nUsed by: web Overview, Settings and Settings > Team; mobile Team.",
         "operationId": "apps_identity_views_organisations_list_members",
         "parameters": [
           {
@@ -34065,6 +34334,7 @@
     },
     "/api/v1/{organisation_id}/organisations/me/users/invite": {
       "post": {
+        "description": "Invite a person to the organisation by email, with a role.\n\nOwners and managers only.\n\nUsed by: web Settings > Team; mobile Team.",
         "operationId": "apps_identity_views_organisations_invite_user",
         "parameters": [],
         "requestBody": {
@@ -34102,6 +34372,7 @@
     },
     "/api/v1/{organisation_id}/organisations/me/users/{membership_id}/invite/resend": {
       "post": {
+        "description": "Send a pending invitation again.\n\nUsed by: mobile Team.",
         "operationId": "apps_identity_views_organisations_resend_invite",
         "parameters": [
           {
@@ -34140,6 +34411,7 @@
     },
     "/api/v1/{organisation_id}/organisations/me/users/{membership_id}/suspend": {
       "patch": {
+        "description": "Suspend a member, which ends their access.\n\nUsed by: web Settings > Team; mobile Team.",
         "operationId": "apps_identity_views_organisations_suspend_user",
         "parameters": [
           {
@@ -34178,6 +34450,7 @@
     },
     "/api/v1/{organisation_id}/sample-data": {
       "delete": {
+        "description": "Remove the example conversations.\n\nUsed by: web Overview, Conversations, Reports and Settings > Organisation.",
         "operationId": "apps_activation_views_delete_sample_data",
         "parameters": [],
         "responses": {
@@ -34203,6 +34476,7 @@
         ]
       },
       "post": {
+        "description": "Fill the workspace with example conversations, so the screens aren't empty\nbefore real ones arrive.\n\nUsed by: web Overview, Conversations, Reports and Settings > Organisation.",
         "operationId": "apps_activation_views_post_sample_data",
         "parameters": [],
         "responses": {
@@ -34230,7 +34504,7 @@
     },
     "/api/v1/{organisation_id}/suite/agents": {
       "get": {
-        "description": "STUDIO-01 list columns that need studio data (draft, channels, suite).",
+        "description": "STUDIO-01 list columns that need studio data (draft, channels, suite).\n\nUsed by: web Voice agents (/app/designer/voice-agents).",
         "operationId": "apps_voice_agents_views_studio_agents_overview",
         "parameters": [],
         "responses": {
@@ -34263,6 +34537,7 @@
     },
     "/api/v1/{organisation_id}/suite/runs/{run_id}": {
       "get": {
+        "description": "One suite run, with the result of each scenario.\n\nUsed by: web Agent Studio > Try it > Suite.",
         "operationId": "apps_voice_agents_views_studio_get_suite_run",
         "parameters": [
           {
@@ -34303,6 +34578,7 @@
     },
     "/api/v1/{organisation_id}/suite/settings": {
       "get": {
+        "description": "Whether every scenario must pass before an agent can be published.\n\nUsed by: no app screen yet.",
         "operationId": "apps_voice_agents_views_studio_get_suite_settings",
         "parameters": [],
         "responses": {
@@ -34330,6 +34606,7 @@
         ]
       },
       "put": {
+        "description": "Choose whether every scenario must pass before an agent can be published.\n\nUsed by: no app screen yet.",
         "operationId": "apps_voice_agents_views_studio_put_suite_settings",
         "parameters": [],
         "requestBody": {
@@ -34369,6 +34646,7 @@
     },
     "/api/v1/{organisation_id}/support-cases": {
       "get": {
+        "description": "Support cases, by status or customer.\n\nUsed by: the public API, with an API key. No app screen; the console shows the\nsame records under Tickets.",
         "operationId": "apps_integrations_views_support_cases_list_cases",
         "parameters": [
           {
@@ -34457,6 +34735,7 @@
         ]
       },
       "post": {
+        "description": "Open a support case for a customer.\n\nUsed by: no app screen; the console raises tickets instead.",
         "operationId": "apps_integrations_views_support_cases_open_case",
         "parameters": [],
         "requestBody": {
@@ -34494,6 +34773,7 @@
     },
     "/api/v1/{organisation_id}/support-cases/{case_id}": {
       "get": {
+        "description": "One support case.\n\nUsed by: the public API, with an API key. No app screen; the console shows the\nsame records under Tickets.",
         "operationId": "apps_integrations_views_support_cases_get_case",
         "parameters": [
           {
@@ -34530,6 +34810,7 @@
         ]
       },
       "patch": {
+        "description": "Change a support case. Only the fields sent are changed.\n\nUsed by: no app screen; the console shows the same records under Tickets.",
         "operationId": "apps_integrations_views_support_cases_update_case",
         "parameters": [
           {
@@ -34578,6 +34859,7 @@
     },
     "/api/v1/{organisation_id}/telephony/config": {
       "get": {
+        "description": "Which kinds of calling this organisation can use, and the SIP address to give a\nprovider.\n\nUsed by: web Settings > Telephony.",
         "operationId": "apps_telephony_views_trunks_telephony_config",
         "parameters": [],
         "responses": {
@@ -34607,7 +34889,7 @@
     },
     "/api/v1/{organisation_id}/telephony/dids/{did_id}": {
       "patch": {
-        "description": "Set Simple (agent) and/or Orchestrated (workflow) binds.\nClearing workflow restores simple path.",
+        "description": "Set Simple (agent) and/or Orchestrated (workflow) binds.\nClearing workflow restores simple path.\n\nUsed by: web Settings > Telephony > Numbers.",
         "operationId": "apps_telephony_views_trunks_patch_did",
         "parameters": [
           {
@@ -34656,6 +34938,7 @@
     },
     "/api/v1/{organisation_id}/telephony/trunks": {
       "get": {
+        "description": "The organisation's phone connections and their numbers.\n\nUsed by: web Settings > Telephony, Settings and Overview.",
         "operationId": "apps_telephony_views_trunks_list_trunks",
         "parameters": [
           {
@@ -34705,6 +34988,7 @@
         ]
       },
       "post": {
+        "description": "Connect phone numbers over SIP from the organisation's own provider.\n\nUsed by: web Settings > Telephony > SIP trunk.",
         "operationId": "apps_telephony_views_trunks_post_trunk",
         "parameters": [],
         "requestBody": {
@@ -34742,6 +35026,7 @@
     },
     "/api/v1/{organisation_id}/telephony/trunks/{trunk_id}/dids": {
       "post": {
+        "description": "Add a number to a phone connection and choose what answers it.\n\nUsed by: no app calls it yet; the console adds numbers with the connection.",
         "operationId": "apps_telephony_views_trunks_post_did",
         "parameters": [
           {
@@ -34790,6 +35075,7 @@
     },
     "/api/v1/{organisation_id}/telephony/trunks/{trunk_id}/disable": {
       "post": {
+        "description": "Turn off a phone connection, so its numbers stop answering.\n\nUsed by: web Settings > Telephony.",
         "operationId": "apps_telephony_views_trunks_disable_trunk",
         "parameters": [
           {
@@ -34828,6 +35114,7 @@
     },
     "/api/v1/{organisation_id}/telephony/twilio/connect": {
       "post": {
+        "description": "Connect numbers from a Twilio account.\n\nUsed by: web Settings > Telephony > Twilio.",
         "operationId": "apps_telephony_views_trunks_connect_twilio",
         "parameters": [],
         "requestBody": {
@@ -34865,6 +35152,7 @@
     },
     "/api/v1/{organisation_id}/telephony/twilio/numbers": {
       "post": {
+        "description": "The numbers in a Twilio account, to choose from.\n\nA POST because it carries the account's token.\n\nUsed by: web Settings > Telephony > Twilio.",
         "operationId": "apps_telephony_views_trunks_list_twilio_numbers",
         "parameters": [],
         "requestBody": {
@@ -34906,6 +35194,7 @@
     },
     "/api/v1/{organisation_id}/telephony/whatsapp/connect": {
       "post": {
+        "description": "Connect a WhatsApp number for calls.\n\nUsed by: web Settings > Telephony > WhatsApp.",
         "operationId": "apps_telephony_views_trunks_connect_whatsapp",
         "parameters": [],
         "requestBody": {
@@ -34943,6 +35232,7 @@
     },
     "/api/v1/{organisation_id}/telephony/whatsapp/connections": {
       "get": {
+        "description": "The organisation's WhatsApp calling numbers.\n\nUsed by: web Settings > Telephony > WhatsApp.",
         "operationId": "apps_telephony_views_trunks_list_whatsapp_connections",
         "parameters": [
           {
@@ -34994,6 +35284,7 @@
     },
     "/api/v1/{organisation_id}/telephony/whatsapp/status": {
       "get": {
+        "description": "Whether WhatsApp calling is available on this deployment.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_telephony_views_trunks_whatsapp_status",
         "parameters": [],
         "responses": {
@@ -35021,6 +35312,7 @@
     },
     "/api/v1/{organisation_id}/ticket-types": {
       "get": {
+        "description": "The kinds of ticket people and agents can raise.\n\nUsed by: web Settings > Integrations > Help desk, and the ticket form on\nconversations, customers and the desk.",
         "operationId": "apps_tickets_views_ticket_types_list_types",
         "parameters": [],
         "responses": {
@@ -35050,6 +35342,7 @@
         ]
       },
       "post": {
+        "description": "Add a kind of ticket.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_ticket_types_add_type",
         "parameters": [],
         "requestBody": {
@@ -35087,6 +35380,7 @@
     },
     "/api/v1/{organisation_id}/ticket-types/{type_id}": {
       "delete": {
+        "description": "Remove a kind of ticket.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_ticket_types_delete_type",
         "parameters": [
           {
@@ -35116,6 +35410,7 @@
         ]
       },
       "put": {
+        "description": "Change a kind of ticket.\n\nUsed by: web Settings > Integrations > Help desk.",
         "operationId": "apps_tickets_views_ticket_types_change_type",
         "parameters": [
           {
@@ -35164,6 +35459,7 @@
     },
     "/api/v1/{organisation_id}/tickets": {
       "get": {
+        "description": "Tickets raised by people and AI agents.\n\nCan be narrowed by delivery state, conversation or customer.\n\nUsed by: web Tickets (/app/tickets), conversation page and customer page.",
         "operationId": "apps_tickets_views_tickets_list_tickets",
         "parameters": [
           {
@@ -35280,6 +35576,7 @@
         ]
       },
       "post": {
+        "description": "Raise a ticket and send it to the help desk.\n\nUsed by: web ticket form on the conversation page, customer page, Omnichannel\nand Intervene.",
         "operationId": "apps_tickets_views_tickets_raise_ticket",
         "parameters": [],
         "requestBody": {
@@ -35317,6 +35614,7 @@
     },
     "/api/v1/{organisation_id}/tickets/draft": {
       "get": {
+        "description": "A suggested description and contact for a new ticket, from the conversation so\nfar.\n\nUsed by: web ticket form, when it opens.",
         "operationId": "apps_tickets_views_tickets_draft",
         "parameters": [
           {
@@ -35379,6 +35677,7 @@
     },
     "/api/v1/{organisation_id}/tickets/{ticket_id}/arrived": {
       "post": {
+        "description": "Say a ticket did reach the help desk, with its number there, when Kora couldn't\ntell.\n\nUsed by: web Tickets.",
         "operationId": "apps_tickets_views_tickets_mark_arrived",
         "parameters": [
           {
@@ -35427,6 +35726,7 @@
     },
     "/api/v1/{organisation_id}/tickets/{ticket_id}/send": {
       "post": {
+        "description": "Send a ticket to the help desk again after it failed.\n\nUsed by: web Tickets, and the ticket list on conversations, customers and the\ndesk.",
         "operationId": "apps_tickets_views_tickets_send_again",
         "parameters": [
           {
@@ -35465,6 +35765,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents": {
       "get": {
+        "description": "The organisation's AI agents. An API key gets the smaller public shape.\n\nUsed by: web Voice agents (/app/designer/voice-agents), Overview, New campaign\nand routing dialogs; mobile Agents; also the public API, with an API key.",
         "operationId": "apps_voice_agents_views_agents_list_agents",
         "parameters": [
           {
@@ -35514,6 +35815,7 @@
         ]
       },
       "post": {
+        "description": "Create an empty agent. The console creates agents from templates instead.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_voice_agents_views_agents_create_agent",
         "parameters": [],
         "requestBody": {
@@ -35551,7 +35853,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/describe": {
       "post": {
-        "description": "Write a starting setup from the person's own words. Saves nothing.",
+        "description": "Write a starting setup from the person's own words. Saves nothing.\n\nUsed by: web new agent form and Agent Studio, \"describe it\" box.",
         "operationId": "apps_activation_views_describe_agent",
         "parameters": [],
         "requestBody": {
@@ -35589,6 +35891,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/from-template": {
       "post": {
+        "description": "Create an agent from a template, with the answers from its setup form.\n\nThe first draft and a record of the template are saved with it.\n\nUsed by: web Voice agents > Templates (/app/designer/voice-agents/templates) and\nthe Overview checklist.",
         "operationId": "apps_activation_views_create_from_template",
         "parameters": [],
         "requestBody": {
@@ -35626,7 +35929,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/provider-catalog": {
       "get": {
-        "description": "Curated LLM / STT / TTS / ambient options for the Designer.",
+        "description": "Curated LLM / STT / TTS / ambient options for the Designer.\n\nUsed by: web Agent Studio, Voice & conversation and Advanced sections.",
         "operationId": "apps_voice_agents_views_agents_get_provider_catalog",
         "parameters": [],
         "responses": {
@@ -35654,6 +35957,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}": {
       "get": {
+        "description": "One AI agent and its published version.\n\nAn API key gets the smaller public shape.\n\nUsed by: web Agent Studio; mobile agent page; also the public API, with an API\nkey.",
         "operationId": "apps_voice_agents_views_agents_get_agent",
         "parameters": [
           {
@@ -35692,6 +35996,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/draft": {
       "get": {
+        "description": "The draft being edited, with what the studio needs to open: its revision and how\nit differs from the live version.\n\nUsed by: web Agent Studio, when it opens.",
         "operationId": "apps_voice_agents_views_studio_get_draft",
         "parameters": [
           {
@@ -35728,7 +36033,7 @@
         ]
       },
       "patch": {
-        "description": "Autosave (INT-43). Idempotent; 409 when the draft moved on elsewhere.",
+        "description": "Autosave (INT-43). Idempotent; 409 when the draft moved on elsewhere.\n\nUsed by: web Agent Studio, as the person types.",
         "operationId": "apps_voice_agents_views_studio_patch_draft",
         "parameters": [
           {
@@ -35777,7 +36082,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/end-session": {
       "post": {
-        "description": "End an included Kora browser test call started via start-session.",
+        "description": "End an included Kora browser test call started via start-session.\n\nUsed by: web Agent Studio > Try it > Call.",
         "operationId": "apps_voice_agents_views_agents_end_session",
         "parameters": [
           {
@@ -35826,6 +36131,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/lint": {
       "post": {
+        "description": "Warnings about a setup that would work badly, such as a tool the instructions\nnever mention. Saves nothing.\n\nUsed by: web Agent Studio, warnings beside each section.",
         "operationId": "apps_voice_agents_views_studio_lint",
         "parameters": [
           {
@@ -35876,6 +36182,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/mock-tools/confirm": {
       "post": {
+        "description": "Accept that the agent goes live with practice tools, which publishing asks for.\n\nUsed by: web Agent Studio, practice tools notice.",
         "operationId": "apps_activation_views_confirm_mock_tools",
         "parameters": [
           {
@@ -35914,7 +36221,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/publish": {
       "post": {
-        "description": "Publish a version. The suite gate (STUDIO-33) answers 409 with reasons.",
+        "description": "Publish a version. The suite gate (STUDIO-33) answers 409 with reasons.\n\nUsed by: web Agent Studio, Publish.",
         "operationId": "apps_voice_agents_views_agents_publish_version",
         "parameters": [
           {
@@ -35980,6 +36287,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/publish-checklist": {
       "post": {
+        "description": "What still has to be fixed before an agent can go live.\n\nUsed by: web Agent Studio, checklist beside Publish.",
         "operationId": "apps_voice_agents_views_agents_publish_checklist",
         "parameters": [
           {
@@ -36028,7 +36336,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/publish-gate": {
       "get": {
-        "description": "What the publish modal shows before Confirm (STUDIO-33/43).",
+        "description": "What the publish modal shows before Confirm (STUDIO-33/43).\n\nUsed by: web Agent Studio, Publish dialog.",
         "operationId": "apps_voice_agents_views_studio_publish_gate",
         "parameters": [
           {
@@ -36089,6 +36397,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/refine-prompt": {
       "post": {
+        "description": "Suggest better instructions for an agent. Saves nothing.\n\nUsed by: web Agent Studio > Basics, Improve.",
         "operationId": "apps_voice_agents_views_agents_refine_prompt",
         "parameters": [
           {
@@ -36137,7 +36446,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/rollback": {
       "post": {
-        "description": "Publish an old version's config as a new version, through the gate.",
+        "description": "Publish an old version's config as a new version, through the gate.\n\nUsed by: web Agent Studio > Versions, Roll back.",
         "operationId": "apps_voice_agents_views_studio_rollback",
         "parameters": [
           {
@@ -36186,6 +36495,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/scenarios": {
       "get": {
+        "description": "An agent's older scenario groups. The studio uses the ``/suite`` routes instead.\n\nUsed by: no app calls it now.",
         "operationId": "apps_voice_agents_views_agents_list_scenarios",
         "parameters": [
           {
@@ -36226,6 +36536,7 @@
         ]
       },
       "post": {
+        "description": "Add an older-style scenario group.\n\nThe studio uses the ``/suite`` routes instead.\n\nUsed by: no app calls it now.",
         "operationId": "apps_voice_agents_views_agents_create_scenario",
         "parameters": [
           {
@@ -36274,6 +36585,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/scenarios/derive": {
       "post": {
+        "description": "Turn a past conversation into an older-style scenario group.\n\nUsed by: no app calls it now; the console uses ``/suite/scenarios/derive``.",
         "operationId": "apps_voice_agents_views_agents_derive_scenario",
         "parameters": [
           {
@@ -36322,6 +36634,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/scenarios/export": {
       "get": {
+        "description": "Download an agent's older scenario groups.\n\nUsed by: no app calls it now.",
         "operationId": "apps_voice_agents_views_agents_export_scenarios",
         "parameters": [
           {
@@ -36360,7 +36673,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/start-session": {
       "post": {
-        "description": "Browser test call: start the agent and return the details to join the call.",
+        "description": "Browser test call: start the agent and return the details to join the call.\n\nUsed by: web Agent Studio > Try it > Call.",
         "operationId": "apps_voice_agents_views_agents_start_session",
         "parameters": [
           {
@@ -36416,7 +36729,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/starts": {
       "post": {
-        "description": "Count that an existing agent was filled in again from the studio.",
+        "description": "Count that an existing agent was filled in again from the studio.\n\nUsed by: web Agent Studio (/app/designer/voice-agents/[id]), when a new setup is\napplied.",
         "operationId": "apps_activation_views_record_start",
         "parameters": [
           {
@@ -36458,6 +36771,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/suite-runs": {
       "get": {
+        "description": "An agent's recent suite runs.\n\nUsed by: web Agent Studio > Try it > Suite.",
         "operationId": "apps_voice_agents_views_studio_list_suite_runs",
         "parameters": [
           {
@@ -36509,6 +36823,7 @@
         ]
       },
       "post": {
+        "description": "Run every scenario against the draft. Progress arrives over the realtime socket.\n\nUsed by: web Agent Studio > Try it > Suite, Run.",
         "operationId": "apps_voice_agents_views_studio_start_suite_run",
         "parameters": [
           {
@@ -36559,6 +36874,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/suite/scenarios": {
       "get": {
+        "description": "An agent's test scenarios.\n\nUsed by: web Agent Studio > Try it > Suite.",
         "operationId": "apps_voice_agents_views_studio_list_suite_scenarios",
         "parameters": [
           {
@@ -36599,6 +36915,7 @@
         ]
       },
       "post": {
+        "description": "Add a test scenario.\n\nUsed by: web Agent Studio > Try it > Suite and Chat.",
         "operationId": "apps_voice_agents_views_studio_create_suite_scenario",
         "parameters": [
           {
@@ -36647,7 +36964,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/suite/scenarios/derive": {
       "post": {
-        "description": "\"Add to test suite\" from a conversation, PII-masked (INS-34, STUDIO-51).",
+        "description": "\"Add to test suite\" from a conversation, PII-masked (INS-34, STUDIO-51).\n\nUsed by: web conversation page (/app/interactions/[id]) and Agent Studio >\nPerformance.",
         "operationId": "apps_voice_agents_views_studio_derive_suite_scenario",
         "parameters": [
           {
@@ -36696,6 +37013,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/suite/scenarios/{scenario_id}": {
       "delete": {
+        "description": "Delete a test scenario.\n\nUsed by: web Agent Studio > Try it > Suite.",
         "operationId": "apps_voice_agents_views_studio_delete_suite_scenario",
         "parameters": [
           {
@@ -36735,6 +37053,7 @@
         ]
       },
       "patch": {
+        "description": "Change a test scenario.\n\nUsed by: web Agent Studio > Try it > Suite.",
         "operationId": "apps_voice_agents_views_studio_update_suite_scenario",
         "parameters": [
           {
@@ -36793,6 +37112,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/suite/templates": {
       "get": {
+        "description": "Ready-made test scenarios to start from.\n\nUsed by: web Agent Studio > Try it > Suite.",
         "operationId": "apps_voice_agents_views_studio_suite_templates",
         "parameters": [
           {
@@ -36836,6 +37156,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/suite/usage": {
       "get": {
+        "description": "What running the suite would cost, before the person starts it.\n\nUsed by: web Agent Studio > Try it > Suite, Run.",
         "operationId": "apps_voice_agents_views_studio_suite_usage",
         "parameters": [
           {
@@ -36886,6 +37207,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/template": {
       "get": {
+        "description": "Which template an agent came from, and whether it still uses practice tools.\n\n404 when it wasn't made from one.\n\nUsed by: web Agent Studio, practice tools notice.",
         "operationId": "apps_activation_views_get_binding",
         "parameters": [
           {
@@ -36924,6 +37246,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/test-chat": {
       "post": {
+        "description": "Send the draft agent a test message and get its answer, without a real\nconversation.\n\nUsed by: web Agent Studio > Try it > Chat.",
         "operationId": "apps_voice_agents_views_agents_test_chat",
         "parameters": [
           {
@@ -36972,7 +37295,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/test-chat/files": {
       "post": {
-        "description": "A test message with photos or voice notes.\n\nA form holds text only, so ``chat`` is a ``ChatTestInput`` as JSON.",
+        "description": "A test message with photos or voice notes.\n\nA form holds text only, so ``chat`` is a ``ChatTestInput`` as JSON.\n\nUsed by: web Agent Studio > Try it > Chat, attachments.",
         "operationId": "apps_voice_agents_views_agents_test_chat_with_files",
         "parameters": [
           {
@@ -37040,6 +37363,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/versions": {
       "get": {
+        "description": "An agent's versions, newest first.\n\nUsed by: web Agent Studio > Versions.",
         "operationId": "apps_voice_agents_views_studio_list_versions",
         "parameters": [
           {
@@ -37081,6 +37405,7 @@
         ]
       },
       "post": {
+        "description": "Add a version with a full setup.\n\nThe studio saves through the draft routes instead.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_voice_agents_views_agents_create_version",
         "parameters": [
           {
@@ -37129,7 +37454,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/versions/latest": {
       "get": {
-        "description": "Return newest draft config, else the active published version.",
+        "description": "Return newest draft config, else the active published version.\n\nUsed by: no app calls it yet; the studio reads the draft.",
         "operationId": "apps_voice_agents_views_agents_latest_version",
         "parameters": [
           {
@@ -37168,6 +37493,7 @@
     },
     "/api/v1/{organisation_id}/voice-agents/{agent_id}/versions/{a}/diff/{b}": {
       "get": {
+        "description": "What changed between two versions.\n\nUsed by: web Agent Studio > Versions, Compare.",
         "operationId": "apps_voice_agents_views_studio_diff_versions",
         "parameters": [
           {
@@ -37226,6 +37552,7 @@
     },
     "/api/v1/{organisation_id}/voice-channels": {
       "get": {
+        "description": "Every voice channel in the organisation, across contact centres.\n\nA callback needs one of these ids.\n\nUsed by: the public API, with an API key. No app screen.",
         "operationId": "apps_contact_centres_views_voice_channels_list_voice_channels",
         "parameters": [
           {
@@ -37277,6 +37604,7 @@
     },
     "/api/v1/{organisation_id}/workflows/agent-versions": {
       "get": {
+        "description": "The names of agent versions a workflow points to, by id.\n\nUsed by: web workflow builder, agent step.",
         "operationId": "apps_workflows_views_get_agent_versions",
         "parameters": [
           {
@@ -37322,6 +37650,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions": {
       "get": {
+        "description": "The organisation's workflows.\n\nUsed by: web Workflows (/app/designer/workflows), and the routing choices on\ncampaigns, Messaging and Telephony.",
         "operationId": "apps_workflows_views_get_definitions",
         "parameters": [
           {
@@ -37371,6 +37700,7 @@
         ]
       },
       "post": {
+        "description": "Create a workflow with a first draft.\n\nUsed by: web Workflows, New workflow.",
         "operationId": "apps_workflows_views_post_definition",
         "parameters": [],
         "requestBody": {
@@ -37410,6 +37740,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}": {
       "get": {
+        "description": "One workflow, with its draft.\n\nUsed by: web workflow builder (/app/designer/workflows/[id]) and its Runs page.",
         "operationId": "apps_workflows_views_get_definition",
         "parameters": [
           {
@@ -37450,7 +37781,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/check": {
       "post": {
-        "description": "Check the drawing sent here; nothing is saved.",
+        "description": "Check the drawing sent here; nothing is saved.\n\nUsed by: web workflow builder, problems list.",
         "operationId": "apps_workflows_views_post_check",
         "parameters": [
           {
@@ -37501,6 +37832,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/draft": {
       "put": {
+        "description": "Save the draft drawing. Live conversations keep using the published version.\n\nUsed by: web workflow builder, as the person edits.",
         "operationId": "apps_workflows_views_put_draft",
         "parameters": [
           {
@@ -37551,6 +37883,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/drafts": {
       "post": {
+        "description": "Replace the draft with a published version.\n\nUsed by: web workflow builder, when editing from a published version.",
         "operationId": "apps_workflows_views_post_draft_from_version",
         "parameters": [
           {
@@ -37600,6 +37933,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/publish": {
       "post": {
+        "description": "Check the draft and make it the live version.\n\nUsed by: web workflow builder, Publish.",
         "operationId": "apps_workflows_views_post_publish",
         "parameters": [
           {
@@ -37640,6 +37974,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/runs": {
       "get": {
+        "description": "A workflow's runs.\n\nUsed by: web workflow Runs page (/app/designer/workflows/[id]/runs).",
         "operationId": "apps_workflows_views_get_definition_runs",
         "parameters": [
           {
@@ -37699,6 +38034,7 @@
         ]
       },
       "post": {
+        "description": "Start a run by hand.\n\nUsed by: no app screen; conversations and campaigns start runs on their own.",
         "operationId": "apps_workflows_views_post_run",
         "parameters": [
           {
@@ -37749,6 +38085,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/runs/{run_id}/path": {
       "get": {
+        "description": "The path a run took through the drawing.\n\nUsed by: web workflow builder, when a run is opened from the Runs page.",
         "operationId": "apps_workflows_views_get_run_path",
         "parameters": [
           {
@@ -37799,6 +38136,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/validate": {
       "post": {
+        "description": "Check the saved draft.\n\nThe builder checks unsaved changes through ``/check`` instead.\n\nUsed by: no app calls it now.",
         "operationId": "apps_workflows_views_post_validate",
         "parameters": [
           {
@@ -37839,6 +38177,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/versions": {
       "get": {
+        "description": "A workflow's published versions.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_workflows_views_get_versions",
         "parameters": [
           {
@@ -37882,6 +38221,7 @@
     },
     "/api/v1/{organisation_id}/workflows/definitions/{definition_id}/versions/{version}": {
       "get": {
+        "description": "One published version, with its drawing.\n\nUsed by: web workflow builder, when viewing the live version.",
         "operationId": "apps_workflows_views_get_version",
         "parameters": [
           {
@@ -37931,6 +38271,7 @@
     },
     "/api/v1/{organisation_id}/workflows/runs/{run_id}": {
       "get": {
+        "description": "One run with its steps. The builder reads ``/runs/{run_id}/path`` instead.\n\nUsed by: no app calls it yet.",
         "operationId": "apps_workflows_views_get_run",
         "parameters": [
           {
@@ -37971,6 +38312,7 @@
     },
     "/api/v1/{organisation_id}/workforce/agents": {
       "get": {
+        "description": "People who handle conversations, with their team and capacity.\n\nUsed by: web Agents (/app/supervisor/agents) and Settings > Team.",
         "operationId": "apps_workforce_views_workforce_list_agents",
         "parameters": [
           {
@@ -38020,6 +38362,7 @@
         ]
       },
       "post": {
+        "description": "Give a member an agent profile, so conversations can be offered to them.\n\nUsed by: no app screen yet.",
         "operationId": "apps_workforce_views_workforce_post_agent",
         "parameters": [],
         "requestBody": {
@@ -38057,6 +38400,7 @@
     },
     "/api/v1/{organisation_id}/workforce/agents/{profile_id}": {
       "get": {
+        "description": "One person's agent profile.\n\nUsed by: web agent page (/app/supervisor/agents/[id]).",
         "operationId": "apps_workforce_views_workforce_get_agent",
         "parameters": [
           {
@@ -38095,6 +38439,7 @@
     },
     "/api/v1/{organisation_id}/workforce/teams": {
       "get": {
+        "description": "The organisation's teams of agents.\n\nUsed by: no app screen yet.",
         "operationId": "apps_workforce_views_workforce_list_teams",
         "parameters": [
           {
@@ -38144,6 +38489,7 @@
         ]
       },
       "post": {
+        "description": "Create a team.\n\nUsed by: no app screen yet.",
         "operationId": "apps_workforce_views_workforce_post_team",
         "parameters": [],
         "requestBody": {
@@ -38181,7 +38527,7 @@
     },
     "/api/v1/{organisation_id}/workspace/calls/active": {
       "get": {
-        "description": "This phone's live call after a crash or kill (MOB-CALL-31). Empty on web.",
+        "description": "This phone's live call after a crash or kill (MOB-CALL-31). Empty on web.\n\nUsed by: mobile app start.",
         "operationId": "apps_agents_views_calls_get_active_calls",
         "parameters": [],
         "responses": {
@@ -38213,6 +38559,7 @@
     },
     "/api/v1/{organisation_id}/workspace/calls/{interaction_id}/end": {
       "post": {
+        "description": "End the call for everyone.\n\nUsed by: mobile call screen.",
         "operationId": "apps_agents_views_calls_post_end",
         "parameters": [
           {
@@ -38251,6 +38598,7 @@
     },
     "/api/v1/{organisation_id}/workspace/calls/{interaction_id}/rejoin": {
       "post": {
+        "description": "Join a live call again after the app was closed or lost its connection.\n\nUsed by: mobile call screen.",
         "operationId": "apps_agents_views_calls_post_rejoin",
         "parameters": [
           {
@@ -38289,7 +38637,7 @@
     },
     "/api/v1/{organisation_id}/workspace/dispositions": {
       "get": {
-        "description": "Wrap-up outcomes for this workspace (INT-71).",
+        "description": "Wrap-up outcomes for this workspace (INT-71).\n\nUsed by: web Omnichannel, Intervene and the call dock; mobile Wrap-up.",
         "operationId": "apps_agents_views_workspace_list_dispositions",
         "parameters": [],
         "responses": {
@@ -38321,7 +38669,7 @@
     },
     "/api/v1/{organisation_id}/workspace/floor": {
       "get": {
-        "description": "Live supervisor floor: queues, people and conversations (S19).",
+        "description": "Live supervisor floor: queues, people and conversations (S19).\n\nUsed by: web Floor (/app/supervisor); mobile Floor.",
         "operationId": "apps_agents_views_workspace_get_floor",
         "parameters": [],
         "responses": {
@@ -38349,6 +38697,7 @@
     },
     "/api/v1/{organisation_id}/workspace/interactions/{interaction_id}/listen": {
       "post": {
+        "description": "Listen to a live call without being heard. Supervisors only.\n\nUsed by: no app calls it now; both use ``POST\n/interactions/{id}/interventions``.",
         "operationId": "apps_agents_views_workspace_post_listen",
         "parameters": [
           {
@@ -38389,6 +38738,7 @@
     },
     "/api/v1/{organisation_id}/workspace/interactions/{interaction_id}/screen-pop": {
       "get": {
+        "description": "What a person should know as they pick up: the customer, the reason and the\nstory so far.\n\nUsed by: web Omnichannel and Intervene; mobile Desk.",
         "operationId": "apps_agents_views_workspace_get_screen_pop",
         "parameters": [
           {
@@ -38427,6 +38777,7 @@
     },
     "/api/v1/{organisation_id}/workspace/interactions/{interaction_id}/wrap-up": {
       "post": {
+        "description": "Save the outcome and notes, and finish the conversation.\n\nUsed by: web Omnichannel and Intervene; mobile Wrap-up.",
         "operationId": "apps_agents_views_workspace_post_wrap_up",
         "parameters": [
           {
@@ -38475,6 +38826,7 @@
     },
     "/api/v1/{organisation_id}/workspace/offers": {
       "get": {
+        "description": "Conversations waiting for this person to accept.\n\nUsed by: web Omnichannel (/app/workspace/omnichannel); mobile Desk.",
         "operationId": "apps_agents_views_workspace_list_workspace_offers",
         "parameters": [
           {
@@ -38526,6 +38878,7 @@
     },
     "/api/v1/{organisation_id}/workspace/offers/{assignment_id}/accept": {
       "post": {
+        "description": "Accept a conversation that was offered.\n\nFor a call, this also returns how to join it.\n\nUsed by: web Omnichannel; mobile Desk and the incoming call screen.",
         "operationId": "apps_agents_views_workspace_accept_workspace_offer",
         "parameters": [
           {
@@ -38564,6 +38917,7 @@
     },
     "/api/v1/{organisation_id}/workspace/offers/{assignment_id}/reject": {
       "post": {
+        "description": "Decline a conversation, so it goes to someone else.\n\nUsed by: web Omnichannel; mobile Desk and the incoming call screen.",
         "operationId": "apps_agents_views_workspace_reject_workspace_offer",
         "parameters": [
           {
@@ -38612,6 +38966,7 @@
     },
     "/api/v1/{organisation_id}/workspace/presence": {
       "post": {
+        "description": "Renew the person's availability for the desk and return its current state.\n\nUsed by: web availability control in the header and Omnichannel.",
         "operationId": "apps_agents_views_workspace_renew_presence",
         "parameters": [],
         "requestBody": {
@@ -38651,7 +39006,7 @@
     },
     "/api/v1/{organisation_id}/workspace/rings/{ring_id}/delivered": {
       "post": {
-        "description": "The phone is showing the incoming call (MOB-BE-46).",
+        "description": "The phone is showing the incoming call (MOB-BE-46).\n\nUsed by: mobile incoming call screen, no button of its own.",
         "operationId": "apps_agents_views_calls_post_ring_delivered",
         "parameters": [
           {

@@ -30,6 +30,7 @@ def choose_identity_method(*, organisation_id, user_id, method: str) -> str:
     IdentityCheck.objects.update_or_create(
         organisation=organisation, defaults={"method": method}
     )
+
     record_audit_event(
         organisation=organisation,
         actor_type="user",
@@ -39,6 +40,7 @@ def choose_identity_method(*, organisation_id, user_id, method: str) -> str:
         resource_id=str(organisation_id),
         metadata={"from": before, "to": method},
     )
+
     return method
 
 
@@ -91,5 +93,7 @@ def identity_section(
     elif not can_check:
         return ""
     else:
-        text = {Method.CODE: _CODE, Method.REFERENCE: _REFERENCE}.get(method, _OFF)
+        rules: dict[str, str] = {Method.CODE: _CODE, Method.REFERENCE: _REFERENCE}
+        text = rules.get(method, _OFF)
+
     return f"{_TITLE}\n{text}"

@@ -48,11 +48,13 @@ async def _approvals(organisation, interaction):
         decision="approve",
         decided_at=timezone.now(),
     )
+
     approvals = await ListActionsService(
         organisation_id=organisation.id,
         status="pending",
         viewer=Viewer(user_id=str(decider.pk), role="supervisor"),
     ).process()
+
     return rows, approvals
 
 
@@ -65,6 +67,7 @@ async def _place():
     interaction = await factories.InteractionFactory.create(
         organisation=organisation, contact_centre=centre, channel_connection=channel
     )
+
     return organisation, interaction
 
 
@@ -72,6 +75,7 @@ def test_a_page_costs_the_same_for_any_list():
     # Sync test: queries are only captured outside the event loop.
     rows, approvals = async_to_sync(_approvals)(*async_to_sync(_place)())
     assert async_to_sync(approvals.total)() == 30
+
     with CaptureQueriesContext(connection) as queries:
         page = async_to_sync(approvals.slice)(0, 20)
 

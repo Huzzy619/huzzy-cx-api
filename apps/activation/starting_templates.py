@@ -653,6 +653,7 @@ def add_starting_templates(template_model, test_model) -> None:
         )
         if not created:
             continue
+
         test_model.objects.bulk_create(
             test_model(
                 template=template,

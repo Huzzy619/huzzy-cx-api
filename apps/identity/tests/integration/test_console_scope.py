@@ -49,6 +49,7 @@ async def test_profile_organisation_and_password(db):
         user=user,
         role=OrganisationMembership.Role.OWNER,
     )
+
     client = await _client(user, organisation)
 
     updated = await client.patch(
@@ -67,6 +68,7 @@ async def test_profile_organisation_and_password(db):
             "default_timezone": "Africa/Lagos",
         },
     )
+
     assert organisation_body.status_code == 200, organisation_body.content
     assert organisation_body.json()["name"] == "After"
     assert organisation_body.json()["country_code"] == "NG"
@@ -90,6 +92,7 @@ def console_owner(db):
         user=user,
         role=OrganisationMembership.Role.OWNER,
     )
+
     interaction = factories.InteractionFactory(organisation=organisation)
     ActionRequest.objects.create(
         organisation=organisation,
@@ -100,11 +103,13 @@ def console_owner(db):
         initiator_user=user,
         correlation_id=uuid4(),
     )
+
     IntegrationSource.objects.create(
         organisation=organisation,
         name="Ledger",
         source_type=IntegrationSource.SourceType.OPENAPI,
     )
+
     return user, organisation
 
 
@@ -160,11 +165,13 @@ async def test_accept_returns_the_public_media_url(db):
         interaction=interaction,
         room_name="desk-room",
     )
+
     assignment = await InteractionAssignment.objects.acreate(
         interaction=interaction,
         agent=agent,
         status=InteractionAssignment.Status.OFFERED,
     )
+
     with (
         patch("apps.routing.services.desk.mint_room_token", return_value="room-token"),
         patch(
@@ -174,5 +181,6 @@ async def test_accept_returns_the_public_media_url(db):
         ),
     ):
         result = await accept_offer(assignment_id=assignment.id, agent=agent)
+
     assert result["token"] == "room-token"
     assert result["media_url"] == "ws://127.0.0.1:7880"

@@ -17,7 +17,7 @@ from apps.common.exceptions import PermissionDeniedError, ValidationError
 from apps.common.outbox import OutboxEvent
 from apps.contact_centres.models import ChannelConnection
 from apps.identity.models import OrganisationMembership
-from apps.integrations.services.vault import store_secret
+from apps.integrations.services.security.vault import store_secret
 from apps.interactions.models import Interaction
 from apps.messaging.models import (
     ConversationSession,
@@ -26,7 +26,7 @@ from apps.messaging.models import (
     MessagingChannel,
 )
 from apps.messaging.registry import assert_connectable, get_adapter
-from apps.messaging.services import ingest, outbound, sessions
+from apps.messaging.services.conversation import ingest, outbound, sessions
 from apps.workflows.models import WorkflowDefinition
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
@@ -74,6 +74,7 @@ def messaging_settings(settings):
 @pytest.fixture(autouse=True)
 def paid_plan(organisation):
     """Messaging channels are a paid feature: Business includes all of them."""
+
     return async_to_sync(factories.BillingCustomerLinkFactory.create)(
         organisation=organisation, plan_code="kora_business_monthly"
     )
@@ -88,8 +89,10 @@ def agent_starts(monkeypatch) -> list[dict]:
         return "skipped"
 
     monkeypatch.setattr(
-        "apps.messaging.services.delivery.ensure_digital_agent", fake_ensure
+        "apps.messaging.services.conversation.delivery.ensure_digital_agent",
+        fake_ensure,
     )
+
     return started
 
 
@@ -130,6 +133,7 @@ async def _generic_channel(organisation, contact_centre, *, outbound_url=GENERIC
             "signing_secret": "gw-secret",
         },
     )
+
     connection = await ChannelConnection.objects.acreate(
         organisation=organisation,
         contact_centre=contact_centre,
@@ -235,14 +239,17 @@ async def test_meta_signature_required_when_secret_set(
     settings.META_APP_SECRET = "app-secret"
     channel = await _meta_channel(organisation, contact_centre, name="WA sig")
     body = json.dumps(META_PAYLOAD).encode()
+
     with pytest.raises(ValidationError, match="signature"):
         await ingest.handle_webhook(channel_id=channel.id, headers={}, body=body)
+
     digest = hmac.new(b"app-secret", body, hashlib.sha256).hexdigest()
     result = await ingest.handle_webhook(
         channel_id=channel.id,
         headers={"X-Hub-Signature-256": f"sha256={digest}"},
         body=body,
     )
+
     assert result["accepted"] == 1
 
 
@@ -257,6 +264,7 @@ async def test_meta_24h_window_requires_template_outside(organisation, contact_c
         from_number="2348011111111",
         metadata={"messaging_channel_id": str(channel.id)},
     )
+
     await ConversationSession.objects.acreate(
         organisation=organisation,
         channel=channel,
@@ -266,9 +274,11 @@ async def test_meta_24h_window_requires_template_outside(organisation, contact_c
         window_expires_at=timezone.now() - timedelta(hours=1),
         last_customer_message_at=timezone.now() - timedelta(hours=30),
     )
+
     assert not await sessions.can_send_freeform(
         channel=channel, customer_key="2348011111111"
     )
+
     with pytest.raises(ValidationError, match="template"):
         await outbound.send_outbound(
             organisation_id=organisation.id,
@@ -276,6 +286,7 @@ async def test_meta_24h_window_requires_template_outside(organisation, contact_c
             body="late reply",
             idempotency_key="late-1",
         )
+
     assert not await Message.objects.filter(idempotency_key="late-1").aexists()
 
     # Inside window after reopen
@@ -285,6 +296,7 @@ async def test_meta_24h_window_requires_template_outside(organisation, contact_c
         customer_key="2348011111111",
         from_customer=True,
     )
+
     assert await sessions.can_send_freeform(
         channel=channel, customer_key="2348011111111"
     )
@@ -293,12 +305,14 @@ async def test_meta_24h_window_requires_template_outside(organisation, contact_c
 @respx.mock
 async def test_generic_webhook_round_trip(organisation, contact_centre, agent_starts):
     channel = await _generic_channel(organisation, contact_centre)
+
     inbound = {
         "id": "gw-msg-1",
         "from": "user-42",
         "text": "status please",
         "timestamp": 1710000000,
     }
+
     body = json.dumps(inbound).encode()
     sig = hmac.new(b"gw-secret", body, hashlib.sha256).hexdigest()
     response = await _post_webhook(channel, body, {"X-Signature": sig})
@@ -309,12 +323,14 @@ async def test_generic_webhook_round_trip(organisation, contact_centre, agent_st
     route = respx.post(GENERIC_OUT).mock(
         return_value=httpx.Response(200, json={"id": "out-1"})
     )
+
     sent = await outbound.send_outbound(
         organisation_id=organisation.id,
         interaction_id=interaction_id,
         body="Here is your status",
         idempotency_key="out-idem-1",
     )
+
     assert sent["status"] == Message.Status.SENT
     assert sent["provider_message_id"] == "out-1"
     assert route.calls.last.request.headers["Authorization"] == "Bearer gw-token"
@@ -339,18 +355,21 @@ async def test_outbound_idempotency_no_double_send(organisation, contact_centre)
     route = respx.post("https://chat.example/idem").mock(
         return_value=httpx.Response(200, json={"id": "once"})
     )
+
     first = await outbound.send_outbound(
         organisation_id=organisation.id,
         interaction_id=interaction.id,
         body="hi",
         idempotency_key="stable-key",
     )
+
     second = await outbound.send_outbound(
         organisation_id=organisation.id,
         interaction_id=interaction.id,
         body="hi again",
         idempotency_key="stable-key",
     )
+
     assert first["duplicate"] is False
     assert second["duplicate"] is True
     assert first["message_id"] == second["message_id"]
@@ -374,6 +393,7 @@ async def test_failed_provider_send_leaves_message_queued(organisation, contact_
             body="hi",
             idempotency_key="down-1",
         )
+
     message = await Message.objects.aget(idempotency_key="down-1")
     assert message.status == Message.Status.QUEUED
 
@@ -415,6 +435,7 @@ async def test_connect_meta_list_and_disable(organisation, contact_centre):
             "display_address": "+234800",
         },
     )
+
     assert created.status_code == 201, created.content
     row = created.json()
     assert row["webhook_url"].endswith(f"/api/v1/webhooks/messaging/{row['id']}")
@@ -430,6 +451,7 @@ async def test_connect_meta_list_and_disable(organisation, contact_centre):
             "access_token": "tok",
         },
     )
+
     assert duplicate.status_code == 400, duplicate.content
     assert not await ChannelConnection.objects.filter(
         provider_account_id="pn_other"
@@ -444,6 +466,7 @@ async def test_connect_meta_list_and_disable(organisation, contact_centre):
         f"/channels/{row['id']}/templates",
         json={"name": "welcome", "locale": "en", "components": []},
     )
+
     assert template.status_code == 201, template.content
     templates = await call("GET", f"/channels/{row['id']}/templates")
     assert [t["name"] for t in templates.json()] == ["welcome"]
@@ -470,6 +493,7 @@ async def test_inbound_media_is_stored(organisation, contact_centre, agent_start
                 200, json={"url": "https://cdn.example/m1", "mime_type": "image/png"}
             )
         )
+
         respx.get("https://cdn.example/m1").mock(
             return_value=httpx.Response(200, content=b"PNG")
         )
@@ -514,10 +538,12 @@ async def test_cache_claim_release_on_failure(
     async def boom(**kwargs):
         raise RuntimeError("fail after claim")
 
-    monkeypatch.setattr("apps.messaging.services.ingest._ingest_one", boom)
+    monkeypatch.setattr("apps.messaging.services.conversation.ingest._ingest_one", boom)
     body = json.dumps(META_PAYLOAD).encode()
+
     with pytest.raises(RuntimeError):
         await ingest.handle_webhook(channel_id=channel.id, headers={}, body=body)
+
     # Key released so retry can claim again
     key = f"messaging:webhook:{channel.id}:wamid.TEST001"
     assert await cache.aget(key) is None
@@ -584,6 +610,7 @@ async def _open_whatsapp_window(organisation, contact_centre):
         customer_key=WA_CUSTOMER,
         from_customer=True,
     )
+
     return interaction
 
 
@@ -597,12 +624,14 @@ async def test_sandboxed_whatsapp_reply_never_reaches_meta(
     route = respx.post(META_SEND).mock(
         return_value=httpx.Response(200, json={"messages": [{"id": "wamid.X"}]})
     )
+
     sent = await outbound.send_outbound(
         organisation_id=organisation.id,
         interaction_id=interaction.id,
         body="Checking now",
         idempotency_key="guard-1",
     )
+
     assert not route.called
     assert sent["status"] == Message.Status.FAILED
     message = await Message.objects.aget(idempotency_key="guard-1")
@@ -619,12 +648,14 @@ async def test_allowlisted_whatsapp_reply_is_sent(
     route = respx.post(META_SEND).mock(
         return_value=httpx.Response(200, json={"messages": [{"id": "wamid.Y"}]})
     )
+
     sent = await outbound.send_outbound(
         organisation_id=organisation.id,
         interaction_id=interaction.id,
         body="Checking now",
         idempotency_key="guard-2",
     )
+
     assert route.called
     assert sent["status"] == Message.Status.SENT
 
@@ -644,12 +675,14 @@ async def test_sandbox_does_not_touch_non_phone_channels(
     route = respx.post("https://chat.example/guard").mock(
         return_value=httpx.Response(200, json={"id": "chat-1"})
     )
+
     sent = await outbound.send_outbound(
         organisation_id=organisation.id,
         interaction_id=interaction.id,
         body="hi",
         idempotency_key="guard-3",
     )
+
     assert route.called
     assert sent["status"] == Message.Status.SENT
 
@@ -682,6 +715,7 @@ async def test_webhook_is_refused_when_the_signing_secret_cannot_be_read(
         if payload
         else "vault://gone"
     )
+
     await channel.asave(update_fields=["signing_secret_vault_ref"])
 
     with pytest.raises(ValidationError, match="signature"):
@@ -708,6 +742,7 @@ async def test_channel_connected_without_a_signing_secret_is_refused(
         await ingest.handle_webhook(
             channel_id=channel.id, headers={}, body=b'{"from": "u1", "text": "hi"}'
         )
+
     assert not await Message.objects.filter(organisation=organisation).aexists()
 
 
@@ -726,7 +761,8 @@ async def test_released_claim_is_deleted_once(
         raise RuntimeError("fail after claim")
 
     monkeypatch.setattr(cache, "adelete", spy)
-    monkeypatch.setattr("apps.messaging.services.ingest._ingest_one", boom)
+    monkeypatch.setattr("apps.messaging.services.conversation.ingest._ingest_one", boom)
+
     with pytest.raises(RuntimeError):
         await ingest.handle_webhook(
             channel_id=channel.id, headers={}, body=json.dumps(META_PAYLOAD).encode()
@@ -770,6 +806,7 @@ async def test_retry_sends_a_message_the_provider_did_not_take(
 
     with pytest.raises(httpx.HTTPError):
         await _reply(organisation, interaction, "retry-1")
+
     failed = await Message.objects.aget(idempotency_key="retry-1")
     assert failed.status == Message.Status.FAILED
 
@@ -802,6 +839,7 @@ async def test_retry_never_resends_a_message_the_provider_may_have_taken(
 
     with pytest.raises((httpx.HTTPError, ValueError)):
         await _reply(organisation, interaction, "unsure-1")
+
     again = await _reply(organisation, interaction, "unsure-1")
 
     assert route.call_count == 1
@@ -826,6 +864,7 @@ async def test_retry_sends_when_preparing_the_attachment_failed(
 
     with pytest.raises(RuntimeError):
         await _reply(organisation, interaction, "media-retry", upload=object())
+
     sent = await _reply(organisation, interaction, "media-retry", upload=object())
 
     assert sent["status"] == Message.Status.SENT
@@ -838,6 +877,7 @@ async def test_concurrent_retries_send_once(organisation, contact_centre):
     route = respx.post(META_SEND).mock(
         side_effect=[httpx.ConnectError("refused"), SENT_REPLY, SENT_REPLY]
     )
+
     with pytest.raises(httpx.ConnectError):
         await _reply(organisation, interaction, "race-1")
 

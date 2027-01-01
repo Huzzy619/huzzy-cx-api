@@ -22,8 +22,8 @@ from apps.identity.schemas import (
     StatusOut,
     TotpSetupOut,
 )
-from apps.identity.services import mfa, passkeys
-from apps.identity.services.session import load_principal
+from apps.identity.services.factors import mfa, passkeys
+from apps.identity.services.sign_in.session import load_principal
 
 router = Router(tags=["Identity & Access Management"])
 auth_bearer = UniversalAuthBearer()
@@ -35,9 +35,11 @@ async def _user(request) -> tuple[User, SecurityContext]:
     context: SecurityContext = request.auth
     if not context.user_id:
         raise HttpError(403, "Human user authorization required.")
+
     user = await load_principal(context.user_id)
     if user is None:
         raise HttpError(403, "Human user authorization required.")
+
     return user, context
 
 
@@ -95,6 +97,7 @@ async def totp_setup(request):
 @router.post("/totp/confirm", auth=auth_bearer, response=MfaFactorOut)
 async def totp_confirm(request, payload: CodeInput):
     user, context = await _user(request)
+
     try:
         factor = await mfa.confirm_totp(
             user,
@@ -112,6 +115,7 @@ async def totp_confirm(request, payload: CodeInput):
             MfaFactor.Kind.TOTP,
         )
         raise
+
     await _audit_factor(
         request, context, user, SecurityAuditEvent.Action.MFA_FACTOR_ADDED, factor.kind
     )
@@ -122,6 +126,7 @@ async def totp_confirm(request, payload: CodeInput):
 async def code_enable(request, kind: str, payload: CodeFactorStartInput):
     if kind not in CODE_KINDS:
         raise HttpError(404, "Not found.")
+
     user, _ = await _user(request)
     data = await mfa.start_code_factor(
         user,
@@ -130,6 +135,7 @@ async def code_enable(request, kind: str, payload: CodeFactorStartInput):
         ip=_ip(request),
         user_agent=request_meta(request).user_agent,
     )
+
     return CodeFactorStartOut(**data)
 
 
@@ -137,8 +143,10 @@ async def code_enable(request, kind: str, payload: CodeFactorStartInput):
 async def code_confirm(request, kind: str, payload: CodeInput):
     if kind not in CODE_KINDS:
         raise HttpError(404, "Not found.")
+
     factor_kind = CODE_KINDS[kind]
     user, context = await _user(request)
+
     try:
         factor = await mfa.confirm_code_factor(
             user,
@@ -157,6 +165,7 @@ async def code_confirm(request, kind: str, payload: CodeInput):
             factor_kind,
         )
         raise
+
     await _audit_factor(
         request, context, user, SecurityAuditEvent.Action.MFA_FACTOR_ADDED, factor_kind
     )
@@ -180,9 +189,11 @@ async def passkey_register_verify(request, payload: PasskeyRegisterInput):
         organisation_id=context.organisation_id,
         request=request,
     )
+
     await _audit_factor(
         request, context, user, SecurityAuditEvent.Action.MFA_FACTOR_ADDED, factor.kind
     )
+
     return factor_out(factor)
 
 
@@ -197,6 +208,7 @@ async def snooze(request, payload: SnoozeInput):
         meta=request_meta(request),
         payload={"days": payload.days, "skip_count": user.mfa_prompt_skip_count},
     )
+
     return SnoozeOut(
         snoozed_until=_iso(user.mfa_prompt_snoozed_until) or "",
         skip_count=user.mfa_prompt_skip_count,
@@ -207,10 +219,12 @@ async def snooze(request, payload: SnoozeInput):
 async def update_factor(request, factor_id: str, payload: FactorUpdateInput):
     user, _ = await _user(request)
     factor = await mfa.get_factor(user, factor_id)
+
     if payload.name is not None:
         factor = await passkeys.rename(user, factor_id, payload.name)
     if payload.is_default:
         factor = await mfa.set_default(user, factor_id)
+
     return factor_out(factor)
 
 
@@ -219,6 +233,7 @@ async def update_factor(request, factor_id: str, payload: FactorUpdateInput):
 async def remove_factor(request, factor_id: str, payload: FactorRemoveInput):
     user, context = await _user(request)
     factor = await mfa.get_factor(user, factor_id)
+
     await mfa.remove_factor(
         user,
         factor_id,
@@ -228,6 +243,7 @@ async def remove_factor(request, factor_id: str, payload: FactorRemoveInput):
         organisation_id=context.organisation_id,
         request=request,
     )
+
     await _audit_factor(
         request,
         context,
@@ -235,4 +251,5 @@ async def remove_factor(request, factor_id: str, payload: FactorRemoveInput):
         SecurityAuditEvent.Action.MFA_FACTOR_REMOVED,
         factor.kind,
     )
+
     return StatusOut(status="removed")

@@ -54,14 +54,17 @@ def read_message(sock: socket.socket, buf: bytearray) -> bytes | None:
                     except ValueError:
                         length = 0
                     break
+
             total = sep + 4 + length
             if len(buf) >= total:
                 message = bytes(buf[:total])
                 del buf[:total]
                 return message
+
         chunk = sock.recv(65535)
         if not chunk:
             return None
+
         buf.extend(chunk)
 
 
@@ -103,6 +106,7 @@ def via_registrar(raw: bytes) -> bytes:
     ACK, re-INVITE or BYE LiveKit sends to it never arrive. With the contact
     rewritten, those requests come back through this registrar instead.
     """
+
     head, sep, body = raw.partition(b"\r\n\r\n")
     text = _CONTACT.sub(
         lambda m: m.group(1) + ADVERTISE + ";transport=tcp",
@@ -119,6 +123,7 @@ def ok_register(raw: bytes) -> bytes:
     for line in lines[1:]:
         if not line or ":" not in line:
             continue
+
         name = line.split(":", 1)[0].strip().lower()
         if name in {"via", "v", "from", "f", "call-id", "i", "cseq"}:
             out.append(line)
@@ -128,13 +133,18 @@ def ok_register(raw: bytes) -> bytes:
             out.append(line)
         elif name in {"contact", "m"}:
             saw_contact = True
+
             if "expires=" not in line.lower():
                 line += ";expires=3600"
+
             out.append(line)
+
     if not saw_contact:
         out.append("Contact: <sip:127.0.0.1:5062;transport=tcp>;expires=3600")
+
     out.append("Expires: 3600")
     out.append("Content-Length: 0")
+
     return ("\r\n".join(out) + "\r\n\r\n").encode()
 
 
@@ -146,7 +156,9 @@ def strip_our_route(raw: bytes) -> bytes:
         name = line.split(":", 1)[0].strip().lower() if ":" in line else ""
         if name in {"route", "ro"} and "5062" in line:
             continue
+
         kept.append(line)
+
     return ("\r\n".join(kept) + "\r\n\r\n").encode() + body
 
 
@@ -166,8 +178,10 @@ def handle_client(client: socket.socket, peer: tuple) -> None:
                 data = link.recv(65535)
                 if not data:
                     break
+
                 first = data.split(b"\r\n", 1)[0].decode("utf-8", "replace")
                 log.info("livekit -> %s", first[:200])
+
                 with client_lock:
                     client.sendall(data)
         except OSError as exc:
@@ -184,78 +198,96 @@ def handle_client(client: socket.socket, peer: tuple) -> None:
                 threading.Thread(
                     target=pump_upstream, args=(link,), daemon=True
                 ).start()
+
             upstream.sendall(via_registrar(strip_our_route(message)))
 
     buf = bytearray()
+
     try:
         while not stop.is_set():
             message = read_message(client, buf)
             if message is None:
                 break
+
             first = message.split(b"\r\n", 1)[0].decode("utf-8", "replace")
             log.info("linphone -> %s", first[:200])
             method = first.split(" ", 1)[0].upper()
             if method == "REGISTER":
                 with _state_lock:
                     _linphone = me
+
                 me.send(ok_register(message))
                 log.info("answered REGISTER with 200")
                 continue
+
             with _state_lock:
                 livekit = _dialogs.get(call_id(message))
+
             if livekit is not None:
                 # Part of a call LiveKit placed: answer on LiveKit's connection.
                 livekit.send(via_registrar(strip_our_route(message)))
                 continue
+
             forward(message)
     except OSError as exc:
         log.info("linphone connection closed: %s", exc)
     finally:
         stop.set()
+
         with _state_lock:
             if _linphone is me:
                 _linphone = None
+
         client.close()
+
         if upstream is not None:
             upstream.close()
 
 
 def unavailable(raw: bytes) -> bytes:
     """480 for a LiveKit INVITE when no Linphone has registered."""
+
     head = raw.split(b"\r\n\r\n", 1)[0].decode("utf-8", "replace")
     keep = {"via", "v", "from", "f", "to", "t", "call-id", "i", "cseq"}
     out = ["SIP/2.0 480 Temporarily Unavailable"]
     for line in head.split("\r\n")[1:]:
         if ":" in line and line.split(":", 1)[0].strip().lower() in keep:
             out.append(line)
+
     out.append("Content-Length: 0")
     return ("\r\n".join(out) + "\r\n\r\n").encode()
 
 
 def handle_livekit(sock: socket.socket, peer: tuple) -> None:
     """Relay a LiveKit-initiated connection (outbound calls) to Linphone."""
+
     log.info("livekit connected from %s", peer)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     me = Link(sock)
     mine: set[str] = set()
     buf = bytearray()
+
     try:
         while True:
             message = read_message(sock, buf)
             if message is None:
                 break
+
             log.info("livekit (outbound) -> %s", first_line(message))
             cid = call_id(message)
+
             with _state_lock:
                 linphone = _linphone
                 if cid:
                     _dialogs[cid] = me
                     mine.add(cid)
+
             if linphone is None:
                 if first_line(message).upper().startswith("INVITE"):
                     me.send(unavailable(message))
                     log.info("no Linphone registered; answered 480")
                 continue
+
             try:
                 linphone.send(message)
             except OSError as exc:
@@ -275,6 +307,7 @@ def listen(address: tuple, handler) -> None:
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(address)
     server.listen(8)
+
     while True:
         conn, peer = server.accept()
         threading.Thread(target=handler, args=(conn, peer), daemon=True).start()

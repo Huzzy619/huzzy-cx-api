@@ -11,6 +11,7 @@ def _body(payload: dict, **extra) -> dict:
         "organisation_id": payload["organisation_id"],
         "correlation_id": payload.get("correlation_id") or "",
     }
+
     body.update(extra)
     return body
 

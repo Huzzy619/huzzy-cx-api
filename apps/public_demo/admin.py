@@ -78,16 +78,21 @@ class DemoAgentAdmin(BaseAdmin):
 
     @admin.display(description="Visitors can talk to it")
     def on_home_page(self, obj: DemoAgent) -> str:
+        """Whether visitors can see this demo, and if not, the first reason why."""
+
         if not obj.is_active:
             return "No: hidden"
+
         version = obj.voice_agent.active_version if obj.voice_agent else None
         if version is None:
             return f"No: {obj.problem or 'getting ready, about a minute'}"
+
         problems = demo_problems(version.config or {})
         if problems:
             return f"No: {problems[0]}"
         if not DemoSettings.load().is_on:
             return "No: the demo is turned off"
+
         return f"Yes. {obj.problem}".strip()
 
     def save_related(self, request, form, formsets, change) -> None:

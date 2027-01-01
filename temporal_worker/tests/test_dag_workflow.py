@@ -26,8 +26,10 @@ def _node(node_id, kind, **config):
 
 def _edge(edge_id, source, target, label=""):
     edge = {"id": edge_id, "source": source, "target": target}
+
     if label:
         edge["label"] = label
+
     return edge
 
 
@@ -39,6 +41,7 @@ def test_canvas_branches(monkeypatch):
         phase = body.get("phase")
         calls.append(f"{body['run_id']}:{phase}:{kind}")
         config = ((body.get("node") or {}).get("data") or {}).get("config") or {}
+
         if kind == "jev":
             output = {"ok": True, "source": "jev_miss", "route": "continue"}
         elif kind == "action":
@@ -49,6 +52,7 @@ def test_canvas_branches(monkeypatch):
                 "outcome": config.get("outcome") or "done",
                 "value": True,
             }
+
         return {"ok": True, "output": output}
 
     monkeypatch.setattr("temporal_worker.dag.activities.activity_post", _post)
@@ -67,7 +71,9 @@ async def _until_waiting(handle, kind: str) -> None:
         status = await handle.query("get_run_status")
         if status.get("kind") == kind and status.get("phase") == "running":
             return
+
         await asyncio.sleep(0.05)
+
     raise AssertionError(f"workflow did not reach {kind}")
 
 
@@ -81,6 +87,7 @@ async def _run() -> None:
         ],
         "edges": [_edge("e1", "trigger", "act"), _edge("e2", "act", "end")],
     }
+
     approval = {
         "schema_version": 1,
         "nodes": [
@@ -95,6 +102,7 @@ async def _run() -> None:
             _edge("e3", "gate", "stopped", "rejected"),
         ],
     }
+
     timer = {
         "schema_version": 1,
         "nodes": [
@@ -104,6 +112,7 @@ async def _run() -> None:
         ],
         "edges": [_edge("e1", "trigger", "wait"), _edge("e2", "wait", "end")],
     }
+
     jev = {
         "schema_version": 1,
         "nodes": [
@@ -118,6 +127,7 @@ async def _run() -> None:
             _edge("e3", "choice", "fallback", "fallback"),
         ],
     }
+
     async with (
         await WorkflowEnvironment.start_time_skipping() as env,
         Worker(
@@ -133,6 +143,7 @@ async def _run() -> None:
             id="dagrun:approve",
             task_queue="kora.workflows",
         )
+
         await _until_waiting(granted, "approval")
         await granted.signal("approval.granted", {"decision": "approved"})
         assert (await granted.result())["status"] == "succeeded"
@@ -143,6 +154,7 @@ async def _run() -> None:
             id="dagrun:reject",
             task_queue="kora.workflows",
         )
+
         await _until_waiting(rejected, "approval")
         await rejected.signal("approval.rejected", {"decision": "rejected"})
         assert (await rejected.result())["status"] == "rejected"
@@ -153,6 +165,7 @@ async def _run() -> None:
             id="dagrun:tool",
             task_queue="kora.workflows",
         )
+
         assert (await ran.result())["node_id"] == "end"
 
         waited = await env.client.start_workflow(
@@ -161,6 +174,7 @@ async def _run() -> None:
             id="dagrun:timer",
             task_queue="kora.workflows",
         )
+
         assert (await waited.result())["status"] == "succeeded"
 
         missed = await env.client.start_workflow(
@@ -169,6 +183,7 @@ async def _run() -> None:
             id="dagrun:jev",
             task_queue="kora.workflows",
         )
+
         assert (await missed.result())["node_id"] == "fallback"
 
         agent = {
@@ -191,12 +206,14 @@ async def _run() -> None:
                 _edge("e3", "talk", "fallback", "fallback"),
             ],
         }
+
         agent_run = await env.client.start_workflow(
             VisualDagInterpreterWorkflow.run,
             args=["agent", "org", "corr", agent, {"interaction_id": "ix"}],
             id="dagrun:agent",
             task_queue="kora.workflows",
         )
+
         await _until_waiting(agent_run, "agent")
         await agent_run.signal(
             "agent.session.completed",
@@ -220,6 +237,7 @@ def _play(monkeypatch, nodes, edges, outputs, signal=None):
         result = outputs.get(node["id"], {"ok": True, "outcome": outcome})
         if isinstance(result, Exception) and phase == "execute":
             raise result
+
         return {"ok": True, "output": result if phase == "execute" else {}}
 
     monkeypatch.setattr("temporal_worker.dag.activities.activity_post", _post)
@@ -241,9 +259,11 @@ def _play(monkeypatch, nodes, edges, outputs, signal=None):
                 id="dagrun:r",
                 task_queue="kora.workflows",
             )
+
             if signal:
                 await _until_waiting(handle, "approval")
                 await handle.signal(signal, {})
+
             return await handle.result()
 
     return asyncio.run(_go()), calls
@@ -276,6 +296,7 @@ def test_failed_handover_without_an_error_line_fails_the_run(monkeypatch):
         [_edge("1", "start", "desk"), _edge("2", "desk", "done")],
         {"desk": NO_QUEUE},
     )
+
     assert result == {"status": "failed", "node_id": "desk"}
     assert calls[-1][:2] == ("finalize", "desk")
 
@@ -304,6 +325,7 @@ def test_approved_never_follows_the_rejected_line(monkeypatch):
         {},
         signal="approval.granted",
     )
+
     assert result == {"status": "failed", "node_id": "gate"}
     assert calls[-1][2] == {"status": "failed", "error": "no_next_step"}
 
@@ -315,6 +337,7 @@ def test_declined_never_follows_the_approved_line(monkeypatch):
         {},
         signal="approval.rejected",
     )
+
     assert result == {"status": "rejected", "node_id": "gate"}
     assert ("mirror", "gate", {"ok": True, "outcome": "", "decision": "rejected"}) in (
         calls
@@ -328,8 +351,10 @@ def test_a_step_that_keeps_raising_closes_the_run(monkeypatch):
         [_edge("1", "start", "desk"), _edge("2", "desk", "done")],
         {"desk": RuntimeError("down")},
     )
+
     assert result == {"status": "failed", "node_id": "desk"}
     assert [c[:2] for c in calls].count(("execute", "desk")) == 3
+
     assert calls[-1] == (
         "finalize",
         "desk",
@@ -374,6 +399,7 @@ def test_agent_that_never_finishes_is_recorded_as_timed_out(monkeypatch):
         ],
         {"talk": {"ok": True}},
     )
+
     recorded = [
         output for phase, node, output in calls if (phase, node) == ("mirror", "talk")
     ]

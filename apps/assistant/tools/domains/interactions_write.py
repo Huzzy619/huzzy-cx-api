@@ -35,13 +35,16 @@ async def _conversation(ctx: ToolContext, interaction_id: UUID) -> dict:
         interaction = await visible_interaction(ctx, interaction_id)
     except Http404, KoraError:
         raise StepBlocked("You can't act on that conversation.") from None
+
     if ctx.own and interaction.is_terminal:
         raise StepBlocked("That conversation has finished.")
+
     row = (
         await Interaction.objects.filter(pk=interaction.id)
         .values("channel", "disposition_code", "queue__name", "customer__display_name")
         .afirst()
     ) or {}
+
     return {
         "interaction": interaction,
         "customer": row.get("customer__display_name") or "the customer",
@@ -82,6 +85,7 @@ async def _queue_name(ctx: ToolContext, queue_id: UUID) -> str:
     )
     if name is None:
         raise StepBlocked("That queue isn't available.")
+
     return name
 
 
@@ -89,6 +93,7 @@ async def transfer_preview(ctx: ToolContext, args: TransferArgs) -> Preview:
     found = await _conversation(ctx, args.interaction_id)
     if found["interaction"].is_terminal:
         raise StepBlocked("That conversation has finished.")
+
     destination = await _queue_name(ctx, args.queue_id)
     return Preview(
         description=f"Transfer {found['customer']}'s conversation to {destination}",
@@ -102,9 +107,10 @@ async def transfer_observe(ctx: ToolContext, args: TransferArgs, key: str):
 
 
 async def transfer_execute(ctx: ToolContext, args: TransferArgs, key: str) -> dict:
-    from apps.interactions.services.access import RequestTransferService
+    from apps.interactions.services.reading.access import RequestTransferService
 
     await _conversation(ctx, args.interaction_id)
+
     try:
         result = await RequestTransferService(
             organisation_id=ctx.organisation_id,
@@ -116,6 +122,7 @@ async def transfer_execute(ctx: ToolContext, args: TransferArgs, key: str) -> di
         ).process()
     except (HttpError, KoraError, Http404) as error:
         raise StepBlocked(_plain(error)) from None
+
     return await effects.record(ctx, key, "transfer_interaction", result)
 
 
@@ -175,20 +182,23 @@ async def disposition_observe(ctx: ToolContext, args: DispositionArgs, key: str)
 async def disposition_execute(
     ctx: ToolContext, args: DispositionArgs, key: str
 ) -> dict:
-    from apps.interactions.services.access import SubmitDispositionService
+    from apps.interactions.services.reading.access import SubmitDispositionService
 
     found = await _conversation(ctx, args.interaction_id)
+
     await SubmitDispositionService(
         interaction_id=args.interaction_id,
         code=args.code,
         notes="Set via Ask Kora",
         actor=ctx.principal,
     ).process()
+
     result = {
         "interaction_id": str(args.interaction_id),
         "before": found["disposition"],
         "after": args.code,
     }
+
     return await effects.record(ctx, key, "set_disposition", result)
 
 
@@ -254,6 +264,7 @@ class CallbackArgs(BaseModel):
 
 async def callback_preview(ctx: ToolContext, args: CallbackArgs) -> Preview:
     found = await _conversation(ctx, args.interaction_id)
+
     when = (
         f"at {effects.local_time(ctx, args.preferred_at)}"
         if args.preferred_at
@@ -274,6 +285,7 @@ async def callback_execute(ctx: ToolContext, args: CallbackArgs, key: str) -> di
     from apps.campaigns.services.board import CreateCallbackService
 
     await _conversation(ctx, args.interaction_id)
+
     try:
         callback = await CreateCallbackService(
             organisation_id=ctx.organisation_id,
@@ -286,6 +298,7 @@ async def callback_execute(ctx: ToolContext, args: CallbackArgs, key: str) -> di
         ).process()
     except (HttpError, KoraError, Http404) as error:
         raise StepBlocked(_plain(error)) from None
+
     result = {"callback_id": str(callback.id), "status": callback.status}
     return await effects.record(ctx, key, "create_callback", result)
 
@@ -334,9 +347,11 @@ async def _callback(ctx: ToolContext, callback_id: UUID):
     )
     if callback is None:
         raise StepBlocked("That callback isn't there any more.")
+
     booked_by = getattr(callback, "requested_by_id", None)
     if ctx.own and str(booked_by) != str(ctx.user_id):
         raise StepBlocked("You can cancel only callbacks you booked.")
+
     return callback
 
 
@@ -361,6 +376,7 @@ async def cancel_callback_execute(
     from apps.campaigns.services.board import CancelCallbackService
 
     await _callback(ctx, args.callback_id)
+
     try:
         callback = await CancelCallbackService(
             organisation_id=ctx.organisation_id,
@@ -370,6 +386,7 @@ async def cancel_callback_execute(
         ).process()
     except (HttpError, KoraError, Http404) as error:
         raise StepBlocked(_plain(error)) from None
+
     result = {"callback_id": str(callback.id), "status": callback.status}
     return await effects.record(ctx, key, "cancel_callback", result)
 

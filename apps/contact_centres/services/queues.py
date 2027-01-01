@@ -19,8 +19,10 @@ class ListOrganisationQueuesService(BaseService):
 
     async def process(self, *args: Any, **kwargs: Any) -> list[Queue]:
         queues = await queue_repository.for_organisation(self.organisation_id)
+
         if self.name:
             queues = [queue for queue in queues if self.name in queue.name.lower()]
+
         return queues
 
 
@@ -35,6 +37,7 @@ class GetQueueConfigService(BaseService):
         )
         if queue is None:
             raise NotFoundError("Queue not found.")
+
         return queue
 
 
@@ -53,19 +56,26 @@ def queue_setting_value(setting: str, value: str):
     """The value as the queue stores it. Raises ValueError with a plain reason."""
 
     allowed = QUEUE_SETTINGS.get(setting, [])
+
     if setting not in QUEUE_SETTINGS:
         raise ValueError(f"Kora can't change a queue's {setting}.")
+
     text = str(value).strip().lower()
+
     if setting == "max_wait_seconds":
         if not text.isdigit():
             raise ValueError("Maximum wait must be a whole number of seconds.")
+
         seconds = int(text)
         low, high = MAX_WAIT_RANGE
         if not low <= seconds <= high:
             raise ValueError(f"Maximum wait must be {low} to {high} seconds.")
+
         return seconds
+
     if text not in (allowed or []):
         raise ValueError(f"{setting} must be one of: {', '.join(allowed or [])}.")
+
     return text == "true" if setting == "is_active" else text
 
 
@@ -84,8 +94,10 @@ class UpdateQueueSettingService(BaseService):
         ).afirst()
         if queue is None:
             raise NotFoundError("Queue not found.")
+
         new = queue_setting_value(self.setting, self.value)
         before = getattr(queue, self.setting)
         setattr(queue, self.setting, new)
         await queue.asave(update_fields=[self.setting, "updated_at"])
+
         return {"queue": queue.name, "before": before, "after": new}

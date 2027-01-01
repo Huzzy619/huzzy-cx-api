@@ -292,6 +292,8 @@ class CampaignAudience(BaseModel):
 class CampaignContact(BaseModel):
     if TYPE_CHECKING:
         campaign_id: UUID
+        organisation_id: UUID
+        audience_id: UUID | None
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"

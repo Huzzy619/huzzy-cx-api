@@ -18,8 +18,8 @@ from apps.assistant.tools.spec import Redaction, ToolContext
 from apps.common.exceptions import NotFoundError
 from apps.common.permissions import Permission
 from apps.interactions.repositories import interaction_repository
-from apps.interactions.services import quality
-from apps.interactions.services.access import (
+from apps.interactions.services.postcall import quality
+from apps.interactions.services.reading.access import (
     GetInteractionService,
     GetInteractionSummaryService,
     ListInteractionsService,
@@ -38,10 +38,12 @@ async def visible_interaction(ctx: ToolContext, interaction_id: UUID):
     interaction = await GetInteractionService(
         ctx.organisation_id, interaction_id
     ).process()
+
     if ctx.own and not await interaction_repository.handled_by(
         interaction_id=interaction_id, membership_id=ctx.membership_id
     ):
         raise NotFoundError("Interaction not found.")
+
     return interaction
 
 
@@ -107,8 +109,10 @@ class SearchArgs(PeriodArgs):
 async def search_interactions(ctx: ToolContext, args: SearchArgs) -> dict:
     frm, to = resolve(args, ctx.timezone)
     view = "mine" if ctx.own else (None if args.view == SearchView.ALL else args.view)
+
     if ctx.own and args.view == SearchView.ESCALATED:
         view = "mine"  # everything an agent took was escalated to them
+
     rows = await ListInteractionsService(
         ctx.organisation_id,
         args.status,
@@ -119,7 +123,9 @@ async def search_interactions(ctx: ToolContext, args: SearchArgs) -> dict:
         started_from=frm,
         started_to=to,
     ).process()
+
     items = [interaction_row(row) async for row in rows[: args.limit]]
+
     return {"items": items, "showing": len(items), "limit": args.limit}
 
 
@@ -176,6 +182,7 @@ async def get_interaction_summary(ctx: ToolContext, args: InteractionArgs) -> di
     summary = await GetInteractionSummaryService(
         organisation_id=ctx.organisation_id, interaction_id=args.interaction_id
     ).process()
+
     keep = (
         "status",
         "summary",
@@ -185,6 +192,7 @@ async def get_interaction_summary(ctx: ToolContext, args: InteractionArgs) -> di
         "disposition_draft",
         "structured_outcome",
     )
+
     return {key: summary[key] for key in keep}
 
 
@@ -213,6 +221,7 @@ async def get_transcript(ctx: ToolContext, args: InteractionArgs) -> dict:
     ).process()
     if not rows:
         return {"transcript": None, "note": "No transcript for this conversation."}
+
     turns = getattr(rows[0], "turns", None) or []
     text = "\n".join(
         f"[{turn['at_seconds']}s] {turn['role']}: {turn['text']}"
@@ -220,7 +229,9 @@ async def get_transcript(ctx: ToolContext, args: InteractionArgs) -> dict:
         else f"{turn['role']}: {turn['text']}"
         for turn in turns
     ) or (getattr(rows[0], "text", "") or "")
+
     cut = len(text) > TRANSCRIPT_LIMIT
+
     return {
         "transcript": fence(text[:TRANSCRIPT_LIMIT]),
         "cut": cut,
@@ -254,6 +265,7 @@ async def get_quality_evaluation(ctx: ToolContext, args: InteractionArgs) -> dic
         principal=ctx.principal, interaction_id=args.interaction_id
     )
     items = await evaluations.slice(0, 50)
+
     keep = (
         "rubric_key",
         "total_score",
@@ -264,6 +276,7 @@ async def get_quality_evaluation(ctx: ToolContext, args: InteractionArgs) -> dic
         "reviewer_notes",
         "agent_ack",
     )
+
     return {"items": [{key: item[key] for key in keep} for item in items]}
 
 
@@ -291,6 +304,7 @@ async def list_interaction_tools(ctx: ToolContext, args: InteractionArgs) -> dic
         ctx.organisation_id, args.interaction_id
     ).process()
     name_of = await ability_names(ctx.organisation_id)
+
     return {
         "items": [
             {
@@ -320,6 +334,7 @@ class SemanticSearchArgs(PeriodArgs):
 
 def _own(ctx: ToolContext) -> str | None:
     """The membership whose conversations an agent may see, else None."""
+
     return ctx.membership_id if ctx.own else None
 
 
@@ -361,6 +376,13 @@ async def _not_indexed(ctx: ToolContext, frm, to) -> int:
 async def semantic_search_interactions(
     ctx: ToolContext, args: SemanticSearchArgs
 ) -> dict:
+    """Search conversations by meaning.
+
+    Summaries are always searched. Transcripts and messages are added only for
+    people allowed to read them. Each match points at its best line and, for calls,
+    the moment it was said.
+    """
+
     from apps.assistant.index.chunker import best_line
     from apps.assistant.index.search import Scope, search
     from apps.assistant.models import InteractionChunk
@@ -368,12 +390,14 @@ async def semantic_search_interactions(
 
     frm, to = resolve(args, ctx.timezone)
     kinds = [InteractionChunk.Kind.SUMMARY.value]
+
     # Quoting what was said needs the same permission as reading a transcript.
     if ctx.principal.has_permission(Permission.TRANSCRIPTS_READ):
         kinds += [
             InteractionChunk.Kind.TRANSCRIPT.value,
             InteractionChunk.Kind.MESSAGES.value,
         ]
+
     scope = Scope(
         organisation_id=ctx.organisation_id,
         kinds=tuple(kinds),
@@ -382,6 +406,7 @@ async def semantic_search_interactions(
         own_membership_id=ctx.membership_id if ctx.own else None,
         channel=args.channel,
     )
+
     chunks, found_by = await search(args.query, scope, limit=args.limit)
     items = []
     for number, chunk in enumerate(chunks, start=1):
@@ -410,6 +435,7 @@ async def semantic_search_interactions(
                 "text": fence(chunk.text),
             }
         )
+
     return describe(frm, to) | {
         "query": args.query,
         "found_by": found_by,

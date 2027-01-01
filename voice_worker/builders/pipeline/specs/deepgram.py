@@ -26,8 +26,10 @@ class DeepgramSTT(ProviderSpec[ResolvedStt, stt.STT]):
     ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {"model": resolved.model}
         kwargs |= self.language_kwarg(resolved.model, resolved.language)
+
         if resolved.diarization:
             kwargs["enable_diarization"] = True
+
         return kwargs | self.api_key(settings)
 
     def create(self, **kwargs: Any) -> stt.STT:

@@ -6,8 +6,8 @@ import pytest
 from django.test import override_settings
 
 from apps.interactions.models import InteractionEvent, InteractionSummary
-from apps.interactions.services.deep_extraction import DeepExtraction
-from apps.interactions.services.postcall import extract_deep
+from apps.interactions.services.postcall.deep_extraction import DeepExtraction
+from apps.interactions.services.postcall.enrichment import extract_deep
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -44,12 +44,14 @@ async def _call(interaction, *, enabled: bool):
         interaction=interaction,
         voice_agent_version=version,
     )
+
     await InteractionEvent.objects.acreate(
         organisation_id=interaction.organisation_id,
         interaction=interaction,
         event_type="transcript.line",
         payload={"text": "My card 12345678901 never came, email ada@x.com"},
     )
+
     await InteractionSummary.objects.acreate(
         organisation_id=interaction.organisation_id,
         interaction=interaction,
@@ -70,6 +72,7 @@ async def test_extraction_is_stored_with_the_summary(interaction):
     with patch("apps.ai_core.build_chat_model", return_value=model):
         result = await _run(interaction)
         again = await _run(interaction)  # a retry returns the stored result
+
     assert result["status"] == "completed"
     assert result["intents"] == ["card_not_received"]
     assert again == result

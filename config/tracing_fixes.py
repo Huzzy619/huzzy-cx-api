@@ -21,18 +21,21 @@ def close_spans_for_cancelled_requests() -> None:
     Garbage collection later closes the span from another request, which logs
     "Failed to detach context". Remove this once upstream handles it.
     """
+
     if getattr(_DjangoMiddleware.__call__, "_closes_cancelled", False):
         return
 
     @wraps(_DjangoMiddleware.__call__)
     def __call__(self, request):
         self.process_request(request)
+
         try:
             response = self.get_response(request)
         except BaseException:
             # Reuse the normal clean-up. The response is discarded.
             self.process_response(request, HttpResponse(status=_CLIENT_CLOSED_REQUEST))
             raise
+
         return self.process_response(request, response)
 
     __call__._closes_cancelled = True  # type: ignore[attr-defined]

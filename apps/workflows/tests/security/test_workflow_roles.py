@@ -21,8 +21,10 @@ async def _published(organisation):
         json={"name": "Calls", "draft": _line()},
         token=token,
     )
+
     path = f"{_base(organisation)}/definitions/{created.json()['id']}"
     assert (await client.post(f"{path}/publish", token=token)).json()["ok"]
+
     return path
 
 
@@ -43,6 +45,7 @@ async def test_agents_have_no_access(db, organisation):
         await client.post(f"{path}/check", json=_line(), token=token),
         await client.post(f"{path}/runs", json={}, token=token),
     ]
+
     assert [response.status_code for response in refused] == [403] * len(refused)
 
 
@@ -59,6 +62,7 @@ async def test_supervisors_read_and_draft_but_do_not_start(db, organisation):
         await client.post(f"{path}/validate", token=token),
         await client.post(f"{path}/check", json=_line(), token=token),
     ]
+
     assert [response.status_code for response in allowed] == [200] * len(allowed)
     started = await client.post(f"{path}/runs", json={}, token=token)
     assert started.status_code == 403

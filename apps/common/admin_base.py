@@ -47,6 +47,7 @@ CREATED_FILTER = ("created_at", RangeDateTimeFilter)
 
 def dropdown(field_name: str) -> tuple:
     """``list_filter`` entry rendering a choices field as an Unfold dropdown."""
+
     return (field_name, ChoicesDropdownFilter)
 
 
@@ -181,6 +182,7 @@ def status_badge(field_name: str, description: str | None = None, *, labels=None
         value = getattr(obj, field_name)
         if value in (None, ""):
             return None
+
         getter = getattr(obj, f"get_{field_name}_display", None)
         return (value, getter() if callable(getter) else value)
 
@@ -189,11 +191,13 @@ def status_badge(field_name: str, description: str | None = None, *, labels=None
 
 def confirm_dialog(title: str, description: str, submit_text: str) -> dict:
     """Unfold ``ActionDialog``: the action only runs on the confirmed POST."""
+
     return {"title": title, "description": description, "form_submit_text": submit_text}
 
 
 def action_redirect(request: HttpRequest, url: str) -> HttpResponse:
     """Redirect after an action; dialog actions are posted by htmx."""
+
     if request.headers.get("HX-Request"):
         return HttpResponse(headers={"HX-Redirect": str(url)})
     return redirect(url)
@@ -216,6 +220,7 @@ class BaseAdmin(ModelAdmin):
 
     def has_superuser_ops_permission(self, request: HttpRequest, obj=None) -> bool:
         """Gate for operational actions (retry, redrive, provision, rediscover)."""
+
         return bool(request.user.is_active and request.user.is_superuser)
 
 
@@ -250,6 +255,7 @@ class BaseStackedInline(StackedInline):
 
 def register_unfold_auth_admins() -> None:
     """Re-register django.contrib.auth.Group with Unfold styling."""
+
     from django.contrib.auth.admin import GroupAdmin as DjangoGroupAdmin
     from django.contrib.auth.models import Group
 

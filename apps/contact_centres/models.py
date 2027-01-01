@@ -38,6 +38,7 @@ class Queue(BaseModel):
     if TYPE_CHECKING:
         contact_centre_id: UUID
         requirements: RelatedManager[QueueRequirement]
+        organisation_id: UUID
 
     class RoutingStrategy(models.TextChoices):
         ROUND_ROBIN = "round_robin", "Round robin"

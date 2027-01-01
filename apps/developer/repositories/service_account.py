@@ -1,3 +1,5 @@
+"""Database access for service accounts, API keys and webhook health."""
+
 from apps.common.base_repository import BaseRepository
 from apps.developer.models import APIKey, ServiceAccount, WebhookHealth
 

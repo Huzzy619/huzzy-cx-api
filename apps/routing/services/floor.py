@@ -51,6 +51,7 @@ async def _queue_rows(queues: list[Queue], now, day_start) -> list[dict]:
             within=Count("pk", filter=is_decided & in_time),
         )
     }
+
     abandoned = {
         queue_id: count
         async for queue_id, count in Interaction.objects.filter(
@@ -64,6 +65,7 @@ async def _queue_rows(queues: list[Queue], now, day_start) -> list[dict]:
         .values_list("queue_id")
         .annotate(Count("pk"))
     }
+
     return [
         _queue_row(queue, offers.get(queue.id), abandoned.get(queue.id, 0), now)
         for queue in queues
@@ -133,6 +135,7 @@ async def floor_people(*, organisation_id) -> list[dict]:
 def _agent_name(assignment: InteractionAssignment | None) -> str | None:
     if assignment is None or assignment.agent is None:
         return None
+
     user = assignment.agent.membership.user
     return user.full_name or user.email
 
@@ -160,6 +163,7 @@ async def _live_rows(rows: list[Interaction]) -> list[dict]:
             waiting.add(assignment.interaction_id)
         else:
             people[assignment.interaction_id] = assignment
+
     return [_live_row(row, people.get(row.id), row.id in waiting) for row in rows]
 
 
@@ -181,6 +185,8 @@ def _live_row(
 
 
 def _kpis(queues: list[dict], live: list[dict]) -> dict:
+    """Floor totals from the queue rows. Averages skip queues with no data."""
+
     oldest = [
         q["oldest_wait_seconds"] for q in queues if q["oldest_wait_seconds"] is not None
     ]
@@ -201,13 +207,16 @@ async def floor_metrics(*, organisation_id) -> dict:
 
     now = timezone.now()
     day_start = _start_of_day()
+
     active = [
         queue
         async for queue in Queue.objects.filter(
             organisation_id=organisation_id, is_active=True
         ).order_by("name")
     ]
+
     queues = await _queue_rows(active, now, day_start)
+
     latest = [
         row
         async for row in Interaction.objects.filter(
@@ -216,7 +225,9 @@ async def floor_metrics(*, organisation_id) -> dict:
         .select_related("customer", "queue")
         .order_by("-created_at")[:50]
     ]
+
     live = await _live_rows(latest)
+
     return {
         "kpis": _kpis(queues, live),
         "queues": queues,

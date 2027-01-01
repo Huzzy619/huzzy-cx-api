@@ -175,6 +175,9 @@ class WorkflowRunNode(BaseModel):
         SUCCEEDED = "succeeded", "Succeeded"
         FAILED = "failed", "Failed"
 
+    if TYPE_CHECKING:
+        run_id: UUID
+
     run = models.ForeignKey(
         WorkflowRun,
         on_delete=models.CASCADE,

@@ -14,6 +14,7 @@ def path_organisation_id(request) -> str | None:
     match = _ORG_PATH.search(getattr(request, "path", "") or "")
     if match is None:
         return None
+
     return match.group(1).lower()
 
 

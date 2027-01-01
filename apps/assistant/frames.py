@@ -63,23 +63,34 @@ class Taken:
 
 
 def _frame(part: Any) -> Frame | None:
+    """A shared screen picture, or nothing if it is not a safe image.
+
+    The size is estimated from the base64 length first, so a huge upload is never
+    decoded. The first bytes must match the stated type, which stops other files
+    being passed off as images.
+    """
+
     source = getattr(part, "source", None)
-    if getattr(source, "type", "") != "data":
+    if source is None or getattr(source, "type", "") != "data":
         return None
+
     mime = (source.mime_type or "").lower()
     if mime not in SIGNATURES:
         return None
     # Cheap check first, so an oversized body is never decoded.
     if len(source.value) * 3 // 4 > MAX_BYTES + 3:
         return None
+
     try:
         raw = base64.b64decode(source.value, validate=True)
     except binascii.Error, ValueError:
         return None
+
     if len(raw) > MAX_BYTES or not raw.startswith(SIGNATURES[mime]):
         return None
     if mime == "image/webp" and raw[8:12] != b"WEBP":
         return None
+
     return Frame(mime_type=mime, data=source.value)
 
 
@@ -91,6 +102,7 @@ def _flatten(
 
     if isinstance(message.content, str):
         return message.content, [], 0
+
     texts: list[str] = []
     frames: list[Frame] = []
     left_out = 0
@@ -108,6 +120,7 @@ def _flatten(
             # Audio, video and documents aren't shared with Kora.
             texts.append(PLACEHOLDER)
             left_out += 1
+
     return "\n".join(text for text in texts if text), frames, left_out
 
 
@@ -129,15 +142,19 @@ def take_frames(run_input: RunAgentInput, *, new_message: bool, allowed: bool) -
     for index, message in enumerate(messages):
         if message.role != "user" or isinstance(message.content, str):
             continue
+
         text, found, dropped = _flatten(
             message, keep=new_message and index == last, allowed=allowed
         )
         messages[index] = message.model_copy(update={"content": text})
         frames += found
         left_out += dropped
+
     note = ""
+
     if left_out and new_message:
         note = NOT_A_PICTURE if allowed else SHARING_OFF
+
     return Taken(
         run_input=run_input.model_copy(update={"messages": messages}),
         frames=frames,
@@ -153,6 +170,7 @@ def with_frames(history: list, frames: list[Frame]) -> list:
 
     if not frames:
         return history
+
     # Imported here: LangChain must not load at API startup
     # (apps/common/tests/test_startup_imports.py).
     from langchain_core.messages import HumanMessage
@@ -168,7 +186,10 @@ def with_frames(history: list, frames: list[Frame]) -> list:
                 }
                 for f in frames
             ]
+
             copy = list(history)
             copy[index] = HumanMessage(content=content, id=message.id)
+
             return copy
+
     return history

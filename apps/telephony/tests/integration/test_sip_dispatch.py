@@ -14,9 +14,9 @@ from django.core.management import call_command
 from apps.common.exceptions import NotFoundError
 from apps.interactions.models import Interaction
 from apps.telephony.models import SipTrunk
-from apps.telephony.services.livekit_control import sip_dispatch_rule
+from apps.telephony.services.livekit.control import sip_dispatch_rule
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.sip_session import initialize_sip_session
+from apps.voice_agents.services.sessions.sip import initialize_sip_session
 from testkit import factories
 
 from .test_livekit_ingress import (
@@ -38,7 +38,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
 def control(monkeypatch):
     control = RecordingControl()
     monkeypatch.setattr(
-        "apps.telephony.services.ingress.get_livekit_control", lambda: control
+        "apps.telephony.services.ingress.livekit.get_livekit_control", lambda: control
     )
     return control
 
@@ -51,8 +51,10 @@ async def _publish_agent(organisation, contact_centre, did):
         status="published",
         config={"greeting": "Hello", "tools": []},
     )
+
     did.voice_agent_version = version
     await did.asave(update_fields=["voice_agent_version"])
+
     return version
 
 
@@ -126,6 +128,7 @@ async def test_worker_then_late_duplicate_webhooks_is_one_call(
     await _publish_agent(organisation, contact_centre, did)
 
     await _worker_reports()
+
     for event_id in ("evt-late", "evt-late"):
         body = _body(event="participant_joined", kind="SIP", event_id=event_id)
         assert (await _post(body)).status_code == 200
@@ -158,6 +161,7 @@ async def test_second_number_on_a_shared_trunk_keeps_its_own_connection(
     await _publish_agent(organisation, contact_centre, first)
     second = await _did(organisation, contact_centre, e164="+2348000000099")
     await _publish_agent(organisation, contact_centre, second)
+
     # After activation every number on a trunk shares one provider account id.
     from apps.contact_centres.models import ChannelConnection
 
@@ -185,8 +189,10 @@ async def test_unknown_number_or_trunk_is_refused(
 ):
     did = await _did(organisation, contact_centre)
     await _publish_agent(organisation, contact_centre, did)
+
     with pytest.raises(NotFoundError):
         await _worker_reports(**report)
+
     assert await Interaction.objects.acount() == 0
 
 
@@ -209,8 +215,10 @@ async def _reprovision(monkeypatch, *args):
         "get_livekit_control",
         lambda: admin,
     )
+
     out = StringIO()
     await sync_to_async(call_command)("reprovision_sip_dispatch", *args, stdout=out)
+
     return admin, out.getvalue()
 
 

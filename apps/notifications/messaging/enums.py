@@ -1,3 +1,5 @@
+"""The channels a notification can go out on."""
+
 from enum import StrEnum
 
 

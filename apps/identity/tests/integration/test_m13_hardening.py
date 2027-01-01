@@ -18,7 +18,7 @@ from cryptography.x509.oid import NameOID
 from django.test import override_settings
 
 from apps.identity.models import DeviceSession
-from apps.identity.services import attestation
+from apps.identity.services.devices import attestation
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 
@@ -60,12 +60,15 @@ async def _signed_in(headers=IPHONE):
     await factories.MembershipFactory.create(
         organisation=organisation, user=user, role="supervisor"
     )
+
     response = await AuthenticatedTestAsyncClient().post(
         "/api/v1/auth/login",
         json={"email": user.email, "password": PASSWORD},
         headers=headers,
     )
+
     assert response.status_code == 200, response.content
+
     return user, AuthenticatedTestAsyncClient(token=response.json()["access_token"])
 
 
@@ -74,12 +77,14 @@ async def _signed_in(headers=IPHONE):
 
 async def test_step_up_is_limited_per_user_and_logs_once(caplog):
     _user, client = await _signed_in()
+
     with override_settings(MOBILE_RATE_LIMITS_ENABLED=True):
         for _ in range(10):
             response = await client.post(
                 "/api/v1/auth/step-up", json={"method": "biometric"}, headers=IPHONE
             )
             assert response.status_code == 200, response.content
+
         with caplog.at_level(logging.WARNING, logger="apps.common.rate_limits"):
             for _ in range(2):
                 response = await client.post(
@@ -88,6 +93,7 @@ async def test_step_up_is_limited_per_user_and_logs_once(caplog):
                     headers=IPHONE,
                 )
                 assert response.status_code == 429
+
     assert response.headers.get("Retry-After")
     alerts = [r for r in caplog.records if r.message == "Mobile rate limit exceeded"]
     assert len(alerts) == 1
@@ -109,9 +115,11 @@ async def test_public_mobile_config_is_limited_per_ip():
             ).status_code
             for _ in range(4)
         ]
+
         other_ip = await client.get(
             "/api/v1/mobile/config", META={"REMOTE_ADDR": "10.9.8.8"}
         )
+
     assert codes == [200, 200, 200, 429]
     assert other_ip.status_code == 200
 
@@ -120,6 +128,7 @@ async def test_push_registration_is_limited():
     _user, client = await _signed_in()
     limits = {**_current_limits(), "push_register": _limit(2, 100, 3600)}
     body = {"token": "fcm-token-123", "app_environment": "production"}
+
     with (
         override_settings(MOBILE_RATE_LIMITS_ENABLED=True),
         patch.dict("apps.common.rate_limits.LIMITS", limits),
@@ -132,6 +141,7 @@ async def test_push_registration_is_limited():
             ).status_code
             for _ in range(3)
         ]
+
     assert codes == [200, 200, 429]
 
 
@@ -154,6 +164,7 @@ async def _challenge(client, headers=IPHONE) -> str:
     response = await client.post("/api/v1/auth/attestation/challenge", headers=headers)
     assert response.status_code == 200, response.content
     assert response.json()["expires_in"] == attestation.CHALLENGE_TTL_SECONDS
+
     return response.json()["challenge"]
 
 
@@ -171,6 +182,7 @@ async def test_iphone_attestation_is_recorded_on_its_device_session():
             json={"bundle_id": BUNDLE, "token": "YXR0ZXN0", "key_id": "a2V5"},
             headers=IPHONE,
         )
+
     assert response.status_code == 200, response.content
     assert response.json() == {"integrity": "verified"}
     assert check.call_args.kwargs["challenge"] == challenge
@@ -188,6 +200,7 @@ async def test_a_challenge_works_once():
     await _challenge(client, ANDROID)
     verdict = attestation.Verdict(DeviceSession.Integrity.FAILED, "device")
     body = {"bundle_id": BUNDLE, "token": "play-token"}
+
     with patch.object(
         attestation, "verify_play_integrity", AsyncMock(return_value=verdict)
     ):
@@ -197,6 +210,7 @@ async def test_a_challenge_works_once():
         again = await client.post(
             "/api/v1/auth/attestation", json=body, headers=ANDROID
         )
+
     # A failed check is still a 200: it is a signal, never a block.
     assert first.status_code == 200
     assert first.json() == {"integrity": "failed"}
@@ -206,11 +220,13 @@ async def test_a_challenge_works_once():
 async def test_a_phone_that_cannot_attest_reports_unavailable():
     user, client = await _signed_in()
     await _challenge(client)
+
     response = await client.post(
         "/api/v1/auth/attestation",
         json={"bundle_id": BUNDLE, "token": ""},
         headers=IPHONE,
     )
+
     assert response.json() == {"integrity": "unavailable"}
     assert (await _device(user)).integrity_detail["reason"] == "device"
 
@@ -259,6 +275,7 @@ def _ca():
         )
         .sign(key, hashes.SHA256())
     )
+
     return key, cert
 
 
@@ -286,6 +303,7 @@ def _attestation(
         + len(key_id).to_bytes(2, "big")
         + key_id
     )
+
     client_data_hash = hashlib.sha256((nonce_challenge or challenge).encode()).digest()
     nonce = hashlib.sha256(auth_data + client_data_hash).digest()
     now = datetime.now(UTC)
@@ -306,11 +324,13 @@ def _attestation(
         )
         .sign(root_key, hashes.SHA256())
     )
+
     statement = {
         "fmt": "apple-appattest",
         "attStmt": {"x5c": [leaf.public_bytes(Encoding.DER)], "receipt": b""},
         "authData": auth_data,
     }
+
     return (
         base64.b64encode(cbor2.dumps(statement)).decode(),
         base64.b64encode(key_id).decode(),
@@ -362,6 +382,7 @@ def test_app_attest_rejects_wrong_challenge_app_counter_and_root():
 def test_app_attest_development_builds_need_permission():
     token, key_id, root = _attestation("c", aaguid=attestation.AAGUID_DEVELOPMENT)
     assert _verify("c", token, key_id, root).reason == "environment"
+
     with override_settings(APP_ATTEST_ALLOW_DEVELOPMENT=True):
         assert _verify("c", token, key_id, root) == attestation.Verdict(
             "verified", "development"
@@ -390,6 +411,7 @@ def _play(**overrides):
         "appIntegrity": {"appRecognitionVerdict": "PLAY_RECOGNIZED"},
         "deviceIntegrity": {"deviceRecognitionVerdict": ["MEETS_DEVICE_INTEGRITY"]},
     }
+
     payload.update(overrides)
     return payload
 
@@ -414,6 +436,7 @@ async def test_play_integrity_outage_is_unavailable_not_failed():
         verdict = await attestation.verify_play_integrity(
             token="t", challenge="c", package=BUNDLE
         )
+
     assert verdict == attestation.Verdict("unavailable", "provider_error")
 
     with patch.object(
@@ -422,4 +445,5 @@ async def test_play_integrity_outage_is_unavailable_not_failed():
         verdict = await attestation.verify_play_integrity(
             token="t", challenge="c", package=BUNDLE
         )
+
     assert verdict.status == "verified"

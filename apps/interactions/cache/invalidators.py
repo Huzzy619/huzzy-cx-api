@@ -1,3 +1,5 @@
+"""Clears cached conversation data when a conversation or assignment changes."""
+
 from apps.common.cache_layer import invalidates_on
 from apps.interactions.cache import analytics_changed
 from apps.interactions.models import (

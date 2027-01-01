@@ -57,15 +57,18 @@ async def _names(ctx: ToolContext, agent_id: UUID, queue_id: UUID) -> dict:
         .values("membership__user__full_name", "membership__user__email")
         .afirst()
     )
+
     queue = (
         await Queue.objects.filter(organisation_id=ctx.organisation_id, pk=queue_id)
         .values_list("name", flat=True)
         .afirst()
     )
+
     if agent is None:
         raise StepBlocked("That person isn't in your organisation.")
     if queue is None:
         raise StepBlocked("That queue isn't in your organisation.")
+
     name = agent["membership__user__full_name"] or agent["membership__user__email"]
     return {"agent": name, "queue": queue, "queues": await queue_names(agent_id)}
 
@@ -91,6 +94,7 @@ async def assign_preview(ctx: ToolContext, args: MembershipArgs) -> Preview:
     found = await _names(ctx, args.agent_id, args.queue_id)
     if found["queue"] in found["queues"]:
         raise StepBlocked(f"{found['agent']} is already in {found['queue']}.")
+
     after = sorted([*found["queues"], found["queue"]])
     return Preview(
         description=(
@@ -116,6 +120,7 @@ async def assign_execute(ctx: ToolContext, args: MembershipArgs, key: str) -> di
         ).process()
     except KoraError as error:
         raise StepBlocked(error.message) from None
+
     return await effects.record(ctx, key, "assign_agent_to_queue", result)
 
 
@@ -133,6 +138,7 @@ async def remove_preview(ctx: ToolContext, args: MembershipArgs) -> Preview:
     found = await _names(ctx, args.agent_id, args.queue_id)
     if found["queue"] not in found["queues"]:
         raise StepBlocked(f"{found['agent']} isn't in {found['queue']}.")
+
     after = [name for name in found["queues"] if name != found["queue"]]
     return Preview(
         description=(
@@ -155,6 +161,7 @@ async def remove_execute(ctx: ToolContext, args: MembershipArgs, key: str) -> di
         ).process()
     except KoraError as error:
         raise StepBlocked(error.message) from None
+
     return await effects.record(ctx, key, "remove_agent_from_queue", result)
 
 
@@ -265,13 +272,16 @@ async def queue_setting_preview(ctx: ToolContext, args: QueueSettingArgs) -> Pre
     ).afirst()
     if queue is None:
         raise StepBlocked("That queue isn't in your organisation.")
+
     try:
         new = queue_setting_value(args.setting, args.value)
     except ValueError as error:
         raise StepBlocked(str(error)) from None
+
     before = getattr(queue, args.setting)
     if before == new:
         raise StepBlocked(f"{queue.name} is already set that way.")
+
     words = SETTING_WORDS[args.setting]
     return Preview(
         description=(f"Change {queue.name}'s {words}{_until_words(ctx, args.until)}"),
@@ -298,6 +308,7 @@ async def queue_setting_execute(
         ).process()
     except (KoraError, ValueError) as error:
         raise StepBlocked(getattr(error, "message", str(error))) from None
+
     return await effects.record(ctx, key, "update_queue_setting", result)
 
 
@@ -305,6 +316,7 @@ def queue_setting_inverse(args: QueueSettingArgs, result: dict):
     before = result.get("before")
     if before is None:
         return None
+
     return {
         "tool": "update_queue_setting",
         "args": {
@@ -361,6 +373,7 @@ async def presence_preview(ctx: ToolContext, args: PresenceArgs) -> Preview:
     from apps.workforce.models import AgentProfile
 
     effects.check_until(args.until)
+
     agent = (
         await AgentProfile.objects.filter(
             organisation_id=ctx.organisation_id, pk=args.agent_id
@@ -370,12 +383,14 @@ async def presence_preview(ctx: ToolContext, args: PresenceArgs) -> Preview:
     )
     if agent is None:
         raise StepBlocked("That person isn't in your organisation.")
+
     name = agent["membership__user__full_name"] or agent["membership__user__email"]
     current = await get_presence(
         organisation_id=ctx.organisation_id, agent_id=args.agent_id
     )
     if current.value == args.status:
         raise StepBlocked(f"{name} is already {args.status}.")
+
     return Preview(
         description=f"Set {name} to {args.status}{_until_words(ctx, args.until)}",
         before=current.value,
@@ -400,6 +415,7 @@ async def presence_execute(ctx: ToolContext, args: PresenceArgs, key: str) -> di
         ).process()
     except HttpError as error:
         raise StepBlocked(str(error)) from None
+
     return await effects.record(ctx, key, "set_agent_presence", result)
 
 
@@ -407,6 +423,7 @@ def presence_inverse(args: PresenceArgs, result: dict):
     before = result.get("before")
     if before not in {choice.value for choice in PresenceChoice}:
         return None  # e.g. after-call work: not a status to set by hand
+
     return {
         "tool": "set_agent_presence",
         "args": {"agent_id": str(args.agent_id), "status": before},

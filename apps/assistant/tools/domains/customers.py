@@ -15,7 +15,7 @@ from apps.assistant.tools.spec import Redaction, ToolContext
 from apps.common.permissions import Permission
 from apps.customers.services.customers import GetCustomerService, ListCustomersService
 from apps.interactions.models import InteractionSummary
-from apps.interactions.services.access import ListInteractionsService
+from apps.interactions.services.reading.access import ListInteractionsService
 
 VIEWS = "apps.customers.views.customers"
 MAX_CUSTOMERS = 10
@@ -81,6 +81,7 @@ async def _summaries(ids) -> dict:
         .values_list("interaction_id", "executive_summary")
     ):
         found.setdefault(interaction_id, text)
+
     return found
 
 
@@ -107,6 +108,7 @@ async def get_customer_history(ctx: ToolContext, args: CustomerHistoryArgs) -> d
     customer = await GetCustomerService(
         organisation_id=ctx.organisation_id, customer_id=args.customer_id
     ).process()
+
     rows = await ListInteractionsService(
         ctx.organisation_id,
         None,
@@ -114,8 +116,10 @@ async def get_customer_history(ctx: ToolContext, args: CustomerHistoryArgs) -> d
         view="mine" if ctx.own else None,
         membership_id=ctx.membership_id,
     ).process()
+
     interactions = [row async for row in rows[: args.limit]]
     summaries = await _summaries([row.id for row in interactions])
+
     return {
         "customer": {
             "id": str(customer.id),

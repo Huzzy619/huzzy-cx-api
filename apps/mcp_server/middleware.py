@@ -10,7 +10,7 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 
 from apps.audit.models import AuditEvent, arecord_audit_event
 from apps.common.exceptions import RateLimitedError
-from apps.identity.services import throttle
+from apps.identity.services.sign_in import throttle
 from apps.mcp_server.auth import principal_of
 from apps.organisations.models import Organisation
 
@@ -24,14 +24,18 @@ class KoraMiddleware(Middleware):
         token = get_access_token()
         if token is None:
             raise ToolError("Sign in to Kora first.")
+
         person = principal_of(token)
+
         try:
             await throttle.hit(
                 f"mcp:{person.user_id}", limit=settings.MCP_RATE_LIMIT, window=60
             )
         except RateLimitedError:
             raise ToolError("Too many requests. Wait a minute and try again.") from None
+
         worked = False
+
         try:
             result = await call_next(context)
             worked = True

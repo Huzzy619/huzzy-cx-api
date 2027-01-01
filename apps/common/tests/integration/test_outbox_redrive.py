@@ -25,7 +25,9 @@ def _write_event(db, organisation, **overrides):
         aggregate_id=uuid.uuid4(),
         event_type="interaction.completed",
     )
+
     kwargs.update(overrides)
+
     return write_outbox_event(**kwargs)
 
 

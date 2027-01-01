@@ -41,6 +41,12 @@ router = Router(tags=["customers"], auth=UniversalAuthBearer())
 @paginate(PageEnvelope)
 @require_permission(Permission.INTERACTIONS_READ)
 async def list_customers(request, q: str | None = None):
+    """Customers in the organisation. ``q`` searches them.
+
+    Used by: web Customers (/app/customers) and the command palette; mobile
+    Customers; also the public API, with an API key.
+    """
+
     return await ListCustomersService(
         organisation_id=request.auth.organisation_id, q=q
     ).process()
@@ -49,6 +55,11 @@ async def list_customers(request, q: str | None = None):
 @router.post("", response={201: CustomerRead})
 @require_permission(Permission.ORGANISATIONS_MANAGE)
 async def post_customer(request, payload: CustomerCreate):
+    """Create one customer.
+
+    Used by: no app calls it yet; the console adds customers by import.
+    """
+
     try:
         customer = await CreateCustomerService(
             organisation_id=request.auth.organisation_id,
@@ -59,6 +70,7 @@ async def post_customer(request, payload: CustomerCreate):
         ).process()
     except KoraError as exc:
         raise kora_http(exc) from exc
+
     return 201, customer
 
 
@@ -66,6 +78,11 @@ async def post_customer(request, payload: CustomerCreate):
 @router.get("/identity-check", response=IdentityCheckOut)
 @require_permission(Permission.INTERACTIONS_READ)
 async def get_identity_check(request):
+    """How callers prove who they are, and whether someone has chosen that yet.
+
+    Used by: web Settings > Identity check.
+    """
+
     organisation_id = request.auth.organisation_id
     return {
         "method": await identity_check.identity_method(organisation_id),
@@ -76,6 +93,11 @@ async def get_identity_check(request):
 @router.put("/identity-check", response=IdentityCheckOut)
 @require_permission(Permission.ORGANISATIONS_MANAGE)
 async def put_identity_check(request, payload: IdentityCheckIn):
+    """Choose how callers prove who they are.
+
+    Used by: web Settings > Identity check.
+    """
+
     method = await identity_check.choose_identity_method(
         organisation_id=request.auth.organisation_id,
         user_id=request.auth.user_id,
@@ -87,6 +109,11 @@ async def put_identity_check(request, payload: IdentityCheckIn):
 @router.get("/import", response=ImportGuide)
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def get_import_guide(request):
+    """The columns a customer file can have, and a template to start from.
+
+    Used by: web Customers > Import.
+    """
+
     return {
         "columns": list(file_import.COLUMNS),
         "template": file_import.template_csv(),
@@ -97,10 +124,15 @@ async def get_import_guide(request):
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def post_import(
     request,
-    file: UploadedFile = File(...),  # noqa: B008 - ninja's multipart marker
-    columns: str = Form("{}"),
-    check_only: bool = Form(True),
+    file: File[UploadedFile],
+    columns: Form[str] = "{}",
+    check_only: Form[bool] = True,
 ):
+    """Import customers from a CSV file, up to 5 MB.
+
+    Used by: web Customers > Import.
+    """
+
     try:
         if (file.size or 0) > file_import.MAX_BYTES:
             raise ValidationError("The file is larger than 5 MB.")
@@ -118,6 +150,11 @@ async def post_import(
 @router.patch("/{customer_id}", response=CustomerRead)
 @require_permission(Permission.WORKFLOWS_PUBLISH)
 async def patch_customer(request, customer_id: UUID, payload: CustomerUpdate):
+    """Change a customer's details. Only the fields sent are changed.
+
+    Used by: web customer page (/app/customers/[id]), Edit.
+    """
+
     try:
         return await update_customer(
             organisation_id=request.auth.organisation_id,
@@ -132,6 +169,15 @@ async def patch_customer(request, customer_id: UUID, payload: CustomerUpdate):
 @router.get("/{customer_id}", response=CustomerDetailRead)
 @require_permission(Permission.INTERACTIONS_READ)
 async def get_customer(request, customer_id: UUID):
+    """One customer.
+
+    The full email is only shown to people who can publish workflows; others get it
+    masked.
+
+    Used by: web customer page, and the customer panel on conversations, approvals
+    and the desk; mobile customer page; also the public API, with an API key.
+    """
+
     return await customer_detail(
         organisation_id=request.auth.organisation_id,
         customer_id=customer_id,
@@ -148,7 +194,10 @@ async def reveal_customer_identifier(
     request, response: HttpResponse, customer_id: UUID, identifier_id: UUID
 ):
     """Audited reveal of one masked identifier. Same gate as transcripts and
-    recordings; the response must never be cached."""
+    recordings; the response must never be cached.
+
+    Used by: mobile customer page.
+    """
 
     client = client_for(request)
     result = await reveal_identifier(
@@ -157,5 +206,7 @@ async def reveal_customer_identifier(
         identifier_id=identifier_id,
         client=f"{client.kind}/{client.platform}" if client.is_mobile else "web",
     )
+
     response["Cache-Control"] = "no-store"
+
     return result

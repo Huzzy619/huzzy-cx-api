@@ -37,6 +37,7 @@ def _optional_bool(name: str) -> bool | None:
     value = _env(name).strip().lower()
     if not value:
         return None
+
     return value in {"1", "true", "yes", "on"}
 
 
@@ -58,20 +59,24 @@ def load_config() -> WorkerConfig:
 
 def _pem(value: str) -> bytes | None:
     """Accept either inline PEM text or a path to a PEM file."""
+
     if not value:
         return None
     if value.lstrip().startswith("-----BEGIN"):
         return value.encode()
+
     return Path(value).read_bytes()
 
 
 def temporal_tls(config: WorkerConfig) -> bool | TLSConfig:
     """TLS for ``Client.connect``; on by default when credentials are set."""
+
     wants_tls = config.temporal_tls
     if wants_tls is None:
         wants_tls = bool(config.temporal_api_key or config.temporal_tls_client_cert)
     if not wants_tls:
         return False
+
     has_tls_files = (
         config.temporal_tls_client_cert
         or config.temporal_tls_server_root_ca
@@ -79,6 +84,7 @@ def temporal_tls(config: WorkerConfig) -> bool | TLSConfig:
     )
     if not has_tls_files:
         return True
+
     return TLSConfig(
         client_cert=_pem(config.temporal_tls_client_cert),
         client_private_key=_pem(config.temporal_tls_client_key),

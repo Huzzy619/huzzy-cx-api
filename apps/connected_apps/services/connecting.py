@@ -92,6 +92,7 @@ class ApproveSignInService(BaseService):
                 "AI apps are turned off for this workspace. An owner or admin can "
                 "turn them on in Settings > Connected apps."
             )
+
         app = await connected_app_repository.acreate(
             organisation_id=organisation_id,
             membership_id=self.principal.membership_id,
@@ -101,6 +102,7 @@ class ApproveSignInService(BaseService):
             redirect_uri=self.request.redirect_uri,
             code_challenge=self.request.code_challenge,
         )
+
         await arecord_audit_event(
             organisation=await Organisation.objects.aget(pk=organisation_id),
             actor_type=AuditEvent.ActorType.USER,
@@ -109,4 +111,5 @@ class ApproveSignInService(BaseService):
             resource_type="ConnectedApp",
             resource_id=str(app.pk),
         )
+
         return self.request.answer(code=code)

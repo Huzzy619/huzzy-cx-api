@@ -16,7 +16,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
 async def test_publish_refuses_a_language_deepgram_rejects(
     organisation, contact_centre
 ):
-    from apps.voice_agents.services.sessions import (
+    from apps.voice_agents.services.sessions.facade import (
         create_voice_agent_version,
         publish_voice_agent_version,
     )
@@ -45,6 +45,7 @@ async def test_migration_moves_en_ng_into_locale(organisation, contact_centre):
         version=1,
         config={"greeting": "Hi", "language": "en-NG", "tools": []},
     )
+
     french = await VoiceAgentVersion.objects.acreate(
         voice_agent=agent,
         version=2,

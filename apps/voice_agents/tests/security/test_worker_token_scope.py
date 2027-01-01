@@ -35,6 +35,7 @@ def _session_routes(session):
     base = f"/api/v1/{session.organisation_id}/internal"
     voice = f"{base}/voice/sessions/{session.id}"
     sid = str(session.id)
+
     return [
         (f"{voice}/events", {"event_type": "x", "source_event_id": "1"}),
         (f"{voice}/end", {"reason": "x"}),
@@ -73,11 +74,13 @@ async def test_session_token_cannot_run_tools_on_another_interaction(
     db, organisation, voice_session, voice_agent_version
 ):
     other = await factories.InteractionFactory.create(organisation=organisation)
+
     token, _ = issue_voice_worker_token(
         organisation_id=organisation.id,
         voice_agent_id=voice_agent_version.voice_agent_id,
         session_id=voice_session.id,
     )
+
     response = await _client(token).post(
         f"/api/v1/{organisation.id}/internal/tools/execute",
         json={
@@ -87,6 +90,7 @@ async def test_session_token_cannot_run_tools_on_another_interaction(
             "idempotency_key": "k",
         },
     )
+
     assert response.status_code == 403
 
 
@@ -98,6 +102,7 @@ async def test_session_token_cannot_start_other_sessions(
         voice_agent_id=voice_agent_version.voice_agent_id,
         session_id=voice_session.id,
     )
+
     response = await _client(token).post(
         "/api/v1/internal/voice/sessions/initialize",
         json={
@@ -106,6 +111,7 @@ async def test_session_token_cannot_start_other_sessions(
             "room_name": "r",
         },
     )
+
     assert response.status_code == 403
 
 

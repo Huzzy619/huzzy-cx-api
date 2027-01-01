@@ -43,6 +43,7 @@ def _answer(**overrides):
             for label in DIMENSIONS
         }
     }
+
     body["dimensions"].update(overrides)
     return json.dumps(body)
 
@@ -87,6 +88,7 @@ async def test_grader_sends_the_rubric_and_parses_scores_and_evidence(monkeypatc
     prompt = "\n".join(str(message.content) for message in seen)
     for label in DIMENSIONS:
         assert label in prompt
+
     assert "My card was blocked." in prompt
     assert result.scores == dict.fromkeys(DIMENSIONS, 15)
     assert result.total_score == 75
@@ -135,11 +137,13 @@ async def test_no_turns_fails():
 async def test_tool_results_are_shown_after_the_turn_they_followed(monkeypatch):
     seen: list = []
     _stub(monkeypatch, _answer(), seen)
+
     await QualityGrader().grade(
         turns=TURNS,
         context={},
         tool_results=[{"after_turn": 1, "name": "freezeCard", "result": "frozen"}],
     )
+
     lines = str(seen[-1].content).split("\n")
     at = lines.index("(tool) freezeCard: frozen")
     assert lines[at - 1].startswith("[1]")

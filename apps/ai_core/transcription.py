@@ -39,6 +39,13 @@ class Transcript:
 
 
 async def transcribe(*, content: bytes, mime_type: str) -> Transcript:
+    """Turn a voice note into text.
+
+    Format, size and length are checked before the paid call.
+    ``TranscriptionFailed`` means trying again will not help. HTTP errors other
+    than 400 are raised as they are, so the caller can retry.
+    """
+
     extension = _EXTENSIONS.get(mime_type)
     if extension is None:
         raise TranscriptionFailed(f"unsupported format {mime_type}")
@@ -46,11 +53,13 @@ async def transcribe(*, content: bytes, mime_type: str) -> Transcript:
         raise TranscriptionFailed("empty or too large")
     if _ogg_seconds(content) > MAX_SECONDS:
         raise TranscriptionFailed("too long")
+
     key = settings.TRANSCRIPTION_API_KEY
     if not key:
         raise TranscriptionFailed("no transcription key is set")
 
     await release_db_connection()
+
     async with httpx.AsyncClient(timeout=40) as client:
         response = await client.post(
             f"{settings.TRANSCRIPTION_BASE_URL.rstrip('/')}/audio/transcriptions",
@@ -61,13 +70,16 @@ async def transcribe(*, content: bytes, mime_type: str) -> Transcript:
             },
             files={"file": (f"voice-note.{extension}", content, mime_type)},
         )
+
     if response.status_code == httpx.codes.BAD_REQUEST:
         raise TranscriptionFailed("the recording was refused")
+
     response.raise_for_status()
     data = response.json()
     text = str(data.get("text") or "").strip()
     if not text:
         raise TranscriptionFailed("nothing was said")
+
     return Transcript(text=text, seconds=float(data.get("duration") or 0))
 
 
@@ -80,4 +92,5 @@ def _ogg_seconds(content: bytes) -> float:
     page = content.rfind(b"OggS")
     if page < 0 or b"OpusHead" not in content[:200]:
         return 0.0
+
     return int.from_bytes(content[page + 6 : page + 14], "little") / 48_000

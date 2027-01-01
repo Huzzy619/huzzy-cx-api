@@ -37,16 +37,20 @@ def editable_fields(step: PlanStep) -> list[dict[str, Any]]:
     spec = registry.get(step.tool_name)
     if spec is None or spec.write is None:
         return []
+
     fields = []
     for name in spec.write.editable_fields:
         info = spec.args_model.model_fields.get(name)
         if info is None:
             continue
+
         kind = "text"
+
         if info.annotation is datetime or datetime in get_args(info.annotation):
             kind = "datetime"
         elif any(getattr(rule, "max_length", 0) > LONG_TEXT for rule in info.metadata):
             kind = "longtext"
+
         fields.append(
             {
                 "name": name,
@@ -55,6 +59,7 @@ def editable_fields(step: PlanStep) -> list[dict[str, Any]]:
                 "value": step.args.get(name),
             }
         )
+
     return fields
 
 
@@ -64,10 +69,12 @@ def shown_time(text: str) -> str | None:
 
     if len(text) < 16 or text[4] != "-" or "T" not in text:
         return None
+
     try:
         moment = datetime.fromisoformat(text)
     except ValueError:
         return None
+
     return f"{moment:%a %-d %b %Y, %H:%M}"
 
 
@@ -80,9 +87,12 @@ def shown_value(value: Any) -> str:
             return f"from step {reference.group(1)}"
         if NAME.fullmatch(value):
             return value.replace("_", " ")  # an option such as request_human_handoff
+
         return shown_time(value) or value
+
     if isinstance(value, bool):
         return "Yes" if value else "No"
+
     if (
         isinstance(value, list)
         and value
@@ -90,13 +100,16 @@ def shown_value(value: Any) -> str:
     ):
         # Workflow steps and links: one per line.
         return "\n".join(shown_part(item) for item in value)
+
     if isinstance(value, list):
         return ", ".join(shown_value(item) for item in value)
+
     if isinstance(value, dict):
         return "; ".join(
             f"{key.replace('_', ' ')}: {shown_value(item)}"
             for key, item in value.items()
         )
+
     return str(value)
 
 
@@ -109,8 +122,10 @@ def shown_part(item: dict[str, Any]) -> str:
         return f"{item['source']} → {item['target']}" + (
             f", when {label}" if label else ""
         )
+
     if "kind" in item and "label" in item:
         return f"{item['label']} ({item['kind']})"
+
     return shown_value(item)
 
 
@@ -128,9 +143,11 @@ def step_details(step: PlanStep) -> list[dict[str, str]]:
     for name, value in (step.args or {}).items():
         if name.endswith(("_id", "_ids")) or value in (None, "", [], {}):
             continue
+
         info = fields.get(name)
         label = (info.title if info else None) or name.replace("_", " ").capitalize()
         details.append({"label": label, "value": shown_value(value)})
+
     return details
 
 
@@ -142,6 +159,7 @@ def readable_reason(reason: str) -> str:
             "Some details of this step aren't valid. "
             "Ask Kora to fix it, or leave it out."
         )
+
     return reason
 
 
@@ -198,10 +216,13 @@ def plan_view(
     steps: list[PlanStep],
     waiting_for: dict[int, list[str]] | None = None,
 ) -> dict[str, Any]:
+    """A plan and its steps in the shape the clients draw."""
+
     from apps.assistant.plans.state import PLAN_SETTLED
 
     settled = plan.status in PLAN_SETTLED
     waiting_for = waiting_for or {}
+
     return {
         "id": str(plan.id),
         "thread_id": str(plan.thread_id),
@@ -237,6 +258,7 @@ async def load_view(plan_id) -> dict[str, Any]:
         for step in steps
         if step.status == PlanStep.Status.AWAITING_APPROVAL
     }
+
     return plan_view(plan, steps, waiting_for)
 
 
@@ -249,6 +271,7 @@ async def publish_plan(plan_id) -> dict[str, Any]:
     plan = await AssistantPlan.objects.only("organisation_id", "created_by_id").aget(
         pk=plan_id
     )
+
     try:
         await publish_workspace_frame(
             organisation_id=plan.organisation_id,
@@ -258,6 +281,7 @@ async def publish_plan(plan_id) -> dict[str, Any]:
         )
     except Exception:  # noqa: BLE001 - the card reloads the plan on reconnect
         logger.warning("plan frame failed plan=%s", plan_id, exc_info=True)
+
     return view
 
 
@@ -282,8 +306,10 @@ def push_for(view: dict[str, Any]) -> PlanPush | None:
             title="A plan is waiting for you",
             body=view["title"],
         )
+
     if status == AssistantPlan.Status.SUCCEEDED:
         return PlanPush(event=DONE_EVENT, title="Plan done", body=view["title"])
+
     if status in {
         AssistantPlan.Status.PARTIALLY_SUCCEEDED,
         AssistantPlan.Status.FAILED,
@@ -293,6 +319,7 @@ def push_for(view: dict[str, Any]) -> PlanPush | None:
             title="Plan didn't fully run",
             body=f"{view['title']}: {done} of {len(steps)} steps done.",
         )
+
     return None
 
 
@@ -300,25 +327,28 @@ async def push_plan(view: dict[str, Any], *, organisation_id, user_id) -> str:
     """Send the plan's push to the user's phones. A plan waiting for its
     user is pushed only when they aren't online at a desk."""
 
-    from apps.notifications.services.push import (
+    from apps.notifications.services.delivery.push import (
         PAYLOAD_VERSION,
         STANDARD,
         PushMessage,
         _live_devices,
         _send,
     )
-    from apps.notifications.services.router import _user_is_online
+    from apps.notifications.services.rules.router import _user_is_online
 
     push = push_for(view)
     if push is None:
         return "no-push"
+
     if push.event == AWAITING_EVENT and await _user_is_online(
         organisation_id=organisation_id, user_id=user_id
     ):
         return "online"
+
     devices = await _live_devices(user_id)
     if not devices:
         return "no-device"
+
     message = PushMessage(
         title=push.title,
         body=push.body[:180],
@@ -337,9 +367,11 @@ async def push_plan(view: dict[str, Any], *, organisation_id, user_id) -> str:
         ttl_seconds=60 * 60,
         category="PLAN",
     )
+
     try:
         result = await _send(devices, message)
     except Exception:  # noqa: BLE001 - the plan card has the outcome anyway
         logger.warning("plan push failed plan=%s", view["id"], exc_info=True)
         return "failed"
+
     return f"sent:{result.sent}"

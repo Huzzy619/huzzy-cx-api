@@ -50,8 +50,10 @@ async def read_people(connection_id) -> str:
         return "not_connected"
     if connection.read_started_at is None:
         await _begin(connection, everyone=_due_everyone(connection))
+
     provider = PROVIDERS[connection.provider]
     finish_by = time.monotonic() + _AT_A_TIME
+
     try:
         while time.monotonic() < finish_by:
             since = None if connection.reading_everyone else connection.read_to
@@ -63,6 +65,7 @@ async def read_people(connection_id) -> str:
             if page.read_everyone:
                 await _begin(connection, everyone=True)
                 continue
+
             done = await _save_page(
                 connection_id=connection.pk,
                 started_at=connection.read_started_at,
@@ -71,6 +74,7 @@ async def read_people(connection_id) -> str:
             )
             if done:
                 return "done"
+
             connection.read_cursor = page.next_cursor
     except SignInRefusedError as exc:
         await mark_broken(connection, exc.message)
@@ -83,6 +87,7 @@ async def read_people(connection_id) -> str:
     except (UnavailableError, DeliveryError) as exc:
         logger.info("crm read postponed connection=%s: %s", connection.pk, exc.message)
         return "later"
+
     return "more"
 
 
@@ -119,14 +124,18 @@ def _save_page(
     )
     if connection is None:
         return True  # Disconnected, or another worker began again.
+
     save_people(connection, people)
     connection.read_cursor = next_cursor
+
     if not next_cursor:
         if connection.reading_everyone:
             connection.people.filter(updated_at__lt=started_at).delete()
             connection.everyone_read_at = started_at
+
         connection.read_to = started_at
         connection.read_started_at = None
+
     connection.save()
     return not next_cursor
 
@@ -150,6 +159,7 @@ def save_people(connection: CrmConnection, people: list[Person]) -> None:
         )
         for person in people
     }
+
     CrmPerson.objects.bulk_create(
         rows.values(),
         update_conflicts=True,

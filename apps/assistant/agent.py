@@ -59,7 +59,9 @@ async def _postgres_checkpointer() -> Any:
             "row_factory": dict_row,
         },
     )
+
     await pool.open()
+
     return AsyncPostgresSaver(pool, serde=_serde())  # type: ignore[arg-type]
 
 
@@ -101,6 +103,7 @@ class AskKoraAgent(LangGraphAgent):
             and await set_aside.set_aside_waiting_plan(self.graph, config, agent_state)
         ):
             agent_state = await self.graph.aget_state(config)
+
         return await super().prepare_stream(input, agent_state, config)
 
 
@@ -118,12 +121,14 @@ async def get_agent() -> LangGraphAgent:
     """The process-wide agent, built on first use."""
 
     global _agent, graphs_built
+
     if _agent is None:
         async with _lock:
             if _agent is None:
                 graph = build_graph(default_model, checkpointer=await _checkpointer())
                 graphs_built += 1
                 _agent = make_agent(graph)
+
     return _agent
 
 

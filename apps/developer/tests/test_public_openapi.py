@@ -64,12 +64,14 @@ def test_every_operation_and_field_is_described(spec):
         assert operation["summary"] and operation["description"], (method, path)
         for parameter in operation.get("parameters", []):
             assert parameter.get("description"), (path, parameter["name"])
+
     missing = [
         f"{name}.{field}"
         for name, schema in spec["components"]["schemas"].items()
         for field, body in schema.get("properties", {}).items()
         if not body.get("description")
     ]
+
     assert missing == []
 
 
@@ -91,10 +93,13 @@ def test_examples_match_their_schemas(spec):
         if "content" not in success:
             assert (method, path) in NOTHING_RETURNED
             continue
+
         assert all("example" in media for media in success["content"].values()), path
         check(success["content"], f"{method} {path}")
+
         if "requestBody" in operation:
             check(operation["requestBody"]["content"], f"{method} {path} body")
+
     for name, item in spec["webhooks"].items():
         check(item["post"]["requestBody"]["content"], name)
 
@@ -119,11 +124,13 @@ async def _url(owner, path: str) -> str:
     """A real address: an interaction is looked up before its scope is checked."""
 
     values = {"organisation_id": owner.organisation.id, "version": 1}
+
     if "{interaction_id}" in path:
         interaction = await factories.InteractionFactory.create(
             organisation=owner.organisation
         )
         values["interaction_id"] = interaction.id
+
     return "/api/v1" + re.sub(
         r"\{(\w+)\}", lambda match: str(values.get(match[1], uuid4())), path
     )
@@ -163,11 +170,13 @@ async def test_new_routes_a_key_can_read_must_be_documented_or_left_out(client, 
             continue
         if ("get", path) in decided:
             continue
+
         # Some routes need a list of IDs before they check the permission.
         url = f"{await _url(owner, path)}?ids={uuid4()}"
         response = await client.get(url, headers=headers)
         if response.status_code not in (401, 403):
             undecided.append((path, response.status_code))
+
     assert not undecided, f"List these in operations.py: {undecided}"
 
 
@@ -179,23 +188,28 @@ def test_routes_guarded_by_a_public_scope_are_documented_or_left_out():
         for route, view in router.path_operations.items():
             for operation in view.operations:
                 needs = getattr(operation.view_func, "required_permissions", None)
+
                 if not accepts_keys(router, operation):
                     continue
                 if needs is None or not set(needs) <= PUBLIC_SCOPE_NAMES:
                     continue
+
                 path = "/" + f"{prefix}/{route}".replace("//", "/").strip("/")
                 undecided += [
                     (method.lower(), path)
                     for method in operation.methods
                     if (method.lower(), path) not in decided
                 ]
+
     assert not undecided, f"List these in operations.py: {undecided}"
 
 
 @pytest.mark.unit
 def test_export_check_fails_on_a_stale_file(tmp_path):
     (tmp_path / "docs.json").write_text("{}")
+
     with pytest.raises(CommandError):
         call_command("export_public_openapi", "--check", f"--docs-dir={tmp_path}")
+
     call_command("export_public_openapi", f"--docs-dir={tmp_path}")
     call_command("export_public_openapi", "--check", f"--docs-dir={tmp_path}")

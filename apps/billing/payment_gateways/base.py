@@ -51,6 +51,7 @@ class PaymentGatewayError(RuntimeError):
     @property
     def is_duplicate_reference(self) -> bool:
         """True when the provider already has a checkout for this reference."""
+
         return False
 
 

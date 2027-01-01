@@ -27,11 +27,14 @@ def system_message(model: Any, stable: str, changing: str = "") -> Any:
 
     if not _needs_marks(model):
         return SystemMessage(content="\n\n".join(filter(None, (stable, changing))))
+
     blocks: list[str | dict] = [
         {"type": "text", "text": stable, "cache_control": _MARK}
     ]
+
     if changing:
         blocks.append({"type": "text", "text": changing})
+
     return SystemMessage(content=blocks)
 
 
@@ -40,6 +43,7 @@ def shared_tools(model: Any, tools: Sequence[dict[str, Any]]) -> list[dict[str, 
 
     if not tools or not _needs_marks(model):
         return list(tools)
+
     last = tools[-1]["function"]
     marked = {
         "name": last["name"],
@@ -47,6 +51,7 @@ def shared_tools(model: Any, tools: Sequence[dict[str, Any]]) -> list[dict[str, 
         "input_schema": last.get("parameters") or {"type": "object"},
         "cache_control": _MARK,
     }
+
     return [*tools[:-1], marked]
 
 

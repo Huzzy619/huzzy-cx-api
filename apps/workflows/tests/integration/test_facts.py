@@ -14,6 +14,7 @@ async def _check(run, expression="state.verified == true", **state):
     if state:
         run.state_json = {**run.state_json, **state}
         await run.asave()
+
     result = await _apply(run, _node("check", "condition", expression=expression))
     return result["output"]
 

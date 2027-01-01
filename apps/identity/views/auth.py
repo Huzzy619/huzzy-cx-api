@@ -43,27 +43,29 @@ from apps.identity.schemas import (
     SwitchOrganisationInput,
     TempTokenInput,
 )
-from apps.identity.services import attestation, mfa
-from apps.identity.services.account import change_password, update_profile
-from apps.identity.services.devices import list_devices, revoke_device
-from apps.identity.services.membership import (
+from apps.identity.services.devices import attestation
+from apps.identity.services.devices.listing import list_devices, revoke_device
+from apps.identity.services.factors import mfa
+from apps.identity.services.factors.step_up import issue_step_up
+from apps.identity.services.people.account import change_password, update_profile
+from apps.identity.services.people.membership import (
     AcceptInvitationService,
     ListOrganisationsService,
     PreviewInvitationService,
     SwitchOrganisationService,
     has_account,
 )
-from apps.identity.services.recovery import (
+from apps.identity.services.sign_in.recovery import (
     request_password_reset,
     reset_password,
     send_email_verification,
     verify_email,
 )
-from apps.identity.services.registration import (
+from apps.identity.services.sign_in.registration import (
     CheckEmailAvailabilityService,
     RegisterOrganisationService,
 )
-from apps.identity.services.session import (
+from apps.identity.services.sign_in.session import (
     CurrentPrincipalService,
     LoginService,
     LogoutService,
@@ -74,7 +76,6 @@ from apps.identity.services.session import (
     passkey_login_options,
     passkey_login_verify,
 )
-from apps.identity.services.step_up import issue_step_up
 from apps.identity.tokens import refresh_cookie_name, refresh_ttl_seconds
 from apps.identity.views.mfa import router as mfa_router
 
@@ -122,10 +123,13 @@ def tokens_response(data: dict, request=None) -> HttpResponse:
         if mobile and refresh
         else None,
     )
+
     payload = body.model_dump() if hasattr(body, "model_dump") else body.dict()
     response = JsonResponse(payload)
+
     if refresh and not mobile:
         set_refresh_cookie(response, refresh)
+
     return response
 
 
@@ -137,7 +141,10 @@ def _require_user(context: SecurityContext) -> str:
 
 @router.post("/register/check-email", auth=None, response=EmailAvailabilityOut)
 async def register_check_email(request, payload: CheckEmailInput):
-    """Used on signup step 1 before collecting the organisation name."""
+    """Whether an email address is free to register, before asking for the rest.
+
+    Used by: web Register (/register), step 1.
+    """
 
     data = await CheckEmailAvailabilityService(
         request, email=str(payload.email)
@@ -147,6 +154,11 @@ async def register_check_email(request, payload: CheckEmailInput):
 
 @router.post("/register", auth=None, response={200: AuthTokensOut})
 async def register(request, payload: RegisterInput):
+    """Create an organisation with its first owner, and sign that person in.
+
+    Used by: web Register (/register), last step.
+    """
+
     data = await RegisterOrganisationService(
         request,
         email=payload.email,
@@ -161,6 +173,13 @@ async def register(request, payload: RegisterInput):
 
 @router.post("/login", auth=None, response={200: AuthTokensOut})
 async def login(request, payload: LoginInput):
+    """Sign in with email and password.
+
+    Returns the session, or a temporary token when a second factor is needed.
+
+    Used by: web Login (/login); mobile Login.
+    """
+
     data = await LoginService(
         request, email=payload.email, password=payload.password
     ).process()
@@ -170,6 +189,14 @@ async def login(request, payload: LoginInput):
 @router.post("/mfa/challenge", auth=None, response={200: AuthTokensOut})
 @router.post("/mfa/verify", auth=None, response={200: AuthTokensOut})
 async def mfa_challenge(request, payload: MFAChallengeInput):
+    """Finish signing in with a second-factor code (authenticator app, email or SMS).
+
+    Two paths share this handler: ``/mfa/verify`` is the one the apps call;
+    ``/mfa/challenge`` is kept for older clients.
+
+    Used by: web Verify it's you (/mfa-verify); mobile second-factor screen.
+    """
+
     data = await VerifyMfaService(
         request,
         temp_token=payload.temp_token,
@@ -182,6 +209,12 @@ async def mfa_challenge(request, payload: MFAChallengeInput):
 
 @router.post("/mfa/send", auth=None, response=MfaSendOut)
 async def mfa_send(request, payload: MfaSendInput):
+    """Send a one-time code for the second sign-in step, by the method the person
+    picked.
+
+    Used by: web Verify it's you (/mfa-verify); mobile second-factor screen.
+    """
+
     data = await SendMfaCodeService(
         request, temp_token=payload.temp_token, method=payload.method
     ).process()
@@ -190,11 +223,21 @@ async def mfa_send(request, payload: MfaSendInput):
 
 @router.post("/mfa/passkey/options", auth=None, response=dict)
 async def mfa_passkey_options(request, payload: TempTokenInput):
+    """The browser challenge for using a passkey as the second factor.
+
+    Used by: web Verify it's you (/mfa-verify), before the passkey prompt.
+    """
+
     return await passkey_login_options(temp_token=payload.temp_token)
 
 
 @router.post("/mfa/passkey/verify", auth=None, response={200: AuthTokensOut})
 async def mfa_passkey_verify(request, payload: PasskeyLoginInput):
+    """Check the passkey the browser returned and finish signing in.
+
+    Used by: web Verify it's you (/mfa-verify), after the passkey prompt.
+    """
+
     data = await passkey_login_verify(
         request, temp_token=payload.temp_token, credential=payload.credential
     )
@@ -206,12 +249,26 @@ _FORGOT_DETAIL = "If an account exists for that email, we've sent reset instruct
 
 @router.post("/password/forgot", auth=None, response=StatusOut)
 async def password_forgot(request, payload: ForgotPasswordInput):
+    """Send password reset instructions.
+
+    The answer is the same whether or not the account exists, so it can't be used to
+    find accounts.
+
+    Used by: web Forgot password (/forgot-password); mobile Forgot password.
+    """
+
     await request_password_reset(request, email=payload.email)
     return StatusOut(status="sent", detail=_FORGOT_DETAIL)
 
 
 @router.post("/password/reset", auth=None, response=StatusOut)
 async def password_reset(request, payload: ResetPasswordInput):
+    """Set a new password with the emailed link or code, and clear the refresh cookie
+    so the person signs in again.
+
+    Used by: web Reset password (/reset-password); mobile Reset password.
+    """
+
     await reset_password(
         request,
         new_password=payload.new_password,
@@ -219,22 +276,35 @@ async def password_reset(request, payload: ResetPasswordInput):
         email=payload.email,
         code=payload.code,
     )
+
     response = JsonResponse({"status": "reset", "detail": ""})
     clear_refresh_cookie(response)
+
     return response
 
 
 @router.post("/email/verify/send", auth=auth_bearer, response=StatusOut)
 async def email_verify_send(request):
+    """Send the signed-in person a new email verification code.
+
+    Used by: web Verify email (/verify-email).
+    """
+
     user = await load_principal(_require_user(request.auth))
     if user is None:
         raise HttpError(403, "Human user authorization required.")
+
     sent = await send_email_verification(request, user)
     return StatusOut(status="sent" if sent else "already_verified")
 
 
 @router.post("/email/verify", auth=None, response=StatusOut)
 async def email_verify(request, payload: EmailVerifyInput):
+    """Confirm an email address with the code that was sent to it.
+
+    Used by: web Verify email (/verify-email); mobile Verify email.
+    """
+
     await verify_email(request, email=payload.email, code=payload.code)
     return StatusOut(status="verified")
 
@@ -245,25 +315,37 @@ def _refresh_token_from(request, payload) -> str:
     Web uses the cookie, falling back to the body."""
 
     body = (payload.refresh_token if payload else "") or ""
+
     if client_for(request).is_mobile:
         return body
+
     return request.COOKIES.get(refresh_cookie_name(), "") or body
 
 
 @router.post("/refresh", auth=None, response={200: AuthTokensOut})
 async def refresh(request, payload: Body[RefreshInput | None] = None):
-    """Web: the cookie. Mobile: ``{refresh_token, device_id}`` in the body."""
+    """Web: the cookie. Mobile: ``{refresh_token, device_id}`` in the body.
+
+    Used by: web session keeper on every signed-in page; mobile API client when a
+    token expires.
+    """
 
     token = _refresh_token_from(request, payload)
     device_id = payload.device_id if payload else None
     data = await RefreshSessionService(
         request, refresh_token=token, device_id=device_id
     ).process()
+
     return tokens_response(data, request)
 
 
 @router.post("/logout", auth=auth_bearer, response=LogoutOut)
 async def logout(request, payload: Body[LogoutInput | None] = None):
+    """Sign out: end this session and stop its tokens working.
+
+    Used by: web account menu > Sign out; mobile Me > Sign out.
+    """
+
     context: SecurityContext = request.auth
     refresh_token = _refresh_token_from(request, payload) or None
     await LogoutService(
@@ -273,14 +355,19 @@ async def logout(request, payload: Body[LogoutInput | None] = None):
         expires_at=context.expires_at,
         refresh_token=refresh_token,
     ).process()
+
     response = JsonResponse({"status": "logged_out"})
     clear_refresh_cookie(response)
+
     return response
 
 
 @router.get("/devices", auth=auth_bearer, response=list[DeviceOut])
 async def devices(request):
-    """Signed-in devices for the current user (MOB-BE-12), this one flagged."""
+    """Signed-in devices for the current user (MOB-BE-12), this one flagged.
+
+    Used by: web Settings > Security, signed-in devices; mobile Settings > Security.
+    """
 
     context: SecurityContext = request.auth
     return await list_devices(
@@ -290,6 +377,11 @@ async def devices(request):
 
 @router.delete("/devices/{device_id}", auth=auth_bearer, response={204: None})
 async def delete_device(request, device_id: str):
+    """Sign one device out remotely.
+
+    Used by: web Settings > Security, signed-in devices; mobile Settings > Security.
+    """
+
     context: SecurityContext = request.auth
     await revoke_device(
         request,
@@ -302,13 +394,19 @@ async def delete_device(request, device_id: str):
 
 @router.post("/step-up", auth=auth_bearer, response=StepUpOut)
 async def step_up(request, payload: StepUpIn):
-    """A short-lived, single-use token for one decision on this phone (M10)."""
+    """A short-lived, single-use token for one decision on this phone (M10).
+
+    Used by: mobile Approvals and Ask Kora plans, before a decision.
+    """
 
     context: SecurityContext = request.auth
+
     if not client_for(request).is_mobile:
         raise HttpError(400, "Step-up is only for the Kora phone app.")
+
     user_id = _require_user(context)
     await rate_limits.check(request, "step_up", user_id=user_id)
+
     token, expires_in = await issue_step_up(
         user_id=user_id,
         organisation_id=context.organisation_id,
@@ -316,6 +414,7 @@ async def step_up(request, payload: StepUpIn):
         method=payload.method,
         scope=payload.scope,
     )
+
     return StepUpOut(step_up_token=token, expires_in=expires_in)
 
 
@@ -325,6 +424,7 @@ def _phone_session(request) -> str:
     session_id = request.auth.device_session_id
     if not client_for(request).is_mobile or not session_id:
         raise HttpError(400, "Device checks are for the Kora phone app.")
+
     return session_id
 
 
@@ -334,11 +434,15 @@ def _phone_session(request) -> str:
     response=AttestationChallengeOut,
 )
 async def attestation_challenge(request):
-    """Step 1 of the device check (M13, MOB-BE-61)."""
+    """Step 1 of the device check (M13, MOB-BE-61).
+
+    Used by: mobile app start, no screen of its own.
+    """
 
     session_id = _phone_session(request)
     await rate_limits.check(request, "attestation", user_id=request.auth.user_id)
     challenge = await attestation.issue_challenge(session_id)
+
     return AttestationChallengeOut(
         challenge=challenge, expires_in=attestation.CHALLENGE_TTL_SECONDS
     )
@@ -346,7 +450,10 @@ async def attestation_challenge(request):
 
 @router.post("/attestation", auth=auth_bearer, response=AttestationOut)
 async def attestation_result(request, payload: AttestationIn):
-    """Step 2: record what App Attest or Play Integrity says. Never blocks."""
+    """Step 2: record what App Attest or Play Integrity says. Never blocks.
+
+    Used by: mobile app start, no screen of its own.
+    """
 
     session_id = _phone_session(request)
     status = await attestation.record(
@@ -390,6 +497,14 @@ def _principal_from(context: SecurityContext, profile: dict | None) -> Principal
 
 @router.get("/me", auth=auth_bearer, response=PrincipalRead)
 async def me(request):
+    """Who is signed in: the person, their role, permissions and current organisation.
+
+    API keys and service accounts get themselves back without a person.
+
+    Used by: web on every signed-in page (session store) and Profile; mobile app
+    start.
+    """
+
     context: SecurityContext = request.auth
     if not context.user_id:
         return await _principal(context, None)
@@ -399,11 +514,17 @@ async def me(request):
         return await _profile(user) if user else None
 
     profile = await profile_cache.aget_or_build(build, scope_id=context.user_id)
+
     return _principal_from(context, profile)
 
 
 @router.patch("/me", auth=auth_bearer, response=PrincipalRead)
 async def update_me(request, payload: ProfileUpdate):
+    """Change your own name or phone number.
+
+    Used by: web Profile (/app/profile).
+    """
+
     context: SecurityContext = request.auth
     user = await update_profile(
         user_id=_require_user(context),
@@ -415,6 +536,11 @@ async def update_me(request, payload: ProfileUpdate):
 
 @router.post("/password", auth=auth_bearer, response={200: AuthTokensOut})
 async def update_password(request, payload: PasswordChange):
+    """Change your own password after confirming the current one.
+
+    Used by: web Profile and Settings > Security; mobile Settings > Security.
+    """
+
     context: SecurityContext = request.auth
     data = await change_password(
         request,
@@ -429,6 +555,12 @@ async def update_password(request, payload: PasswordChange):
 @router.get("/organisations", auth=auth_bearer, response=list[OrganisationChoice])
 @paginate(PageEnvelope)
 async def my_organisations(request):
+    """The organisations the signed-in person belongs to, for picking or switching.
+
+    Used by: web organisation switcher and Select organisation; mobile Select and
+    Switch organisation.
+    """
+
     user_id = _require_user(request.auth)
 
     async def build() -> list[OrganisationChoice]:
@@ -454,6 +586,13 @@ async def my_organisations(request):
     response={200: AuthTokensOut},
 )
 async def switch_org(request, payload: SwitchOrganisationInput):
+    """Move the session to another of the person's organisations and return new tokens
+    for it.
+
+    Used by: web Select organisation and Connect an app (/connect); mobile Select
+    and Switch organisation.
+    """
+
     user_id = _require_user(request.auth)
     data = await SwitchOrganisationService(
         request, user_id=user_id, organisation_id=payload.organisation_id
@@ -467,6 +606,11 @@ async def switch_org(request, payload: SwitchOrganisationInput):
     response={200: AuthTokensOut},
 )
 async def accept_invite(request, payload: AcceptInvitationInput):
+    """Accept a team invitation, set a password if the account is new, and sign in.
+
+    Used by: web Accept invitation (/accept-invite); mobile Accept invitation.
+    """
+
     data = await AcceptInvitationService(
         request,
         token=payload.token,
@@ -482,6 +626,11 @@ async def accept_invite(request, payload: AcceptInvitationInput):
     response=InvitationPreview,
 )
 async def preview_invitation(request, token: str):
+    """Who invited this person, and to which organisation, before they accept.
+
+    Used by: web Accept invitation (/accept-invite); mobile Accept invitation.
+    """
+
     membership = await PreviewInvitationService(token).process()
     return InvitationPreview(
         organisation_name=membership.organisation.name,

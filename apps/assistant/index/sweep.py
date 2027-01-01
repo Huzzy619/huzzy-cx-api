@@ -31,6 +31,7 @@ def _ready(now: datetime) -> Q:
     enriched = ~Q(ai_enrichment_status__in=PROCESSING) | Q(ended_at__lt=now - STUCK)
     finished = Q(status__in=FINISHED) & enriched
     quiet_chat = ~Q(channel=Interaction.Channel.VOICE) & Q(last_message__lt=now - QUIET)
+
     return finished | quiet_chat
 
 
@@ -56,10 +57,12 @@ def candidates(*, since: datetime | None, organisation_id=None):
         .filter(_ready(now))
         .filter(_stale())
     )
+
     if since is not None:
         qs = qs.filter(Q(started_at__gte=since) | Q(created_at__gte=since))
     if organisation_id:
         qs = qs.filter(organisation_id=organisation_id)
+
     return qs.order_by("-created_at")
 
 
@@ -79,6 +82,7 @@ async def index_pending(
         except Exception:
             failed += 1
             logger.exception("indexing failed interaction=%s", interaction_id)
+
     return {"indexed": done, "failed": failed}
 
 
@@ -89,8 +93,10 @@ async def mark_for_reindex(*, since: datetime, organisation_id=None) -> int:
     qs = Interaction.objects.filter(
         Q(started_at__gte=since) | Q(created_at__gte=since), indexed_at__isnull=False
     )
+
     if organisation_id:
         qs = qs.filter(organisation_id=organisation_id)
+
     return await qs.aupdate(indexed_at=None)
 
 

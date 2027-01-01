@@ -22,6 +22,7 @@ def _routes_with_ids():
             full = f"{prefix.rstrip('/')}/{path.lstrip('/')}"
             if not full.startswith("/{org") or full.count("{") < 2:
                 continue
+
             for operation in view.operations:
                 for method in operation.methods:
                     yield method, full
@@ -32,6 +33,7 @@ async def test_no_route_breaks_on_a_malformed_id(db):
         role=OrganisationMembership.Role.OWNER
     )
     broken = []
+
     with override_settings(
         AUTH_JWT_SECRET=SECRET, AUTH_TOKEN_SECRET=SECRET, AUTH_JWT_ALGORITHM="HS256"
     ):
@@ -42,18 +44,22 @@ async def test_no_route_breaks_on_a_malformed_id(db):
                 secret=SECRET,
             )
         )
+
         routes = sorted(set(_routes_with_ids()))
         for method, route in routes:
             organisation, rest = re.match(r"(/\{[^}]+\})(.*)", route).groups()
             path = f"/{member.organisation_id}" + re.sub(
                 r"\{[^}]+\}", "not-an-id", rest
             )
+
             try:
                 response = await client.request(method, path, json={})
             except Exception as exc:  # noqa: BLE001 - each one is a finding
                 broken.append(f"{method} {route}: {type(exc).__name__}")
                 continue
+
             if response.status_code >= 500 and response.status_code != 503:
                 broken.append(f"{method} {route}: {response.status_code}")
+
     assert len(routes) > 100
     assert not broken, "\n".join(broken)

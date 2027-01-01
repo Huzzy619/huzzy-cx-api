@@ -27,7 +27,7 @@ from apps.interactions.models import (
 )
 from apps.routing import calls
 from apps.routing.bridge import drop_ai_from_live_room, mint_room_token
-from apps.telephony.services.media_plane import SELF_HOSTED, media_plane
+from apps.telephony.services.livekit.media_plane import SELF_HOSTED, media_plane
 from apps.voice_agents.models import VoiceSession
 from apps.workforce.models import AgentProfile
 
@@ -52,6 +52,7 @@ async def _live_leg(*, agent: AgentProfile, interaction_id):
     )
     if assignment is None:
         raise NotFoundError("You are not on this call.")
+
     session = await (
         VoiceSession.objects.filter(interaction_id=interaction_id)
         .order_by("-started_at", "-created_at")
@@ -59,11 +60,13 @@ async def _live_leg(*, agent: AgentProfile, interaction_id):
     )
     if session is None or not session.room_name:
         raise ValidationError("This conversation has no live call.")
+
     return assignment, assignment.interaction, session
 
 
 async def _event(interaction: Interaction, event_type: str, payload: dict) -> None:
     """An agent event for the timeline; it never moves the interaction's status."""
+
     await InteractionEvent.objects.acreate(
         organisation_id=interaction.organisation_id,
         interaction=interaction,
@@ -94,7 +97,9 @@ async def _start_hold_audio(session: VoiceSession, interaction: Interaction) -> 
     control = media_plane(session.media_plane or SELF_HOSTED).control()
     if control is None:
         return False
+
     agent_name = settings.VOICE_AGENT_NAME
+
     try:
         await control.create_agent_dispatch(
             room_name=session.room_name,
@@ -109,6 +114,7 @@ async def _start_hold_audio(session: VoiceSession, interaction: Interaction) -> 
     except Exception:  # noqa: BLE001 - hold still applies; the response says so
         logger.exception("Hold audio dispatch failed for %s", session.room_name)
         return False
+
     return True
 
 
@@ -137,19 +143,23 @@ async def hold_call(*, agent: AgentProfile, interaction_id, user_id) -> dict:
         raise ValidationError("Only a live call can be put on hold.")
     if await calls.is_on_hold(interaction.id):
         return _state(interaction, on_hold=True, audio=True)
+
     audio = await _start_hold_audio(session, interaction)
     await calls.set_hold(interaction.id, True)
+
     await _event(
         interaction,
         "call.hold_started",
         {"agent_id": str(agent.id), "hold_audio": audio},
     )
+
     await _audit(
         interaction,
         user_id=user_id,
         action="interaction.hold",
         metadata={"hold_audio": audio},
     )
+
     return _state(interaction, on_hold=True, audio=audio)
 
 
@@ -159,29 +169,34 @@ async def resume_call(*, agent: AgentProfile, interaction_id, user_id) -> dict:
     )
     if not await calls.is_on_hold(interaction.id):
         return _state(interaction, on_hold=False, audio=False)
+
     await _stop_hold_audio(session)
     await calls.set_hold(interaction.id, False)
     await _event(interaction, "call.hold_ended", {"agent_id": str(agent.id)})
     await _audit(interaction, user_id=user_id, action="interaction.resume", metadata={})
+
     return _state(interaction, on_hold=False, audio=False)
 
 
 async def end_call(*, agent: AgentProfile, interaction_id) -> dict:
     """The agent hung up: no rejoin grace, and the customer's leg ends now."""
 
-    from apps.voice_agents.services.hangup import hang_up_call
-    from apps.voice_agents.services.sessions import end_human_leg
+    from apps.voice_agents.services.sessions.facade import end_human_leg
+    from apps.voice_agents.services.sessions.hangup import hang_up_call
 
     _assignment, interaction, session = await _live_leg(
         agent=agent, interaction_id=interaction_id
     )
     await calls.mark_ended(session.room_name, agent.id)
+
     if await calls.is_on_hold(interaction.id):
         await _stop_hold_audio(session)
         await calls.set_hold(interaction.id, False)
+
     if session.status not in {VoiceSession.Status.ENDED, VoiceSession.Status.FAILED}:
         await hang_up_call(session)
         await end_human_leg(session=session, reason="agent_ended")
+
     return {
         "interaction_id": str(interaction.id),
         "status": "ended",
@@ -199,9 +214,11 @@ async def rejoin_call(
     )
     if interaction.status not in calls.LIVE_STATUSES:
         raise ValidationError("This call has ended.")
+
     leg = await calls.get_leg(session.room_name, agent.id)
     if leg is not None and leg.ended:
         raise ValidationError("This call has ended.")
+
     plane = media_plane(session.media_plane or SELF_HOSTED)
     token = mint_room_token(
         plane=plane,
@@ -209,6 +226,7 @@ async def rejoin_call(
         identity=f"{calls.DESK_PREFIX}{agent.id}",
         publish=True,
     )
+
     await calls.remember_leg(
         organisation_id=interaction.organisation_id,
         agent_id=agent.id,
@@ -217,6 +235,7 @@ async def rejoin_call(
         room_name=session.room_name,
         device_session_id=device_session_id,
     )
+
     return {
         "interaction_id": str(interaction.id),
         "assignment_id": str(assignment.id),

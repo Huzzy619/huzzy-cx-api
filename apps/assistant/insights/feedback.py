@@ -24,11 +24,13 @@ RARE = 3
 
 def _note(kind: str, stricter: bool) -> str:
     label = KINDS[kind]["label"].lower()
+
     if stricter:
         return (
             f"Kora is showing fewer “{label}” cards because they were often "
             "marked not useful."
         )
+
     return f"Kora is showing more “{label}” cards because people found them useful."
 
 
@@ -42,6 +44,7 @@ def next_steps(current: int, shown: int, useful: int, not_useful: int) -> int:
         return min(current + 1, MAX_STEPS)
     if useful / votes >= 0.8 and shown <= RARE:
         return max(current - 1, -MAX_STEPS)
+
     return current
 
 
@@ -59,17 +62,22 @@ async def adjust(config: InsightConfig) -> dict:
         last = entry.get("changed_on")
         if last and (now.date() - date.fromisoformat(last)).days < DAYS:
             continue
+
         current = int(entry.get("steps", 0))
         steps = next_steps(current, row["shown"], row["useful"], row["not_useful"])
         if steps == current:
             continue
+
         adjustments[kind] = {
             "steps": steps,
             "note": _note(kind, steps > current) if steps else "",
             "changed_on": now.date().isoformat(),
         }
+
         changed = True
+
     if changed:
         config.adjustments = adjustments
         await config.asave(update_fields=["adjustments", "updated_at"])
+
     return adjustments

@@ -50,6 +50,7 @@ async def test_organisation_details_refresh_on_save():
         },
         scope_id=organisation.id,
     )
+
     organisation.name = "Renamed"
     await organisation.asave(update_fields=["name"])
     assert await organisation_cache.aget(scope_id=organisation.id) is None

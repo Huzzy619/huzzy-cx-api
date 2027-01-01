@@ -31,26 +31,32 @@ _INNER = ("wrapped_stt", "_stt", "_tts")
 
 def provider_instances(component: Any) -> list[Any]:
     """The provider objects behind ``component``, adapters unwrapped."""
+
     if component is None:
         return []
+
     for attr in _WRAPPED:
         inner = getattr(component, attr, None)
         if inner:
             return [item for each in inner for item in provider_instances(each)]
+
     for attr in _INNER:
         inner = getattr(component, attr, None)
         if inner is not None and inner is not component:
             return provider_instances(inner)
+
     return [component]
 
 
 def set_language(component: Any, language: str) -> int:
     """Switch every provider behind ``component``; how many accepted it."""
+
     switched = 0
     for instance in provider_instances(component):
         update = getattr(instance, "update_options", None)
         if update is None:
             continue
+
         try:
             update(language=language)
         except TypeError:
@@ -58,7 +64,9 @@ def set_language(component: Any, language: str) -> int:
         except Exception:  # noqa: BLE001 - keep the call going on the others
             logger.exception("Could not switch %s to %s", instance, language)
             continue
+
         switched += 1
+
     return switched
 
 
@@ -75,6 +83,7 @@ def _unsupported(pipeline, language: str) -> list[str]:
             )
         except PipelineConfigError:
             layers.append(layer)
+
     return layers
 
 
@@ -101,9 +110,11 @@ def build_switch_language_tool(ctx: VoiceAgentContext) -> Any:
         Args:
             language: The language code, for example "fr", "es" or "yo".
         """
+
         code = (language or "").strip()
         if not code or code == "multi":
             return {"status": "unsupported", "language": code}
+
         refused = _unsupported(pipeline, code)
         if refused:
             return {
@@ -112,11 +123,14 @@ def build_switch_language_tool(ctx: VoiceAgentContext) -> Any:
                 "message": "This line cannot switch to that language. Carry on "
                 "in the current language and offer a colleague if needed.",
             }
+
         session = run_context.session
+
         if told["stt"]:
             set_language(session.stt, code)
         if told["tts"]:
             set_language(session.tts, code)
+
         try:
             await ctx.client.record_event(
                 voice_session_id=ctx.voice_session_id,
@@ -126,6 +140,7 @@ def build_switch_language_tool(ctx: VoiceAgentContext) -> Any:
             )
         except Exception:  # noqa: BLE001 - the switch already happened
             logger.exception("Could not record the language switch")
+
         return {
             "status": "switched",
             "language": code,

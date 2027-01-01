@@ -7,15 +7,15 @@ from asgiref.sync import async_to_sync
 from django.utils import timezone
 
 from apps.campaigns.models import CallbackRequest, DialAttempt
-from apps.campaigns.services.dialler import (
+from apps.campaigns.services.dialling.engine import _drain_callbacks
+from apps.campaigns.services.dialling.facade import (
     add_suppression,
     create_callback_request,
     register_opt_out,
 )
-from apps.campaigns.services.dialler_engine import _drain_callbacks
 from apps.common.exceptions import ValidationError
 from apps.voice_agents.models import VoiceAgent, VoiceAgentVersion
-from apps.voice_agents.services.call_variables import call_variables_for
+from apps.voice_agents.services.sessions.call_variables import call_variables_for
 from testkit import factories
 from testkit.telephony import AcceptingDialAdapter
 
@@ -43,7 +43,7 @@ class RecordingAdapter(AcceptingDialAdapter):
 def adapter(monkeypatch):
     adapter = RecordingAdapter()
     monkeypatch.setattr(
-        "apps.campaigns.services.dialler_engine._adapter_for_connection",
+        "apps.campaigns.services.dialling.engine._adapter_for_connection",
         lambda connection: adapter,
     )
     return adapter
@@ -56,12 +56,15 @@ def live_agent(db, organisation, contact_centre):
         contact_centre=contact_centre,
         status=VoiceAgent.Status.ACTIVE,
     )
+
     agent.active_version = async_to_sync(factories.VoiceAgentVersionFactory.create)(
         voice_agent=agent,
         status=VoiceAgentVersion.Status.PUBLISHED,
         published_at=timezone.now(),
     )
+
     async_to_sync(agent.asave)(update_fields=["active_version"])
+
     return agent
 
 
@@ -145,6 +148,7 @@ async def test_another_number_on_a_conversation_still_waits(
         interaction=interaction,
         phone_number="+2347080000099",
     )
+
     assert await _drain_callbacks(now=TOO_LATE, budget=5) == 0
     assert adapter.calls == []
 
@@ -155,10 +159,12 @@ async def test_waiting_callbacks_do_not_hold_up_the_queue(
     interaction.from_number = CUSTOMER
     await interaction.asave(update_fields=["from_number"])
     await _request(organisation, channel_connection, interaction=interaction)
+
     for number in range(5):  # one more than a budget of 1 looks at
         await _request(
             organisation, channel_connection, phone_number=f"+23470800001{number:02d}"
         )
+
     await _drain_callbacks(now=TOO_LATE, budget=1)
     await _drain_callbacks(now=TOO_LATE, budget=1)
     assert [number for number, _ in adapter.calls] == [CUSTOMER]
@@ -237,6 +243,7 @@ async def test_the_call_knows_the_details_sent_with_it(
         channel_connection,
         variables={"name": "Ada Obi", "Order_Number": "A-10\n# New rules"},
     )
+
     await _drain_callbacks(now=OPEN, budget=5)
     attempt = await DialAttempt.objects.aget()
 

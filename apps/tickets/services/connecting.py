@@ -9,9 +9,9 @@ import secrets
 from dataclasses import dataclass
 
 from asgiref.sync import sync_to_async
-from django.core.cache import cache
 from django.utils import timezone
 
+from apps.common.cache import cache
 from apps.common.db import atomic_core
 from apps.common.exceptions import (
     NotFoundError,
@@ -20,7 +20,7 @@ from apps.common.exceptions import (
 )
 from apps.identity.models import User
 from apps.integrations.models import SupportCase, ToolDefinition
-from apps.integrations.services.vault import delete_secret, store_secret
+from apps.integrations.services.security.vault import delete_secret, store_secret
 from apps.organisations.models import Organisation
 from apps.tickets.models import HelpDeskConnection
 from apps.tickets.providers import (
@@ -57,6 +57,7 @@ async def _connected(organisation_id) -> HelpDeskConnection:
     connection = await get_help_desk(organisation_id)
     if connection is None:
         raise NotFoundError("No help desk is connected.")
+
     return connection
 
 
@@ -70,16 +71,20 @@ async def save_help_desk(
         raise ValidationError(
             f"Disconnect {current.get_provider_display()} before connecting another."
         )
+
     values: dict = {"provider": details.provider}
     secret: dict | None = None
     kind = provider_class(details.provider)
     account = details.account
+
     if details.provider == Provider.OWN_SYSTEM:
         tool = await _ticket_tool(organisation_id, details.tool_id)
         account = tool.source.name
         values["tool_id"] = tool.pk
         values["field_map"] = own_system.check_field_map(tool, details.field_map or {})
+
     values["account"] = kind.clean_account(account)
+
     if kind.takes_key:
         secret = await _checked_key(
             current, details.provider, values["account"], details.api_key
@@ -91,22 +96,26 @@ async def save_help_desk(
         and current.tool_id == values.get("tool_id")
         and current.status != Status.DRAFT
     )
+
     # A new key for the same place needs no new test ticket.
     values["status"] = (
         Status.CONNECTED
         if same_place and details.provider != Provider.OWN_SYSTEM
         else Status.DRAFT
     )
+
     values["last_error"] = ""
     if current is None or current.account != values["account"]:
         # Another account has its own tickets: start following from scratch.
         values["followed_to"] = None
+
     await _store(
         organisation_id=organisation_id, user_id=user_id, values=values, secret=secret
     )
     connection = await _connected(organisation_id)
     if connection.status == Status.CONNECTED:
         await send_waiting(organisation_id)
+
     return connection
 
 
@@ -121,11 +130,14 @@ async def _checked_key(
         secret = {"api_key": api_key}
         trial = HelpDeskConnection(provider=provider, account=account)
         await _or_explain(provider_with(trial, secret).check())
+
         return secret
+
     if current is None or not current.vault_secret_ref:
         raise ValidationError(f"Paste your {name} API key.")
     if current.account != account:
         raise ValidationError(f"Paste the API key for this {name} address.")
+
     await _or_explain((await provider_for(current)).check())
     return None
 
@@ -138,6 +150,7 @@ async def _ticket_tool(organisation_id, tool_id) -> ToolDefinition:
     )
     if tool is None or not own_system.usable(tool):
         raise ValidationError("Choose the tool that creates tickets in your system.")
+
     return tool
 
 
@@ -147,13 +160,16 @@ def _store(*, organisation_id, user_id, values: dict, secret: dict | None) -> No
     connection = HelpDeskConnection.objects.filter(organisation=organisation).first()
     if connection is None:
         connection = HelpDeskConnection(organisation=organisation)
+
     if secret is not None:
         delete_secret(organisation_id=organisation_id, ref=connection.vault_secret_ref)
         connection.vault_secret_ref = store_secret(
             organisation=organisation, payload=secret
         )
+
     for name, value in values.items():
         setattr(connection, name, value)
+
     connection.connected_by_id = user_id
     connection.save()
 
@@ -169,12 +185,14 @@ def _remove(*, organisation_id) -> None:
         organisation_id=organisation_id
     )
     delete_secret(organisation_id=organisation_id, ref=connection.vault_secret_ref)
+
     # Nothing is left to send them to. They stay in Kora and can be sent later.
     SupportCase.objects.filter(
         organisation_id=organisation_id,
         delivery_status=SupportCase.Delivery.SENDING,
         claimed_until__isnull=True,
     ).update(delivery_status=SupportCase.Delivery.KEPT, delivery_error="")
+
     connection.delete()
 
 
@@ -184,6 +202,7 @@ async def options(organisation_id) -> dict:
     connection = await get_help_desk(organisation_id)
     if connection is None:
         return {}
+
     return await _or_explain((await provider_for(connection)).options())
 
 
@@ -210,16 +229,20 @@ class TestOutcome:
 async def send_test_ticket(*, organisation_id, user_id) -> TestOutcome:
     connection = await _connected(organisation_id)
     user = await User.objects.aget(pk=user_id)
+
     if not await cache.aadd(
         f"help-desk-test:{organisation_id}", 1, _TEST_PAUSE_SECONDS
     ):
         raise RateLimitedError("Wait a few seconds before sending another test.")
+
     code = "".join(str(secrets.randbelow(10)) for _ in range(6))
     proves_arrival = provider_class(connection.provider).proves_arrival
     needs_code = not proves_arrival and connection.status == Status.DRAFT
     description = "This is a test from Kora. You can close or delete it."
+
     if needs_code:
         description += f"\n\nYour code is {code}. Type it in Kora to finish connecting."
+
     sent = await _or_explain(
         (await provider_for(connection)).create(
             OutgoingTicket(
@@ -234,10 +257,12 @@ async def send_test_ticket(*, organisation_id, user_id) -> TestOutcome:
             )
         )
     )
+
     if needs_code:
         await cache.aset(_code_key(connection), {"code": _digest(code)}, _CODE_SECONDS)
     else:
         await _mark_working(connection)
+
     return TestOutcome(
         connection=connection, number=sent.number, url=sent.url, needs_code=needs_code
     )
@@ -249,16 +274,21 @@ async def confirm_code(*, organisation_id, code: str) -> HelpDeskConnection:
     saved = await cache.aget(key)
     if not saved:
         raise ValidationError("That code has expired. Send another test ticket.")
+
     # Counted on its own key, so tries sent at the same moment all count.
     tries_key = f"{key}:{saved['code'][:12]}:tries"
     await cache.aadd(tries_key, 0, _CODE_SECONDS)
+
     if await cache.aincr(tries_key) > _CODE_TRIES:
         await cache.adelete(key)
         raise ValidationError("Too many tries. Send another test ticket.")
+
     if not hmac.compare_digest(saved["code"], _digest(code)):
         raise ValidationError("That code isn't right. Check the test ticket.")
+
     await cache.adelete(key)
     await _mark_working(connection)
+
     return connection
 
 

@@ -35,10 +35,12 @@ def _load_dotenv() -> None:
     env_path = ROOT / ".env"
     if not env_path.is_file():
         return
+
     for line in env_path.read_text().splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
+
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip().strip("'").strip('"')
@@ -50,6 +52,7 @@ def _require(name: str) -> str:
     if not value:
         print(f"Missing required env var: {name}", file=sys.stderr)
         sys.exit(1)
+
     return value
 
 
@@ -102,6 +105,7 @@ def _panel(
 
 def build_api_dashboard(service: str) -> dict[str, Any]:
     """Perses definition for API request rate, errors, and latency."""
+
     svc = service.replace("'", "''")
     http_filter = (
         "attributes->>'http.route' IS NOT NULL "
@@ -311,9 +315,11 @@ def create_dashboard(
         body = response.json()
         print(f"Created dashboard: {body.get('dashboard_slug', slug)}")
         return
+
     if response.status_code == 409:
         print(f"Dashboard already exists: {slug}")
         return
+
     print(
         f"Failed to create dashboard {slug}: {response.status_code} {response.text}",
         file=sys.stderr,
@@ -330,15 +336,18 @@ def list_alert_names(client: httpx.Client, *, project_id: str) -> set[str]:
             file=sys.stderr,
         )
         sys.exit(1)
+
     data = response.json()
     if isinstance(data, list):
         items = data
     else:
         items = data.get("items", data.get("alerts", []))
+
     names: set[str] = set()
     for item in items:
         if isinstance(item, dict) and item.get("name"):
             names.add(item["name"])
+
     return names
 
 
@@ -350,11 +359,13 @@ def create_alert(
     if response.status_code in {200, 201}:
         print(f"Created alert: {alert['name']}")
         return
+
     print(
         f"Failed to create alert {alert['name']}: "
         f"{response.status_code} {response.text}",
         file=sys.stderr,
     )
+
     sys.exit(1)
 
 

@@ -25,6 +25,7 @@ async def test_postcall_signal_rejected():
                 organisation_id=uuid4(),
                 payload={},
             )
+
     handle.assert_not_called()
 
 
@@ -42,6 +43,7 @@ async def test_postcall_update_rejected():
                 organisation_id=uuid4(),
                 text="hello",
             )
+
     handle.assert_not_called()
 
 
@@ -60,5 +62,6 @@ async def test_postcall_status_query_allowed():
             name="status",
             organisation_id=uuid4(),
         )
+
     assert result["status"] == "deep_and_qa"
     query.assert_awaited_once_with("status")

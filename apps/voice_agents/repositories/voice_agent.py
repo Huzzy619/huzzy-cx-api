@@ -1,3 +1,5 @@
+"""Database access for voice agents, their versions and voice sessions."""
+
 from apps.common.base_repository import BaseRepository
 from apps.voice_agents.models import (
     IdentityVerificationAttempt,
@@ -52,11 +54,14 @@ class VoiceAgentVersionRepository(BaseRepository[VoiceAgentVersion]):
         )
         if draft is not None:
             return draft
+
         if agent.active_version_id:
             cached = agent.active_version
             if cached is not None:
                 return cached
+
             return await self.filter(pk=agent.active_version_id).afirst()
+
         return await (
             self.filter(voice_agent=agent)
             .exclude(status=VoiceAgentVersion.Status.ARCHIVED)
@@ -74,6 +79,7 @@ class VoiceAgentVersionRepository(BaseRepository[VoiceAgentVersion]):
         ).order_by("version")
         async for version in drafts:
             latest[version.voice_agent_id] = version
+
         without = [agent for agent in agents if latest[agent.id] is None]
         if without:
             newest = (
@@ -83,6 +89,7 @@ class VoiceAgentVersionRepository(BaseRepository[VoiceAgentVersion]):
             )
             async for version in newest:
                 latest[version.voice_agent_id] = version
+
         return latest
 
 

@@ -1,3 +1,5 @@
+"""Database access for contact centres, queues and their channels."""
+
 from apps.common.base_repository import BaseRepository
 from apps.contact_centres.models import ChannelConnection, ContactCentre, Queue
 

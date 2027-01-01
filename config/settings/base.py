@@ -24,14 +24,23 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 def env_list(name: str, *, default: list[str]) -> list[str]:
     """Read a comma-separated list, falling back to ``default`` when unset."""
+
     value = env.str(name, default="")
     if not value:
         return default
+
     return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def env_json(name: str, *, default: Any) -> Any:
+    """Read a JSON value, falling back to ``default`` when unset."""
+
+    return env.json(name, default=default)
 
 
 def env_db(name: str, *, default: str) -> dict[str, Any]:
     """Read a database URL into Django's connection dictionary."""
+
     return cast(dict[str, Any], env.db_url_config(env.str(name, default=default)))
 
 
@@ -219,8 +228,8 @@ MOBILE_STORE_URLS = {
 }
 # GET /api/v1/mobile/config (MOB-BE-04). Flags and kill switches are JSON in the env,
 # e.g. MOBILE_FEATURE_FLAGS='{"calling": true}' and MOBILE_KILL_SWITCHES='["calling"]'.
-MOBILE_FEATURE_FLAGS = env.json("MOBILE_FEATURE_FLAGS", default={})
-MOBILE_KILL_SWITCHES = env.json("MOBILE_KILL_SWITCHES", default=[])
+MOBILE_FEATURE_FLAGS = env_json("MOBILE_FEATURE_FLAGS", default={})
+MOBILE_KILL_SWITCHES = env_json("MOBILE_KILL_SWITCHES", default=[])
 MOBILE_POLLING_SECONDS = {
     "queue_metrics": env.int("MOBILE_POLL_QUEUE_METRICS_SECONDS", default=15),
     "inbox": env.int("MOBILE_POLL_INBOX_SECONDS", default=60),
@@ -242,7 +251,7 @@ APP_ATTEST_APP_IDS = env_list("APP_ATTEST_APP_IDS", default=[])
 APP_ATTEST_ALLOW_DEVELOPMENT = env.bool("APP_ATTEST_ALLOW_DEVELOPMENT", default=False)
 PLAY_INTEGRITY_PACKAGES = env_list("PLAY_INTEGRITY_PACKAGES", default=[])
 # Service-account JSON with access to the Play Integrity API.
-PLAY_INTEGRITY_SERVICE_ACCOUNT = env.json("PLAY_INTEGRITY_SERVICE_ACCOUNT", default={})
+PLAY_INTEGRITY_SERVICE_ACCOUNT = env_json("PLAY_INTEGRITY_SERVICE_ACCOUNT", default={})
 WORKSPACE_RESUME_BUFFER = env.bool("WORKSPACE_RESUME_BUFFER", default=True)
 # Push goes only to app builds of this environment (MOB-PUSH-07): a dev API never
 # pushes to staging/production installs, and vice versa.
@@ -812,7 +821,7 @@ EMAIL_SUPPRESS_RESERVED_DOMAINS = env.bool(
 # SMS/WhatsApp sandbox: when on, only allowlisted numbers reach a real provider. Off in
 # production; development turns it on. See apps/notifications/messaging/phone_guard.py.
 PHONE_SANDBOX = env.bool("PHONE_SANDBOX", default=False)
-PHONE_SANDBOX_ALLOWLIST = env.list("PHONE_SANDBOX_ALLOWLIST", default=[])
+PHONE_SANDBOX_ALLOWLIST = env_list("PHONE_SANDBOX_ALLOWLIST", default=[])
 SMS_PROVIDER = env.str("SMS_PROVIDER", default="auto")
 WHATSAPP_PROVIDER = env.str("WHATSAPP_PROVIDER", default="auto")
 PUSH_PROVIDER = env.str("PUSH_PROVIDER", default="auto")

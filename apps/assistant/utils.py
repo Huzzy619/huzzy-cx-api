@@ -16,8 +16,10 @@ def json_error(
     status: int, detail: str, retry_after: int | None = None
 ) -> JsonResponse:
     response = JsonResponse({"detail": detail}, status=status)
+
     if retry_after is not None:
         response["Retry-After"] = str(retry_after)
+
     return response
 
 
@@ -41,12 +43,14 @@ async def authenticate_bearer(request: HttpRequest) -> SecurityContext | None:
     scheme, _, token = request.headers.get("Authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         return None
+
     try:
         context = await resolve_security_context_from_token(
             token=token.strip(), allow_api_keys=False
         )
     except TokenError:
         return None
+
     # A human user only: service accounts do not chat.
     return context if context.user_id and not context.is_service else None
 

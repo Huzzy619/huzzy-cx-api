@@ -100,6 +100,7 @@ class ServiceAccount(BaseModel):
     def _secret_matches(account, client_secret: str) -> bool:
         if account is None:
             return False
+
         digest = hashlib.sha256(client_secret.encode("utf-8")).hexdigest()
         return hmac.compare_digest(digest, account.secret_hash)
 
@@ -180,6 +181,7 @@ class APIKey(BaseModel):
             "expires_at": expires_at,
             "created_by_id": created_by_id,
         }
+
         return fields, plaintext
 
     @classmethod

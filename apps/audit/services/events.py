@@ -17,6 +17,11 @@ SECURITY_EXPORT_LIMIT = 1000
 
 
 async def actor_labels(actor_ids: set[str]) -> dict[str, str]:
+    """Names for the people in audit entries.
+
+    Actors that are not users, such as ``system``, are left out.
+    """
+
     uuids: list[UUID] = []
     for value in actor_ids:
         if not value:
@@ -25,13 +30,16 @@ async def actor_labels(actor_ids: set[str]) -> dict[str, str]:
             uuids.append(UUID(str(value)))
         except TypeError, ValueError:
             continue
+
     if not uuids:
         return {}
+
     labels: dict[str, str] = {}
     for user in await user_repository.alist_names_by_ids(uuids):
         labels[str(user.id)] = (
             (user.full_name or "").strip() or user.email or str(user.id)
         )
+
     return labels
 
 
@@ -53,6 +61,7 @@ class ListSecurityAuditEventsService(BaseService):
             self.organisation_id, offset=offset, size=size
         )
         await _label_security_rows(rows)
+
         return {
             "items": rows,
             "count": count,
@@ -78,6 +87,7 @@ class ListAuditEventsService(BaseService):
                 row.actor_id,
                 row.actor_id or row.actor_type.replace("_", " ").title(),
             )
+
         return {
             "items": rows,
             "count": count,
@@ -96,5 +106,6 @@ class ExportSecurityAuditEventsService(BaseService):
         )
         if len(rows) >= SECURITY_EXPORT_LIMIT:
             raise HttpError(400, "Too many audit events to export in one request.")
+
         await _label_security_rows(rows)
         return rows

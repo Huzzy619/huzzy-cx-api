@@ -24,6 +24,7 @@ def superuser_client(client, db):
     user.is_superuser = True
     user.save(update_fields=["is_superuser"])
     client.force_login(user)
+
     return client
 
 

@@ -3,13 +3,19 @@
 from ninja import Router
 
 from apps.billing.schemas import BillingPlanRead
-from apps.billing.services.subscriptions import public_plan_catalog
+from apps.billing.services.plans.subscriptions import public_plan_catalog
 
 router = Router(tags=["billing-catalog"], auth=None)
 
 
 @router.get("/plans", response=list[BillingPlanRead])
 async def list_billing_plans(request):
+    """The plans on offer, with prices. Public, so visitors can see it.
+
+    Used by: web Pricing (/pricing) and Settings > Billing > Plan; also the public
+    API, with an API key.
+    """
+
     return await public_plan_catalog()
 
 
@@ -18,6 +24,9 @@ async def get_rate_card(request):
     """What a credit buys, from the same settings that charge it (ACT-55).
 
     Only rates the platform actually charges are listed; nothing is estimated here.
+
+    Used by: web Pricing (/pricing), credit calculator; also the public API, with an
+    API key.
     """
 
     from django.conf import settings

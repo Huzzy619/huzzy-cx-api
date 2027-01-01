@@ -21,6 +21,7 @@ async def billing_recipients(organisation) -> list[tuple[object | None, str, str
 
     if organisation.billing_email:
         return [(None, organisation.billing_email, "there")]
+
     return await _members(
         organisation,
         roles=[
@@ -42,15 +43,18 @@ async def _members(organisation, *, roles) -> list[tuple[object | None, str, str
         )
         .order_by("created_at")
     )
+
     seen: set[str] = set()
     recipients = []
     async for membership in memberships:
         email = membership.user.email.lower()
         if email in seen:
             continue
+
         seen.add(email)
         user = membership.user
         recipients.append((user.id, user.email, first_name(user.full_name)))
+
     return recipients
 
 
@@ -78,6 +82,7 @@ async def _send(
     organisation = await _organisation(envelope)
     if organisation is None:
         return
+
     for user_id, email, name in await recipients(organisation):
         await send_notification(
             user_id=user_id,  # type: ignore[arg-type]

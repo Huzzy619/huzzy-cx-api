@@ -8,7 +8,7 @@ from apps.public_demo.models import DemoAgent, DemoSettings
 from apps.public_demo.repositories.demo import DEMO_WORKSPACE_SLUG
 from apps.public_demo.services.publishing import agent_config
 from apps.public_demo.starting_agents import STARTING_AGENTS
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     create_voice_agent_version,
     publish_voice_agent_version,
 )
@@ -36,18 +36,22 @@ def media():
 
     control = AsyncMock()
     control.list_participants.return_value = []
+
     places = (
-        "apps.voice_agents.services.session_simulation",
+        "apps.voice_agents.services.sessions.simulation",
         "apps.public_demo.services.calls",
         "apps.public_demo.services.catalogue",
         "apps.public_demo.services.housekeeping",
     )
+
     patches = [
         patch(f"{place}.get_livekit_control", return_value=control) for place in places
     ]
     for each in patches:
         each.start()
+
     yield control
+
     for each in patches:
         each.stop()
 
@@ -77,11 +81,14 @@ def make_agent(workspace):
             voice=bank.voice,
             source_id="8d9b9f0e-2f43-4a56-9a42-0d5d3c1a7e11",
         )
+
         version = await create_voice_agent_version(
             voice_agent=voice_agent, config={**base, **config}
         )
+
         if publish:
             await publish_voice_agent_version(version=version)
+
         return await DemoAgent.objects.acreate(
             slug=slug,
             name=slug.title(),
@@ -102,6 +109,7 @@ def demo(db):
         row = await DemoSettings.objects.afirst() or DemoSettings()
         for name, value in fields.items():
             setattr(row, name, value)
+
         await row.asave()
 
     return change

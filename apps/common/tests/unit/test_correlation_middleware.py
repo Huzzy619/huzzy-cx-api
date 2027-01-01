@@ -18,6 +18,7 @@ def _call(request):
         return HttpResponse("ok")
 
     response = CorrelationIdMiddleware(get_response)(request)
+
     return response, seen
 
 

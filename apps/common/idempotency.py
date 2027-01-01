@@ -60,12 +60,15 @@ def _subject(request) -> str | None:
     raw = request.headers.get("Authorization", "")
     if raw[:7].lower() != "bearer " or raw[7:].startswith("kora_"):
         return None
+
     try:
         claims = decode_access_token(raw[7:].strip())
     except TokenError:
         return None
+
     if claims.get("token_kind") == "mfa_challenge":
         return None
+
     org = claims.get("org_id") or claims.get("organisation_id") or ""
     return f"{claims.get('sub')}:{org}"
 
@@ -79,6 +82,7 @@ class _Plan:
         key = request.headers.get(HEADER, "")
         if request.method != "POST" or not key or not covered(request.path):
             return
+
         if not _KEY_RE.match(key):
             self.reject = JsonResponse(
                 {
@@ -88,9 +92,11 @@ class _Plan:
                 status=400,
             )
             return
+
         subject = _subject(request)
         if subject is None:
             return
+
         scope = hashlib.sha256(f"{subject}|{request.path}|{key}".encode()).hexdigest()
         self.redis_key = f"idem:{scope}"
         self.fingerprint = hashlib.sha256(request.body or b"").hexdigest()
@@ -103,18 +109,22 @@ def _begin(plan: _Plan) -> HttpResponse | None:
 
     if plan.redis_key is None:
         return None
+
     try:
         client = redis_sync.client()
         claim = json.dumps({"state": "pending", "fingerprint": plan.fingerprint})
         if client.set(plan.redis_key, claim, nx=True, ex=CLAIM_SECONDS):
             return None
+
         stored = json.loads(client.get(plan.redis_key) or "null")
     except Exception:  # noqa: BLE001 - fall back to plain processing
         logger.warning("Idempotency store unavailable", exc_info=True)
         plan.redis_key = None
         return None
+
     if stored is None:  # expired between SET and GET: treat as new
         return _begin(plan)
+
     if stored.get("fingerprint") != plan.fingerprint:
         plan.redis_key = None
         return JsonResponse(
@@ -124,6 +134,7 @@ def _begin(plan: _Plan) -> HttpResponse | None:
             },
             status=422,
         )
+
     if stored.get("state") == "pending":
         plan.redis_key = None
         return JsonResponse(
@@ -133,13 +144,17 @@ def _begin(plan: _Plan) -> HttpResponse | None:
             },
             status=409,
         )
+
     plan.redis_key = None
+
     response = HttpResponse(
         stored["body"].encode(),
         status=stored["status"],
         content_type=stored["content_type"],
     )
+
     response["Idempotent-Replayed"] = "true"
+
     return response
 
 
@@ -148,9 +163,11 @@ def _finish(plan: _Plan, response: HttpResponse) -> None:
         return
     try:
         client = redis_sync.client()
+
         if response.status_code >= 500 or getattr(response, "streaming", False):
             client.delete(plan.redis_key)
             return
+
         client.set(
             plan.redis_key,
             json.dumps(
@@ -173,20 +190,26 @@ class IdempotencyMiddleware(_DualModeMiddleware):
         plan = _Plan(request)
         if plan.reject is not None:
             return plan.reject
+
         early = _begin(plan)
         if early is not None:
             return early
+
         response = get_response(request)
         _finish(plan, response)
+
         return response
 
     async def ahandle(self, request, get_response):
         plan = _Plan(request)
         if plan.reject is not None:
             return plan.reject
+
         early = await asyncio.to_thread(_begin, plan)
         if early is not None:
             return early
+
         response = await get_response(request)
         await asyncio.to_thread(_finish, plan, response)
+
         return response

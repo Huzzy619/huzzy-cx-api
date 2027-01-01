@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.sessions import (
+from apps.voice_agents.services.sessions.facade import (
     create_voice_agent_version,
     initialize_voice_session,
     start_simulation_session,
@@ -33,6 +33,7 @@ def draft_agent(db, organisation, contact_centre):
             "tools": ["request_human_handoff", "end_interaction"],
         },
     )
+
     return agent, version
 
 
@@ -48,6 +49,7 @@ async def test_initialize_uses_draft_version_when_simulation(
         voice_agent_id=str(agent.id),
         simulation=True,
     )
+
     assert session.voice_agent_version_id == version.id
     assert session.interaction.is_simulation is True
     assert session.interaction.queue_id is not None
@@ -66,7 +68,7 @@ async def test_start_simulation_session_dispatches_and_returns_token(
 
     control = AsyncMock()
     with patch(
-        "apps.voice_agents.services.session_simulation.get_livekit_control",
+        "apps.voice_agents.services.sessions.simulation.get_livekit_control",
         return_value=control,
     ):
         result = await start_simulation_session(
@@ -93,12 +95,13 @@ async def test_a_simulation_can_call_as_a_customer(db, draft_agent, settings):
     settings.LIVEKIT_API_SECRET = "secret_dev_key_koracx_32chars_min"
     control = AsyncMock()
     with patch(
-        "apps.voice_agents.services.session_simulation.get_livekit_control",
+        "apps.voice_agents.services.sessions.simulation.get_livekit_control",
         return_value=control,
     ):
         await start_simulation_session(
             voice_agent=agent, version_id=version.id, caller_number="0803 123 4567"
         )
+
     sent = control.create_agent_dispatch.await_args.kwargs["metadata"]
     assert sent["caller_number"] == "+2348031234567"
 
@@ -116,6 +119,7 @@ async def test_simulation_init_uses_the_given_caller_number(
         simulation=True,
         caller_number="+2348031234567",
     )
+
     assert session.interaction.from_number == "+2348031234567"
 
     anonymous = await initialize_voice_session(
@@ -127,6 +131,7 @@ async def test_simulation_init_uses_the_given_caller_number(
         simulation=True,
         caller_number="not a number",
     )
+
     assert anonymous.interaction.from_number == "simulation"
 
 
@@ -144,5 +149,6 @@ async def test_a_simulation_records_when_it_started(
         voice_agent_id=str(agent.id),
         simulation=True,
     )
+
     assert session.interaction.started_at is not None
     assert session.interaction.started_at == session.started_at

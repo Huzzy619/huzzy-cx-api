@@ -1,6 +1,6 @@
 import pytest
 
-from apps.messaging.services.file_types import real_type
+from apps.messaging.services.attachments.file_types import real_type
 
 pytestmark = pytest.mark.unit
 

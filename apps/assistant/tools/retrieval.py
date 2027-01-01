@@ -47,7 +47,9 @@ def words(text: str) -> list[str]:
             continue
         if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
             word = word[:-1]
+
         out.append(word)
+
     return out
 
 
@@ -84,6 +86,7 @@ async def embedding_rank(question: str, specs: list[ToolSpec]) -> list[ToolSpec]
     client = build_embedding_client()
     if client is None:
         return None
+
     try:
         missing = [spec for spec in specs if spec.name not in _embedded]
         if missing:
@@ -94,12 +97,14 @@ async def embedding_rank(question: str, specs: list[ToolSpec]) -> list[ToolSpec]
                     for spec, vector in zip(missing, vectors, strict=True)
                 }
             )
+
         query = await client.embed(question)
     except Exception:
         logger.warning(
             "Tool embedding failed; matching on words instead", exc_info=True
         )
         return None
+
     return sorted(
         specs, key=lambda spec: _cosine(query, _embedded[spec.name]), reverse=True
     )
@@ -114,6 +119,8 @@ async def areas_for(
     placed = [spec for spec in specs if areas.area_of(spec)]
     if not placed:
         return []
+
     ranked = await embedding_rank(question, placed) or lexical_rank(question, placed)
     matches = ranked[:1] if named else ranked[:TOP_MATCHES]
+
     return areas.ordered([*named, *(areas.area_of(spec) or "" for spec in matches)])

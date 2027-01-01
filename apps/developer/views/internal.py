@@ -15,6 +15,13 @@ router = Router(tags=["svix-internal"])
 
 @router.post("/operational", response={200: dict}, include_in_schema=False)
 async def svix_operational(request):
+    """Receive the webhook provider's own alerts, such as an endpoint it switched off
+    after repeated failures. The signature is checked first.
+
+    Used by: the webhook delivery provider. Shown as health in Developer > Webhooks
+    (/app/developer/webhooks).
+    """
+
     headers = {key.lower(): value for key, value in request.headers.items()}
     return await ApplyOperationalEventService(
         body=request.body, headers=headers

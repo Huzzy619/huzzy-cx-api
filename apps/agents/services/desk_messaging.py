@@ -12,7 +12,7 @@ import logging
 
 from django.utils import timezone
 
-from apps.billing.services.entitlements import require_plan_entitlement
+from apps.billing.services.plans.entitlements import require_plan_entitlement
 from apps.common.exceptions import (
     NotFoundError,
     ServiceUnavailableError,
@@ -26,8 +26,8 @@ from apps.messaging.models import (
     MessageTemplate,
     MessagingChannel,
 )
-from apps.messaging.services import sessions as session_svc
-from apps.messaging.services.outbound import send_outbound
+from apps.messaging.services.conversation import sessions as session_svc
+from apps.messaging.services.conversation.outbound import send_outbound
 from apps.notifications.messaging.phone_guard import REASON_SANDBOX, REASON_TEST_NUMBER
 from apps.routing.screen_pop import publish_workspace_frame
 
@@ -42,20 +42,24 @@ async def _interaction(organisation_id, interaction_id) -> Interaction:
     ).afirst()
     if interaction is None:
         raise NotFoundError("Interaction not found.")
+
     return interaction
 
 
 async def _channel(interaction: Interaction) -> MessagingChannel | None:
     channel_id = (interaction.metadata or {}).get("messaging_channel_id")
     qs = MessagingChannel.objects.filter(organisation_id=interaction.organisation_id)
+
     if channel_id:
         return await qs.filter(pk=channel_id).afirst()
+
     if interaction.channel_connection_id:
         return await (
             qs.filter(channel_connection_id=interaction.channel_connection_id)
             .order_by("-created_at")
             .afirst()
         )
+
     return None
 
 
@@ -71,8 +75,10 @@ async def _window(channel: MessagingChannel, interaction: Interaction) -> dict:
         .order_by("-window_expires_at")
         .afirst()
     )
+
     uses_window = channel.provider_type == MessagingChannel.ProviderType.META_CLOUD
     expires = session.window_expires_at if session else None
+
     return {
         "window_applies": uses_window,
         "window_expires_at": expires.isoformat() if expires else None,
@@ -84,6 +90,7 @@ def _kind(mime: str) -> str:
     head = (mime or "").split("/")[0]
     if head in {"image", "audio", "video"}:
         return head
+
     return "document" if mime == "application/pdf" else "file"
 
 
@@ -100,15 +107,23 @@ def _voice_note_text(raw) -> str:
 
 
 def _message(row: Message, assets: list[MessageAsset]) -> dict:
+    """One message as the desk shows it, with its files and the reason it failed.
+
+    A message we held back ourselves, such as one to a test number, says so instead
+    of a plain "Not delivered."
+    """
+
     raw = row.raw or {}
     attachment = raw.get("attachment") if isinstance(raw, dict) else None
     filename = (
         (attachment or {}).get("filename", "") if isinstance(attachment, dict) else ""
     )
     error = None
+
     if row.status == Message.Status.FAILED:
         suppressed = raw.get("suppressed") if isinstance(raw, dict) else None
         error = FAILURE_TEXT.get(str(suppressed), "Not delivered.")
+
     return {
         "id": str(row.id),
         "direction": row.direction,
@@ -144,24 +159,29 @@ async def conversation_for_desk(*, organisation_id, interaction_id) -> dict:
             "window_open": False,
             "window_expires_at": None,
         }
+
     rows = [
         row
         async for row in Message.objects.filter(interaction=interaction).order_by(
             "created_at"
         )
     ]
+
     assets: dict = {}
     async for asset in MessageAsset.objects.filter(
         message_id__in=[row.id for row in rows]
     ).order_by("created_at"):
         assets.setdefault(asset.message_id, []).append(asset)
+
     messages = [_message(row, assets.get(row.id, [])) for row in rows]
+
     templates = [
         {"id": str(t.id), "name": t.name, "locale": t.locale}
         async for t in MessageTemplate.objects.filter(
             channel=channel, status="approved"
         ).order_by("name")
     ]
+
     return {
         "interaction_id": str(interaction.id),
         "channel": interaction.channel,
@@ -181,11 +201,22 @@ async def send_from_desk(
     idempotency_key: str = "",
     upload_id: str | None = None,
 ) -> dict:
-    from apps.messaging.services.desk_uploads import forget_upload, take_upload
+    """Send an agent's reply, template or file to the customer.
+
+    An upload cannot go with a template. Simulated conversations take their own
+    path, which stores the message without calling a provider. The upload is
+    forgotten only after the send worked, so the agent can try again.
+    """
+
+    from apps.messaging.services.attachments.desk_uploads import (
+        forget_upload,
+        take_upload,
+    )
 
     interaction = await _interaction(organisation_id, interaction_id)
     body = (body or "").strip()
     upload = None
+
     if upload_id:
         if template_name:
             raise ValidationError("Templates can't carry an attachment.")
@@ -194,8 +225,10 @@ async def send_from_desk(
             organisation_id=organisation_id,
             interaction_id=interaction.id,
         )
+
     if not body and not template_name and upload is None:
         raise ValidationError("Write a message or choose a template.")
+
     if interaction.is_simulation:
         result = await _send_simulated(
             interaction,
@@ -223,13 +256,16 @@ async def send_from_desk(
             raise ServiceUnavailableError(
                 "The message wasn’t sent. The channel provider didn’t respond."
             ) from exc
+
     if upload is not None:
         await forget_upload(upload.upload_id)
+
     await publish_workspace_frame(
         organisation_id=interaction.organisation_id,
         frame="interaction.updated",
         payload={"interaction_id": str(interaction.id), "reason": "message"},
     )
+
     return result
 
 
@@ -241,9 +277,16 @@ async def _send_simulated(
     key: str,
     upload=None,
 ) -> dict:
+    """Store a reply in a practice conversation without contacting a provider.
+
+    It applies the same plan and 24-hour window rules as a real send, so practice
+    behaves like the real thing. A repeated key returns the first message.
+    """
+
     channel = await _channel(interaction)
     if channel is None:
         raise NotFoundError("Messaging channel not found for interaction.")
+
     await require_plan_entitlement(
         organisation_id=interaction.organisation_id,
         entitlement=(
@@ -252,11 +295,13 @@ async def _send_simulated(
             else "all_channels"
         ),
     )
+
     if not template_name and not await session_svc.can_send_freeform(
         channel=channel, customer_key=_customer_key(interaction)
     ):
         logger.info("desk reply blocked by the 24h window (simulation)")
         raise ValidationError(WINDOW_CLOSED)
+
     if key:
         existing = await Message.objects.filter(
             organisation_id=interaction.organisation_id, idempotency_key=key
@@ -267,6 +312,7 @@ async def _send_simulated(
                 "status": existing.status,
                 "duplicate": True,
             }
+
     row = await Message.objects.acreate(
         organisation_id=interaction.organisation_id,
         interaction=interaction,
@@ -281,17 +327,19 @@ async def _send_simulated(
             "at": timezone.now().isoformat(),
         },
     )
+
     if upload is not None:
-        from apps.messaging.services.outbound import attach_upload
+        from apps.messaging.services.conversation.outbound import attach_upload
 
         await attach_upload(row, upload)
+
     return {"message_id": str(row.id), "status": row.status, "duplicate": False}
 
 
 async def attachment_url(*, organisation_id, interaction_id, asset_id) -> dict:
     """A short-lived link to one message attachment of this interaction."""
 
-    from apps.messaging.services.desk_uploads import presign
+    from apps.messaging.services.attachments.desk_uploads import presign
 
     asset = await MessageAsset.objects.filter(
         pk=asset_id,
@@ -300,9 +348,11 @@ async def attachment_url(*, organisation_id, interaction_id, asset_id) -> dict:
     ).afirst()
     if asset is None or not asset.object_key:
         raise NotFoundError("Attachment not found.")
+
     url = presign(asset.object_key, ATTACHMENT_URL_SECONDS)
     if not url:
         raise ServiceUnavailableError("Attachments are unavailable right now.")
+
     return {
         "url": url,
         "mime_type": asset.mime_type,

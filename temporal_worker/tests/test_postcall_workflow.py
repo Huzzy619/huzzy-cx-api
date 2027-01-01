@@ -24,6 +24,7 @@ def test_stage2_failure_does_not_repeat_stage1(monkeypatch):
         counts[path] = counts.get(path, 0) + 1
         if path.endswith("/qa") and counts[path] == 1:
             raise RuntimeError("qa failed")
+
         return {"ok": True}
 
     monkeypatch.setattr("temporal_worker.postcall.activities.activity_post", _post)
@@ -41,8 +42,10 @@ def test_indexing_failure_does_not_fail_the_enrichment(monkeypatch):
 
     async def _post(path: str, body: dict) -> dict:
         calls.append(path)
+
         if path.endswith("/index"):
             raise RuntimeError("vector store down")
+
         return {"ok": True}
 
     monkeypatch.setattr("temporal_worker.postcall.activities.activity_post", _post)

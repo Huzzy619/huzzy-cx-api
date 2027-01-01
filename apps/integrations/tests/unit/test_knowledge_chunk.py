@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.integrations.services.knowledge_ingest import chunk_text
+from apps.integrations.services.knowledge.ingest import chunk_text
 
 pytestmark = pytest.mark.unit
 

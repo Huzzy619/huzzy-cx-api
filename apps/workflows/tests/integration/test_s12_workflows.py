@@ -14,15 +14,15 @@ from apps.workflows.models import (
     WorkflowRun,
     WorkflowTriggerBinding,
 )
+from apps.workflows.services.execution.nodes import apply_node
+from apps.workflows.services.execution.runs import create_run, start_bound_runs
+from apps.workflows.services.execution.starter import start_dag_workflow
 from apps.workflows.services.expressions import ExprError, compile_expression, evaluate
-from apps.workflows.services.nodes import apply_node
 from apps.workflows.services.publish import (
     create_draft_from_version,
     publish_definition,
     save_draft,
 )
-from apps.workflows.services.runs import create_run, start_bound_runs
-from apps.workflows.services.starter import start_dag_workflow
 from testkit import factories
 from testkit.client import AuthenticatedTestAsyncClient
 from testkit.tokens import aissue_hs256_token
@@ -48,8 +48,10 @@ def _node(node_id, kind, **config):
 
 def _edge(edge_id, source, target, label=""):
     edge = {"id": edge_id, "source": source, "target": target}
+
     if label:
         edge["label"] = label
+
     return edge
 
 
@@ -98,11 +100,13 @@ async def test_publish_freezes_the_canvas_and_keeps_the_inflight_version(
         definition_id=definition.id,
         document=_graph(nodes, edges),
     )
+
     first = await publish_definition(
         organisation_id=organisation.id,
         definition_id=definition.id,
         user_id=None,
     )
+
     assert first["ok"] is True
     run = await create_run(
         organisation_id=organisation.id,
@@ -113,23 +117,28 @@ async def test_publish_freezes_the_canvas_and_keeps_the_inflight_version(
     await create_draft_from_version(
         organisation_id=organisation.id, definition_id=definition.id, version=1
     )
+
     await save_draft(
         organisation_id=organisation.id,
         definition_id=definition.id,
         document=_graph(nodes, edges),
     )
+
     second = await publish_definition(
         organisation_id=organisation.id,
         definition_id=definition.id,
         user_id=None,
     )
+
     assert second["version"] == 2
+
     stored = [
         row
         async for row in WorkflowDefinitionVersion.objects.filter(
             definition=definition
         ).order_by("version_int")
     ]
+
     assert stored[0].dag_json["nodes"][1]["data"]["config"]["outcome"] == "first"
     assert stored[1].dag_json["nodes"][1]["data"]["config"]["outcome"] == "second"
     await run.arefresh_from_db()
@@ -138,26 +147,31 @@ async def test_publish_freezes_the_canvas_and_keeps_the_inflight_version(
 
 async def test_bad_expression_is_refused_at_publish(db, organisation):
     definition = await _definition(organisation)
+
     nodes = [
         _node("trigger", "trigger", event="interaction.completed"),
         _node("check", "condition", expression='__import__("os")'),
         _node("end", "end", outcome="done"),
     ]
+
     edges = [
         _edge("e1", "trigger", "check"),
         _edge("e2", "check", "end", "true"),
         _edge("e3", "check", "end", "false"),
     ]
+
     await save_draft(
         organisation_id=organisation.id,
         definition_id=definition.id,
         document=_graph(nodes, edges),
     )
+
     result = await publish_definition(
         organisation_id=organisation.id,
         definition_id=definition.id,
         user_id=None,
     )
+
     assert result["ok"] is False
     messages = " ".join(item["message"].lower() for item in result["issues"])
     assert "attribute" in messages or "escape" in messages or "import" in messages
@@ -170,6 +184,7 @@ async def test_bad_expression_is_refused_at_publish(db, organisation):
 async def test_action_node_calls_the_tool_once(db, organisation, interaction):
     interaction.customer_verified = True
     await interaction.asave(update_fields=["customer_verified"])
+
     source = await IntegrationSource.objects.acreate(
         organisation=organisation,
         name="ledger",
@@ -177,6 +192,7 @@ async def test_action_node_calls_the_tool_once(db, organisation, interaction):
         base_url="http://mockoon:3001",
         status=IntegrationSource.Status.CONNECTED,
     )
+
     await ToolDefinition.objects.acreate(
         organisation=organisation,
         source=source,
@@ -186,23 +202,28 @@ async def test_action_node_calls_the_tool_once(db, organisation, interaction):
         action_tier=ToolDefinition.ActionTier.READ,
         status=ToolDefinition.Status.ENABLED,
     )
+
     definition = await _definition(organisation)
+
     nodes = [
         _node("trigger", "trigger", event="interaction.completed"),
         _node("act", "action", operation="get_balance"),
         _node("end", "end", outcome="done"),
     ]
+
     edges = [_edge("e1", "trigger", "act"), _edge("e2", "act", "end")]
     await save_draft(
         organisation_id=organisation.id,
         definition_id=definition.id,
         document=_graph(nodes, edges),
     )
+
     await publish_definition(
         organisation_id=organisation.id,
         definition_id=definition.id,
         user_id=None,
     )
+
     run = await create_run(
         organisation_id=organisation.id,
         definition_id=definition.id,
@@ -210,7 +231,7 @@ async def test_action_node_calls_the_tool_once(db, organisation, interaction):
     )
 
     with patch(
-        "apps.integrations.services.execute.call_openapi",
+        "apps.integrations.services.tools.execute.call_openapi",
         new_callable=AsyncMock,
         return_value=(200, {"balance": "10"}),
     ) as posted:
@@ -228,6 +249,7 @@ async def test_action_node_calls_the_tool_once(db, organisation, interaction):
             state={"interaction_id": str(interaction.id)},
             phase="execute",
         )
+
     assert posted.call_count == 1
     assert first["output"]["ok"] is True
     assert second["output"]["result"]["balance"] == "10"
@@ -243,17 +265,21 @@ async def test_approval_open_does_not_post_the_ledger(db, organisation, interact
         definition_id=definition.id,
         document=_graph(nodes, edges),
     )
+
     await publish_definition(
         organisation_id=organisation.id,
         definition_id=definition.id,
         user_id=None,
     )
+
     run = await create_run(
         organisation_id=organisation.id,
         definition_id=definition.id,
         interaction_id=interaction.id,
     )
+
     node = _node("approve", "approval", action="refund", amount="1000")
+
     with patch("apps.actions.services.ledger.execute_action") as posted:
         opened = await apply_node(
             run_id=run.id,
@@ -269,6 +295,7 @@ async def test_approval_open_does_not_post_the_ledger(db, organisation, interact
             state={"interaction_id": str(interaction.id)},
             phase="execute",
         )
+
     posted.assert_not_called()
     assert opened["output"]["request_id"]
     assert again["output"]["replayed"] is True
@@ -297,6 +324,7 @@ async def test_celery_flag_does_not_open_a_temporal_client(db, organisation):
             organisation_id=organisation.id,
             correlation_id="",
         )
+
     assert result == "skipped"
     client.connect.assert_not_called()
 
@@ -315,6 +343,7 @@ async def test_other_organisation_cannot_read_or_publish(db, organisation):
         organisation_id=str(other.id),
         secret=SECRET,
     )
+
     client = AuthenticatedTestAsyncClient()
     path = f"/api/v1/{organisation.id}/workflows/definitions/{definition.id}"
     listed = await client.get(path, token=token)
@@ -332,11 +361,13 @@ def test_outbox_trigger_creates_one_run_per_binding(db, organisation):
         definition_id=definition.id,
         document=_graph(nodes, edges),
     )
+
     async_to_sync(publish_definition)(
         organisation_id=organisation.id,
         definition_id=definition.id,
         user_id=None,
     )
+
     # Publishing binds the trigger node's event to this definition.
     assert WorkflowTriggerBinding.objects.filter(definition=definition).count() == 1
 

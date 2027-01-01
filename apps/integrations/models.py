@@ -38,6 +38,11 @@ class SupportCase(BaseModel):
         # No clear answer came back, so a person has to look before it is resent.
         CHECK = "check", "Check the help desk"
 
+    if TYPE_CHECKING:
+        organisation_id: UUID
+        customer_id: UUID | None
+        interaction_id: UUID | None
+
     organisation = models.ForeignKey(
         "organisations.Organisation",
         on_delete=models.PROTECT,
@@ -208,6 +213,8 @@ class ToolDefinition(BaseModel):
     if TYPE_CHECKING:
         source_id: UUID
 
+        def get_action_tier_display(self) -> str: ...
+
     class ActionTier(models.TextChoices):
         READ = "read", "Read"
         WRITE = "write", "Write"
@@ -286,6 +293,7 @@ class KnowledgeSource(BaseModel):
         document_count: int
         indexed_count: int
         documents: RelatedManager[KnowledgeDocument]
+        organisation_id: UUID
 
     """Named catalog of approved documents an agent may search."""
 

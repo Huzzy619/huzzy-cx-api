@@ -8,7 +8,7 @@ import pytest
 import respx
 from django.test import override_settings
 
-from apps.integrations.services.docling_client import (
+from apps.integrations.services.knowledge.docling_client import (
     DoclingBusy,
     DoclingClient,
     DoclingNotConfigured,
@@ -17,7 +17,7 @@ from apps.integrations.services.docling_client import (
     DoclingUnavailable,
     build_docling_client,
 )
-from apps.integrations.services.knowledge_formats import (
+from apps.integrations.services.knowledge.formats import (
     KNOWLEDGE_FORMATS,
     resolve_format,
 )
@@ -63,12 +63,15 @@ def form_fields(request: httpx.Request) -> dict[str, str]:
     for part in request.content.split(b"--" + boundary):
         if b"\r\n\r\n" not in part:
             continue
+
         head, body = part.split(b"\r\n\r\n", 1)
         name = head.split(b'name="')[1].split(b'"')[0].decode()
+
         if b'filename="' in head:
             fields["filename"] = head.split(b'filename="')[1].split(b'"')[0].decode()
         else:
             fields[name] = body.removesuffix(b"\r\n").decode()
+
     return fields
 
 
@@ -99,6 +102,7 @@ async def test_submit_sends_the_file_and_options(
     assert task_id == recorded("pdf")["submit"]["body"]["task_id"]
     request = route.calls.last.request
     assert request.headers["x-api-key"] == "secret-key"
+
     assert form_fields(request) == {
         "filename": sent_name,
         "from_formats": from_format,
@@ -143,8 +147,10 @@ async def test_a_slow_status_check_gives_up_quickly_and_means_busy():
     route = respx.get(f"{BASE}/v1/status/poll/t1").mock(
         side_effect=httpx.ReadTimeout("slow")
     )
+
     with pytest.raises(DoclingBusy):
         await client().status("t1")
+
     # Each check holds a Celery slot, so it must not wait the full 30 seconds.
     assert route.calls.last.request.extensions["timeout"]["read"] == 5.0
 
@@ -153,8 +159,10 @@ async def test_a_slow_status_check_gives_up_quickly_and_means_busy():
 @respx.mock
 async def test_a_server_that_cannot_be_reached_is_not_merely_busy(failure):
     respx.get(f"{BASE}/v1/status/poll/t1").mock(side_effect=failure("down"))
+
     with pytest.raises(DoclingUnavailable) as caught:
         await client().status("t1")
+
     assert not isinstance(caught.value, DoclingBusy)
 
 
@@ -184,8 +192,10 @@ async def test_unknown_task_is_lost():
         respx.get(f"{BASE}/v1/{path}/t1").mock(
             return_value=httpx.Response(saved["code"], json=saved["body"])
         )
+
     with pytest.raises(DoclingTaskLost):
         await client().status("t1")
+
     with pytest.raises(DoclingTaskLost):
         await client().result("t1")
 
@@ -207,8 +217,10 @@ async def test_a_failed_conversion_polls_as_success_but_is_rejected(name):
     respx.get(f"{BASE}/v1/result/t1").mock(
         return_value=httpx.Response(200, json=saved["result"]["body"])
     )
+
     with pytest.raises(DoclingRejected) as caught:
         await client().result("t1")
+
     assert saved["result"]["body"]["errors"][0]["error_message"][:40] in str(
         caught.value
     )
@@ -218,6 +230,7 @@ async def test_a_failed_conversion_polls_as_success_but_is_rejected(name):
 async def test_partial_text_is_rejected():
     body = {"status": "partial_success", "document": {"md_content": "half"}}
     respx.get(f"{BASE}/v1/result/t1").mock(return_value=httpx.Response(200, json=body))
+
     with pytest.raises(DoclingRejected):
         await client().result("t1")
 

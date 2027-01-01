@@ -46,10 +46,17 @@ def _sign_in_context(payload: dict) -> dict:
 
 
 async def send_otp(envelope: dict) -> None:
+    """Send a one-time code by text or email.
+
+    ``destination`` is used when a new address is being confirmed and is not on the
+    account yet.
+    """
+
     payload = payload_of(envelope)
     user = await _user(payload.get("user_id"))
     if user is None:
         return
+
     purpose = str(payload.get("purpose") or "login")
     channel = str(payload.get("channel") or "email")
     data = {
@@ -60,6 +67,7 @@ async def send_otp(envelope: dict) -> None:
         "method_label": method_label(payload.get("method") or channel),
         **_sign_in_context(payload),
     }
+
     if channel == NotificationChannel.SMS:
         await send_notification(
             user_id=user.id,
@@ -70,11 +78,14 @@ async def send_otp(envelope: dict) -> None:
             bypass_preferences=True,
         )
         return
+
     template, subject = OTP_EMAIL.get(purpose, OTP_EMAIL["login"])
+
     if purpose == "verify_email":
         data["verify_url"] = frontend_url(
             "verify-email?" + urlencode({"email": user.email})
         )
+
     await send_notification(
         user_id=user.id,
         contact=payload.get("destination") or user.email,
@@ -89,11 +100,13 @@ async def send_password_reset(envelope: dict) -> None:
     user = await _user(payload.get("user_id"))
     if user is None:
         return
+
     reset_url = frontend_url(
         "reset-password?"
         + urlencode({"token": payload.get("token") or "", "email": user.email})
     )
     logger.info("password reset email prepared user_id=%s", user.id)
+
     await send_notification(
         user_id=user.id,
         contact=user.email,
@@ -116,6 +129,7 @@ async def send_password_changed(envelope: dict) -> None:
     user = await _user(payload.get("user_id"))
     if user is None:
         return
+
     await send_notification(
         user_id=user.id,
         contact=user.email,
@@ -139,6 +153,7 @@ async def send_new_login_alert(envelope: dict) -> None:
     user = await _user(payload.get("user_id"))
     if user is None:
         return
+
     await send_notification(
         user_id=user.id,
         contact=user.email,
@@ -160,6 +175,7 @@ async def send_mfa_enabled(envelope: dict) -> None:
     user = await _user(payload.get("user_id"))
     if user is None:
         return
+
     await send_notification(
         user_id=user.id,
         contact=user.email,
@@ -182,6 +198,7 @@ async def send_mfa_disabled(envelope: dict) -> None:
     user = await _user(payload.get("user_id"))
     if user is None:
         return
+
     await send_notification(
         user_id=user.id,
         contact=user.email,
@@ -205,6 +222,7 @@ async def send_passkey_added(envelope: dict) -> None:
     user = await _user(payload.get("user_id"))
     if user is None:
         return
+
     await send_notification(
         user_id=user.id,
         contact=user.email,

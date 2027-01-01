@@ -45,6 +45,7 @@ def ident_part(ident: object) -> str:
         return ""
     if isinstance(ident, Mapping):
         return params_hash(ident)
+
     return str(ident)
 
 
@@ -57,16 +58,19 @@ def build_key(
     generation: int | None = None,
 ) -> str:
     parts = [root(), scope.value]
+
     if scope in (Scope.ORG, Scope.USER):
         if not scope_id:
             raise ValueError(f"A {scope} cache key needs the owner's id.")
         parts.append(str(scope_id))
+
     parts.append(domain)
     ident_text = ident_part(ident)
     if ident_text:
         parts.append(ident_text)
     if generation is not None:
         parts.append(f"g{generation}")
+
     return ":".join(parts)
 
 

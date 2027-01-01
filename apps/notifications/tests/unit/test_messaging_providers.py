@@ -76,6 +76,7 @@ def test_zepto_posts_the_expected_payload():
             return_value=httpx.Response(201, json={"request_id": "zp-1"})
         )
         message_id = _send(ZeptoSender(), client_reference="ref-1")
+
     assert message_id == "zp-1"
     request = route.calls.last.request
     assert request.headers["authorization"] == "Zoho-enczapikey zk"
@@ -94,6 +95,7 @@ def test_mailersend_reads_message_id_header():
             return_value=httpx.Response(202, headers={"x-message-id": "ms-9"})
         )
         assert _send(MailerSender()) == "ms-9"
+
     request = route.calls.last.request
     assert request.headers["authorization"] == "Bearer mk"
     body = json.loads(request.content)
@@ -108,6 +110,7 @@ def test_resend_sets_idempotency_key_and_from_header():
             return_value=httpx.Response(200, json={"id": "re-3"})
         )
         assert _send(ResendSender(), client_reference="log-7") == "re-3"
+
     request = route.calls.last.request
     assert request.headers["authorization"] == "Bearer rk"
     assert request.headers["idempotency-key"] == "log-7"
@@ -130,6 +133,7 @@ def test_resend_async_path():
                 text_content="x",
             )
         )
+
     assert message_id == "re-async"
 
 
@@ -137,9 +141,12 @@ def test_resend_async_path():
 def test_http_provider_errors_raise_provider_error():
     with respx.mock:
         respx.post(ResendSender.API_URL).mock(return_value=httpx.Response(500))
+
         with pytest.raises(ProviderError):
             _send(ResendSender())
+
         respx.post(ResendSender.API_URL).mock(side_effect=httpx.ConnectTimeout("slow"))
+
         with pytest.raises(ProviderError):
             _send(ResendSender())
 
@@ -172,6 +179,7 @@ def test_gmail_sends_multipart_over_smtp_ssl():
     ) as smtp_class:
         smtp = smtp_class.return_value.__enter__.return_value
         message_id = _send(GmailSender(), reply_to_email="help@kora.test")
+
     smtp.login.assert_called_once_with("hello@kora.test", "app-pass")
     sent = smtp.send_message.call_args.args[0]
     assert sent["To"] == "ada@example.com"
@@ -199,12 +207,14 @@ def test_console_sender_records_the_message():
 @override_settings(**SENDER)
 def test_send_email_renders_template_pairs():
     email_outbox.clear()
+
     ConsoleEmailSender().send_email(
         subject="Verify",
         recipient_list=["ada@example.com"],
         context={"first_name": "Ada", "code": "482913", "expires_minutes": 10},
         template_file_name="auth/verify_email",
     )
+
     message = email_outbox[-1]
     assert "482913" in message.html
     assert "482913" in message.text
@@ -214,6 +224,7 @@ def test_send_email_renders_template_pairs():
 def test_sms_factory_auto_selects_configured_provider():
     with override_settings(SMS_PROVIDER="auto", TERMII_API_KEY="tk"):
         assert isinstance(SMSProviderFactory.get_sms_provider(), TermiiSMS)
+
     with override_settings(
         SMS_PROVIDER="auto",
         TERMII_API_KEY="",
@@ -221,6 +232,7 @@ def test_sms_factory_auto_selects_configured_provider():
         TWILIO_AUTH_TOKEN="tok",
     ):
         assert isinstance(SMSProviderFactory.get_sms_provider(), TwilioSMS)
+
     with override_settings(
         SMS_PROVIDER="auto",
         TERMII_API_KEY="",
@@ -228,6 +240,7 @@ def test_sms_factory_auto_selects_configured_provider():
         TWILIO_AUTH_TOKEN="",
     ):
         assert isinstance(SMSProviderFactory.get_sms_provider(), ConsoleSMS)
+
     with pytest.raises(NotImplementedError):
         SMSProviderFactory.get_sms_provider("pager")
 
@@ -239,6 +252,7 @@ def test_termii_posts_plain_sms():
             return_value=httpx.Response(200, json={"message_id": "tm-1"})
         )
         assert TermiiSMS().send_sms(to="+2348012345678", text="Code 123456") == "tm-1"
+
     body = json.loads(route.calls.last.request.content)
     assert body == {
         "api_key": "tk",
@@ -262,10 +276,12 @@ def test_whatsapp_and_push_factories_fall_back_to_console():
     with override_settings(WHATSAPP_PROVIDER="auto", TWILIO_WHATSAPP_NUMBER=""):
         gateway = WhatsAppSenderFactory.get_whatsapp_provider()
         assert gateway.name == "console"
+
     with override_settings(PUSH_PROVIDER="auto", FCM_JSON_STR=""):
         assert isinstance(
             PushNotificationSenderFactory.get_push_provider(), ConsolePushHandler
         )
+
     with override_settings(PUSH_PROVIDER="auto", FCM_JSON_STR="{}"):
         assert isinstance(
             PushNotificationSenderFactory.get_push_provider(), FirebasePushHandler
@@ -286,6 +302,7 @@ def test_smtp_sender_uses_starttls_on_the_configured_host():
     ) as smtp_class:
         smtp = smtp_class.return_value.__enter__.return_value
         _send(EmailSenderFactory.get_email_provider("smtp"))
+
     assert smtp_class.call_args.args[:2] == ("smtp.relay.test", 587)
     smtp.starttls.assert_called_once()
     smtp.login.assert_called_once_with("relay-user", "relay-pass")

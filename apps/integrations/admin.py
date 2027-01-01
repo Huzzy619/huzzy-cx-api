@@ -122,6 +122,7 @@ class IntegrationSourceAdmin(BaseAdmin):
         from backoffice.control_room.integrations_ops.services import rediscover
 
         source = get_object_or_404(IntegrationSource, pk=object_id)
+
         try:
             count = rediscover(source)
         except Exception as exc:  # noqa: BLE001
@@ -140,6 +141,7 @@ class IntegrationSourceAdmin(BaseAdmin):
                 f"Rediscovered {count} tool(s) for {source.name}.",
                 messages.SUCCESS,
             )
+
         return action_redirect(request, admin_change_url(source))
 
 

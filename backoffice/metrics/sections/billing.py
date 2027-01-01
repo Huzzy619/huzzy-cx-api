@@ -1,3 +1,5 @@
+"""Billing figures for the backoffice dashboard."""
+
 from django.conf import settings
 from django.db.models import Count, Sum
 from django.urls import reverse
@@ -23,6 +25,8 @@ from ..helpers import (
 
 
 def build(days: int) -> dict:
+    """Payments, credit use and organisations with little credit or no billing link."""
+
     start = start_of_window(days)
     intents = BillingPaymentIntent.objects.filter(created_at__gte=start)
     succeeded = intents.filter(status=BillingPaymentIntent.Status.SUCCEEDED)
@@ -96,12 +100,14 @@ def build(days: int) -> dict:
     ]
 
     intent_status = breakdown(intents, "status")
+
     ledger = list(
         CreditLedgerEntry.objects.filter(created_at__gte=start)
         .values("reason")
         .annotate(n=Count("pk"), credits=Sum("delta"))
         .order_by("reason")
     )
+
     low_wallets = list(
         OrgCreditWallet.objects.select_related("organisation")
         .filter(balance__lt=low_threshold)
@@ -168,4 +174,5 @@ def build(days: int) -> dict:
             "wide": True,
         },
     ]
+
     return {"kpis": kpis, "panels": panels}

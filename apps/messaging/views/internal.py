@@ -21,6 +21,13 @@ router = Router(tags=["messaging-internal"], auth=TemporalWorkerAuth())
 
 @router.post("/turn", response={200: dict})
 async def answer_customer(request, payload: TurnInput):
+    """Write and send the AI agent's reply to a customer's message.
+
+    The turn key stops a retry answering twice.
+
+    Used by: the Temporal worker's messaging workflow. Shown in Omnichannel.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await AnswerCustomerService().process(
@@ -34,6 +41,11 @@ async def answer_customer(request, payload: TurnInput):
 
 @router.post("/turn-failed", response={200: dict})
 async def give_up_turn(request, payload: TurnInput):
+    """Apologise and hand over when the AI agent couldn't answer after several tries.
+
+    Used by: the Temporal worker's messaging workflow.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await GiveUpTurnService().process(
@@ -47,6 +59,12 @@ async def give_up_turn(request, payload: TurnInput):
 
 @router.post("/offer", response={200: dict})
 async def offer_to_people(request, payload: ConversationInput):
+    """Offer a waiting conversation to the people who can take it.
+
+    Used by: the Temporal worker. The offer shows in Omnichannel and the mobile
+    Desk.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     try:
         return await OfferToPeopleService().process(
@@ -59,6 +77,11 @@ async def offer_to_people(request, payload: ConversationInput):
 
 @router.post("/close", response={200: dict})
 async def close(request, payload: CloseInput):
+    """End a messaging conversation, such as one that went quiet.
+
+    Used by: the Temporal worker's messaging workflow.
+    """
+
     require_body_matches_path(request, payload.organisation_id)
     return await close_conversation(
         organisation_id=payload.organisation_id,

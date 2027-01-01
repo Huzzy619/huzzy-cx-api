@@ -38,11 +38,13 @@ async def _inviter_name(inviter_id) -> str:
 
     if not inviter_id:
         return ""
+
     inviter = (
         await User.objects.filter(pk=inviter_id).only("full_name", "email").afirst()
     )
     if inviter is None:
         return ""
+
     return inviter.full_name or inviter.email
 
 
@@ -60,6 +62,7 @@ async def _invited_membership(membership_id):
         or not membership.invitation_token
     ):
         return None
+
     return membership
 
 
@@ -68,6 +71,7 @@ async def send_invitation(envelope: dict) -> None:
     membership = await _invited_membership(payload.get("membership_id"))
     if membership is None:
         return
+
     inviter_name = await _inviter_name(payload.get("inviter_id"))
     context = invitation_context(membership, inviter_name)
     await send_notification(
@@ -92,6 +96,7 @@ async def send_invitation_reminder(envelope: dict) -> None:
     membership = await _invited_membership(payload.get("membership_id"))
     if membership is None:
         return
+
     inviter_name = await _inviter_name(payload.get("inviter_id"))
     context = invitation_context(membership, inviter_name)
     await send_notification(

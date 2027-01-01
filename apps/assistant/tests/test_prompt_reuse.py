@@ -53,6 +53,7 @@ def _agent(decisions, *replies):
         return left.pop(0)
 
     model = RecordingModel(responses=list(replies), calls=[], offered=[])
+
     return make_agent(scripted_graph(model, router=router)), model
 
 
@@ -77,6 +78,7 @@ async def test_a_conversation_keeps_its_tools_and_only_grows(monkeypatch):
 
     assert len(model.calls) == 4
     assert model.offered[0] and all(o == model.offered[0] for o in model.offered)
+
     for shorter, longer in zip(model.calls, model.calls[1:], strict=False):
         assert _same_start(shorter, longer)
 
@@ -87,6 +89,7 @@ async def test_asking_only_to_open_a_page_takes_one_answer_from_the_model():
         tool_call("navigate", {"page": "billing"}),
         AIMessage(content="never reached"),
     )
+
     with running_as("owner"):
         await collect(agent.clone(), run_input("open billing", tools=[NAVIGATE]))
         config = {"configurable": {"thread_id": "thread-1"}}

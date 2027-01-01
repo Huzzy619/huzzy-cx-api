@@ -1,3 +1,5 @@
+"""Member, team and agent figures for the backoffice dashboard."""
+
 from django.db.models import Count, Q
 from django.urls import reverse
 
@@ -8,6 +10,8 @@ from ..helpers import breakdown, doughnut_chart, kpi, percent, table
 
 
 def build(days: int) -> dict:
+    """Members by role, MFA use, agent states and teams."""
+
     memberships = OrganisationMembership.objects.all()
     active_members = memberships.filter(status=OrganisationMembership.Status.ACTIVE)
     users = User.objects.filter(is_active=True)
@@ -65,6 +69,7 @@ def build(days: int) -> dict:
     ]
 
     role_items = breakdown(active_members, "role")
+
     teams = list(
         AgentProfile.objects.exclude(team__isnull=True)
         .values("team__name", "organisation__slug")
@@ -115,4 +120,5 @@ def build(days: int) -> dict:
             "wide": True,
         },
     ]
+
     return {"kpis": kpis, "panels": panels}

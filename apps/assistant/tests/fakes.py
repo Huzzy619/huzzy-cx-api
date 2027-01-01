@@ -49,6 +49,7 @@ class ScriptedModel(FakeMessagesListChatModel):
                 for index, call in enumerate(getattr(reply, "tool_calls", []) or [])
             ],
         )
+
         yield ChatGenerationChunk(message=chunk)
 
 
@@ -69,6 +70,7 @@ def scripted_graph(model: ScriptedModel, checkpointer: Any = None, **kwargs: Any
     from apps.assistant.graph import build_graph
 
     kwargs.setdefault("router", route_to("data"))
+
     return build_graph(
         lambda tier: model,  # noqa: ARG005
         checkpointer=checkpointer or InMemorySaver(),
@@ -130,12 +132,14 @@ def render_ui_operations(events: list[Any]) -> list[dict[str, Any]]:
         for event in events
         if event.type == "TOOL_CALL_START"
     }
+
     operations = []
     for event in events:
         if event.type != "TOOL_CALL_ARGS":
             continue
         if names.get(event.tool_call_id) == "render_ui":
             operations += json.loads(event.delta)["operations"]
+
     return operations
 
 
@@ -155,6 +159,7 @@ def running_as(role: str) -> Iterator[RunContext]:
 
     run = RunContext(principal(role))
     set_current_run(run)
+
     try:
         yield run
     finally:

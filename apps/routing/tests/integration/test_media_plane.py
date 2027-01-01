@@ -12,11 +12,11 @@ from apps.interactions.models import Interaction, InteractionAssignment
 from apps.routing.bridge import ai_participant_identities
 from apps.routing.services import request_human_handoff
 from apps.routing.services.desk import accept_offer, listen_to_interaction
-from apps.telephony.services.livekit_control import LiveKitControl
-from apps.telephony.services.media_plane import media_plane
-from apps.telephony.services.recording import start_session_recording
+from apps.telephony.services.livekit.control import LiveKitControl
+from apps.telephony.services.livekit.media_plane import media_plane
+from apps.telephony.services.livekit.recording import start_session_recording
 from apps.voice_agents.models import VoiceSession
-from apps.voice_agents.services.hangup import hang_up_call
+from apps.voice_agents.services.sessions.hangup import hang_up_call
 from testkit import factories
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
@@ -71,12 +71,15 @@ async def _offer(organisation, queue, interaction):
     await factories.AgentQueueMembershipFactory.create(
         organisation=organisation, agent=agent, queue=queue
     )
+
     await set_presence(
         organisation_id=organisation.id,
         agent_id=agent.id,
         status=PresenceStatus.AVAILABLE,
     )
+
     outcome = await request_human_handoff(interaction=interaction, queue_id=queue.id)
+
     return agent, outcome.assignment_id
 
 
@@ -109,10 +112,12 @@ def test_only_agent_participants_are_selected_for_removal():
 async def test_failed_removal_is_reported(organisation, queue, interaction):
     await _session(organisation, interaction)
     agent, assignment_id = await _offer(organisation, queue, interaction)
+
     with patch.object(
         LiveKitControl, "list_participants", side_effect=ConnectionError("down")
     ):
         result = await accept_offer(assignment_id=assignment_id, agent=agent)
+
     assert result["assistant_removed"] is False
     assert result["token"]
 
@@ -120,6 +125,7 @@ async def test_failed_removal_is_reported(organisation, queue, interaction):
 async def test_successful_removal_is_reported(organisation, queue, interaction):
     await _session(organisation, interaction)
     agent, assignment_id = await _offer(organisation, queue, interaction)
+
     with (
         patch.object(
             LiveKitControl,
@@ -132,6 +138,7 @@ async def test_successful_removal_is_reported(organisation, queue, interaction):
         ) as remove,
     ):
         result = await accept_offer(assignment_id=assignment_id, agent=agent)
+
     assert result["assistant_removed"] is True
     assert result["removed_identities"] == ["agent-AJ_1"]
     remove.assert_awaited_once()
@@ -167,11 +174,13 @@ async def test_listening_to_a_cloud_call_uses_the_cloud_project(
 ):
     user = await factories.UserFactory.create()
     await _session(organisation, interaction, plane="cloud")
+
     result = await listen_to_interaction(
         organisation_id=organisation.id,
         user_id=user.id,
         interaction_id=interaction.id,
     )
+
     assert result["media_url"] == "wss://project.livekit.cloud"
     claims = _claims(result["token"], CLOUD_SECRET)
     assert claims["video"]["canPublish"] is False
@@ -181,10 +190,12 @@ async def test_listening_to_a_cloud_call_uses_the_cloud_project(
 async def test_self_hosted_call_stays_self_hosted(organisation, queue, interaction):
     await _session(organisation, interaction)
     agent, assignment_id = await _offer(organisation, queue, interaction)
+
     with patch.object(
         LiveKitControl, "list_participants", new_callable=AsyncMock, return_value=[]
     ):
         result = await accept_offer(assignment_id=assignment_id, agent=agent)
+
     assert result["media_url"] == "ws://127.0.0.1:7880"
     assert _claims(result["token"], SELF_SECRET)["iss"] == "selfkey"
 
@@ -196,9 +207,11 @@ async def test_missing_credentials_leave_the_offer_open(
 
     await _session(organisation, interaction, plane="cloud")
     agent, assignment_id = await _offer(organisation, queue, interaction)
+
     with override_settings(LIVEKIT_CLOUD_API_SECRET=""):
         with pytest.raises(ServiceUnavailableError):
             await accept_offer(assignment_id=assignment_id, agent=agent)
+
     offer = await InteractionAssignment.objects.aget(pk=assignment_id)
     assert offer.status == InteractionAssignment.Status.OFFERED
 
@@ -215,10 +228,12 @@ async def test_cloud_recording_needs_storage_the_cloud_can_reach(
     organisation, interaction
 ):
     session = await _session(organisation, interaction, plane="cloud")
+
     with patch.object(
         LiveKitControl, "start_audio_egress", new_callable=AsyncMock
     ) as start:
         result = await start_session_recording(session)
+
     start.assert_not_awaited()
     assert result["started"] is False
     assert "RECORDINGS_CLOUD_S3_ENDPOINT" in result["error"]
@@ -287,6 +302,7 @@ async def test_whatsapp_hang_up_disconnects_metas_leg_first(
         channel=Interaction.Channel.WHATSAPP,
         provider_call_id="wacall-1",
     )
+
     session = await _session(organisation, interaction, plane="cloud")
     order: list = []
 
@@ -298,7 +314,7 @@ async def test_whatsapp_hang_up_disconnects_metas_leg_first(
 
     with (
         patch(
-            "apps.voice_agents.services.hangup.whatsapp_access_token",
+            "apps.voice_agents.services.sessions.hangup.whatsapp_access_token",
             new_callable=AsyncMock,
             return_value="meta-token",
         ),
@@ -322,10 +338,12 @@ async def test_whatsapp_hang_up_disconnects_metas_leg_first(
 
 async def test_hang_up_failure_is_not_reported_as_success(organisation, interaction):
     session = await _session(organisation, interaction)
+
     with patch.object(
         LiveKitControl, "delete_room", side_effect=ConnectionError("down")
     ):
         result = await hang_up_call(session)
+
     assert result["hung_up"] is False
     assert result["error"]
 
@@ -349,6 +367,7 @@ async def test_the_desk_is_told_whether_the_assistant_left(
             organisation_id=str(organisation.id),
             secret=secret,
         )
+
         listing = patch.object(
             LiveKitControl,
             "list_participants",
@@ -360,6 +379,7 @@ async def test_the_desk_is_told_whether_the_assistant_left(
             response = await AuthenticatedTestAsyncClient(token=token).post(
                 f"/api/v1/{organisation.id}/workspace/offers/{assignment_id}/accept"
             )
+
     assert response.status_code == 200, response.content
     assert response.json()["assistant_removed"] is removal_works
 

@@ -32,8 +32,10 @@ def context_entry(state: Mapping[str, Any], wanted: str) -> str | None:
         else:
             description = getattr(entry, "description", None)
             value = getattr(entry, "value", None)
+
         if description == wanted:
             return value if isinstance(value, str) else json.dumps(value)
+
     return None
 
 
@@ -44,6 +46,7 @@ def note_key(messages: list[AnyMessage]) -> str | None:
     last = messages[-1] if messages else None
     if isinstance(last, HumanMessage):
         return last.id
+
     if isinstance(last, ToolMessage):
         called = {
             call["id"]
@@ -52,6 +55,7 @@ def note_key(messages: list[AnyMessage]) -> str | None:
             for call in message.tool_calls
         }
         return last.tool_call_id if last.tool_call_id in called else None
+
     return None
 
 
@@ -70,20 +74,25 @@ def write(
     key = note_key(state.get("messages") or [])
     if key is None:
         return {}
+
     noted = state.get("noted") or {}
     changed = {
         name: value
         for name, value in (("page", page), ("screen", screen))
         if value != noted.get(name, "")
     }
+
     if memories and memories != noted.get("memories"):
         changed["memories"] = memories
+
     shown = dict(changed)
     if moved and "page" in shown:
         shown["page"] = f"{page}\n{moved}".strip()
+
     text = prompts.message_note(timezone=timezone, **shown)
     if not text:
         return {}
+
     return {"notes": {key: text}, "noted": {**noted, **changed}}
 
 
@@ -102,10 +111,14 @@ def with_notes(
         if not note:
             out.append(message)
             continue
+
         content: Any
+
         if isinstance(message.content, str):
             content = f"{note}\n\n{message.content}"
         else:
             content = [{"type": "text", "text": note}, *message.content]
+
         out.append(message.model_copy(update={"content": content}))
+
     return out

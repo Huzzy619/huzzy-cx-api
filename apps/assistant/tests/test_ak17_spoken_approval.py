@@ -97,6 +97,7 @@ async def test_a_low_risk_yes_is_remembered_and_the_approval_says_voice():
         "spoken_allowed": True,
         "reason": "",
     }
+
     plan = await _run(floor, plan)
     assert plan.approved_via == "voice"
 

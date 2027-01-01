@@ -39,8 +39,10 @@ def emit(
         event_type=event_type,
         payload=payload,
     )
+
     if not product_event:
         return None
+
     return ProductEvent(
         name=product_event,
         properties={"organisation_id": str(organisation.id), **payload},
@@ -117,21 +119,26 @@ async def record_langsmith_run(*, name: str, metadata: dict[str, Any]) -> None:
 
     if not getattr(settings, "LANGSMITH_TRACING", False):
         return
+
     api_key = getattr(settings, "LANGSMITH_API_KEY", "") or ""
     if not api_key:
         return
+
     project = getattr(settings, "LANGSMITH_PROJECT", "") or "koracx-postcall"
     host = (
         getattr(settings, "LANGSMITH_ENDPOINT", "") or "https://api.smith.langchain.com"
     ).rstrip("/")
+
     from django.utils import timezone
 
     now = timezone.now().isoformat()
+
     safe = {
         key: value
         for key, value in metadata.items()
         if str(key).lower() not in _PRIVATE_KEYS
     }
+
     body = {
         "id": str(uuid.uuid4()),
         "name": name,
@@ -146,6 +153,7 @@ async def record_langsmith_run(*, name: str, metadata: dict[str, Any]) -> None:
         },
         "extra": {"metadata": safe},
     }
+
     try:
         await release_db_connection()
         async with httpx.AsyncClient(timeout=1.0) as client:
@@ -162,9 +170,11 @@ async def _capture(event: str, properties: dict[str, Any]) -> None:
     api_key = getattr(settings, "POSTHOG_API_KEY", "") or ""
     if not api_key:
         return
+
     host = (getattr(settings, "POSTHOG_HOST", "") or "").rstrip("/")
     if not host:
         return
+
     try:
         await release_db_connection()
         async with httpx.AsyncClient(timeout=1.0) as client:

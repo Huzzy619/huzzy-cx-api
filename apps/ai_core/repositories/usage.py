@@ -1,10 +1,16 @@
-from datetime import datetime
-from typing import Any
+"""Database access for recorded AI use and its cost."""
 
-from django.db.models import Count, Q, QuerySet, Sum
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from django.db.models import Count, Q, Sum
 
 from apps.ai_core.models import AiUsage
 from apps.common.base_repository import BaseRepository
+
+if TYPE_CHECKING:
+    # Only the type stubs have this class.
+    from django.db.models.query import ValuesQuerySet
 
 
 class AiUsageRepository(BaseRepository):
@@ -13,7 +19,7 @@ class AiUsageRepository(BaseRepository):
     async def add_all(self, rows: list[AiUsage]) -> None:
         await AiUsage.objects.abulk_create(rows)
 
-    def totals(self, *, since: datetime) -> QuerySet[AiUsage, dict[str, Any]]:
+    def totals(self, *, since: datetime) -> ValuesQuerySet[AiUsage, dict[str, Any]]:
         """Tokens and cost of each job on each model, dearest first."""
 
         return (

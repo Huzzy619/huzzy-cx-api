@@ -57,6 +57,13 @@ from temporal_worker.postcall.workflow import PostCallEnrichmentWorkflow
 
 
 async def main() -> None:
+    """Run one worker per queue in this process, until it is stopped.
+
+    Separate queues keep slow AI jobs from holding up approvals and live
+    conversations. Queues that have no work yet still get a worker, so they can be
+    seen as ready.
+    """
+
     client = await connect_temporal()
     health = Worker(
         client,
@@ -64,6 +71,7 @@ async def main() -> None:
         workflows=[HealthPingWorkflow],
         activities=[ping],
     )
+
     ai = Worker(
         client,
         task_queue=AI_QUEUE,
@@ -78,12 +86,14 @@ async def main() -> None:
             index_interaction,
         ],
     )
+
     jobs = Worker(
         client,
         task_queue=JOBS_QUEUE,
         workflows=[],
         activities=[dispatch_notification],
     )
+
     actions = Worker(
         client,
         task_queue=ACTIONS_QUEUE,
@@ -96,6 +106,7 @@ async def main() -> None:
             reject_action,
         ],
     )
+
     assistant = Worker(
         client,
         task_queue=ASSISTANT_QUEUE,
@@ -108,6 +119,7 @@ async def main() -> None:
             insight_deliver,
         ],
     )
+
     canvas = Worker(
         client,
         task_queue=WORKFLOWS_QUEUE,
@@ -120,6 +132,7 @@ async def main() -> None:
             close_conversation,
         ],
     )
+
     idle = [
         Worker(client, task_queue=queue, workflows=[], activities=[queue_ready])
         for queue in IDLE_QUEUES
